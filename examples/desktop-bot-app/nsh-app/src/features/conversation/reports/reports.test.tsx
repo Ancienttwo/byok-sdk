@@ -170,7 +170,7 @@ describe("the report's full view (ADR-056 D8)", () => {
     const app = await launch({ width: 1200 });
     await show(app, "ready");
     await openReport(app, "r1");
-    expect(app.shows("id:inspector >> role:header[Report]")).toBe(true);
+    expect(app.shows("id:inspector >> role:header[Report]")).toBe(false);
     expect(app.shows(`id:inspector >> role:header[${TEXT.title}]`)).toBe(true);
     expect(app.shows("id:widget-sheet-details")).toBe(false);
     await app.press("role:button[Close report]");
@@ -395,23 +395,6 @@ describe("the report's full view (ADR-056 D8)", () => {
     expect(app.layout("id:report-block-b_statement")!.y).toBeGreaterThan(app.layout("id:report-block-b_compare")!.y);
   });
 
-  test("Technical details is a closed disclosure that names the report, rev, schema, and each block's widget and attempts", async () => {
-    const app = await launch();
-    await show(app, "unavailable");
-    await openReport(app, "r3");
-    expect(app.accessibility("id:report-technical")?.expanded).toBe(false);
-    expect(app.shows("text:r3 · revision 4")).toBe(false);
-    await app.press("id:report-technical");
-    for (const line of [
-      "r3 · revision 4",
-      "dynamic_report.v1",
-      "b_compare · metric_compare · w1 · 1 attempt",
-      "b_statement · statement_chart · w2 · 1 attempt",
-      "b_watch · change_list · 4 attempts · NO_DATA",
-    ]) {
-      expect(app.texts()).toContain(line);
-    }
-  });
 
   test("the payload is read once for each (itemKey, rev), and again when a retry moves the rev", async () => {
     const calls: Call[] = [];
@@ -590,9 +573,7 @@ describe("upgrade_required (ADR-056 D10)", () => {
     await openReport(app, "r7");
     expect(app.shows("id:report-upgrade")).toBe(true);
     expect(reads(calls, "r7")).toBe(0);
-    await app.press("id:report-technical");
-    expect(app.texts()).toContain("dynamic_report.v2 · upgrade_required");
-    expect(app.texts().some((text) => text.includes("dynamic_report") && !text.startsWith("dynamic_report"))).toBe(false);
+    expect(app.texts().some((text) => text.includes("dynamic_report"))).toBe(false);
   });
 
   test("a payload with an unknown node type is upgrade_required in the full view, and draws nothing of it", async () => {
@@ -602,8 +583,7 @@ describe("upgrade_required (ADR-056 D10)", () => {
     await openReport(app, "r5");
     expect(app.shows("id:report-upgrade")).toBe(true);
     expect(app.shows("id:report-block-b_compare")).toBe(false);
-    await app.press("id:report-technical");
-    expect(app.texts()).toContain("dynamic_report.v1 · upgrade_required");
+    expect(app.texts().some((text) => text.includes("dynamic_report"))).toBe(false);
   });
 
   test("an unknown block kind is upgrade_required for that block only", async () => {
@@ -688,7 +668,7 @@ describe("the four visual invariants (ADR-056 D8), light and dark", () => {
     await openReport(app, "r1");
     expect(shown(app, "report-as-of")).toBe(asOf);
     for (const blockId of ["b_compare", "b_statement", "b_watch"]) {
-      expect(app.accessibility(`id:report-block-${blockId}-source`)?.name).toMatch(/^findata · \S+ · Data as of \d{4}-\d{2}-\d{2}$/);
+      expect(app.accessibility(`id:report-block-${blockId}-source`)?.name).toMatch(/^Data as of \d{4}-\d{2}-\d{2}$/);
     }
     await show(app, "states in a list");
     await app.press("id:state-2");
@@ -707,16 +687,16 @@ describe("keyboard and screen reader alone (ADR-056 D8)", () => {
       await app.keyboard.press("shift+tab");
       await app.keyboard.press("enter");
       await app.waitFor(`${view} >> role:header[${TEXT.title}]`);
-      // Close, then the panel's tab list: an arrow selects Data, and the other back. The Sheet gives its ✕ the focus as
-      // it opens, so there one Tab reaches the tab list.
+      // Print and Close in the header row, then the panel's tab list: an arrow selects Data, and the other back. The
+      // Sheet gives its ✕ the focus as it opens, and has no Close in the row, so there Print, then the tab list.
       if (width === 1200) await app.keyboard.press("tab");
+      await app.keyboard.press("tab");
       await app.keyboard.press("tab");
       await app.keyboard.press("right");
       expect(app.accessibility(`${view} >> role:tab[Data]`)?.selected).toBe(true);
       await app.keyboard.press("left");
       expect(app.accessibility(`${view} >> role:tab[Report]`)?.selected).toBe(true);
-      // Then Print, then the report's own tab list.
-      await app.keyboard.press("tab");
+      // Then the report's own tab list.
       await app.keyboard.press("tab");
       await app.keyboard.press("right");
       expect(app.accessibility(`${view} >> role:tab[Notes]`)?.selected).toBe(true);
@@ -725,8 +705,7 @@ describe("keyboard and screen reader alone (ADR-056 D8)", () => {
         await app.keyboard.press("escape");
         await app.waitFor(view, { state: "gone" });
       } else {
-        // Shift-Tab back past both tab lists and Print reaches Close.
-        await app.keyboard.press("shift+tab");
+        // Shift-Tab back past both tab lists reaches Close.
         await app.keyboard.press("shift+tab");
         await app.keyboard.press("shift+tab");
         await app.keyboard.press("enter");
@@ -807,13 +786,14 @@ describe("a report in the app's transcript and inspector (#2702 D11, ADR-056 D8)
     await app.waitFor(`id:inspector >> id:widget-inspector-panel >> role:header[${TEXT.title}]`);
   });
 
-  /** Open report, then the keyboard into the full view: Shift-Tab reaches the window's last stop, its Technical details. */
+  /**
+   * Open report, then the keyboard into the full view: Shift-Tab reaches the window's last stop, which is in the report.
+   * What the shortcut does next shows that the focus was there.
+   */
   async function focusInsideReport(app: App): Promise<void> {
     await app.press(`role:button[Open report ${TEXT.title}]`);
     await app.waitFor(`id:inspector >> id:widget-inspector-panel >> role:header[${TEXT.title}]`);
     await app.keyboard.press("shift+tab");
-    await app.keyboard.press("space");
-    expect(app.accessibility("id:report-technical")?.expanded).toBe(true);
   }
 
   test("at 1200 pt mod+alt+2 with the focus inside the report gives the focus to the Library tab", async () => {

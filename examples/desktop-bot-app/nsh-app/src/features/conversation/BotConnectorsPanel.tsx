@@ -1,13 +1,15 @@
 import { Text, View } from "nsh";
 import type { BotConnectorsView, BotConnectorView } from "../../../../src/bridge/domains/bot.ts";
 import { t, tCount } from "../../i18n.ts";
-import { Button, Card, Spinner, Switch } from "../../ui/index.ts";
+import { Button, Spinner, Switch } from "../../ui/index.ts";
 import { SheetSection } from "./SheetSection.tsx";
+import { ConnectorMark } from "../settings/ConnectorMark.tsx";
 
 /**
  * The Connectors section of the Bot sheet's Tools tab (ADR-059 D14). A connector is connected once for the device in
- * Settings › Connectors; here the owner only turns each connected one on or off for this Bot, and Save applies it. A
- * connector that is not connected links to Settings instead of a switch.
+ * Settings › Connectors; here the owner only turns each connected one on or off for this Bot: on, the Bot uses it by
+ * itself; off, the owner does it by hand. Each row is the connector's mark, its name and the switch, with no description
+ * (DESIGN.md §0). A connector that is not connected links to Settings instead of a switch.
  */
 export function BotConnectorsPanel(props: {
   view: BotConnectorsView | undefined;
@@ -46,7 +48,7 @@ export function BotConnectorsPanel(props: {
           <Text testID="conv-connectors-none" class="px-1 text-sm text-muted-foreground">{t("connectors.none")}</Text>
         </If>
         <If when={(props.view?.connectors.length ?? 0) > 0}>
-          <Card size="xs" class="py-1">
+          <View>
             <Each of={props.view?.connectors ?? []} key={(connector) => connector.id}>
               {(connector) => (
                 <ConnectorRow
@@ -58,7 +60,7 @@ export function BotConnectorsPanel(props: {
                 />
               )}
             </Each>
-          </Card>
+          </View>
         </If>
       </View>
     </SheetSection>
@@ -75,36 +77,31 @@ function ConnectorRow(props: {
   const id = () => props.connector.id;
   const connected = () => props.connector.connection === "connected" || props.connector.connection === "upgrade_needed";
   return (
-    <View testID={`conv-connector-${id()}`} class="min-h-11 px-3 py-1.5 gap-0.5">
-      <If
-        when={connected()}
-        else={
-          <View class="flex-row items-center gap-3">
-            <View class="flex-1 min-w-0 gap-0.5">
-              <Text class="text-sm text-foreground">{t(`connectors.${id()}Title`)}</Text>
-              <Text class="text-xs text-muted-foreground">{t("connectors.notConnected")}</Text>
-            </View>
-            <Button testID={`conv-connector-${id()}-connect`} variant="outline" size="sm" disabled={props.disabled} onPress={props.onConnect}>
-              {t("connectors.connect")}
-            </Button>
-          </View>
-        }
-      >
-        <Switch
-          testID={`conv-connector-${id()}-switch`}
-          label={t(`connectors.${id()}Title`)}
-          checked={props.enabled}
-          disabled={props.disabled}
-          onChange={props.onToggle}
-        />
-        <Text class="text-xs text-muted-foreground">
-          {t(props.enabled ? `connectors.${id()}On` : `connectors.${id()}Off`)}
-        </Text>
-        <If when={!props.enabled && props.connector.watches > 0}>
+    <View testID={`conv-connector-${id()}`} class="min-h-11 py-1.5 flex-row items-center gap-3">
+      <ConnectorMark connector={id()} />
+      <View class="flex-1 min-w-0 gap-0.5">
+        <Text class="text-sm font-medium text-foreground">{t(`connectors.${id()}Title`)}</Text>
+        <If when={connected() && !props.enabled && props.connector.watches > 0}>
           <Text testID={`conv-connector-${id()}-watches`} class="text-xs text-muted-foreground">
             {tCount("connectors.keepsWatches", props.connector.watches)}
           </Text>
         </If>
+      </View>
+      <If
+        when={connected()}
+        else={
+          <Button testID={`conv-connector-${id()}-connect`} variant="outline" size="sm" disabled={props.disabled} onPress={props.onConnect}>
+            {t("connectors.connect")}
+          </Button>
+        }
+      >
+        <Switch
+          testID={`conv-connector-${id()}-switch`}
+          accessibilityLabel={t(`connectors.${id()}Title`)}
+          checked={props.enabled}
+          disabled={props.disabled}
+          onChange={props.onToggle}
+        />
       </If>
     </View>
   );

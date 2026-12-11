@@ -2,10 +2,10 @@ import { cleanup, Text, View, type ViewRef } from "nsh";
 import brand from "../../../../../brand.config.ts";
 import type { ReportItem } from "../../../../../src/host/conversation/view.ts";
 import { t } from "../../../i18n.ts";
-import { openSettings } from "../../../store.ts";
+import { driveSavedFor, openSettings, selectedBotId } from "../../../store.ts";
 import type { RestoreFocus } from "../widgets/WidgetShell.tsx";
 import { reportCard } from "./model.ts";
-import { Button, Card, CardHeader, Separator } from "../../../ui/index.ts";
+import { Button, Card, CardHeader, Icon, Separator } from "../../../ui/index.ts";
 
 /** Opens the report's full view, with the way to give the focus back to the card's Open report button. */
 export type OpenReport = (restoreFocus: RestoreFocus) => void;
@@ -24,6 +24,10 @@ export function ReportCard(props: { item: ReportItem; onOpen: OpenReport }) {
     opener = undefined;
   });
   const restoreFocus: RestoreFocus = () => opener?.focus();
+  const inDrive = () => {
+    const botId = selectedBotId();
+    return botId !== null && driveSavedFor(botId, key()) !== undefined;
+  };
   return (
     <Card size="sm" testID={`report-${key()}`} class="w-full max-w-xl">
       <CardHeader>
@@ -74,7 +78,13 @@ export function ReportCard(props: { item: ReportItem; onOpen: OpenReport }) {
       </View>
       <View class="gap-1.5">
         <Separator />
-        <View class="h-6 flex-row items-center justify-end">
+        <View class="h-6 flex-row items-center justify-between">
+          <If when={inDrive()} else={<View />}>
+            <View testID={`report-${key()}-in-drive`} class="flex-row items-center gap-1">
+              <Icon name="cloud-check" class="size-3.5 text-muted-foreground" />
+              <Text class="text-xs text-muted-foreground">{t("drive.inDrive")}</Text>
+            </View>
+          </If>
           <Button
             testID={`report-${key()}-open`}
             variant="ghost"

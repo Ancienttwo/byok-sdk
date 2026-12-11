@@ -19,9 +19,8 @@ export type RestoreFocus = () => void;
 export type ExpandPanel = (restoreFocus: RestoreFocus, tab: PanelTab) => void;
 
 /**
- * Header, meta strip and the footer under a hairline, with the data source and Expand (#2694 D12: the widget id and rev
- * are in the detail panel's Technical details). Each takes one line of fixed height, so no rev changes the card's
- * height. The body gets `expand`, so a control inside it opens the panel with the same focus return as the Expand button.
+ * Header, meta strip and the footer under a hairline with Expand at its end. Each takes one line of fixed height, so no
+ * rev changes the card's height. The body gets `expand`, so a control inside it opens the panel with the same focus return as the Expand button.
  */
 function Frame(props: { item: HostItem; onExpand: ExpandPanel; body: (expand: (tab: PanelTab) => void) => JSX.Element }) {
   const frame = () => frameOf(props.item);
@@ -46,10 +45,7 @@ function Frame(props: { item: HostItem; onExpand: ExpandPanel; body: (expand: (t
       {props.body(expand)}
       <View class="gap-1.5">
         <Separator />
-        <View class="h-6 flex-row items-center gap-2">
-          <Text testID={`widget-${props.item.id}-source`} class="text-xs flex-1 text-muted-foreground truncate">
-            {frame().source}
-          </Text>
+        <View class="h-6 flex-row items-center justify-end">
           <Button
             testID={`widget-${props.item.id}-expand`}
             variant="ghost"
@@ -146,7 +142,7 @@ export function WidgetShell<T extends HostItem>(props: WidgetShellProps<T>) {
 
 /**
  * `upgrade_required`: an unknown component or a newer spec version. It says what to do and opens Settings › Updates
- * (#2694 D12); the component id and spec version are in the detail panel's Technical details, which Expand opens.
+ * (#2694 D12).
  */
 export function UnsupportedCard(props: { item: HostItem; onExpand: ExpandPanel }) {
   return (

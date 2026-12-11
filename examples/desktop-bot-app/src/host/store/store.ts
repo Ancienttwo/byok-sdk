@@ -6,7 +6,7 @@ import type { StoreCompatibilityVerdict } from '@byok-sdk/core';
 import { readSqliteSnapshot, SQLITE_USER_OBJECT, sqliteOpenPath, SqliteSnapshotError } from '@byok-sdk/core/sqlite-node';
 import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol';
 import { reportPayload } from '@byok-sdk/protocol/report-layout';
-import { DRIVE_SAVE_KINDS, type DriveSaved, type DriveView } from '../../bridge/domains/drive.ts';
+import { DRIVE_SAVE_KINDS, type DrivePending, type DriveSaved, type DriveView } from '../../bridge/domains/drive.ts';
 import type { RoleLocale } from '../conversation/catalog.ts';
 import { checkWidgetAction, widgetActionText } from '../../widgets/actions.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
@@ -123,6 +123,7 @@ CREATE TABLE drive_folders (key TEXT PRIMARY KEY, drive_id TEXT NOT NULL) STRICT
 CREATE TABLE drive_saves (
   bot_id TEXT NOT NULL REFERENCES bots (id), artifact_key TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN (${sqlEnum(DRIVE_SAVE_KINDS)})), drive_id TEXT NOT NULL, url TEXT NOT NULL, saved_at INTEGER NOT NULL,
+  rev INTEGER NOT NULL CHECK (rev >= 1),
   PRIMARY KEY (bot_id, artifact_key, kind)
 ) STRICT;
 CREATE TABLE effect_shots (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL, card_id TEXT NOT NULL,
@@ -1353,7 +1354,7 @@ export class HostStore {
   }
 
   driveSaved(botId: string): DriveSaved[] {
-    return this.db.prepare(`SELECT artifact_key AS key, kind, url, saved_at AS savedAt FROM drive_saves
+    return this.db.prepare(`SELECT artifact_key AS key, kind, rev, url, saved_at AS savedAt FROM drive_saves
       WHERE bot_id = ? ORDER BY saved_at DESC, artifact_key, kind`).all(botId) as unknown as DriveSaved[];
   }
 
@@ -1363,8 +1364,17 @@ export class HostStore {
   }
 
   recordDriveSave(botId: string, file: StoredDriveSave): void {
-    this.db.prepare(`INSERT OR REPLACE INTO drive_saves (bot_id, artifact_key, kind, drive_id, url, saved_at)
-      VALUES (?, ?, ?, ?, ?, ?)`).run(botId, file.key, file.kind, file.id, file.url, file.savedAt);
+    this.db.prepare(`INSERT OR REPLACE INTO drive_saves (bot_id, artifact_key, kind, drive_id, url, saved_at, rev)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`).run(botId, file.key, file.kind, file.id, file.url, file.savedAt, file.rev);
+  }
+
+  /** Reports of unarchived Bots with the Google Drive switch on whose newest rev is not in Drive as a PDF, oldest first. */
+  drivePending(): DrivePending[] {
+    return this.db.prepare(`SELECT r.bot_id AS botId, 'r' || r.id AS key FROM reports r
+      JOIN bots b ON b.id = r.bot_id AND b.archived = 0
+      JOIN bot_connectors c ON c.bot_id = r.bot_id AND c.connector = 'google_drive'
+      LEFT JOIN drive_saves d ON d.bot_id = r.bot_id AND d.artifact_key = 'r' || r.id AND d.kind = 'report_pdf'
+      WHERE d.rev IS NULL OR d.rev < r.rev ORDER BY r.id`).all() as unknown as DrivePending[];
   }
 
   private connectorRows(botId: string): BotConnector[] {

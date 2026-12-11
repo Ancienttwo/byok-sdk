@@ -2,6 +2,13 @@
 
 This document defines the design system for the NSH Mixed desktop frontend of `examples/desktop-bot-app` (`macOS`, `Windows`, `Linux`). It follows the NSH Design and Coding Guides (`nsh-design-guides`, `nsh`). Every control is a `src/ui` component of the app's shadcn/ui kit, specified in `src/ui/README.md`; this document holds the screen-level rules and the motion inventories.
 
+## 0. The UI speaks for itself (owner 2026-12-11)
+
+- **A control is an icon, a name and its state.** No description line under a switch, row or button. If it needs a sentence to be understood, redesign the control; never add the sentence.
+- **No safety layer the owner did not ask for**: no confirmation card, second prompt or warning paragraph added "just in case".
+- **A connector switch has one meaning everywhere**: on = the Bot uses it by itself; off = the owner does it by hand.
+- **Before a screenshot ships**, cover every line of help text: if the screen is still clear, ship it; if not, change the design.
+
 ---
 
 ## 1. Target Platforms & Interaction Posture
@@ -228,9 +235,9 @@ takes the root's `uiFont` for the selected language (`font-ui-hans` / `font-ui-h
 
 Written before `src/features/conversation/widgets/` implementation. It covers the read-only cards (S1) and the `choice`, `form` and `confirm_action` cards (S2); the polish of #2702 (owner decisions D11 and D12 on #2694) was written here before its code. Every state change accounts for tool, tokens, and reduced motion.
 
-- **Card anatomy**: a `Card` (`rounded-xl`, `border`): a two-line header (title, then code and as-of), a body of one fixed height per component, a notice line that keeps its height when it is blank, and a footer under a `border` hairline (`Separator tone="subtle"`). The footer shows only the data source label (blank for a widget without a snapshot) and Expand. Every card, `upgrade_required` included, has Expand.
-- **Detail panel**: title and as-of line, the Chart / Data tabs (`Chart` only for a finance widget), the content, and a **Technical details** `Collapsible` with `w<n> · revision <r>` and `<component> · spec v<n> · <state>`. The panel is the only place these show. It opens in the inspector column when the window is at least `1100` pt wide (`store.ts` `widgetDetail()`, whose `itemKey` names a widget `w<n>` or a report `r<n>` (§22); the inspector shows it in a document tab of its own (§23); it opens a closed inspector, and closing the last document returns the inspector to the tab it showed before, or closes it again), and in a right `Sheet` when the window is narrower. Closing either gives the focus back to the card's Expand button (`RestoreFocus`). An inspector command that replaces the panel in the inspector column (`mod+alt+1..3`, `mod+alt+i`, Hide Inspector) unmounts the control that had the focus, so while the focus is inside the panel (the pane's `onFocusIn` / `onFocusOut`) it moves the focus through the same close as Close (`store.ts` `endWidgetDetail()`): a tab switch (`mod+alt+1..3`) gives it to the newly selected tab in the inspector's tab list, as a tab list does (ARIA tabs pattern; the tab claims it once it mounts, `claimInspectorTabFocus`), and closing the inspector (`mod+alt+i`, Hide Inspector) gives it back to the card's Expand button. Pressed with the focus elsewhere (the message field, the Bot list), the command leaves the focus where it is.
-- **`upgrade_required`**: the body says "This widget needs a newer version of {app}." with a "Check for updates…" button that opens Settings › Updates (`openSettings("updates")`); the notice line stays "Update the app to see this widget."; the component id and spec version are only in Technical details.
+- **Card anatomy**: a `Card` (`rounded-xl`, `border`): a two-line header (title, then code and as-of), a body of one fixed height per component, a notice line that keeps its height when it is blank, and a footer under a `border` hairline (`Separator tone="subtle"`). The footer holds only Expand, at its end: no tool or source name (owner 2026-12-11). Every card, `upgrade_required` included, has Expand.
+- **Detail panel**: one header row (title and as-of line, then Close at its end in the inspector), the Chart / Data tabs (`Chart` only for a finance widget), and the content. No Technical details and no kind label: ids, revs, component ids and spec versions show nowhere (owner 2026-12-11). It opens in the inspector column when the window is at least `1100` pt wide (`store.ts` `widgetDetail()`, whose `itemKey` names a widget `w<n>` or a report `r<n>` (§22); the inspector shows it in a document tab of its own (§23); it opens a closed inspector, and closing the last document returns the inspector to the tab it showed before, or closes it again), and in a right `Sheet` when the window is narrower. Closing either gives the focus back to the card's Expand button (`RestoreFocus`). An inspector command that replaces the panel in the inspector column (`mod+alt+1..3`, `mod+alt+i`, Hide Inspector) unmounts the control that had the focus, so while the focus is inside the panel (the pane's `onFocusIn` / `onFocusOut`) it moves the focus through the same close as Close (`store.ts` `endWidgetDetail()`): a tab switch (`mod+alt+1..3`) gives it to the newly selected tab in the inspector's tab list, as a tab list does (ARIA tabs pattern; the tab claims it once it mounts, `claimInspectorTabFocus`), and closing the inspector (`mod+alt+i`, Hide Inspector) gives it back to the card's Expand button. Pressed with the focus elsewhere (the message field, the Bot list), the command leaves the focus where it is.
+- **`upgrade_required`**: the body says "This widget needs a newer version of {app}." with a "Check for updates…" button that opens Settings › Updates (`openSettings("updates")`); the notice line stays "Update the app to see this widget."
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -244,7 +251,6 @@ Written before `src/features/conversation/widgets/` implementation. It covers th
 | Detail panel opening or closing, window narrower than `1100` pt | `Sheet` from the right, with Escape and backdrop dismissal | `dialogAnimation()` resolves to `"none"`: the `Sheet` appears and leaves at once |
 | The window crosses `1100` pt while the detail panel is open | Instant: the panel moves between the inspector column and the `Sheet`, keeping its tab | Identical; the `Sheet` settles at once |
 | Detail panel Chart / Data tab switch | `Tabs` sliding `bg-background` thumb indicator and `TabsTrigger` `motion.color`; the content swaps at once | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
-| Technical details open or close | `Collapsible` (`Collapsible` with `reveal`), chevron icon swap | `reveal` is off under `reduceMotion()`: the lines appear and leave at once; `accessibilityState.expanded` tells the state |
 | "Check for updates…" on an `upgrade_required` card | `Button` `motion.press`; the window swaps instantly to Settings › Updates (one route, zero hidden trees) | Button press scale is off; the swap is instant |
 | `choice` and `form` values change | `Checkbox` and `Switch` with their own `MOTION_CLASSES`; the `Select` popup uses `popupTransition`. A check mark, the thumb position or the chosen title shows the value, never color alone | Each control follows its own reduced-motion rule; the value changes at once |
 | Submit becomes available or unavailable | Instant `disabled` style on `Button`, in a row that keeps its height in every state | Identical |
@@ -737,7 +743,7 @@ tokens, and reduced motion.
   ready: symbol and text, never color alone) and the report-level `Data as of` line (the earliest date of the ready
   blocks, blank when there is none); a hint line (`h-4`, polite live region) that is blank when every block is ready and
   keeps its height when blank; and a footer under `Separator tone="subtle"` with the **Open report** button. No
-  narrative and no chart on the card. Its id and rev are only in the full view's Technical details.
+  narrative and no chart on the card. Its id and rev show nowhere.
 - **`upgrade_required` on the card** (ADR-056 D10): an envelope whose `schemaVersion` this renderer does not draw keeps
   the same frame; the body says "This report needs a newer version of {app}." with **Check for updates…**
   (`openSettings("updates")`), the hint says "Update the app to see this report.", and the title falls back to
@@ -750,12 +756,13 @@ tokens, and reduced motion.
   column at a window at least `1100` pt wide, a right `Sheet` when narrower, and the focus back on **Open report**
   (`RestoreFocus`) after Close, Escape, a backdrop press, or closing the inspector (`mod+alt+i`, Hide Inspector) while
   the focus was inside; an inspector tab switch (`mod+alt+1..3`) while the focus was inside gives it to the newly
-  selected tab (§12). Content: the header (title, subtitle, report-level `Data as of`), the **Report** / **Data** tabs, and
-  **Technical details** (`Collapsible`, closed by default) with `r<n> · revision <r>`, the schema version and one line per
-  block (`<blockId> · <kind> · w<n> · <attempts>`, and its failure code when it is not ready). The payload is read with
+  selected tab (§12). Content (owner 2026-12-11: the header must not waste space): one header row with the title, its subtitle and
+  report-level `Data as of` on one muted line under it, and at the row's end the tab's actions as `ghost` `icon-sm`
+  buttons with tooltips (Report: Print, printer; Data: Export CSV, download; then Google Drive, §39) and, in the
+  inspector, Close; then the **Report** / **Data** tabs and the content. No kind label row, no action row and no
+  Technical details. A block's line under it is only its own `Data as of`, never a tool or server name. The payload is read with
   `thread.report` and kept in `store.ts` by `(botId, itemKey, rev)`; a new rev reads it again. An unknown payload
-  `schemaVersion` or node type shows the view's `upgrade_required` body in place of both tabs' content; the header and
-  Technical details stay.
+  `schemaVersion` or node type shows the view's `upgrade_required` body in place of both tabs' content; the header stays.
 - **Node mapping** (only `src/ui`): `report_root` is the header and a vertical stack (`gap-4`); `section` is its heading
   (`role="header"`), its description in `muted-foreground`, and `Separator tone="subtle"` between sections; `grid` lays
   its children in `columns` columns while its measured width holds two of `240` pt, else one (the inspector at its first `360` pt
@@ -791,10 +798,9 @@ tokens, and reduced motion.
 | Full view opening or closing, window at least `1100` pt wide | As §12: instant conditional mount in its document tab (§23); no slide | Identical |
 | Full view opening or closing, window narrower than `1100` pt | `Sheet` from the right, with Escape and backdrop dismissal | `dialogAnimation()` resolves to `"none"`: the `Sheet` appears and leaves at once |
 | The window crosses `1100` pt while the full view is open | Instant: the view moves between the inspector column and the `Sheet`, keeping its Report / Data tab and its selected report tabs | Identical; the `Sheet` settles at once |
-| Payload loading, failing, or a new rev arriving | Instant: a "Loading report…" line with `Spinner` in place of the tab content, then the content; a failure is `role="alert"` text with **Retry** (`refetch`); the header and Technical details stay | `Spinner` is static under `reduceMotion()`; the text stays |
+| Payload loading, failing, or a new rev arriving | Instant: a "Loading report…" line with `Spinner` in place of the tab content, then the content; a failure is `role="alert"` text with **Retry** (`refetch`); the header stays | `Spinner` is static under `reduceMotion()`; the text stays |
 | Report / Data tab switch, and a `tabs` node's tab switch | `Tabs` sliding `bg-background` thumb indicator and `TabsTrigger` `motion.color`; the content swaps at once | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
 | A `grid` reflows between its columns and one column | Instant, on its measured width (`onLayout`); no layout animation | Identical |
-| Technical details open or close | `Collapsible` (`Collapsible reveal`), chevron icon swap | `reveal={false}`: the lines appear and leave at once |
 | A block retry (a block registry that can run a block again) | `Button` `loading` while `thread.retryReportBlock` runs; the block swaps at once when the new rev's payload lands; a refusal is muted text under the block | The spinner is static; the swap is instant |
 | `AiNarrative` and data block bodies | Static; finance bodies keep their own chart behavior (§12, §15) | Identical |
 | Drag / swipe / throw | None in the card or the view | N/A |
@@ -804,19 +810,19 @@ tokens, and reduced motion.
   pressed, so a filter always has a value) or a `sm` `Select` (more options). The view starts at each `defaultValue`;
   the values live in the store with the open document, like the tab panels, so they survive the move between inspector
   and `Sheet`. A change shows or hides elements by `visibleWhen` (L1's `visibleReportElements`) at once, with no motion
-  and no Host call; the Data tab and Technical details list every block whatever the filters show. L1 refuses a spec in
+  and no Host call; the Data tab lists every block whatever the filters show. L1 refuses a spec in
   which a filter value empties a container, so no value shows a blank section.
-- **Export CSV** (ADR-056 D17, #2798): an `outline` `sm` Button at the top of the Data tab. It asks the shell for the
+- **Export CSV** (ADR-056 D17, #2798): the download icon button in the header row while the Data tab shows. It asks the shell for the
   system save dialog (`shell.saveFile`); the saved path, or why the save failed, follows as `muted-foreground` `text-xs`
-  beside the button. A cancel shows nothing. The file holds every table of the Data tab, each figure as its unscaled
+  under the header row's end. A cancel shows nothing. The file holds every table of the Data tab, each figure as its unscaled
   number.
-- **Print** (ADR-056 D18, #2798): an `outline` `sm` Button labelled "Print…" at the top of the Report tab. It writes the
+- **Print** (ADR-056 D18, #2798): the printer icon button (tooltip "Print…") in the header row while the Report tab shows. It writes the
   report as a self-contained HTML print document (`reports/print.ts`) and asks the shell to open it in the default
   browser (`shell.print`), whose print dialog prints it or saves a PDF; "Opened in your browser…", or why it failed,
-  follows as `muted-foreground` `text-xs` beside the button. The document is the Report tab on paper: always light
+  follows as `muted-foreground` `text-xs` under the header row's end. The document is the Report tab on paper: always light
   (the light token values), the filters at the values the view shows and named at the top, every `tabs` panel under
   its label, grids in one column, `AiNarrative` as a tinted block with its left rule and "AI interpretation" label,
-  and each data block as its chart, its Data tables, its source and Data as of. A chart block (#2819) prints its chart
+  and each data block as its chart, its Data tables and its Data as of. A chart block (#2819) prints its chart
   above its tables as inline SVG (`reports/print-charts.ts`), drawn by fin-ui's `renderChartSvg` from the snapshot in
   the shape it has on screen, `price_trend` with the overlay and lower pane its props pick. The SVG takes the light
   tokens as literal colors (`paperColor`, since its presentation attributes cannot read `var(--…)`), the reader's
@@ -1445,3 +1451,12 @@ replaces the Rooms group chat (archived at tag `archive/rooms`).
   another by writing `@Name` in its reply, at most twice per owner post.
 - **Attention**: no notification for a reply; only "needs you" items notify (§32). Unread dots and the status-first
   order carry the rest.
+
+## 39. Save to Google Drive (ADR-0075, owner 2026-12-11)
+
+Mocks (light/dark): project files `google-drive-connector/`.
+
+- **Settings › Connections.** One flat row under the Cloudflare one: the Drive mark in a 40 pt tile and "Google Drive"; once connected, the account email under it. Not connected: ghost `Sign in with phone` and primary `Connect` (`Sign in again` when the sign-in expired). Signing in: a card with a spinner and `Cancel` (browser), or Google's code with a QR code, `Open link` and `Cancel` (phone). Connected: a success badge and `⋯` (open folder, use another account, disconnect). No description lines.
+- **Report view.** One icon button with the Drive mark in the header row, after Print (Report tab: a PDF) or Export CSV (Data tab: a Google Sheet), shown only while Drive is connected. Not in Drive at this rev: a press saves it (into the same Drive file when an older rev is there); in Drive at this rev: a small success-colour check on the mark, and a press opens the file in Drive. Tooltip and screen-reader name: `Save to Google Drive` / `Open in Drive`. No second button.
+- **Marks.** A saved report's card shows cloud-check + "In Google Drive" at the left of its footer (the card keeps its height); its Library row shows the cloud-check icon before the kind.
+- **Per Bot** (owner 2026-12-11). Bot settings › Tools: the Drive mark, "Google Drive" and a switch, no description. On: every report the Bot makes is saved to Drive as a PDF by itself, and saved again into the same file when it changes. Off: the owner saves from the report view.

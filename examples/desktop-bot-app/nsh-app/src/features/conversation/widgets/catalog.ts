@@ -116,38 +116,21 @@ const WIDTHS = { sm: "max-w-sm", md: "max-w-xl", lg: "max-w-3xl" } as const;
 export const isSupported = (item: HostItem): boolean => isDrawn(item) || isFinance(item);
 
 /**
- * The card's frame. The footer names only the data source (#2694 D12); the widget id and rev are in Technical details.
- * Props of a newer spec version have an unknown shape, so only the item's envelope is read then, and an unknown
- * component is named generically: its id is in Technical details.
+ * The card's frame: its title, its meta line (code and Data as of) and its width. Props of a newer spec version have an
+ * unknown shape, so only the item's envelope is read then, and an unknown component is named generically.
  */
-export function frameOf(item: HostItem): { title: string; meta: string; source: string; width: string } {
+export function frameOf(item: HostItem): { title: string; meta: string; width: string } {
   if (!isSupported(item)) {
     const known = isDrawnComponent(item.component) || isFinanceComponent(item.component);
-    return { title: known ? componentName(item.component) : t("widget.component.unknown"), meta: "", source: "", width: WIDTHS.md };
+    return { title: known ? componentName(item.component) : t("widget.component.unknown"), meta: "", width: WIDTHS.md };
   }
   const { title, code, size, layout } = item.props;
   const asOf = item.snapshot === null ? item.props.asOf : item.source.asOf;
   return {
     title: title || componentName(item.component),
     meta: metaText({ code, asOf }),
-    source: item.snapshot === null ? "" : item.source.label,
     width: layout === "full" ? "" : WIDTHS[size ?? "md"],
   };
-}
-
-/**
- * The Technical details lines of the detail panel (#2694 D12): the widget id and rev, then the component id, its spec
- * version and the Host state, or `upgrade_required` for an item that this renderer does not draw.
- */
-export function technicalDetails(item: HostItem): readonly string[] {
-  return [
-    t("widget.revision", { id: item.id, rev: formatNumber(item.rev) }),
-    t("widget.technical.spec", {
-      component: item.component,
-      version: String(item.specVersion),
-      state: isSupported(item) ? item.state : "upgrade_required",
-    }),
-  ];
 }
 
 /** The notice line for a state from the Host. The card adds the two states that only a renderer knows (ADR-053 D7.2). */
