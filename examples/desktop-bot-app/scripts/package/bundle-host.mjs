@@ -78,7 +78,15 @@ export async function buildHostExecutable({ entry, format, executable }) {
     // One tsconfig for every Host input: the Host imports nsh-app/nsh.json, whose folder's tsconfig extends a generated file.
     const result = await build({ absWorkingDir: root, tsconfig: path.join(root, 'tsconfig.json'), metafile: true, entryPoints: [entry], bundle: true, platform: 'node',
       format: 'cjs', target: 'node24', outfile: bundle, logLevel: 'silent', define: { 'import.meta.main': 'true', ...template.define },
-      plugins: [byokSdkPackaging({ format })] });
+      plugins: [{
+        name: 'browser-viewer',
+        setup(build) {
+          build.onLoad({ filter: /[\\/]host[\\/]browser[\\/]viewer-html\.ts$/ }, () => {
+            const file = path.join(root, 'src/host/browser/viewer.html');
+            return { contents: `export const readViewerHtml = async () => ${JSON.stringify(readFileSync(file, 'utf8'))};`, watchFiles: [file] };
+          });
+        },
+      }, byokSdkPackaging({ format })] });
     for (const warning of result.warnings) {
       const file = warning.location?.file.replaceAll('\\', '/') ?? '';
       const exempt = warning.id === 'empty-import-meta' && sdkBundleImportMetaExemptions.some(site => file.endsWith(`node_modules/${site.package}/${site.file}`));

@@ -10,11 +10,14 @@
  * - Page snapshots and responses are bounded and marked `untrusted: true`; screenshots are normalized in-runner to
  *   canonical PNG (<= 1280x800, <= 2 MiB, SVG never).
  */
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   BROWSER_REQUIRED_BACKEND_TOOLS, BROWSER_TOOL_SPECS, FORBIDDEN_BROWSER_ARG_KEYS, OBSERVATION_MAX_BYTES,
-  SESSION_IDLE_MS, type BrowserSessionConfig, type EffectToolSpec, type ToolCallReport,
+  BROWSER_BOOTSTRAP, PERSON_IN_CONTROL, browserClickTargetSchema,
+  type BrowserSessionConfig, type EffectToolSpec, type ToolCallReport,
 } from '../protocol.ts';
 import { browserRuntimePaths, ensurePrivateDir } from '../private-dir.ts';
 import { backendEnvironment, stateDirectories } from './environment.ts';
@@ -40,13 +43,14 @@ export const BROWSER_TOOLS = {
   screenshot: 'agent_browser_screenshot',
   getUrl: 'agent_browser_get_url',
   tabList: 'agent_browser_tab_list',
+  tabSwitch: 'agent_browser_tab_switch',
   close: 'agent_browser_close',
 } as const;
 
 const CALL_TIMEOUT_MARGIN_MS = 5_000;
 const BACKEND_TIMEOUT_MS = 35_000;
 const LAUNCH_BACKEND_TIMEOUT_MS = 60_000;
-const DAEMON_IDLE_TIMEOUT = `${Math.ceil((SESSION_IDLE_MS + 60_000) / 60_000)}m`;
+const exec = promisify(execFile);
 const SOCKET_PATH_MAX_BYTES = 103;
 const SESSION_NAME = /^[\p{L}\p{N}_-]{1,64}$/u;
 
@@ -100,8 +104,8 @@ export async function startBrowserSession(
   callTimeoutMs?: number,
 ): Promise<EffectSession | StartRefusal> {
   if (!SESSION_NAME.test(config.session)) return { code: 'backend_failed', message: 'the session name is not one agent-browser accepts' };
-  try { ensurePrivateDir(config.runtimeDir, { platform }); } catch (error) {
-    return { code: 'backend_failed', message: `the runtime directory is unusable: ${error instanceof Error ? error.message : String(error)}` };
+  try { ensurePrivateDir(config.runtimeDir, { platform }); } catch {
+    return { code: 'backend_failed', message: 'the managed browser runtime directory is unusable' };
   }
   const { socketDir, tmpDir, socketPath } = browserRuntimePaths(config.runtimeDir, config.session);
   if (platform !== 'win32' && Buffer.byteLength(socketPath) > SOCKET_PATH_MAX_BYTES) {
@@ -120,21 +124,33 @@ export async function startBrowserSession(
     autoConnect: false,
     noWebmcp: true,
     allowFileAccess: false,
-    idleTimeout: DAEMON_IDLE_TIMEOUT,
+    idleTimeout: '0',
+    pinTab: true,
     screenshotFormat: 'png',
   }, null, 2)}\n`, { mode: 0o600 });
-  const started = await startBackend({
+  const cli = {
     command: config.executable,
-    args: ['mcp', '--config', configFile],
     cwd: config.stateDir,
     env: backendEnvironment({
       stateDir: config.stateDir,
       platform,
       set: { AGENT_BROWSER_SOCKET_DIR: socketDir, ...(platform === 'win32' ? {} : { TMPDIR: tmpDir }) },
     }),
+  };
+  const started = await startBackend({
+    ...cli,
+    args: ['mcp', '--config', configFile],
   }, { name: 'agent-browser', tools: BROWSER_REQUIRED_BACKEND_TOOLS });
   if ('code' in started) return started;
-  return new BrowserSession(started.client, started.version, path.join(config.stateDir, 'shot.png'), callTimeoutMs);
+  return new BrowserSession(started.client, started.version, path.join(config.stateDir, 'shot.png'), callTimeoutMs,
+    async (args, signal) => {
+      const { stdout } = await exec(cli.command, ['--config', configFile, '--json', ...args], {
+        cwd: cli.cwd, env: cli.env, signal, timeout: BACKEND_TIMEOUT_MS, maxBuffer: 32 * 1024, windowsHide: true,
+      });
+      const response = JSON.parse(stdout);
+      if (response.success !== true) throw new Error('The browser metadata command failed');
+      return response.data;
+    });
 }
 
 class BrowserSession implements EffectSession {
@@ -143,17 +159,23 @@ class BrowserSession implements EffectSession {
   readonly #client: McpStdioClient;
   readonly #shotPath: string;
   readonly #callTimeoutMs: number | undefined;
+  readonly #metadata: (args: readonly string[], signal: AbortSignal) => Promise<unknown>;
+  #target: string | undefined;
+  readonly #context = new Map<string, { snapshot: string; lastFillHighRisk: boolean; url: string }>();
   #launched = false;
   #currentUrl = '';
   #currentOrigin: string | undefined;
   #latestSnapshot = '';
   #lastFillHighRisk = false;
 
-  constructor(client: McpStdioClient, backendVersion: string, shotPath: string, callTimeoutMs: number | undefined) {
+  constructor(client: McpStdioClient, backendVersion: string, shotPath: string, callTimeoutMs: number | undefined,
+    metadata: (args: readonly string[], signal: AbortSignal) => Promise<unknown>,
+  ) {
     this.#client = client;
     this.backendVersion = backendVersion;
     this.#shotPath = shotPath;
     this.#callTimeoutMs = callTimeoutMs;
+    this.#metadata = metadata;
   }
 
   async call(
@@ -163,6 +185,17 @@ class BrowserSession implements EffectSession {
     grants: readonly string[],
     control: ToolCallControl,
   ): Promise<ToolCallReport> {
+    if (tool === BROWSER_BOOTSTRAP) {
+      try {
+        await this.#ensureLaunched(control.signal);
+        const data = await this.#metadata(['get', 'cdp-url'], control.signal) as { cdpUrl?: unknown };
+        if (typeof data.cdpUrl !== 'string') throw new Error('Chrome did not report a debugging endpoint');
+        return { callId, ok: true, untrusted: false, text: data.cdpUrl };
+      } catch {
+        return failureReport(callId, 'backend_failed', 'Could not start the shared Chrome session');
+      }
+    }
+    if (tool === 'browser_ask_person') return failureReport(callId, 'invalid_arguments', 'This tool runs in the Host');
     const spec = Object.hasOwn(BROWSER_TOOL_SPECS, tool) ? BROWSER_TOOL_SPECS[tool] : undefined;
     if (spec === undefined) {
       return failureReport(callId, 'invalid_arguments', `Unknown or disallowed browser tool "${tool}"`);
@@ -173,6 +206,11 @@ class BrowserSession implements EffectSession {
 
     const validated = this.#validateToolArgs(tool, filtered);
     if (validated !== undefined) return failureReport(callId, 'invalid_arguments', validated);
+
+    if (control.targetId !== undefined) {
+      try { await this.#selectTarget(control.targetId, control.signal); }
+      catch (error) { return mapMcpError(callId, 'select browser tab', error); }
+    }
 
     // Resolve target origin and enforce per-site first-use + irreversible high-risk authorization before write calls.
     let targetOrigin: string | undefined;
@@ -208,6 +246,13 @@ class BrowserSession implements EffectSession {
     if (control.signal.aborted) return failureReport(callId, 'aborted', `${tool} was cancelled`, targetOrigin);
 
     try {
+      if (control.beforeBrowserDispatch) {
+        const target = tool === BROWSER_TOOLS.click ? await this.#clickTarget(String(filtered.selector), control.signal) : undefined;
+        if (control.signal.aborted) return failureReport(callId, 'aborted', 'The tool call was cancelled');
+        const refusal = await control.beforeBrowserDispatch(target);
+        if (refusal) return failureReport(callId, refusal, refusal === 'person_in_control'
+          ? PERSON_IN_CONTROL : refusal === 'aborted' ? 'The tool call was cancelled' : 'The browser tab is closed');
+      }
       return await this.#dispatch(callId, tool, filtered, targetOrigin, spec, control.signal);
     } catch (error) {
       if (error instanceof McpAbortedError || error instanceof McpTimeoutError || error instanceof McpBackendGoneError) {
@@ -341,7 +386,12 @@ class BrowserSession implements EffectSession {
       return failureReport(callId, 'tool_failed', message, targetOrigin ?? this.#currentOrigin);
     }
 
-    const data = responseData(result);
+    let data = responseData(result);
+    if (tool === BROWSER_TOOLS.tabList && this.#target !== undefined) {
+      const tabs = data?.tabs;
+      if (!Array.isArray(tabs)) return failureReport(callId, 'tool_failed', 'The browser did not return tabs');
+      data = { tabs: tabs.filter(tab => tab.targetId === this.#target) };
+    }
     if (typeof data?.url === 'string') this.#noteUrl(data.url);
     else if (tool === BROWSER_TOOLS.open && typeof args.url === 'string') this.#noteUrl(args.url);
 
@@ -397,6 +447,36 @@ class BrowserSession implements EffectSession {
       ...(bounded.truncated ? { truncated: true } : {}),
       ...(targetOrigin ?? this.#currentOrigin ? { target: targetOrigin ?? this.#currentOrigin } : {}),
     };
+  }
+
+  async #selectTarget(targetId: string, signal: AbortSignal): Promise<void> {
+    if (this.#target === targetId) return;
+    const selected = await this.#callBackend(BROWSER_TOOLS.tabSwitch, { tab: targetId }, BACKEND_TIMEOUT_MS, signal);
+    if (selected.isError || responseOf(selected)?.success !== true) throw new Error('Could not select the thread’s browser tab');
+    if (this.#target !== undefined) {
+      this.#context.set(this.#target, { snapshot: this.#latestSnapshot, lastFillHighRisk: this.#lastFillHighRisk, url: this.#currentUrl });
+    }
+    const context = this.#context.get(targetId);
+    this.#target = targetId;
+    this.#latestSnapshot = context?.snapshot ?? '';
+    this.#lastFillHighRisk = context?.lastFillHighRisk ?? false;
+    this.#noteUrl(context?.url ?? '');
+  }
+
+  async #clickTarget(selector: string, signal: AbortSignal) {
+    try {
+      // CLI flags are scanned across argv; never present a model selector that can be parsed as one.
+      if (selector.trimStart().startsWith('-')) return undefined;
+      const data = await this.#metadata(['get', 'box', selector], signal);
+      const node = findBrowserSnapshotTarget(this.#latestSnapshot, selector);
+      const label = (node?.name || node?.role || selector).slice(0, 512);
+      const result = browserClickTargetSchema.safeParse({ box: data, label });
+      return result.success ? result.data : undefined;
+    } catch {
+      // The tool itself can scroll a target into view even when its current rectangle is unavailable.
+      diagnostic('Browser click bounds are unavailable');
+      return undefined;
+    }
   }
 
   /**
