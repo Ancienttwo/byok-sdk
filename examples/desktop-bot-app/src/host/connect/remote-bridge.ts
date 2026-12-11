@@ -25,6 +25,8 @@ const LOCAL_SETUP_HINTS = {
   'bot.resources': 'bot.resources', 'bot.linkFolder': 'bot.resources', 'bot.addFile': 'bot.resources',
   'bot.removeResource': 'bot.resources', 'bot.setFolderAccess': 'bot.resources', 'bot.memoryFile': 'bot.memory',
   'bot.setConnector': 'settings.connectors',
+  'notion.view': 'settings.connectors', 'notion.connect': 'settings.connectors', 'notion.cancel': 'settings.connectors',
+  'notion.disconnect': 'settings.connectors', 'notion.save': 'settings.connectors', 'notion.saved': 'settings.connectors',
   'connect.view': 'settings.connectors', 'connect.accountStart': 'settings.connectors', 'connect.accountCancel': 'settings.connectors',
   'connect.accountRefresh': 'settings.connectors', 'connect.accountUnpair': 'settings.connectors',
   'connect.mcpSetEnabled': 'settings.connectors', 'connect.mcpCreateKey': 'settings.connectors', 'connect.mcpRevokeKey': 'settings.connectors',

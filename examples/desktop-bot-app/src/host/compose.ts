@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import {
-  createDaemonWithAdapters, DaemonConfigInvalidError, DaemonHaltError, EmbeddedPairingError, McpToolsetValidationError,
+  createDaemonWithAdapters, DaemonConfigInvalidError, DaemonHaltError, EmbeddedPairingError, McpRemoteOAuth, McpToolsetValidationError,
   resolveSdkHosting, SdkHostingAssetsMissingError,
   type Daemon, type DaemonConfig, type DeviceCredentialBackend, type RuntimeAdapter, type RuntimeEnvironmentPolicy,
   type SdkHosting, type SdkHostingOptions,
@@ -13,6 +13,8 @@ import { harnessSupportsTarget } from '@byok-sdk/protocol';
 import { createByokServer, listenLoopback } from '@byok-sdk/server';
 import type { HostBridgeEvent, HostState } from '../bridge/protocol.ts';
 import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
+import { openNotionUrl } from './notion/browser.ts';
+import { NOTION_MCP_URL, type ReadNotionPageArtifact } from './notion/service.ts';
 import type { UsageOptions } from './usage/types.ts';
 import { permissionsFile, PermissionsDamagedError, permissionsStore, readPermissions } from './permissions/domain.ts';
 import { productToolsetPolicy } from './permissions/product-toolsets.ts';
@@ -92,7 +94,7 @@ export interface HostCompositionOptions {
   readonly effectsToolsFetch: typeof fetch;
   /**
    * The watch Worker template this Host ships (ADR-059 D5) and how to start the `byok-cloudflare-custody` role (ADR-058
-   * D5). Omitted, the Host has no watches: K8 gets no watch section or branch, and Settings › Connectors shows none.
+   * D5). Omitted, K8 gets no watch section or branch, and Settings › Connectors omits Cloudflare.
    */
   readonly watches?: { readonly template: WatchTemplate; readonly custody: CustodyCommand };
   readonly google?: { readonly clients: GoogleOAuthClients; readonly externalOrigins: readonly string[] };
@@ -106,6 +108,8 @@ export interface HostCompositionOptions {
   readonly reportExtensions?: ReportExtensionsFactory;
   /** Enrollment custody; omitted, the daemon uses this product's OS credential store. */
   readonly deviceCredentials?: DeviceCredentialBackend;
+  /** Resolves a Bot-owned ADR-0070 HTML artifact from the Host's Page store. */
+  readonly readNotionPageArtifact?: ReadNotionPageArtifact;
   /** Called when a bridge domain's views changed (`HostContext.changed`). */
   readonly onChanged: () => void;
   /** Called when a domain emits a structured Host bridge push event (e.g. `watch.auth`). */
@@ -600,6 +604,18 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       ...(watches ? { watches } : {}),
       changed,
       onDraft: draft => remote?.emit({ kind: 'draft', ...draft }),
+    }, {
+      oauth: new McpRemoteOAuth({
+        productId: options.productId,
+        storeDir: options.storeDir,
+        ...(daemonConfig.deviceCredentials ?? {}),
+        ...(daemonConfig.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: daemonConfig.nativeAssetRoot }),
+      }),
+      serverUrl: NOTION_MCP_URL,
+      productName: options.productName,
+      ...(options.readNotionPageArtifact === undefined ? {} : { readPage: options.readNotionPageArtifact }),
+      openUrl: openNotionUrl,
+      onAuth: auth => options.onEvent?.({ event: 'notion.auth', auth }),
     }, googleConfig && (store => {
       const google = new GoogleConnection({
         oauth: new GoogleOAuth(googleConfig),

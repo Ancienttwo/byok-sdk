@@ -1,0 +1,1 @@
+- **Added (desktop example).** The Host bridge can connect to Notion and save artifacts to a private Notion page, grouped by Bot. Saving an artifact again replaces the content of its existing page. This changes the desktop Host store format to schema 16, which requires a fresh store under the current pre-launch policy.

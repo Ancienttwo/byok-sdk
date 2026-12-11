@@ -32,33 +32,46 @@ describe('Bot connector switches (ADR-059 D14)', () => {
     s.close();
   });
 
-  it('shows Cloudflare with the device connection and the Bot switch; a build without watches shows none', () => {
+  it('includes Notion even without a watch template and projects the Bot switch and expired grant', () => {
     const s = store();
     s.setBotConnector('a', 'cloudflare', true);
-    expect(connectorsView(s, watches('connected'), undefined, 'a', 2)).toEqual({ connectors: [{ id: 'cloudflare', connection: 'connected', enabled: true, watches: 2 }] });
-    expect(connectorsView(s, watches('none'), undefined, 'b', 0)).toEqual({ connectors: [{ id: 'cloudflare', connection: 'none', enabled: false, watches: 0 }] });
-    expect(connectorsView(s, undefined, undefined, 'a', 0)).toEqual({ connectors: [] });
+    s.setBotConnector('a', 'notion', true);
+    expect(connectorsView(s, watches('connected'), undefined, { state: 'connected' }, 'a', 2)).toEqual({ connectors: [
+      { id: 'cloudflare', connection: 'connected', enabled: true, watches: 2 },
+      { id: 'notion', connection: 'connected', enabled: true, watches: 0 },
+    ] });
+    expect(connectorsView(s, undefined, undefined, { state: 'expired' }, 'b', 0)).toEqual({ connectors: [
+      { id: 'notion', connection: 'interrupted', enabled: false, watches: 0 },
+    ] });
     s.close();
   });
 
   it('turns a switch on only while the device is connected; off is always allowed', () => {
-    expect(() => checkConnectorSwitch(watches('none'), undefined, 'cloudflare', true)).toThrow(/^connector_not_connected/);
-    expect(() => checkConnectorSwitch(watches('interrupted'), undefined, 'cloudflare', true)).toThrow(/^connector_not_connected/);
-    expect(() => checkConnectorSwitch(undefined, undefined, 'cloudflare', true)).toThrow(/^connector_not_connected/);
-    expect(() => checkConnectorSwitch(watches('connected'), undefined, 'cloudflare', true)).not.toThrow();
-    expect(() => checkConnectorSwitch(watches('upgrade_needed'), undefined, 'cloudflare', true)).not.toThrow();
-    expect(() => checkConnectorSwitch(watches('none'), undefined, 'cloudflare', false)).not.toThrow();
+    const none = { state: 'none' } as const;
+    expect(() => checkConnectorSwitch(watches('none'), undefined, none, 'cloudflare', true)).toThrow(/^connector_not_connected/);
+    expect(() => checkConnectorSwitch(watches('interrupted'), undefined, none, 'cloudflare', true)).toThrow(/^connector_not_connected/);
+    expect(() => checkConnectorSwitch(undefined, undefined, none, 'cloudflare', true)).toThrow(/^connector_not_connected/);
+    expect(() => checkConnectorSwitch(watches('connected'), undefined, none, 'cloudflare', true)).not.toThrow();
+    expect(() => checkConnectorSwitch(watches('upgrade_needed'), undefined, none, 'cloudflare', true)).not.toThrow();
+    expect(() => checkConnectorSwitch(watches('none'), undefined, none, 'cloudflare', false)).not.toThrow();
+    expect(() => checkConnectorSwitch(undefined, undefined, none, 'notion', true)).toThrow(/connect Notion/);
+    expect(() => checkConnectorSwitch(undefined, undefined, { state: 'expired' }, 'notion', true)).toThrow(/^connector_not_connected/);
+    expect(() => checkConnectorSwitch(undefined, undefined, { state: 'connected' }, 'notion', true)).not.toThrow();
   });
 
   it('admits the Drive switch only for a Google connection with the Drive grant', () => {
     const s = store();
+    const none = { state: 'none' } as const;
     const google: GoogleView = { state: 'connected', services: { drive: false }, email: 'me@example.com', login: null };
-    expect(() => checkConnectorSwitch(watches('connected'), google, 'google_drive', true)).toThrow(/connect Google Drive/);
+    expect(() => checkConnectorSwitch(watches('connected'), google, none, 'google_drive', true)).toThrow(/connect Google Drive/);
     const granted = { ...google, services: { drive: true } };
-    expect(() => checkConnectorSwitch(undefined, granted, 'google_drive', true)).not.toThrow();
+    expect(() => checkConnectorSwitch(undefined, granted, none, 'google_drive', true)).not.toThrow();
     s.setBotConnector('a', 'google_drive', true);
-    expect(connectorsView(s, undefined, { ...granted, state: 'expired' }, 'a', 0)).toEqual({
-      connectors: [{ id: 'google_drive', connection: 'interrupted', enabled: true, watches: 0 }],
+    expect(connectorsView(s, undefined, { ...granted, state: 'expired' }, none, 'a', 0)).toEqual({
+      connectors: [
+        { id: 'google_drive', connection: 'interrupted', enabled: true, watches: 0 },
+        { id: 'notion', connection: 'none', enabled: false, watches: 0 },
+      ],
     });
     s.close();
   });

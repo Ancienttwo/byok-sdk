@@ -3,6 +3,7 @@
  * the Bot sheet (Edit Bot › Tools) only turns each connector on or off for that Bot. The Host store keeps the switches.
  */
 import type { GoogleView } from '../../bridge/domains/google.ts';
+import type { NotionView } from '../../bridge/domains/notion.ts';
 import type { BotConnectorView, BotConnectorsView } from '../../bridge/domains/bot.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { HostStore } from '../store/store.ts';
@@ -36,24 +37,31 @@ function driveConnection(google: GoogleView): BotConnectorView['connection'] {
   return google.state === 'connected' && google.services.drive ? 'connected' : 'none';
 }
 
+function notionConnection(notion: NotionView): BotConnectorView['connection'] {
+  return notion.state === 'expired' ? 'interrupted' : notion.state === 'signing_in' ? 'none' : notion.state;
+}
+
 export function connectorsView(
-  store: HostStore, watches: WatchService | undefined, google: GoogleView | undefined, botId: string, liveWatches: number,
+  store: HostStore, watches: WatchService | undefined, google: GoogleView | undefined, notion: NotionView, botId: string, liveWatches: number,
 ): BotConnectorsView {
   const enabled = store.botConnectors(botId);
   const connectors: BotConnectorView[] = [];
   if (watches) connectors.push({ id: 'cloudflare', connection: watches.view().connection.state, enabled: enabled.includes('cloudflare'), watches: liveWatches });
   if (google) connectors.push({ id: 'google_drive', connection: driveConnection(google), enabled: enabled.includes('google_drive'), watches: 0 });
+  connectors.push({ id: 'notion', connection: notionConnection(notion), enabled: enabled.includes('notion'), watches: 0 });
   return { connectors };
 }
 
+const CONNECTOR_NAMES: Record<BotConnector, string> = { cloudflare: 'Cloudflare', google_drive: 'Google Drive', notion: 'Notion' };
+
 /** Refuses to turn a connector on while the device has no connection for it; off is always allowed. */
 export function checkConnectorSwitch(
-  watches: WatchService | undefined, google: GoogleView | undefined, connector: BotConnector, enabled: boolean,
+  watches: WatchService | undefined, google: GoogleView | undefined, notion: NotionView, connector: BotConnector, enabled: boolean,
 ): void {
   if (!enabled) return;
-  const state = connector === 'cloudflare' ? watches?.view().connection.state : google && driveConnection(google);
+  const state = connector === 'cloudflare' ? watches?.view().connection.state
+    : connector === 'notion' ? notionConnection(notion) : google && driveConnection(google);
   if (state !== 'connected' && state !== 'upgrade_needed') {
-    const name = connector === 'cloudflare' ? 'Cloudflare' : 'Google Drive';
-    throw new BridgeError('invalid_params', `connector_not_connected: connect ${name} in Settings › Connectors first`);
+    throw new BridgeError('invalid_params', `connector_not_connected: connect ${CONNECTOR_NAMES[connector]} in Settings › Connectors first`);
   }
 }

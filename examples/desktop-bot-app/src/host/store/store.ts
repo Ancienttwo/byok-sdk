@@ -3,6 +3,8 @@ import { statSync, type Stats } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { StoreCompatibilityVerdict } from '@byok-sdk/core';
+import { NOTION_ARTIFACT_KINDS, type NotionArtifactRef, type NotionSaved } from '../../bridge/domains/notion.ts';
+import { BOT_CONNECTORS } from './types.ts';
 import { readSqliteSnapshot, SQLITE_USER_OBJECT, sqliteOpenPath, SqliteSnapshotError } from '@byok-sdk/core/sqlite-node';
 import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol';
 import { reportPayload } from '@byok-sdk/protocol/report-layout';
@@ -109,6 +111,14 @@ CREATE TABLE drive_folders (key TEXT PRIMARY KEY, drive_id TEXT NOT NULL) STRICT
 CREATE TABLE drive_saves (
   bot_id TEXT NOT NULL REFERENCES bots (id), artifact_key TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN (${sqlEnum(DRIVE_SAVE_KINDS)})), drive_id TEXT NOT NULL, url TEXT NOT NULL, saved_at INTEGER NOT NULL,
+  PRIMARY KEY (bot_id, artifact_key, kind)
+) STRICT;
+CREATE TABLE notion_root (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), page_id TEXT NOT NULL) STRICT;
+CREATE TABLE notion_bot_pages (bot_id TEXT PRIMARY KEY REFERENCES bots (id), page_id TEXT NOT NULL) STRICT;
+CREATE TABLE notion_saves (
+  bot_id TEXT NOT NULL REFERENCES bots (id), artifact_key TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN (${sqlEnum(NOTION_ARTIFACT_KINDS)})),
+  page_id TEXT NOT NULL, url TEXT NOT NULL, saved_at INTEGER NOT NULL,
   PRIMARY KEY (bot_id, artifact_key, kind)
 ) STRICT;
 CREATE TABLE effect_shots (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL, card_id TEXT NOT NULL,
@@ -1287,6 +1297,42 @@ export class HostStore {
   recordDriveSave(botId: string, file: StoredDriveSave): void {
     this.db.prepare(`INSERT OR REPLACE INTO drive_saves (bot_id, artifact_key, kind, drive_id, url, saved_at)
       VALUES (?, ?, ?, ?, ?, ?)`).run(botId, file.key, file.kind, file.id, file.url, file.savedAt);
+  }
+
+  notionRoot(): string | undefined {
+    return (this.db.prepare('SELECT page_id FROM notion_root WHERE singleton = 1').get() as { page_id: string } | undefined)?.page_id;
+  }
+
+  setNotionRoot(pageId: string): void {
+    this.db.prepare('INSERT INTO notion_root (singleton, page_id) VALUES (1, ?)').run(pageId);
+  }
+
+  notionBotPage(botId: string): string | undefined {
+    return (this.db.prepare('SELECT page_id FROM notion_bot_pages WHERE bot_id = ?').get(botId) as { page_id: string } | undefined)?.page_id;
+  }
+
+  setNotionBotPage(botId: string, pageId: string): void {
+    this.db.prepare('INSERT INTO notion_bot_pages (bot_id, page_id) VALUES (?, ?)').run(botId, pageId);
+  }
+
+  notionSaved(botId: string): NotionSaved[] {
+    return this.db.prepare(`SELECT artifact_key AS artifactKey, kind, page_id AS pageId, url, saved_at AS savedAt
+      FROM notion_saves WHERE bot_id = ? ORDER BY saved_at DESC, artifact_key, kind`).all(botId) as unknown as NotionSaved[];
+  }
+
+  setNotionSaved(ref: NotionArtifactRef, page: Pick<NotionSaved, 'pageId' | 'url'>): NotionSaved {
+    const { botId, artifactKey, kind } = ref;
+    const savedAt = this.now();
+    this.db.prepare(`INSERT INTO notion_saves (bot_id, artifact_key, kind, page_id, url, saved_at) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (bot_id, artifact_key, kind) DO UPDATE SET page_id = excluded.page_id, url = excluded.url, saved_at = excluded.saved_at`)
+      .run(botId, artifactKey, kind, page.pageId, page.url, savedAt);
+    return { artifactKey, kind, ...page, savedAt };
+  }
+
+  clearNotion(): void {
+    this.transaction(() => {
+      this.db.exec("DELETE FROM notion_saves; DELETE FROM notion_bot_pages; DELETE FROM notion_root; DELETE FROM bot_connectors WHERE connector = 'notion'");
+    });
   }
 
   private connectorRows(botId: string): BotConnector[] {

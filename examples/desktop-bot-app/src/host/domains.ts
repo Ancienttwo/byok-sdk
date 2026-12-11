@@ -26,6 +26,8 @@ import { createGoogleDomain } from './google/domain.ts';
 import type { GoogleConnection } from './google/service.ts';
 import { createDriveDomain } from './drive/domain.ts';
 import type { DriveArtifacts } from './drive/service.ts';
+import { createNotionDomain } from './notion/domain.ts';
+import { NotionService } from './notion/service.ts';
 import { createWatchDomain } from './watch/domain.ts';
 import type { WatchService } from './watch/service.ts';
 import type { EffectsService } from './effects/service.ts';
@@ -113,6 +115,7 @@ export interface HostContext {
   readonly watches?: WatchService;
   readonly google?: GoogleConnection;
   readonly drive?: DriveArtifacts;
+  readonly notion: NotionService;
   /** The k8 domain binds each task's Bot and Turn, the activity domain the tasks' pending approvals. */
   readonly tasks: TaskLinks;
   /** The k8 domain owns provider configuration in its ledger; the settings domain exposes it on the bridge. */
@@ -152,7 +155,8 @@ async function closeAll(domains: readonly { close?(): Promise<void> }[]): Promis
  * Host handler for a method main answers, refuses the composition.
  */
 export async function composeDomains(
-  host: Omit<HostContext, 'profiles' | 'tasks' | 'providers' | 'store' | 'google' | 'drive'>,
+  host: Omit<HostContext, 'profiles' | 'tasks' | 'providers' | 'store' | 'google' | 'drive' | 'notion'>,
+  notionOptions: Omit<ConstructorParameters<typeof NotionService>[0], 'store' | 'changed' | 'shutdownSignal'>,
   createGoogle?: (store: HostStore) => Required<Pick<HostContext, 'google' | 'drive'>>,
 ): Promise<ComposedDomains> {
   const store = HostStore.open(path.join(host.hostStorageRoot, 'host', 'store.sqlite'));
@@ -162,6 +166,8 @@ export async function composeDomains(
       ...host,
       ...createGoogle?.(store),
       store,
+      notion: new NotionService({ ...notionOptions, store, changed: host.changed,
+        ...(host.shutdownSignal === undefined ? {} : { shutdownSignal: host.shutdownSignal }) }),
       profiles: new ProviderProfiles(keysDbPath(host.hostStorageRoot)),
       tasks: new TaskLinks(),
       providers: new LateProviders(),
@@ -185,6 +191,7 @@ export async function composeDomains(
       await open(createPermissionsDomain),
       await open(createAgentsDomain),
       await open(createToolsDomain),
+      await open(async ({ notion }) => createNotionDomain(notion)),
     );
     const misplaced = MAIN_METHODS.find(name => Object.hasOwn(handlers, name));
     if (misplaced) throw new Error(`Bridge method ${misplaced} is answered by main, not the Host`);

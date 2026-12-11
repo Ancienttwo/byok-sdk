@@ -347,17 +347,18 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         service.changed();
         return result;
       },
-      'bot.connectors': params => {
+      'bot.connectors': async params => {
         const { botId } = connectorsParams(params);
-        return connectorsView(store, watches, google?.view(), botId, conversation.bot.liveWatches(botId).length);
+        return connectorsView(store, watches, google?.view(), await context.notion.view(), botId, conversation.bot.liveWatches(botId).length);
       },
       // ADR-059 D14: K8 reads the switches with the watch facts at its next sync, so the Bot's next Turn has them.
-      'bot.setConnector': params => {
+      'bot.setConnector': async params => {
         const { botId, connector, enabled } = setConnectorParams(params);
-        checkConnectorSwitch(watches, google?.view(), connector, enabled);
+        const notion = await context.notion.view();
+        checkConnectorSwitch(watches, google?.view(), notion, connector, enabled);
         store.setBotConnector(botId, connector, enabled);
         service.changed();
-        return connectorsView(store, watches, google?.view(), botId, conversation.bot.liveWatches(botId).length);
+        return connectorsView(store, watches, google?.view(), notion, botId, conversation.bot.liveWatches(botId).length);
       },
       'bot.setAutonomy': async params => {
         const { botId, autonomy } = autonomyParams(params);
