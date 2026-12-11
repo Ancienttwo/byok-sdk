@@ -10,19 +10,19 @@ it('preserves typed version_unsupported refusal with unsupportedVersion and reje
   expect(validateRuntimeDetectResult({
     kind: 'refused',
     reason: 'version_unsupported',
-    unsupportedVersion: { installedVersion: '0.161.0', requiredVersion: '0.174.0' },
+    unsupportedVersion: { installedVersion: '0.161.0', requiredVersion: '0.175.0' },
   })).toEqual({
     kind: 'refused',
     reason: 'version_unsupported',
-    unsupportedVersion: { installedVersion: '0.161.0', requiredVersion: '0.174.0' },
+    unsupportedVersion: { installedVersion: '0.161.0', requiredVersion: '0.175.0' },
   });
   expect(() => validateRuntimeDetectResult({ kind: 'refused', reason: 'runtime_version_unsupported' })).toThrow();
 });
 it('preserves an allow or block version verdict on an available result and rejects removed warn', () => {
-  const available = { kind: 'available', version: 'codex-cli 0.174.0', versionVerdict: { state: 'allow', minimumVersion: '0.174.0' } };
+  const available = { kind: 'available', version: 'codex-cli 0.175.0', versionVerdict: { state: 'allow', minimumVersion: '0.175.0' } };
   expect(validateRuntimeDetectResult(available)).toEqual(available);
   expect(() => validateRuntimeDetectResult({ ...available, versionVerdict: { ...available.versionVerdict, note: 'x' } })).toThrow();
-  expect(() => validateRuntimeDetectResult({ kind: 'available', versionVerdict: { state: 'warn', minimumVersion: '0.174.0' } })).toThrow();
+  expect(() => validateRuntimeDetectResult({ kind: 'available', versionVerdict: { state: 'warn', minimumVersion: '0.175.0' } })).toThrow();
 });
 it('does not accept free-form unsupported vocabulary', () => {
   expect(() => validateRuntimeDetectResult({ kind: 'unsupported' })).toThrow();

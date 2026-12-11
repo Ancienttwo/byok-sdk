@@ -192,8 +192,8 @@ describe('static toolAuthorization and runtimes (#1094)', () => {
     ['a bad grok isolation value', { runtimeAllowlist: ['grok'], toolAuthorization: { default: 'all' }, runtimes: { grok: { agentUserMcpServers: 'none' } } }, 'invalid_value', 'runtimes.grok.agentUserMcpServers'],
     ['a grok prefix without a component boundary', { runtimeAllowlist: ['grok'], toolAuthorization: { default: 'all' }, runtimes: { grok: { versionPolicy: { minimumVersion: '1.0.100', block: [{ kind: 'prefix', prefix: '1.0' }] } } } }, 'invalid_version_policy', 'runtimes.grok.versionPolicy.block[0].prefix'],
     ['a dsh allowlist without runtimes.dsh', { runtimeAllowlist: ['dsh'], toolAuthorization: { default: 'all' } }, 'missing_required', 'runtimes.dsh'],
-    ['a prefix without a component boundary', { runtimeAllowlist: ['codex'], runtimes: { codex: { versionPolicy: { minimumVersion: '0.174.0', block: [{ kind: 'prefix', prefix: '0.16' }] } } } }, 'invalid_version_policy', 'runtimes.codex.versionPolicy.block[0].prefix'],
-    ['an empty exact version', { runtimeAllowlist: ['codex'], runtimes: { codex: { versionPolicy: { minimumVersion: '0.174.0', block: [{ kind: 'exact', version: '' }] } } } }, 'invalid_version_policy', 'runtimes.codex.versionPolicy.block[0].version'],
+    ['a prefix without a component boundary', { runtimeAllowlist: ['codex'], runtimes: { codex: { versionPolicy: { minimumVersion: '0.175.0', block: [{ kind: 'prefix', prefix: '0.16' }] } } } }, 'invalid_version_policy', 'runtimes.codex.versionPolicy.block[0].prefix'],
+    ['an empty exact version', { runtimeAllowlist: ['codex'], runtimes: { codex: { versionPolicy: { minimumVersion: '0.175.0', block: [{ kind: 'exact', version: '' }] } } } }, 'invalid_version_policy', 'runtimes.codex.versionPolicy.block[0].version'],
     ['a duplicate spec', { runtimeAllowlist: ['claude'], runtimes: { claude: { versionPolicy: { minimumVersion: '2.1.336', block: [{ kind: 'exact', version: '2.1.340' }, { kind: 'exact', version: '2.1.340' }] } } } }, 'invalid_version_policy', 'runtimes.claude.versionPolicy.block[1]'],
   ])('refuses %s in a config file and at construction', async (_name, extra, code, issuePath) => {
     const fileCheck = checkDaemonConfig({ ...base, ...extra }, { source: 'cli', localAgentRelease: OFFICIAL_LOCAL_AGENT_RELEASE });
@@ -238,7 +238,7 @@ describe('static toolAuthorization and runtimes (#1094)', () => {
 
   it('accepts a valid version policy from DaemonConfig and reports it as effective', async () => {
     const versionPolicy = {
-      minimumVersion: '0.174.0',
+      minimumVersion: '0.175.0',
       block: [{ kind: 'prefix' as const, prefix: '0.16.' }],
     };
     const config = await bundled({ runtimeAllowlist: ['codex'], runtimes: { codex: { versionPolicy } } });

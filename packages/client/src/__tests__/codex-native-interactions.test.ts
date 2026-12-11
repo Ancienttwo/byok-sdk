@@ -38,7 +38,7 @@ const answer = (request: NativeInteractionRequest, color = 'Blue') => ({ request
 const QUESTIONS = { questions: [{ id: 'q', header: '', question: 'Proceed?', isOther: true, isSecret: false, options: null }] };
 const approve = (request: NativeInteractionRequest) => ({ requestId: request.requestId, kind: 'question' as const, answers: [{ questionId: 'q', selectedOptionIds: [], text: 'yes' }] });
 describe('Codex native interaction prepared-adapter bridge', () => {
-  it.each(['0.107.0', '0.174.0'])('starts Codex %s with Default mode questions and approvalPolicy never', async version => {
+  it.each(['0.107.0', '0.175.0'])('starts Codex %s with Default mode questions and approvalPolicy never', async version => {
     vi.stubEnv('FAKE_NATIVE_VERSION', version);
     expect(new CodexAdapter().descriptor.capabilities.nativeInteractions).toBeUndefined();
     const f = await open();

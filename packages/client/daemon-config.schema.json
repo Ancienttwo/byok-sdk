@@ -815,7 +815,7 @@
               "properties": {
                 "minimumVersion": {
                   "type": "string",
-                  "description": "The lowest normalized semver token accepted, for example `0.174.0`; any token >= this is accepted unless listed in `block`."
+                  "description": "The lowest normalized semver token accepted, for example `0.175.0`; any token >= this is accepted unless listed in `block`."
                 },
                 "block": {
                   "type": "array",
@@ -942,7 +942,7 @@
               "properties": {
                 "minimumVersion": {
                   "type": "string",
-                  "description": "The lowest normalized semver token accepted, for example `0.174.0`; any token >= this is accepted unless listed in `block`."
+                  "description": "The lowest normalized semver token accepted, for example `0.175.0`; any token >= this is accepted unless listed in `block`."
                 },
                 "block": {
                   "type": "array",
@@ -1060,7 +1060,7 @@
               "properties": {
                 "minimumVersion": {
                   "type": "string",
-                  "description": "The lowest normalized semver token accepted, for example `0.174.0`; any token >= this is accepted unless listed in `block`."
+                  "description": "The lowest normalized semver token accepted, for example `0.175.0`; any token >= this is accepted unless listed in `block`."
                 },
                 "block": {
                   "type": "array",
@@ -1185,7 +1185,7 @@
               "properties": {
                 "minimumVersion": {
                   "type": "string",
-                  "description": "The lowest normalized semver token accepted, for example `0.174.0`; any token >= this is accepted unless listed in `block`."
+                  "description": "The lowest normalized semver token accepted, for example `0.175.0`; any token >= this is accepted unless listed in `block`."
                 },
                 "block": {
                   "type": "array",
@@ -1305,7 +1305,7 @@
               "properties": {
                 "minimumVersion": {
                   "type": "string",
-                  "description": "The lowest normalized semver token accepted, for example `0.174.0`; any token >= this is accepted unless listed in `block`."
+                  "description": "The lowest normalized semver token accepted, for example `0.175.0`; any token >= this is accepted unless listed in `block`."
                 },
                 "block": {
                   "type": "array",
@@ -1417,7 +1417,7 @@
               "properties": {
                 "minimumVersion": {
                   "type": "string",
-                  "description": "The lowest normalized semver token accepted, for example `0.174.0`; any token >= this is accepted unless listed in `block`."
+                  "description": "The lowest normalized semver token accepted, for example `0.175.0`; any token >= this is accepted unless listed in `block`."
                 },
                 "block": {
                   "type": "array",
@@ -1533,7 +1533,7 @@
               "properties": {
                 "minimumVersion": {
                   "type": "string",
-                  "description": "The lowest normalized semver token accepted, for example `0.174.0`; any token >= this is accepted unless listed in `block`."
+                  "description": "The lowest normalized semver token accepted, for example `0.175.0`; any token >= this is accepted unless listed in `block`."
                 },
                 "block": {
                   "type": "array",
