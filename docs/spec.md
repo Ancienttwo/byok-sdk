@@ -848,13 +848,14 @@ published and read back as `latest` on 2026-10-09 from the `v0.25.0` tag
 authority on what has shipped — read it back with `npm view @byok-sdk/core version`
 and `npm view @byok-sdk/keys version`.
 
-The public package set is exactly nine packages: the eight aligned train
+The public package set is exactly ten packages: the nine aligned train
 packages `@byok-sdk/core`, `@byok-sdk/protocol`, `@byok-sdk/client`,
 `@byok-sdk/server`, `@byok-sdk/cloud`, `@byok-sdk/cloud-dataplane`,
-`@byok-sdk/ui-runtime` and `@byok-sdk/bot-collaboration`, plus `@byok-sdk/keys`.
-From 0.28.2 all of them carry the same version. `@byok-sdk/bot-collaboration`
-(K8, #1845, #1910) was first published in 0.42.0; through 0.41.0 the set was
-the other nine.
+`@byok-sdk/market-data`, `@byok-sdk/bot-collaboration` and
+`@byok-sdk/watch-worker`, plus `@byok-sdk/keys`. From 0.28.2 all of them
+carry the same version. `@byok-sdk/bot-collaboration` (K8, #1845, #1910)
+was first published in 0.42.0; the standalone timeline-fold package was
+folded into `@byok-sdk/cloud` and retired in #3071.
 `@byok-sdk/implementation-identity` is retired: the SDK no longer attests
 executables, and no later train publishes it. Every other workspace package is
 private. Starting with 0.21.0 the unscoped `byok-sdk` namespace umbrella is
@@ -2868,20 +2869,22 @@ maps to BYOK `turn_end`. The SDK does not carry parallel 0.74.x semantics.
 
 ## Live activity timeline product boundary
 
-The SDK product boundary includes the `@byok-sdk/ui-runtime` package for a
-host-facing **Live Activity Timeline**. V1 is a bounded, lossy, read-only
-projection of task activity. It is not a conversation transcript, a durable
-event log, a browser application, or a message-composition runtime. The package
-is React-free and deterministic: it folds typed activity events into a BYOK-owned
-view model and owns no network, authentication, persistence, or presentation.
+The SDK product boundary includes React-free deterministic **Live Activity
+Timeline** folds in `@byok-sdk/cloud` (`replayTimeline`,
+`replayApprovalTimeline`, `todoProgress` and their snapshot/item types). V1 is a
+bounded, lossy, read-only projection of task activity. It is not a conversation
+transcript, a durable event log, a browser application, or a message-composition
+runtime. The folds are React-free and deterministic: they turn typed activity
+and approval tails into BYOK-owned snapshots and own no network, authentication,
+persistence, or presentation.
 
 The staged implementation has three authorities. Protocol events carry
 observations, the typed activity tail is the one bounded read model, and the
-host BFF is the browser security boundary. Protocol tool correlation, the
-typed activity projection, and the React-free UI fold are implemented; host
-integration is demonstrated by the private `examples/live-activity-host`
-reference BFF described below. It is composition guidance, not a public SDK
-auth or transport contract.
+host BFF is the browser security boundary. Multi-tenant hosts read raw tails via
+`ByokCloud.readActivity` / `readApprovalTimeline`, apply redaction, and fold
+with `@byok-sdk/cloud`. Single-tenant embedded hosts read folded snapshots
+directly via `ByokServer.tasks.timeline` / `tasks.approvals`, with snapshot/item
+types and `todoProgress` re-exported from `@byok-sdk/server`.
 
 ### Tool observation contract
 
@@ -2945,8 +2948,8 @@ pairs by FIFO, tool name, payload content, or time proximity.
 Approval does not reuse tool-call identity. The existing `approvalId` on
 `task.await_approval` and `task.approval_resolved` remains the sole approval
 authority. Cloud retains both lifecycle messages in a separate bounded
-`ApprovalTimelineTail`; the UI runtime projects that stream separately from
-activity as described below.
+`ApprovalTimelineTail`; the timeline folds in `@byok-sdk/cloud` project that
+stream separately from activity as described below.
 
 ### Bounded approval lifecycle authority
 
@@ -3026,19 +3029,18 @@ control-plane read port, applies content and secret redaction, then serves its
 own browser API or stream. Raw tool input and output never gain browser authority
 from possession of a device credential.
 
-The private reference host composes that path as a Fetch handler. Browser input
-names only a task; injected host authentication and authorization resolve the
-tenant, `readActivity()` and `readApprovalTimeline()` read inside that binding,
-mandatory per-stream redaction runs before either UI fold, and a host
-presentation callback receives separate sanitized `activity` and `approvals`
-snapshots. Approval summary content may be redacted, but native approval
-identity, revision, decision, resolver, and resolution time may not change. A
-missing approval tail projects an empty approval snapshot; it does not create an
-approval or retention claim. The combined ETag covers both independent cursors
-and retention metadata without asserting a cross-stream order. Authentication,
-authorization, and both tenant-scoped reads happen before a 304 response. The
-reference remains GET-only and does not define an approval action, SaaS identity
-provider, public browser route, SSE lifecycle, or `ThreadMessageLike` contract.
+In a multi-tenant host BFF, browser input names only a task; host authentication
+and authorization resolve the tenant, `readActivity()` and
+`readApprovalTimeline()` read inside that binding, mandatory per-stream
+redaction runs before either fold (`replayTimeline` / `replayApprovalTimeline`
+from `@byok-sdk/cloud`), and the host serves separate sanitized `activity` and
+`approvals` snapshots. Approval summary content may be redacted, but native
+approval identity, revision, decision, resolver, and resolution time may not
+change. A missing approval tail does not create an approval or retention claim.
+Authentication, authorization, and both tenant-scoped reads happen before a 304
+response. The SDK does not define an approval action browser route, SaaS
+identity provider, public browser route, SSE lifecycle, or `ThreadMessageLike`
+contract.
 
 The embedded server's `tasks.events` reads this same activity log, so it is
 not a second projection authority: its Agent progress and artifacts are the

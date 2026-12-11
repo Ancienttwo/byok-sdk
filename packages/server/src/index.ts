@@ -27,9 +27,8 @@ import {
   TASK_ATTEMPT_ACTIVE_STATUSES,
   TASK_ATTEMPT_STATUSES,
   pendingApproval,
-  type ActivityReadOptions,
-  type ActivityTail,
-  type ApprovalTimelineTail,
+  replayApprovalTimeline,
+  replayTimeline,
   type ByokCloud,
   type AgentExecutionInput,
   type AgentMemoryIntentNoticeInput,
@@ -39,7 +38,9 @@ import {
   type PairingCodeInfo,
   type PendingApproval,
   type SteerRefusalRecord,
+  type TaskApprovalSnapshot,
   type TaskAttempt,
+  type TaskTimelineSnapshot,
   type TerminalResult,
 } from '@byok-sdk/cloud';
 import {
@@ -144,7 +145,30 @@ export type { SteerRejectionCode } from '@byok-sdk/cloud';
  * own to keep in agreement with one.
  */
 export type { AccessTokenClaims, DeviceRecord, PairingCodeInfo, TenantId, TokenSigner } from '@byok-sdk/cloud';
-export { createHmacTokenSigner } from '@byok-sdk/cloud';
+export { createHmacTokenSigner, todoProgress } from '@byok-sdk/cloud';
+export type {
+  ActivityCursor,
+  ApprovalCorrelationState,
+  ApprovalDecisionState,
+  ApprovalLifecycleState,
+  ApprovalProjectionItem,
+  ArtifactTimelineItem,
+  BoundaryTimelineItem,
+  ErrorTimelineItem,
+  TaskApprovalSnapshot,
+  TaskTimelineSnapshot,
+  TextActivityTimelineItem,
+  TimelineEventKey,
+  TimelineGap,
+  TimelineItem,
+  TimelineOrderKey,
+  TimelineTextFragment,
+  TodoProgress,
+  ToolTimelineItem,
+  ToolTimelineState,
+  UnknownTimelineItem,
+  UsageTimelineItem,
+} from '@byok-sdk/cloud';
 export { SqliteOwnershipError, SqliteSchemaError, SqliteUnavailableError } from './sqlite-support.js';
 export type { SqliteSchemaErrorCode } from './sqlite-support.js';
 export { inspectSqliteStore } from './store-compatibility.js';
@@ -273,17 +297,15 @@ export interface ByokServer {
     /** Reject the task's pending approval; the same decision and refusals as {@link TaskHandle.reject}. */
     reject(taskId: string, reason?: string, opts?: { approvalId?: string }): Promise<void>;
     /**
-     * Read this tenant's bounded activity tail, directly consumable by
-     * ui-runtime's `replayTimeline`. `after` is the cloud activity cursor,
-     * distinct from the `tasks.events` cursor; cloud cursor errors propagate.
-     * Without `after`, returns undefined when no tail is retained.
+     * Read this tenant's bounded activity tail folded into a timeline snapshot;
+     * undefined when no activity tail is retained.
      */
-    activity(taskId: string, options?: ActivityReadOptions): Promise<ActivityTail | undefined>;
+    timeline(taskId: string): Promise<TaskTimelineSnapshot | undefined>;
     /**
-     * Read this tenant's bounded approval timeline for ui-runtime's
-     * `replayApprovalTimeline`; undefined when no timeline is retained.
+     * Read this tenant's bounded approval timeline folded into an approval snapshot;
+     * undefined when no approval timeline is retained.
      */
-    approvalTimeline(taskId: string): Promise<ApprovalTimelineTail | undefined>;
+    approvals(taskId: string): Promise<TaskApprovalSnapshot | undefined>;
     /**
      * Follow one task: its state, the pending approval request, and its Agent
      * progress and artifacts, read from the durable stores — the same reads as
@@ -871,8 +893,14 @@ export function createByokServer(opts: CreateByokServerOptions): ByokServer {
       },
       approve(taskId, opts) { return approvePendingApproval({ tenant, cloud, relay }, taskId, opts); },
       reject(taskId, reason, opts) { return rejectPendingApproval({ tenant, cloud, relay }, taskId, reason, opts); },
-      activity(taskId, options) { return cloud.readActivity(tenant, taskId, options); },
-      approvalTimeline(taskId) { return cloud.readApprovalTimeline(tenant, taskId); },
+      async timeline(taskId) {
+        const tail = await cloud.readActivity(tenant, taskId);
+        return tail === undefined ? undefined : replayTimeline(tail);
+      },
+      async approvals(taskId) {
+        const tail = await cloud.readApprovalTimeline(tenant, taskId);
+        return tail === undefined ? undefined : replayApprovalTimeline(tail);
+      },
       events(taskId, options) { return readTaskEvents(eventDeps, taskId, options); },
       async readSteerRefusal(taskId, messageId) {
         const record = await cloud.readSteerRefusal(tenant, taskId, messageId);

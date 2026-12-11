@@ -3,7 +3,7 @@ import { BridgeError } from '../../bridge/protocol.ts';
 import type { ActivityMethods } from '../../bridge/domains/activity.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
 import type { InlineApproval, PendingApprovals } from '../task-links.ts';
-import { activityCard, foldApprovals, inlineApprovals, pendingApprovals, taskTimes } from './cards.ts';
+import { activityCard, inlineApprovals, pendingApprovals, taskTimes } from './cards.ts';
 
 /** How many tasks `activity.cards` lists; the oldest leaves the list, and stops being followed, first. */
 const TRACKED_LIMIT = 50;
@@ -63,12 +63,12 @@ export async function createActivityDomain(context: HostContext): Promise<HostDo
   })().catch(fail);
 
   const card = async (taskId: string, owners = tasks.owners()) => {
-    const [activity, approvalTail, record] = await Promise.all([
-      server.tasks.activity(taskId), server.tasks.approvalTimeline(taskId), server.tasks.get(taskId),
+    const [timeline, approvals, record] = await Promise.all([
+      server.tasks.timeline(taskId), server.tasks.approvals(taskId), server.tasks.get(taskId),
     ]);
-    return activityCard(taskId, activity, approvalTail, owners.get(taskId), taskTimes(record));
+    return activityCard(taskId, timeline, approvals, owners.get(taskId), taskTimes(record));
   };
-  // The per-Bot counts read the tracked tasks, the same set `activity.cards` lists, and fold each with the cards' rule.
+  // The per-Bot counts read the tracked tasks, the same set `activity.cards` lists, and apply the cards' rule.
   tasks.bindApprovals(async (): Promise<PendingApprovals> => {
     const owners = tasks.owners();
     const byBot = new Map<string, number>();
@@ -76,7 +76,7 @@ export async function createActivityDomain(context: HostContext): Promise<HostDo
     await Promise.all([...tracked.keys()].map(async taskId => {
       const owner = owners.get(taskId);
       if (owner === undefined) return;
-      const approvals = foldApprovals(await server.tasks.approvalTimeline(taskId));
+      const approvals = (await server.tasks.approvals(taskId)) ?? null;
       const count = pendingApprovals(approvals).length;
       if (count === 0) return;
       byBot.set(owner.botId, (byBot.get(owner.botId) ?? 0) + count);

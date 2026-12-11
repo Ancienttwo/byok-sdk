@@ -1,13 +1,10 @@
 /**
- * The activity card view model (#1499 s1.8): the Host folds a task's activity tail and approval timeline with
- * ui-runtime and sends the result to the renderer, which renders it and folds nothing itself.
+ * The activity card view model (#1499 s1.8): the Host reads a task's folded timeline and approval snapshots from the
+ * embedded server and sends the result to the renderer, which renders it and folds nothing itself.
  */
-import type { ByokServer } from '@byok-sdk/server';
-import { replayApprovalTimeline, replayTimeline, type TaskApprovalSnapshot, type TaskTimelineSnapshot } from '@byok-sdk/ui-runtime';
+import type { ByokServer, TaskApprovalSnapshot, TaskTimelineSnapshot } from '@byok-sdk/server';
 import type { InlineApproval, TaskOwner } from '../task-links.ts';
 
-type ActivityTail = NonNullable<Awaited<ReturnType<ByokServer['tasks']['activity']>>>;
-type ApprovalTail = NonNullable<Awaited<ReturnType<ByokServer['tasks']['approvalTimeline']>>>;
 type TaskRecord = NonNullable<Awaited<ReturnType<ByokServer['tasks']['get']>>>;
 
 /** The collapsed card line. */
@@ -53,19 +50,16 @@ export function inlineApprovals(approvals: TaskApprovalSnapshot | null): InlineA
     : [{ approvalId: item.approvalId, undoability: 'unknown', ...(item.summary === undefined ? {} : { summary: item.summary }) }]);
 }
 
-export const foldApprovals = (approvalTail: ApprovalTail | undefined): TaskApprovalSnapshot | null =>
-  approvalTail ? replayApprovalTimeline(approvalTail) : null;
-
 /** The task's start and end times from its server record: the offer time and the write-once terminal time. */
 export function taskTimes(task: Pick<TaskRecord, 'createdAt' | 'terminalAt'> | undefined): Pick<ActivityCard, 'startedAt' | 'endedAt'> {
   if (!task) return {};
   return { startedAt: Date.parse(task.createdAt), ...(task.terminalAt === undefined ? {} : { endedAt: Date.parse(task.terminalAt) }) };
 }
 
-export function activityCard(taskId: string, activity: ActivityTail | undefined, approvalTail: ApprovalTail | undefined, owner?: TaskOwner,
+export function activityCard(taskId: string, timelineSnapshot: TaskTimelineSnapshot | undefined, approvalsSnapshot: TaskApprovalSnapshot | undefined, owner?: TaskOwner,
   times: Pick<ActivityCard, 'startedAt' | 'endedAt'> = {}): ActivityCard {
-  const timeline = activity ? replayTimeline(activity) : null;
-  const approvals = foldApprovals(approvalTail);
+  const timeline = timelineSnapshot ?? null;
+  const approvals = approvalsSnapshot ?? null;
   let tools = 0;
   let failures = 0;
   let activeTool: string | undefined;

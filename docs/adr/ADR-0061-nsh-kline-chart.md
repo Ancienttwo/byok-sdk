@@ -4,7 +4,7 @@ title: "自研 K 线图 nsh-kline，作为公开 NSH 插件（nshm）发布"
 decidedAt: 2026-12-05
 appliesTo:
   - capability.sdk.sdk-root
-  - module.sdk.ui-runtime
+  - capability.desktop.desktop-bot-app
 ---
 # ADR-061：自研 K 线图 `nsh-kline`，作为公开 NSH 插件（nshm）发布
 

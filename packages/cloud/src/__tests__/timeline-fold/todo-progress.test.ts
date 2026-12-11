@@ -1,7 +1,12 @@
-import type { ActivityTail, TimelineEvent } from '@byok-sdk/cloud';
 import type { AgentEventSpill } from '@byok-sdk/protocol';
 import { describe, expect, it } from 'vitest';
-import { replayTimeline, todoProgress, type TaskTimelineSnapshot } from '../index';
+import {
+  replayTimeline,
+  todoProgress,
+  type ActivityTail,
+  type TaskTimelineSnapshot,
+  type TimelineEvent,
+} from '../../index';
 
 const receivedAt = '2026-12-05T08:00:00.000Z';
 

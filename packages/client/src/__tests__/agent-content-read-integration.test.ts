@@ -31,6 +31,9 @@ afterEach(async () => {
 
 const agentRef = { agentId: 'content-agent', profileRevision: 'profile-content-1' } as const;
 const transfer = { maxBytes: 1024, allowedMimeTypes: ['text/plain'] };
+// Multi-step daemon + HTTP blob upload/finalize + disk spool roundtrips exceed
+// Vitest's 1s default waitFor budget on saturated macOS CI runners.
+const WAIT_TIMEOUT = { timeout: 5_000 } as const;
 
 function policy(overrides: Partial<AgentEgressPolicy['transfers']> = {}): AgentEgressPolicy {
   return {
@@ -92,7 +95,7 @@ async function acknowledgeLongPollReceipt(receipt: Envelope): Promise<void> {
     cursor: receipt.payload.cursor,
     receiptId: receipt.payload.requestId,
   }, { seq: server.nextSeq() }));
-  await vi.waitFor(() => expect(daemon?.status().egress.reliable.pendingEvents).toBe(0));
+  await vi.waitFor(() => expect(daemon?.status().egress.reliable.pendingEvents).toBe(0), WAIT_TIMEOUT);
 }
 
 async function prepareAgentHome(hostStorageRoot: string): Promise<string> {
@@ -171,7 +174,7 @@ describe('agent.content.read daemon integration', () => {
 
     const requestId = '00000000-0000-4000-8000-000000000101';
     server.send(readEnvelope(server.nextSeq(), { requestId, surface: 'workspace', cwd: home, target: 'notes.txt' }));
-    await vi.waitFor(() => expect(receipts(requestId)).toHaveLength(1));
+    await vi.waitFor(() => expect(receipts(requestId)).toHaveLength(1), WAIT_TIMEOUT);
     const first = receipts(requestId)[0]!;
     if (first.type !== 'agent.content.receipt' || first.payload.decision !== 'allowed') throw new Error('expected allowed receipt');
     expect(first.payload).toMatchObject({
@@ -195,7 +198,7 @@ describe('agent.content.read daemon integration', () => {
     await runningDaemon?.stop();
     daemon = undefined;
     const restartedDaemon = await startDaemon(server, hostStorageRoot, storeDir, policy(), false, false);
-    await vi.waitFor(() => expect(receipts(requestId)).toHaveLength(2));
+    await vi.waitFor(() => expect(receipts(requestId)).toHaveLength(2), WAIT_TIMEOUT);
     const second = receipts(requestId)[1]!;
     if (second.type !== 'agent.content.receipt' || second.payload.decision !== 'allowed') throw new Error('expected replay receipt');
     expect(second.payload.eventId).toBe(first.payload.eventId);
@@ -228,7 +231,7 @@ describe('agent.content.read daemon integration', () => {
       cwd: home,
       target: 'transcript.txt',
     }));
-    await vi.waitFor(() => expect(receipts(allowedId)).toHaveLength(1));
+    await vi.waitFor(() => expect(receipts(allowedId)).toHaveLength(1), WAIT_TIMEOUT);
     const allowed = receipts(allowedId)[0]!;
     if (allowed.type !== 'agent.content.receipt' || allowed.payload.decision !== 'allowed') throw new Error('expected long-poll allowed receipt');
     expect(allowed.payload.cwd).toBe(home);
@@ -254,7 +257,7 @@ describe('agent.content.read daemon integration', () => {
         ...base.payload,
         ...mismatch,
       }, { seq: base.seq }));
-      await vi.waitFor(() => expect(receipts(requestId)).toHaveLength(1));
+      await vi.waitFor(() => expect(receipts(requestId)).toHaveLength(1), WAIT_TIMEOUT);
       const denied = receipts(requestId)[0]!;
       if (denied.type !== 'agent.content.receipt' || denied.payload.decision !== 'denied') throw new Error('expected denied receipt');
       expect(denied.payload.reason).toBe('identity-mismatch');

@@ -4,7 +4,7 @@ title: nsh-app 增加 notifications（只用于应用图标角标）与 clipboar
 decidedAt: 2026-12-04
 appliesTo:
   - capability.sdk.sdk-root
-  - module.sdk.ui-runtime
+  - capability.desktop.desktop-bot-app
 ---
 
 # ADR-055：nsh-app 的应用图标角标与复制按钮（修订 ADR-052 D2 的 capabilities）

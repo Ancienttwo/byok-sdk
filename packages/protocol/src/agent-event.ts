@@ -5,7 +5,7 @@ import { HARNESS_SERVICE_TIER_MAX_LENGTH, HARNESS_SERVICE_TIER_TOKEN, TERMINAL_I
 /**
  * The harness todo tools whose calls carry the agent's whole plan (#2751): Pi's bundled `todo`, Claude Code's
  * `TodoWrite` and Codex's `update_plan`. The daemon keeps the latest call of one through `latest-value` coalescing,
- * and `@byok-sdk/ui-runtime`'s `todoProgress` reads its list.
+ * and `@byok-sdk/cloud`'s `todoProgress` reads its list.
  */
 export const HARNESS_TODO_TOOLS = ['todo', 'TodoWrite', 'update_plan'] as const;
 export type HarnessTodoTool = (typeof HARNESS_TODO_TOOLS)[number];

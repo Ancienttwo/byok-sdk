@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { ThreadSummary } from "../../../../src/host/threads/project.ts";
-import { inboxEntries, STALL_MS } from "./Inbox.tsx";
+import { batchableAskEntries, INBOX_LIMIT, inboxEntries, STALL_MS, visibleAskEntries } from "./Inbox.tsx";
 import { starterPage } from "../conversation/Starters.tsx";
 import { inQuietHours, noticeOptions, type NotifyPrefs } from "../../notifyPrefs.ts";
 import { askNotices } from "./notices.ts";
@@ -17,6 +17,22 @@ test("a working thread quiet for 30 minutes may be stuck; one waiting on an appr
     working("approving", now - 2 * STALL_MS, { approvals: [{ taskId: "k", approvalId: "a", undoability: "unknown" }] }),
   ], now);
   expect(entries.map((entry) => [entry.kind, entry.key])).toEqual([["stalled", `squiet:${now - STALL_MS}`], ["approval", "ak:a"]]);
+});
+
+test("batchableAskEntries ignores reversible cards hidden below the visible row limit", () => {
+  const approvals = Array.from({ length: INBOX_LIMIT }, (_, n): ThreadSummary => ({
+    id: `t${n}`, botId: "w", origin: "owner", title: `Approval ${n}`, state: "open", status: "needs_you",
+    approvals: [{ taskId: "k", approvalId: `a${n}`, undoability: "unknown" }], at: 100 - n,
+  }));
+  const ninthCard: ThreadSummary = {
+    id: "t9", botId: "w", origin: "owner", title: "Confirm card", state: "open", status: "needs_you",
+    reason: { kind: "card", cardId: "c9", summary: "Send the summary", undoability: "undoable" }, approvals: [], at: 1,
+  };
+  const entries = inboxEntries([...approvals, ninthCard], 200);
+  expect(visibleAskEntries(entries)).toHaveLength(INBOX_LIMIT);
+  expect(batchableAskEntries(entries)).toEqual([]);
+  // Once the 9th entry moves into the visible window, it enters the batch list.
+  expect(batchableAskEntries(entries.slice(1)).map((entry) => entry.key)).toEqual(["cc9"]);
 });
 
 test("starter tasks show three at a time and wrap round", () => {
