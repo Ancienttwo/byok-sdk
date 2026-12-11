@@ -581,7 +581,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     const started = daemon;
     const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, changed,
       [...(options.widgetServer ? [WIDGET_TOOLSET_ID] : []), ...EFFECTS_READER_TOOLSET_IDS, ...productToolsets.requiredIds],
-      productToolsets.selectableIds, productToolsets.names);
+      productToolsets.rows.filter(row => row.attachment === 'selectable'), productToolsets.names, productToolsets.defaults);
     const skills = new SkillsController(started, skillStore, library, changed);
     const runtime = hostRuntimeAccess(started, adapters, shutdown.signal);
     await started.pairEmbedded(server);

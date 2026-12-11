@@ -51,10 +51,10 @@ const CUSTOM = "(custom)";
 export function ProfileEditor(props: ProfileEditorProps) {
   const profile = signal<BotProfile>(props.initial);
   const tab = signal<"profile" | "memory" | "tools">("profile");
-  const savedToolsets = props.initial.toolsets ?? [];
   const toolsetDraft = signal<{ ids: readonly string[]; revision: string } | null>(null);
   const toolsetReads = signal(0);
   const toolsets = resource(() => hostReady() && toolsetReads() > 0 ? toolsetReads() : false, readToolsets);
+  const savedToolsets = props.initial.toolsets ?? [];
   const selectedToolsets = () => toolsetDraft()?.ids ?? savedToolsets;
   const collision = computed(() => collidingMcpToolsetServerName((toolsets()?.toolsets ?? [])
     .filter(({ id }) => selectedToolsets().includes(id)).map(({ servers }) => servers.map(({ name }) => name))));
