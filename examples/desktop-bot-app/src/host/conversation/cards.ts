@@ -11,7 +11,8 @@ import type { JsonValue as Json } from '@byok-sdk/core';
 import { WATCH_CATALOG } from '../../watch/sources.ts';
 import { CLOUDFLARE_PUT_SECRET } from '../watch/service.ts';
 import type { CardActivity, CardItem, CardLabelledId, CardPhase, CardSubject } from './card-types.ts';
-import { CREATE_BOT_ACTION, type CreateBotDraft } from './create-bot.ts';
+import type { CreateBotDraft } from './create-bot.ts';
+import { CREATE_BOT_ACTION } from './create-bot-guidance.ts';
 import type { Undoability } from '../task-links.ts';
 
 /** Live catalog labels used to project a `create_bot` card into display-ready `{ id, label }` entries. */
