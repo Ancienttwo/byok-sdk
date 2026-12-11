@@ -47,8 +47,8 @@ export type BotSettingsSection = "profile" | "tools" | "memory" | "files";
  */
 export type InspectorPane = InspectorTab | "document";
 export type SettingsPage =
-  | "general" | "agents" | "agents/pi" | "usage" | "skills" | "connectors" | "effects" | "permissions" | "updates"
-  | "device" | "mcp" | "recovery";
+  | "general" | "agents" | "agents/pi" | "skills" | "connectors" | "effects" | "permissions" | "updates"
+  | "device" | "mcp" | "apps";
 /** The window's one route (DESIGN.md §16). `gallery` exists in development builds only. */
 export type Route =
   | { readonly mode: "bots" }
@@ -58,13 +58,14 @@ export type Route =
 /**
  * The settings navigation (DESIGN.md §21, plain-app redesign 2026-12-07): groups split by a hairline, everyday pages
  * first, then what the app connects to, then updates; the last group, Advanced, holds what only a technical person
- * needs. `agents/pi` is reached from AI accounts. Connectors also holds Connect apps.
+ * needs. `agents/pi` is reached from AI accounts. Connections holds the product account; Advanced › Use from other apps
+ * holds the MCP server other apps use, shown only when the build has one.
  */
 export const SETTINGS_NAV: readonly { readonly advanced: boolean; readonly pages: readonly SettingsPage[] }[] = [
-  { advanced: false, pages: ["general", "agents", "usage"] },
+  { advanced: false, pages: ["general", "agents"] },
   { advanced: false, pages: ["skills", "connectors", "effects", "permissions"] },
   { advanced: false, pages: ["updates"] },
-  { advanced: true, pages: ["device", "mcp", "recovery"] },
+  { advanced: true, pages: ["device", "mcp", "apps"] },
 ];
 /** The settings pages in navigation order. */
 export const SETTINGS_PAGES: readonly SettingsPage[] = SETTINGS_NAV.flatMap((group) => group.pages);
@@ -581,10 +582,10 @@ let usageRereadTimer: ReturnType<typeof setTimeout> | undefined;
 
 /**
  * `usage.view` (ADR-065 D3) for the sidebar's usage line and popover once the Host runs, again every hour, and again on
- * entering Settings › Usage. The Host keeps a 60 s cache; Refresh calls `usage.refresh` and puts its answer here.
+ * entering AI accounts. The Host keeps a 60 s cache; Refresh calls `usage.refresh` and puts its answer here.
  */
 export const usageView = resource(
-  // Only the Host, Refresh/Retry, the hourly timer and entering Settings › Usage (`navigate`) read again: other route
+  // Only the Host, Refresh/Retry, the hourly timer and entering AI accounts (`navigate`) read again: other route
   // changes must not, or each page switch past the Host's 60 s cache would ask every AI for its quota.
   () => (hostReady() ? { tick: usageReloadSignal() } : false),
   async (_source, info): Promise<UsageView | null> => {
@@ -598,7 +599,7 @@ export const usageView = resource(
   },
 );
 
-/** Refresh on Settings › Usage: bypasses the Host's cache and shows the fresh read. */
+/** An AI's Check again on AI accounts: bypasses the Host's cache and shows the fresh read. */
 export async function refreshUsage(): Promise<void> {
   usageView.mutate(await bridge.call("usage.refresh", { target: "all" }));
 }
@@ -1652,7 +1653,7 @@ export function setPreviewHostState(next: SupervisedHostState | null): void {
  * The one route change. Leaving Bots mode closes the Bot sheet, as leaving the conversation always did: a Save that
  * lands later then changes nothing (`closeBotSheet`).
  */
-const isUsagePage = (route: Route) => route.mode === "settings" && route.page === "usage";
+const isAccountsPage = (route: Route) => route.mode === "settings" && route.page === "agents";
 
 function navigate(next: Route): void {
   batch(() => {
@@ -1662,8 +1663,8 @@ function navigate(next: Route): void {
       botSheetSignal.set(null);
       archiveConfirmSignal.set(null);
     }
-    // Entering Settings › Usage reads the quotas again; moving between other pages does not.
-    if (isUsagePage(next) && !isUsagePage(untracked(routeSignal))) usageReloadSignal.update((n) => n + 1);
+    // Entering AI accounts (each AI's quota) reads the quotas again; moving between other pages does not.
+    if (isAccountsPage(next) && !isAccountsPage(untracked(routeSignal))) usageReloadSignal.update((n) => n + 1);
     routeSignal.set(next);
   });
   armBusyReread(untracked(() => boardView()?.busy === true));
@@ -1688,7 +1689,7 @@ export function selectSettingsToolset(id: string | null): void {
 }
 
 /** A connector of Settings › Connections (#2993): Cloudflare, the product account, other apps on this computer. */
-export type ConnectionId = "cloudflare" | "account" | "apps";
+export type ConnectionId = "cloudflare" | "account";
 
 /** The connector Settings › Connections shows in its detail pane, or null for the first one listed. */
 export const settingsConnection = () => settingsConnectionSignal();

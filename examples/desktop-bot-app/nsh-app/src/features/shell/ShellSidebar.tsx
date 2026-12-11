@@ -15,6 +15,7 @@ import {
   boardView,
   botSearchRequests,
   chooseBot,
+  connectView,
   consumeBotSearchRequest,
   filteredBots,
   hostState,
@@ -354,7 +355,6 @@ const PAGE_TEST_IDS: Readonly<Record<SettingsPage, string>> = {
   general: "settings-nav-general",
   agents: "settings-nav-agents",
   "agents/pi": "settings-nav-agents",
-  usage: "settings-nav-usage",
   skills: "settings-nav-skills",
   connectors: "settings-nav-connectors",
   effects: "settings-nav-effects",
@@ -362,7 +362,7 @@ const PAGE_TEST_IDS: Readonly<Record<SettingsPage, string>> = {
   updates: "settings-nav-updates",
   device: "settings-nav-device",
   mcp: "settings-nav-mcp",
-  recovery: "settings-nav-recovery",
+  apps: "settings-nav-apps",
 };
 
 /** Each page's icon in the navigation (Lucide, as the Claude app's settings list draws one per item). */
@@ -370,7 +370,6 @@ const PAGE_ICONS: Readonly<Record<SettingsPage, IconName>> = {
   general: "settings",
   agents: "sparkles",
   "agents/pi": "sparkles",
-  usage: "gauge",
   skills: "blocks",
   connectors: "plug",
   effects: "globe",
@@ -378,15 +377,20 @@ const PAGE_ICONS: Readonly<Record<SettingsPage, IconName>> = {
   updates: "circle-arrow-up",
   device: "activity",
   mcp: "wrench",
-  recovery: "history",
+  apps: "monitor",
 };
+
+/** A page this build has: Use from other apps only when it serves an MCP server to other apps (ADR-065 D2). */
+const builtPage = (page: SettingsPage) => page !== "apps" || connectView()?.inboundMcp != null;
 
 /** The pages whose name holds `query` (case-folded), in their groups; an empty query lists them all. */
 export function settingsNavGroups(query: string): { advanced: boolean; pages: SettingsPage[] }[] {
   const needle = query.trim().toLocaleLowerCase();
   return SETTINGS_NAV.map((group) => ({
     advanced: group.advanced,
-    pages: group.pages.filter((page) => needle === "" || t(`settings.page.${page}`).toLocaleLowerCase().includes(needle)),
+    pages: group.pages.filter(
+      (page) => builtPage(page) && (needle === "" || t(`settings.page.${page}`).toLocaleLowerCase().includes(needle)),
+    ),
   })).filter((group) => group.pages.length > 0);
 }
 

@@ -5,7 +5,6 @@ import { bridgeErrorText } from "../../statusCopy.ts";
 import {
   appearance,
   dreamingSaveSettled,
-  dreamingSaving,
   hostReady,
   isQuitting,
   boardView,
@@ -21,6 +20,7 @@ import { KeysScreen, type KeysScreenProps } from "../keys/KeysScreen.tsx";
 import { LoginItemControl } from "../shell/LoginItemControl.tsx";
 import { DiagnosticsExportButton } from "../shell/RecoveryPanel.tsx";
 import { AgentsPanel } from "./AgentsPanel.tsx";
+import { ConnectAppsPage } from "./ConnectAppsPage.tsx";
 import { ConnectionsPage } from "./ConnectionsPage.tsx";
 import { BotComponentsSection } from "./BotComponentsSection.tsx";
 import { DevicePanel } from "./DevicePanel.tsx";
@@ -29,14 +29,14 @@ import { ExternalOperationsPage } from "./ExternalOperationsPage.tsx";
 import { LanguageSetting } from "./LanguageSetting.tsx";
 import { McpPanel } from "./McpPanel.tsx";
 import { PriceConventionSetting } from "./PriceConventionSetting.tsx";
-import { RecoveryPage } from "./RecoveryPage.tsx";
+import { StartOverSection, UpdateSnapshot } from "./RecoverySections.tsx";
 import { ProvidersSection } from "./ProvidersSection.tsx";
 import { PageIntro, Row, Section } from "./SettingsLayout.tsx";
 import { PermissionsPage } from "./PermissionsPage.tsx";
 import { loadSkillsTranslations } from "./skillsLabels.ts";
 import { SkillsSettings } from "./SkillsSettings.tsx";
 import { UpdateSettings } from "./UpdateSettings.tsx";
-import { UsagePage } from "./UsagePage.tsx";
+import { PlanSection } from "./UsagePlan.tsx";
 import { Button, Spinner, Tabs, TabsList, TabsTrigger } from "../../ui/index.ts";
 
 loadSkillsTranslations();
@@ -64,7 +64,6 @@ function Alert(props: { testID: string; text: string }) {
  * the latest read and drop it when the page unmounts. The dreaming models come from the store's shared `boardView`.
  */
 export function SettingsScreen(props: SettingsScreenProps) {
-  const refreshes = signal(0);
   const deviceReads = signal(0);
   // Consumed once by the read triggered by t("common.checkAgain") on Agents, so a Host restart while mounted gets the
   // default read.
@@ -85,10 +84,9 @@ export function SettingsScreen(props: SettingsScreenProps) {
   const checkingAuth = computed(() => device.loading() && activeCheckAuth());
   // `load` names the read: a new one mounts a new dreaming form from it, a save keeps the form (`mutate`, same load).
   // A read waits for a running save (also one started before a page switch remounted this screen), so it never
-  // mounts the form on the value before the save; Refresh stays disabled meanwhile. A read whose page went away or
-  // was superseded while it waited sends nothing.
+  // mounts the form on the value before the save. A read whose page went away while it waited sends nothing.
   const settings = resource(
-    () => (ready() && readsSettings() ? refreshes() : false),
+    () => (ready() && readsSettings() ? 1 : false),
     async (load, info) => {
       await dreamingSaveSettled();
       info.signal.throwIfAborted();
@@ -135,29 +133,14 @@ export function SettingsScreen(props: SettingsScreenProps) {
                 </TabsList>
               </Tabs>
             </Row>
+            <PriceConventionSetting loadFailed={props.priceConventionLoadFailed ?? false} />
           </Section>
 
-          <Section title={t("settings.startup")} help={[t("settings.startupHelp")]}>
+          <Section title={t("settings.startup")}>
             <LoginItemControl />
           </Section>
 
-          <Section
-            testID="settings-dreaming"
-            title={t("settings.dreaming")}
-            help={[t("settings.dreamingHelp", { product: brand.productName })]}
-            trailing={
-              <Button
-                testID="settings-refresh"
-                variant="ghost"
-                size="sm"
-                loading={settings.loading() || dreamingSaving()}
-                disabled={!ready()}
-                onPress={() => refreshes.update((n) => n + 1)}
-              >
-                {t("common.refresh")}
-              </Button>
-            }
-          >
+          <Section testID="settings-dreaming" title={t("settings.dreaming")}>
             <If when={settingsFailure() ?? modelsFailure()}>
               <View class="px-4 py-2 gap-1">
                 <If when={settingsFailure()}>
@@ -199,9 +182,6 @@ export function SettingsScreen(props: SettingsScreenProps) {
             </If>
           </Section>
 
-          <Section title={t("priceConvention.title")} help={[t("priceConvention.help")]}>
-            <PriceConventionSetting loadFailed={props.priceConventionLoadFailed ?? false} />
-          </Section>
         </View>
       </If>
 
@@ -241,23 +221,13 @@ export function SettingsScreen(props: SettingsScreenProps) {
               </Row>
             </If>
           </Section>
+          <StartOverSection />
         </View>
       </If>
 
       <If when={props.page === "agents"}>
         <View testID="settings-page-agents" class="gap-6">
-          <PageIntro text={ready() ? t("settings.agentsDescription") : t("settings.wait")}>
-            <Button
-              testID="settings-agents-check-again"
-              variant="outline"
-              size="sm"
-              loading={checkingAuth()}
-              disabled={!ready() || device.loading()}
-              onPress={checkAgain}
-            >
-              {t("common.checkAgain")}
-            </Button>
-          </PageIntro>
+          <PageIntro text={ready() ? t("settings.agentsDescription") : t("settings.wait")} />
           <If when={deviceFailure()}>
             {(message) => <Alert testID="settings-agents-error" text={t("settings.agentsError", { error: message() })} />}
           </If>
@@ -270,6 +240,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
           <If when={deviceLoading()}>
             <Spinner label={t("settings.agentsLoading")} />
           </If>
+          <PlanSection />
           <ProvidersSection />
         </View>
       </If>
@@ -313,12 +284,6 @@ export function SettingsScreen(props: SettingsScreenProps) {
         </View>
       </If>
 
-      <If when={props.page === "usage"}>
-        <View testID="settings-page-usage" class="gap-6">
-          <UsagePage />
-        </View>
-      </If>
-
       <If when={props.page === "permissions"}>
         <View testID="settings-page-permissions" class="gap-6">
           <PermissionsPage />
@@ -333,13 +298,15 @@ export function SettingsScreen(props: SettingsScreenProps) {
 
       <If when={props.page === "updates"}>
         <View testID="settings-page-updates" class="gap-6">
+          <PageIntro text={t("update.intro")} />
           <UpdateSettings releasePageUrl={brand.releasePageUrl} allowedOrigins={brand.externalOrigins} />
+          <UpdateSnapshot />
         </View>
       </If>
 
-      <If when={props.page === "recovery"}>
-        <View testID="settings-page-recovery" class="gap-6">
-          <RecoveryPage />
+      <If when={props.page === "apps"}>
+        <View testID="settings-page-apps" class="gap-6">
+          <ConnectAppsPage part="apps" />
         </View>
       </If>
     </View>
