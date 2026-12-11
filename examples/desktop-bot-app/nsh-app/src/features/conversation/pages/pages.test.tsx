@@ -68,7 +68,7 @@ async function openApp(calls: Call[], failOpen: () => boolean = () => false): Pr
 
 const pageCalls = (calls: Call[]) => calls.filter((call) => call.method.startsWith("shell.") && call.method.endsWith("Page"));
 
-describe("Web page artifacts in the app (ADR-0070, DESIGN.md §36)", () => {
+describe("Web page artifacts in the app (ADR-0070, DESIGN.md §37)", () => {
   test("the card names the page, its version and that AI made it, and opens or saves the newest version", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);

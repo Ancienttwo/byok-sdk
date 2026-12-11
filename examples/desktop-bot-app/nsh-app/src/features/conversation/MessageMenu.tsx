@@ -7,8 +7,8 @@ import { plainText, replyTo } from "./messageActions.ts";
 export interface MessageMenuOwner {
   readonly botId: string;
   readonly threadId: string;
-  /** Puts `text` on the clipboard and says so only when that fails. */
-  copy: (text: string) => void;
+  /** Puts `text` on the clipboard and says how it went; resolves `true` once the system took it. */
+  copy: (text: string) => Promise<boolean>;
   /** Asks once, then takes the message out of the conversation. */
   remove: (itemKey: string) => void;
 }
@@ -36,11 +36,11 @@ export function MessageMenu(props: {
       >
         {t("message.reply")}
       </ContextMenuItem>
-      <ContextMenuItem testID={id("copy")} icon="copy" onSelect={() => props.owner.copy(props.markdown ? plainText(props.text) : props.text)}>
+      <ContextMenuItem testID={id("copy")} icon="copy" onSelect={() => void props.owner.copy(props.markdown ? plainText(props.text) : props.text)}>
         {t("message.copy")}
       </ContextMenuItem>
       <If when={props.markdown}>
-        <ContextMenuItem testID={id("copy-markdown")} icon="file-text" onSelect={() => props.owner.copy(props.text)}>
+        <ContextMenuItem testID={id("copy-markdown")} icon="file-text" onSelect={() => void props.owner.copy(props.text)}>
           {t("message.copyMarkdown")}
         </ContextMenuItem>
       </If>

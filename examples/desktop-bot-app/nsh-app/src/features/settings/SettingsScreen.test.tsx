@@ -163,7 +163,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await reopened.waitFor("text:通用");
     await reopened.press("id:settings-back");
     await reopened.waitFor("text:Writer");
-    expect(reopened.shows("text:Model One")).toBe(true);
+    expect(reopened.shows("text:Writes")).toBe(true);
     await reopened.press("id:conv-new-bot");
     await reopened.waitFor("text:新建 Bot");
     await reopened.press("id:conv-profile-start");
@@ -186,6 +186,31 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.press("id:settings-price-convention");
     await app.press("text:Follow language");
     await app.waitUntil(() => app.storage().priceConvention === "system");
+  });
+
+  test("notifications: sound on and keep-reminding off to start; both are kept, and turning notifications off disables them", async () => {
+    const calls: Call[] = [];
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 1400,
+      storage: { "notify-prefs": JSON.stringify({ enabled: true, quiet: null }) },
+      modules: settingsShell(calls),
+    });
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:settings-notify-insist");
+    expect(app.accessibility("id:settings-notify-sound")?.checked).toBe("true");
+    expect(app.accessibility("id:settings-notify-insist")?.checked).toBe("false");
+    expect(app.shows("text:The Dock icon keeps bouncing until you open the app.")).toBe(true);
+
+    await app.press("id:settings-notify-sound");
+    await app.press("id:settings-notify-insist");
+    await app.waitUntil(() => JSON.parse(app.storage()["notify-prefs"] ?? "{}").insist === true);
+    expect(JSON.parse(app.storage()["notify-prefs"]!)).toEqual({ enabled: true, sound: false, insist: true, quiet: null });
+
+    await app.press("id:settings-notify");
+    await app.waitUntil(() => app.accessibility("id:settings-notify-sound")?.disabled === true);
+    expect(app.accessibility("id:settings-notify-insist")?.disabled).toBe(true);
   });
 
   // Headless runs cannot send a Host state hint (a module stub gets the app's listener as data), so no test drives one;
