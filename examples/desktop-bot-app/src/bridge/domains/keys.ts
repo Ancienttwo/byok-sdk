@@ -6,6 +6,7 @@
  */
 import type { ProviderStatus } from '@byok-sdk/keys';
 import type { CustodyChange, WatchCredentialStored } from '../../custody/protocol.ts';
+import type { ImportSources, MagpieGateway } from '../../keys/import-sources.ts';
 import type { BridgeDomain } from '../domain.ts';
 
 export interface KeysMethods {
@@ -13,12 +14,16 @@ export interface KeysMethods {
   'keys.submit': { params: CustodyChange; result: ProviderStatus | WatchCredentialStored };
   /** Main only: one custody child reads statuses, then the Host reconciles its catalog from the persisted profiles. */
   'keys.list': { params: undefined; result: readonly ProviderStatus[] };
+  /** Main only: one custody child reads the owner's cc-switch providers, secret-free (ADR-0070). */
+  'keys.sources': { params: undefined; result: ImportSources };
+  /** Magpie's local gateway, when it runs here: its address and the models it serves (ADR-0070). It needs no key. */
+  'keys.magpie': { params: undefined; result: MagpieGateway };
   /** Main to Host after a custody receipt or list: the Host rereads the keys store. Not callable from the renderer. */
   'keys.profilesChanged': { params: undefined; result: null };
 }
 
 export const KEYS_DOMAIN = {
-  renderer: [],
-  main: ['keys.submit', 'keys.list'],
+  renderer: ['keys.magpie'],
+  main: ['keys.submit', 'keys.list', 'keys.sources'],
   shellToHost: ['keys.profilesChanged'],
 } as const satisfies BridgeDomain<KeysMethods>;

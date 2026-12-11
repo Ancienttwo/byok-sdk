@@ -12,6 +12,7 @@ import {
   ByokKeysError, inspectProviderProfileStore, ProviderProfileRefSchema, ProviderRegistry, SqliteProviderProfileStore,
   type ModelProviderSecretName, type ProviderConfiguration, type SecretStore,
 } from '@byok-sdk/keys';
+import { ccSwitchDbPath, ccSwitchKey, readCcSwitch } from './cc-switch.ts';
 import { CustodyError, type CustodyReceipt, type CustodyRequest, type CustodyResult } from './protocol.ts';
 import { credentialEntry, WATCH_CREDENTIAL_NAMESPACE, type WatchCredential } from '../watch/custody/protocol.ts';
 
@@ -39,15 +40,25 @@ function parseRequest(value: unknown): CustodyRequest {
   const request = value as Record<string, unknown> | null;
   const invalid = (reason: string) => new CustodyError('custody_request_invalid', reason);
   if (typeof request !== 'object' || request === null) throw invalid('Request must be an object');
-  if (request.op === 'list') {
-    if (Object.keys(request).length !== 1) throw invalid('list takes no field but op');
-    return { op: 'list' };
+  if (request.op === 'list' || request.op === 'sources') {
+    if (Object.keys(request).length !== 1) throw invalid(`${request.op} takes no field but op`);
+    return { op: request.op };
   }
   if (request.secret !== undefined && typeof request.secret !== 'string') throw invalid('secret must be a string');
   if (request.op === 'configure') {
     if (typeof request.configuration !== 'object' || request.configuration === null) throw invalid('configuration must be an object');
     return { op: 'configure', configuration: request.configuration as ProviderConfiguration,
       ...(request.secret === undefined ? {} : { secret: request.secret as string }) };
+  }
+  if (request.op === 'import') {
+    if (Object.keys(request).some(key => !['op', 'configuration', 'source'].includes(key))) throw invalid('import takes op, configuration and source');
+    if (typeof request.configuration !== 'object' || request.configuration === null) throw invalid('configuration must be an object');
+    const source = request.source as Record<string, unknown> | null;
+    if (typeof source !== 'object' || source === null || (source.app !== 'claude' && source.app !== 'codex')
+      || typeof source.id !== 'string' || source.id === '' || Object.keys(source).length !== 2) {
+      throw invalid('source must name a cc-switch app and provider id');
+    }
+    return { op: 'import', configuration: request.configuration as ProviderConfiguration, source: { app: source.app, id: source.id } };
   }
   if (request.op === 'replace_secret') {
     if (typeof request.secret !== 'string') throw invalid('replace_secret requires a secret');
@@ -71,7 +82,7 @@ function parseRequest(value: unknown): CustodyRequest {
     }
     return { op: 'watch_credential', credential: request.credential as WatchCredential, secret: request.secret.trim() };
   }
-  throw invalid('op must be configure, replace_secret, remove, watch_credential or list');
+  throw invalid('op must be configure, import, replace_secret, remove, watch_credential, list or sources');
 }
 
 /**
@@ -79,8 +90,12 @@ function parseRequest(value: unknown): CustodyRequest {
  * any custody child starts, so any verdict but `accepted` or `absent` refuses.
  * An absent store has no profiles to list, and listing does not create it.
  */
-export async function runCustody(input: Readable, keysDb: string, secretStore: SecretStore<ModelProviderSecretName>): Promise<CustodyResult> {
+export async function runCustody(
+  input: Readable, keysDb: string, secretStore: SecretStore<ModelProviderSecretName>, ccSwitchDb: string = ccSwitchDbPath(),
+): Promise<CustodyResult> {
   const request = await readRequest(input);
+  // ADR-0070: the owner's other setups are read here, the one process besides main that may hold a key.
+  if (request.op === 'sources') return { sources: { ccSwitch: readCcSwitch(ccSwitchDb) } };
   if (request.op === 'watch_credential') {
     // ADR-058 D7: only the Cloudflare custody role reads these entries; nothing here touches the provider keys store.
     await (secretStore as unknown as SecretStore<string>).scope(WATCH_CREDENTIAL_NAMESPACE).set(credentialEntry(request.credential), request.secret);
@@ -105,6 +120,14 @@ export async function runCustody(input: Readable, keysDb: string, secretStore: S
         }
         return { status: await registry.configure(request.configuration, request.secret) };
       }
+      case 'import': {
+        // ADR-0070 D2: the key goes only to the host the owner already sent it to from cc-switch.
+        const { key, baseUrl } = ccSwitchKey(ccSwitchDb, request.source.app, request.source.id);
+        if (hostOf(baseUrl) !== hostOf(request.configuration.base_url)) {
+          throw new CustodyError('import_host_mismatch', 'An imported key is stored only for the server cc-switch sends it to.');
+        }
+        return { status: await registry.configure(request.configuration, key) };
+      }
       case 'replace_secret': return { status: await registry.replaceSecret(request.profileRef, request.secret) };
       // The registry deletes the key from the OS store, then the profile, through its pending/commit path (#2840).
       case 'remove': return { status: { profileRef: request.profileRef, removed: await registry.delete(request.profileRef) } };
@@ -112,6 +135,11 @@ export async function runCustody(input: Readable, keysDb: string, secretStore: S
   } finally {
     await registry.close();
   }
+}
+
+/** A URL's host name, or a value no URL has when it does not parse. */
+function hostOf(url: string): string {
+  return URL.parse(url)?.hostname.toLowerCase() ?? '\u0000';
 }
 
 /** The receipt for a refusal: codes and messages only, never the request. */

@@ -83,6 +83,10 @@ enum CustodyWireReceipt {
         ok: bool,
         statuses: Vec<Value>,
     },
+    SourcesOk {
+        ok: bool,
+        sources: Value,
+    },
     Refusal {
         ok: bool,
         code: String,
@@ -122,7 +126,7 @@ impl<'de> Deserialize<'de> for IsListOp {
                 f.write_str("custody op value")
             }
             fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
-                Ok(IsListOp(v == "list"))
+                Ok(IsListOp(v == "list" || v == "sources"))
             }
             fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Self::Value, E> {
                 Ok(IsListOp(false))
@@ -186,7 +190,7 @@ fn validate_submit_payload_is_not_list(bytes: &[u8]) -> Result<(), CustodyError>
     if let Ok(TopLevelListCheck(true)) = serde_json::from_slice::<TopLevelListCheck>(bytes) {
         return Err(CustodyError::new(
             "invalid_params",
-            "keys.submit takes a change (configure, replace_secret, remove or watch_credential); keys.list lists",
+            "keys.submit takes a change (configure, import, replace_secret, remove or watch_credential); keys.list and keys.sources read",
         ));
     }
     Ok(())
@@ -342,38 +346,41 @@ pub fn submit_to_custody(
             "custody_failed",
             "Custody submit receipt marked ok=false without error code",
         )),
-        CustodyWireReceipt::ListOk { .. } => Err(CustodyError::new(
+        CustodyWireReceipt::ListOk { .. } | CustodyWireReceipt::SourcesOk { .. } => Err(CustodyError::new(
             "custody_failed",
-            "Custody child answered a change with a list",
+            "Custody child answered a change with a read",
         )),
         CustodyWireReceipt::Refusal { .. } => unreachable!(),
     }
 }
 
-/// Lists stored provider statuses via custody child, holding `maintenance_lock` custody exclusion
+/// Runs one secret-free read (`list` or `sources`) in a custody child, holding `maintenance_lock` custody exclusion
 /// until child exit and terminating on timeout (`kill_on_timeout = true`).
-pub fn list_from_custody(
+fn read_from_custody(
     command: &HostCommandSpec,
     custody_subcommand: &str,
+    op: &str,
+    what: &str,
     deadline: Duration,
     maintenance_lock: Option<&MaintenanceLock>,
     supervisor: Option<&HostSupervisor>,
-) -> Result<Vec<Value>, CustodyError> {
+) -> Result<CustodyWireReceipt, CustodyError> {
     let custody_guard = match maintenance_lock {
         Some(lock) => Some(lock.try_begin_custody().map_err(|_| {
             CustodyError::new(
                 "PROVIDER_CONFIGURATION_BUSY",
-                "Cannot list provider keys while an app update or recovery action is running",
+                format!("Cannot read {what} while an app update or recovery action is running"),
             )
         })?),
         None => None,
     };
 
     check_install_before_custody(supervisor)?;
+    let request = format!(r#"{{"op":"{op}"}}"#);
     let outcome = run_host_command_with_stdin(
         command,
         &[custody_subcommand],
-        |stdin| stdin.write_all(br#"{"op":"list"}"#).and_then(|_| stdin.flush()),
+        move |stdin| stdin.write_all(request.as_bytes()).and_then(|_| stdin.flush()),
         Some(deadline),
         true,
         custody_guard,
@@ -384,14 +391,24 @@ pub fn list_from_custody(
         CommandError::Timeout { .. } => CustodyError::new(
             "custody_timeout",
             format!(
-                "Key storage did not list stored providers within {} seconds, perhaps waiting for a system unlock prompt. Nothing was changed; answer any prompt, then reload stored providers.",
+                "Key storage did not read {what} within {} seconds, perhaps waiting for a system unlock prompt. Nothing was changed; answer any prompt, then try again.",
                 deadline.as_secs()
             ),
         ),
         other => CustodyError::new("custody_exited", other.to_string()),
     })?;
+    parse_refusal_or_invalid(outcome.receipt, outcome.exit_code, op)
+}
 
-    match parse_refusal_or_invalid(outcome.receipt, outcome.exit_code, "list")? {
+/// Lists stored provider statuses via custody child.
+pub fn list_from_custody(
+    command: &HostCommandSpec,
+    custody_subcommand: &str,
+    deadline: Duration,
+    maintenance_lock: Option<&MaintenanceLock>,
+    supervisor: Option<&HostSupervisor>,
+) -> Result<Vec<Value>, CustodyError> {
+    match read_from_custody(command, custody_subcommand, "list", "stored providers", deadline, maintenance_lock, supervisor)? {
         CustodyWireReceipt::ListOk { ok: true, statuses } => {
             refresh_profiles(supervisor, false, deadline)?;
             Ok(statuses)
@@ -400,9 +417,31 @@ pub fn list_from_custody(
             "custody_failed",
             "Custody list receipt marked ok=false without error code",
         )),
-        CustodyWireReceipt::SubmitOk { .. } => Err(CustodyError::new(
+        CustodyWireReceipt::SubmitOk { .. } | CustodyWireReceipt::SourcesOk { .. } => Err(CustodyError::new(
             "custody_failed",
-            "Custody child answered a list with a change",
+            "Custody child answered a list with something else",
+        )),
+        CustodyWireReceipt::Refusal { .. } => unreachable!(),
+    }
+}
+
+/// Reads the owner's providers in other apps (cc-switch) via custody child, secret-free (ADR-0070).
+pub fn sources_from_custody(
+    command: &HostCommandSpec,
+    custody_subcommand: &str,
+    deadline: Duration,
+    maintenance_lock: Option<&MaintenanceLock>,
+    supervisor: Option<&HostSupervisor>,
+) -> Result<Value, CustodyError> {
+    match read_from_custody(command, custody_subcommand, "sources", "other apps' providers", deadline, maintenance_lock, supervisor)? {
+        CustodyWireReceipt::SourcesOk { ok: true, sources } => Ok(sources),
+        CustodyWireReceipt::SourcesOk { ok: false, .. } => Err(CustodyError::new(
+            "custody_failed",
+            "Custody sources receipt marked ok=false without error code",
+        )),
+        CustodyWireReceipt::SubmitOk { .. } | CustodyWireReceipt::ListOk { .. } => Err(CustodyError::new(
+            "custody_failed",
+            "Custody child answered sources with something else",
         )),
         CustodyWireReceipt::Refusal { .. } => unreachable!(),
     }
