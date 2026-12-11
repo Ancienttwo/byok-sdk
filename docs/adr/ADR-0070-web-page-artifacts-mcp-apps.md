@@ -4,7 +4,7 @@ title: 网页 Artifact：MCP Apps 格式、Host 保存版本、在默认浏览�
 decidedAt: 2026-12-11
 appliesTo:
   - capability.sdk.sdk-root
-  - module.sdk.ui-runtime
+  - capability.desktop.desktop-bot-app
 ---
 
 # ADR-0070：网页 Artifact

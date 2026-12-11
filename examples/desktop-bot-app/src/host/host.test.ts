@@ -33,7 +33,9 @@ import { k8LedgerTenant } from './k8/conversation.ts';
 import { precheckHostStores } from './precheck.ts';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND } from '../recovery/protocol.ts';
 import { runRestoreCommand, runSnapshotCommand, runSnapshotStatusCommand, runStartFreshCommand, startFresh } from './recovery.ts';
-import { runDesktopHost, superviseHost } from './launch.ts';
+import { runDesktopHost, superviseHost, type DesktopHostExtensions, type HostArgvRoleContext } from './launch.ts';
+import brand from '../../brand.config.ts';
+import hostExtension from '../../extensions/host.ts';
 import { defaultReportExtensions } from './reports/defaults.ts';
 import { McpToolsetsController } from './settings/domain.ts';
 import { mcpToolsetsFile } from './settings/mcp-store.ts';
@@ -335,6 +337,85 @@ describe('desktop Host composition', () => {
     }
   });
 
+  it('dispatches custom argv roles after built-in roles and resolves lazy Host extensions without leaking hooks', async () => {
+    await makeRoot();
+    expectTypeOf(hostExtension).toEqualTypeOf<DesktopHostExtensions>();
+    const argv = process.argv;
+    const stdin = Object.getOwnPropertyDescriptor(process, 'stdin')!;
+    const stdout = Object.getOwnPropertyDescriptor(process, 'stdout')!;
+    const compose = vi.spyOn(composition, 'composeHost').mockRejectedValue(new composition.HostStoppedError('Test Host stopped'));
+    const entry = path.join(root, 'host.cjs');
+    try {
+      const exitRole = vi.fn<(code: number) => void>();
+      const runArgvRole = vi.fn(async ({ args }: HostArgvRoleContext) => (args[0] === 'custom-role' ? 42 : undefined));
+      const createExtensions = vi.fn(async () => ({
+        reportExtensions: defaultReportExtensions,
+        mcpToolRules: [{ server: 'fork-data', tool: 'query', access: 'read' as const, decision: 'allow' as const }],
+      }));
+      process.argv = [process.execPath, entry, 'custom-role', '--probe'];
+      await runDesktopHost(exitRole, { runArgvRole, createExtensions });
+      expect(runArgvRole).toHaveBeenCalledOnce();
+      expect(runArgvRole.mock.calls[0]![0]).toMatchObject({
+        args: ['custom-role', '--probe'],
+        assetRoot: root,
+        helperHost: { executable: process.execPath, entry },
+      });
+      expect(exitRole).toHaveBeenCalledExactlyOnceWith(42);
+      expect(createExtensions).not.toHaveBeenCalled();
+      expect(compose).not.toHaveBeenCalled();
+
+      // Built-in roles take precedence over custom argv roles.
+      runArgvRole.mockClear();
+      const exitBuiltin = vi.fn<(code: number) => void>();
+      const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(((_chunk: unknown, cb?: unknown) => {
+        if (typeof cb === 'function') (cb as () => void)();
+        return true;
+      }) as typeof process.stdout.write);
+      try {
+        process.argv = [process.execPath, entry, SNAPSHOT_STATUS_COMMAND, '1.0.0'];
+        await runDesktopHost(exitBuiltin, { runArgvRole, createExtensions });
+      } finally {
+        stdoutSpy.mockRestore();
+      }
+      expect(runArgvRole).not.toHaveBeenCalled();
+      expect(exitBuiltin).toHaveBeenCalledExactlyOnceWith(0);
+
+      // Normal Host startup skips runArgvRole when argv is empty, runs createExtensions once, and passes only HostCompositionExtensions.
+      const input = new PassThrough(), output = new PassThrough();
+      try {
+        process.argv = [process.execPath, entry];
+        Object.defineProperty(process, 'stdin', { ...stdin, get: () => input });
+        Object.defineProperty(process, 'stdout', { ...stdout, get: () => output });
+        input.write(encodeMessage({ id: 1, method: 'hello', params: { bridgeVersion: BRIDGE_VERSION } }));
+        input.write(encodeMessage({ id: 2, method: 'shutdown' }));
+        const exitHost = vi.fn<(code: number) => void>();
+        await runDesktopHost(exitHost, { runArgvRole, createExtensions });
+        expect(runArgvRole).not.toHaveBeenCalled();
+        expect(createExtensions).toHaveBeenCalledOnce();
+        expect(compose).toHaveBeenCalledOnce();
+        const composed = compose.mock.calls[0]![0];
+        expect(composed.reportExtensions).toBe(defaultReportExtensions);
+        expect(composed.mcpToolRules).toEqual([{ server: 'fork-data', tool: 'query', access: 'read', decision: 'allow' }]);
+        expect('runArgvRole' in composed).toBe(false);
+        expect('createExtensions' in composed).toBe(false);
+        expect(exitHost).toHaveBeenCalledExactlyOnceWith(0);
+      } finally {
+        Object.defineProperty(process, 'stdin', stdin);
+        Object.defineProperty(process, 'stdout', stdout);
+        input.destroy();
+        output.destroy();
+      }
+
+      process.argv = [process.execPath, entry];
+      await expect(runDesktopHost(vi.fn(), { connect: {}, createExtensions })).rejects.toThrow(/cannot set both createExtensions and static composition fields/);
+    } finally {
+      process.argv = argv;
+      Object.defineProperty(process, 'stdin', stdin);
+      Object.defineProperty(process, 'stdout', stdout);
+      compose.mockRestore();
+    }
+  });
+
   it('answers hello and runs the Host while cf is still installing', async () => {
     await makeRoot();
     useFakeRuntimeAdapters();
@@ -405,8 +486,16 @@ describe('desktop Host composition', () => {
     await second.domains.handlers['keys.profilesChanged'](undefined);
     await second.domains.handlers['bot.save'](bot);
     // Every composed runtime is a choice whatever this machine's detection says, then the profile's Pi entry.
+    const brandModelOrder = Object.keys(brand.models);
+    const rank = (id: string) => {
+      const index = brandModelOrder.indexOf(id);
+      return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+    };
+    const expectedRuntimes = ['pi', 'claude', 'codex']
+      .sort((a, b) => rank(a) - rank(b))
+      .map(id => [id, Object.hasOwn(brand.models, id) ? (brand.models[id]?.label ?? id) : id, id]);
     expect((await second.domains.handlers['board.view']({ botId: null, threadId: null })).models.map(model => [model.id, model.label, model.runtime]))
-      .toEqual([['pi', 'Pi', 'pi'], ['claude', 'Claude Code', 'claude'], ['codex', 'Codex', 'codex'], ['pi:local', 'Local', 'pi']]);
+      .toEqual([...expectedRuntimes, ['pi:local', 'Local', 'pi']]);
     await second.close();
 
     // A server that no longer lists this device refuses the pairing; nothing re-pairs, and the window offers Start fresh.
@@ -1948,6 +2037,103 @@ describe('desktop Host composition', () => {
       vi.resetModules();
       vi.unstubAllGlobals();
       await rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('wires the CI-only macOS keychain option across secret-store, launcher, compose, and recovery without colliding with injected backends', async () => {
+    await makeRoot();
+    const ciKeychain = '/private/tmp/byok-ci.keychain-db';
+    try {
+      const { CI_MACOS_KEYCHAIN_PATH_ENV, ciMacosKeychainPath } = await import('./keys/secret-store.ts');
+
+      expect(ciMacosKeychainPath({}, 'darwin')).toBeUndefined();
+      expect(ciMacosKeychainPath({ CI: 'true', [CI_MACOS_KEYCHAIN_PATH_ENV]: '' }, 'darwin')).toBeUndefined();
+      expect(ciMacosKeychainPath({ CI: 'true', [CI_MACOS_KEYCHAIN_PATH_ENV]: ciKeychain }, 'linux')).toBeUndefined();
+      expect(ciMacosKeychainPath({ CI: 'true', [CI_MACOS_KEYCHAIN_PATH_ENV]: ciKeychain }, 'win32')).toBeUndefined();
+      expect(ciMacosKeychainPath({ CI: 'true', [CI_MACOS_KEYCHAIN_PATH_ENV]: ciKeychain }, 'darwin')).toBe(ciKeychain);
+      expect(() => ciMacosKeychainPath({ [CI_MACOS_KEYCHAIN_PATH_ENV]: ciKeychain }, 'darwin')).toThrow(/CI=true/);
+      expect(() => ciMacosKeychainPath({ CI: 'true', [CI_MACOS_KEYCHAIN_PATH_ENV]: 'relative.keychain-db' }, 'darwin')).toThrow(/absolute single-line/);
+      expect(() => ciMacosKeychainPath({ CI: 'true', [CI_MACOS_KEYCHAIN_PATH_ENV]: '/tmp/a\nkeychain' }, 'darwin')).toThrow(/absolute single-line/);
+
+      vi.stubGlobal('process', {
+        ...process,
+        platform: 'darwin',
+        env: { ...process.env, CI: 'true', [CI_MACOS_KEYCHAIN_PATH_ENV]: ciKeychain },
+      });
+
+      const capturedKeychains: Array<string | undefined> = [];
+      const clearCalls: Array<{ options: unknown; overrides: unknown }> = [];
+      vi.resetModules();
+      vi.doMock('@byok-sdk/keys', async () => {
+        const actual = await vi.importActual<typeof import('@byok-sdk/keys')>('@byok-sdk/keys');
+        return {
+          ...actual,
+          MacOsKeychainSecretStore: class extends actual.MacOsKeychainSecretStore {
+            constructor(opts?: ConstructorParameters<typeof actual.MacOsKeychainSecretStore>[0]) {
+              super(opts);
+              capturedKeychains.push(opts?.keychainPath);
+            }
+          },
+        };
+      });
+      vi.doMock('@byok-sdk/client', async () => {
+        const actual = await vi.importActual<typeof import('@byok-sdk/client')>('@byok-sdk/client');
+        return {
+          ...actual,
+          clearDeviceEnrollment: vi.fn(async (opts: unknown, overrides?: unknown) => {
+            clearCalls.push({ options: opts, overrides });
+          }),
+        };
+      });
+
+      const { platformSecretStore: mockedSecretStore } = await import('./keys/secret-store.ts');
+      const { piByokLauncher: mockedLauncher } = await import('./keys/launcher.ts');
+      const { stoppedDaemonConfig: mockedStoppedConfig } = await import('./compose.ts');
+      const { startFresh: mockedStartFresh } = await import('./recovery.ts');
+
+      mockedSecretStore();
+      mockedSecretStore({ macosKeychainPath: '/private/tmp/explicit.keychain-db' });
+      expect(capturedKeychains).toEqual([ciKeychain, '/private/tmp/explicit.keychain-db']);
+
+      const helperHost = { mode: 'self-executable', executable: process.execPath, entry: '/tmp/host.cjs' } as const;
+      expect(mockedLauncher(helperHost, root).macosKeychainPath).toBe(ciKeychain);
+      expect(mockedLauncher(helperHost, root, { macosKeychainPath: '/private/tmp/explicit.keychain-db' }).macosKeychainPath)
+        .toBe('/private/tmp/explicit.keychain-db');
+
+      const hostStorageRoot = path.join(root, 'home');
+      const storeDir = path.join(root, 'store');
+      await mkdir(path.join(hostStorageRoot, 'host'), { recursive: true });
+      await writeFile(path.join(hostStorageRoot, 'host', 'loopback-port'), '45678\n');
+      const baseStopped = {
+        productId: 'byok-desktop-test',
+        productName: 'BYOK Desktop Test',
+        releaseVersion: '0.0.1',
+        storeDir,
+        hostStorageRoot,
+        effectsRunner: { command: process.execPath, args: ['-e', '0'] },
+        effectsToolsFetch: offlineFetch,
+      };
+      expect((await mockedStoppedConfig(baseStopped)).deviceCredentials).toEqual({ macosKeychainPath: ciKeychain });
+      expect((await mockedStoppedConfig({ ...baseStopped, deviceCredentials: new InMemoryDeviceCredentialBackend() })).deviceCredentials)
+        .toBeUndefined();
+
+      await mkdir(storeDir, { recursive: true });
+      const layout = { storeDir, scratchRoot: { path: path.join(storeDir, 'tmp') }, hostStorageRoot };
+      await mockedStartFresh({ layout, productId: 'byok-desktop-test', stamp: 'ci-a' });
+      expect(clearCalls).toHaveLength(1);
+      expect(clearCalls[0]?.options).toMatchObject({ deviceCredentials: { macosKeychainPath: ciKeychain } });
+
+      await mkdir(storeDir, { recursive: true });
+      const injected = new InMemoryDeviceCredentialBackend();
+      await mockedStartFresh({ layout, productId: 'byok-desktop-test', stamp: 'ci-b', deviceCredentials: injected });
+      expect(clearCalls).toHaveLength(2);
+      expect((clearCalls[1]?.options as { deviceCredentials?: unknown }).deviceCredentials).toBeUndefined();
+      expect(clearCalls[1]?.overrides).toMatchObject({ deviceCredentials: injected });
+    } finally {
+      vi.doUnmock('@byok-sdk/keys');
+      vi.doUnmock('@byok-sdk/client');
+      vi.resetModules();
+      vi.unstubAllGlobals();
     }
   });
 });

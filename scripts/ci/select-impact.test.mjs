@@ -420,15 +420,16 @@ test('a platform family is selected only by a path it owns', () => {
   assert.throws(() => selectImpact(['examples/desktop-bot-app/assets/tray/other.svg']), /mapping/i);
   assert.throws(() => selectImpact(['examples/desktop-bot-app/assets/logo.png']), /mapping/i);
   // #1811: the packaging scripts and configuration select the desktop example.
-  for (const path of ['scripts/package/bundle-host.mjs', 'scripts/package/smoke-host.ts', 'scripts/package/entitlements-mac.plist', 'scripts/package/license-gate.test.mjs', 'electron-builder.config.mjs']) {
+  for (const path of ['extensions/host.ts', 'scripts/package/bundle-host.mjs', 'scripts/package/smoke-host.ts', 'scripts/package/entitlements-mac.plist', 'scripts/package/license-gate.test.mjs', 'electron-builder.config.mjs']) {
     assert.ok(selectImpact([`examples/desktop-bot-app/${path}`]).families.includes('desktop'), path);
   }
+  assert.throws(() => selectImpact(['examples/desktop-bot-app/extensions/other.ts']), /mapping/i);
   // #2457 / #2460 Slice 0: the reviewed Rust shell crate files select the desktop example; unmapped native paths still throw.
-  for (const path of ['native/byok-shell/Cargo.toml', 'native/byok-shell/Cargo.lock', 'native/byok-shell/rust-toolchain.toml', 'native/byok-shell/src/lib.rs', 'native/byok-shell/src/contract.rs', 'native/byok-shell/tests/contract.rs']) {
+  for (const path of ['native/byok-shell/Cargo.toml', 'native/byok-shell/Cargo.lock', 'native/byok-shell/rust-toolchain.toml', 'native/byok-shell/build.rs', 'native/byok-shell/src/lib.rs', 'native/byok-shell/src/contract.rs', 'native/byok-shell/tests/contract.rs']) {
     const impact = selectImpact([`examples/desktop-bot-app/${path}`]);
     assert.ok(impact.families.includes('desktop') && impact.dirs.includes('examples/desktop-bot-app'), path);
   }
-  for (const path of ['examples/desktop-bot-app/native/other/x.rs', 'examples/desktop-bot-app/native/byok-shell/build.rs']) {
+  for (const path of ['examples/desktop-bot-app/native/other/x.rs', 'examples/desktop-bot-app/native/byok-shell/other.rs']) {
     assert.throws(() => selectImpact([path]), /mapping/i, path);
   }
   // #2788: the nsh-kline nshm crate selects the desktop example; a build script stays unmapped.
@@ -741,14 +742,14 @@ test('no routine selection ever includes the complete test suite', () => {
 
 test('shared protocol changes propagate through multiple dependency levels', () => {
   const impact = selectImpact(['packages/protocol/src/task.ts']);
-  for (const dir of ['packages/server', 'packages/client', 'packages/cloud-dataplane', 'packages/ui-runtime', 'packages/bot-collaboration']) assert.ok(impact.dirs.includes(dir), dir);
+  for (const dir of ['packages/server', 'packages/client', 'packages/cloud-dataplane', 'packages/bot-collaboration']) assert.ok(impact.dirs.includes(dir), dir);
   assert.ok(impact.families.includes('dataplane'));
   assert.ok(!impact.dirs.includes('packages/keys'));
 });
 
 test('isolated example changes do not select unrelated native families', () => {
-  assert.deepEqual(selectImpact(['examples/live-activity-host/src/index.ts']).dirs, ['examples/live-activity-host']);
-  assert.deepEqual(selectImpact(['examples/live-activity-host/src/index.ts']).families, []);
+  assert.deepEqual(selectImpact(['examples/salesko-connector-broker/src/index.ts']).dirs, ['examples/salesko-connector-broker']);
+  assert.deepEqual(selectImpact(['examples/salesko-connector-broker/src/index.ts']).families, []);
 });
 
 test('schema, native memory and SEA changes retain relevant qualification', () => {
@@ -1108,7 +1109,7 @@ test('the todo build config selects the client build that runs it', () => {
 });
 
 test('reviewed M package build configs keep owner consumers and packed artifacts, not adjacent unknown configs', () => {
-  for (const owner of ['cloud-dataplane', 'cloud', 'protocol', 'server', 'testkit', 'ui-runtime', 'watch-worker']) {
+  for (const owner of ['cloud-dataplane', 'cloud', 'protocol', 'server', 'testkit', 'watch-worker']) {
     const path = `packages/${owner}/tsup.config.ts`;
     const plan = selectImpact([path]);
     const ownerScope = selectImpact([`packages/${owner}/tsconfig.json`]);

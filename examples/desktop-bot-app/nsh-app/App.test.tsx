@@ -1,6 +1,7 @@
 import { ByokShell } from "byok-nsh-adapter";
 import { describe, expect, open, test, type App } from "nsh/test";
 import config from "./nsh.json";
+import brand from "../brand.config.ts";
 import bridgeContract from "../src/bridge/bridge-contract.json";
 import { createBridge, submitSecret } from "./src/bridge.ts";
 import { parseAllowedExternalUrl } from "./src/links.ts";
@@ -330,8 +331,9 @@ describe("BYOK NSH Foundations Gallery", () => {
     expect(app.openedUrls()).toEqual([]);
     expect(app.shows("text:Link status: Blocked https://evil.example/phish")).toBe(true);
 
+    const expectedAllowedOrigin = brand.externalOrigins[0] ?? "https://example.org";
     await app.press("id:link-allowed");
-    expect(app.openedUrls()).toEqual(["https://example.org/docs"]);
+    expect(app.openedUrls()).toEqual([`${expectedAllowedOrigin}/docs`]);
   });
 
   test("Windows platform preserves CJK text in Input and Textarea cleanly", async () => {
@@ -463,7 +465,7 @@ describe("BYOK NSH Foundations Gallery", () => {
             k8Calls += 1;
             return {
               bots: [RETURNING_BOT],
-              roles: [{ id: "writer" }],
+              roles: [brand.roles[0]!],
               models: [{ id: "claude", label: "Claude", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: true }],
               groups: [], needsYou: 0, busy: false,
               ...(params?.botId ? mainThread(params.botId) : {}),

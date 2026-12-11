@@ -80,7 +80,6 @@
         "@byok-sdk/market-data": "workspace:*",
         "@byok-sdk/protocol": "workspace:*",
         "@byok-sdk/server": "workspace:*",
-        "@byok-sdk/ui-runtime": "workspace:*",
         "@byok-sdk/watch-worker": "workspace:*",
         "jpeg-js": "0.4.4",
         "smol-toml": "1.9.1",
@@ -155,20 +154,6 @@
         "typescript": "^7.0.2",
         "vitest": "5.1.0",
         "wrangler": "4.158.0",
-      },
-    },
-    "examples/live-activity-host": {
-      "name": "@byok-sdk/example-live-activity-host",
-      "version": "0.0.1",
-      "dependencies": {
-        "@byok-sdk/cloud": "workspace:*",
-        "@byok-sdk/ui-runtime": "workspace:*",
-      },
-      "devDependencies": {
-        "@types/node": "^24",
-        "tsup": "^9.0.0",
-        "typescript": "^7.0.2",
-        "vitest": "^5.1.0",
       },
     },
     "examples/packaging": {
@@ -392,14 +377,6 @@
         "@byok-sdk/protocol": "workspace:*",
       },
     },
-    "packages/ui-runtime": {
-      "name": "@byok-sdk/ui-runtime",
-      "version": "0.52.0",
-      "dependencies": {
-        "@byok-sdk/cloud": "workspace:*",
-        "@byok-sdk/protocol": "workspace:*",
-      },
-    },
     "packages/watch-worker": {
       "name": "@byok-sdk/watch-worker",
       "version": "0.52.0",
@@ -508,8 +485,6 @@
 
     "@byok-sdk/example-hosted-bot-collaboration-worker": ["@byok-sdk/example-hosted-bot-collaboration-worker@workspace:examples/hosted-bot-collaboration-worker"],
 
-    "@byok-sdk/example-live-activity-host": ["@byok-sdk/example-live-activity-host@workspace:examples/live-activity-host"],
-
     "@byok-sdk/example-packaging": ["@byok-sdk/example-packaging@workspace:examples/packaging"],
 
     "@byok-sdk/example-salesko-connector-broker": ["@byok-sdk/example-salesko-connector-broker@workspace:examples/salesko-connector-broker"],
@@ -525,8 +500,6 @@
     "@byok-sdk/server": ["@byok-sdk/server@workspace:packages/server"],
 
     "@byok-sdk/testkit": ["@byok-sdk/testkit@workspace:packages/testkit"],
-
-    "@byok-sdk/ui-runtime": ["@byok-sdk/ui-runtime@workspace:packages/ui-runtime"],
 
     "@byok-sdk/watch-worker": ["@byok-sdk/watch-worker@workspace:packages/watch-worker"],
 

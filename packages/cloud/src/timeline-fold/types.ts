@@ -1,4 +1,4 @@
-import type { ActivityCursor, TimelineEvent } from '@byok-sdk/cloud';
+import type { ActivityCursor, TimelineEvent } from '../activity.js';
 import type { AgentEventSpill } from '@byok-sdk/protocol';
 
 export interface TimelineEventKey {

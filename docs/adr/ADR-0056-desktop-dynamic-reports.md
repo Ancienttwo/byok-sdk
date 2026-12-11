@@ -4,7 +4,7 @@ title: BYOK Bots 桌面多块动态研报：上游布局层 L1、compose_report 
 decidedAt: 2026-12-04
 appliesTo:
   - capability.sdk.sdk-root
-  - module.sdk.ui-runtime
+  - capability.desktop.desktop-bot-app
   - module.sdk.protocol
 ---
 

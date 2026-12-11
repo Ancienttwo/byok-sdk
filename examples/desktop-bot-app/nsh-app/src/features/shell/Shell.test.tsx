@@ -108,7 +108,7 @@ function botShell(
     if (method === "board.view") {
       return {
         bots,
-        roles: [{ id: "writer" }],
+        roles: [brand.roles[0]!],
         models: MODELS,
         groups: [], needsYou: 0, busy: false,
         ...(params?.botId ? { ...mainThread(params.botId, [], cancellable) } : {}),
@@ -707,9 +707,9 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
   test("Host state screen takes the whole window while the Host starts or restarts, with a progress bar and no actions", async () => {
     const cases: { host: SupervisedHostState | null; title: string; value: string }[] = [
-      { host: null, title: "Starting BYOK Bots", value: "Working…" },
-      { host: { state: "starting", pid: 7 }, title: "Starting BYOK Bots", value: "Working…" },
-      { host: { state: "restarting", inMs: 1200, reason: "Host exited with status 9" }, title: "BYOK Bots is restarting", value: "Trying again in 2 s" },
+      { host: null, title: `Starting ${brand.productName}`, value: "Working…" },
+      { host: { state: "starting", pid: 7 }, title: `Starting ${brand.productName}`, value: "Working…" },
+      { host: { state: "restarting", inMs: 1200, reason: "Host exited with status 9" }, title: `${brand.productName} is restarting`, value: "Trying again in 2 s" },
     ];
     for (const { host, title, value } of cases) {
       const app = await open("../../../App.tsx", {
@@ -778,7 +778,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitFor("id:recovery-actions");
     expect(app.shows("id:main-pane")).toBe(false);
     expect(app.shows("text:Couldn’t start")).toBe(true);
-    expect(app.accessibility("role:header")?.name).toBe("BYOK Bots couldn’t open your data");
+    expect(app.accessibility("role:header")?.name).toBe(`${brand.productName} couldn’t open your data`);
     expect(app.shows("text:Your data can’t be opened as it is. Nothing was changed or deleted.")).toBe(true);
     expect(app.shows("text:Your data is safe")).toBe(true);
     expect(app.shows("id:host-state-progress")).toBe(false);
@@ -923,10 +923,10 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       ),
     });
     await app.waitFor("id:recovery-actions");
-    expect(app.accessibility("role:header")?.name).toBe("BYOK Bots couldn’t open your data");
+    expect(app.accessibility("role:header")?.name).toBe(`${brand.productName} couldn’t open your data`);
     expect(
       app.shows(
-        "text:BYOK Bots can’t open because another copy of its data on this computer is using the same sign-in. Start over to set this copy up like new; it then takes over the sign-in.",
+        `text:${brand.productName} can’t open because another copy of its data on this computer is using the same sign-in. Start over to set this copy up like new; it then takes over the sign-in.`,
       ),
     ).toBe(true);
     const visible = app.texts().join(" ");
@@ -986,7 +986,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       ),
     });
     await app.waitFor("id:recovery-actions");
-    expect(app.accessibility("role:header")?.name).toBe("BYOK Bots stopped");
+    expect(app.accessibility("role:header")?.name).toBe(`${brand.productName} stopped`);
     expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual([
       "Try again",
       `Go back to how it was before the ${formatDate(SNAPSHOT_AT)} update`,
@@ -1019,7 +1019,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
           if (method === "routine.list") return [];
           if (method === "bot.library") return { botId: params?.botId, threads: [] };
           if (method === "keys.list") return [];
-          if (method === "board.view") return { bots: [RETURNING_BOT], roles: [{ id: "writer" }], models: [], groups: [], needsYou: 0, busy: false };
+          if (method === "board.view") return { bots: [RETURNING_BOT], roles: [brand.roles[0]!], models: [], groups: [], needsYou: 0, busy: false };
           if (method === "shell.state") return { host: after, restore: null, restoreError: null };
           return null;
         },
@@ -1108,7 +1108,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     );
     await app.waitFor("id:recovery-actions");
     expect(app.shows("id:update-error")).toBe(false);
-    expect(app.accessibility("role:header")?.name).toBe("BYOK Bots stopped");
+    expect(app.accessibility("role:header")?.name).toBe(`${brand.productName} stopped`);
     expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual(["Try again", "Export problem report"]);
   });
 
@@ -1156,10 +1156,11 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
   test("a brand without an allowed release page shows no download link while the app cannot start", async () => {
     const host: SupervisedHostState = { state: "failed", reason: "Host exited" };
-    const app = await open("../../../App.tsx", {
+    const app = await open("./releasePageNone.fixture.tsx", {
       platform: "macos",
       width: 1200,
       height: 820,
+      locale: "en-US",
       modules: shellModules(host, (method) => (method === "shell.state" ? { host, restore: null, restoreError: null } : null)),
     });
     await app.waitFor("id:recovery-actions");
@@ -1265,7 +1266,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     });
 
     await app.waitFor("id:recovery-actions");
-    expect(app.accessibility("role:header")?.name).toBe("BYOK Bots couldn’t keep running");
+    expect(app.accessibility("role:header")?.name).toBe(`${brand.productName} couldn’t keep running`);
     expect(app.shows("text:Your data is safe")).toBe(true);
     expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual(["Try again"]);
     expect(app.layout("id:recovery-restart")!.width).toBe(app.layout("id:recovery-actions")!.width);
@@ -1384,7 +1385,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.press("id:conv-bot-bot-a");
 
     await app.press("id:app-menu-btn");
-    await app.press("text:BYOK Bots");
+    await app.press(`text:${brand.productName}`);
     await app.press("label:Settings…");
     await app.waitFor("id:settings-page-general");
 
@@ -1631,7 +1632,7 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       start: STARTED,
       quitting: false,
       recoveryBusy: false,
-      productName: "BYOK Bots",
+      productName: brand.productName,
       pendingApprovals: 0,
       asks: 0,
       onShowAsks: () => undefined,
@@ -1673,19 +1674,19 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
   const shortcuts = (entries: readonly Entry[]) => entries.filter((entry) => entry.shortcut).map((entry) => `${entry.label} ${entry.shortcut}`);
 
   test("trayStatusLabel and describeHostState map all Host states", () => {
-    expect(trayStatusLabel(null, PENDING)).toBe("Starting BYOK Bots");
-    expect(trayStatusLabel(null, START_FAILED)).toBe("BYOK Bots stopped: The app has stopped running.");
-    expect(trayStatusLabel({ state: "starting", pid: 7 }, STARTED)).toBe("Starting BYOK Bots");
+    expect(trayStatusLabel(null, PENDING)).toBe(`Starting ${brand.productName}`);
+    expect(trayStatusLabel(null, START_FAILED)).toBe(`${brand.productName} stopped: The app has stopped running.`);
+    expect(trayStatusLabel({ state: "starting", pid: 7 }, STARTED)).toBe(`Starting ${brand.productName}`);
     expect(trayStatusLabel({ state: "running", pid: 7, activeWork: 2 }, STARTED)).toBe("Active tasks: 2");
-    expect(trayStatusLabel({ state: "restarting", inMs: 1200, reason: "crash" }, STARTED)).toBe("BYOK Bots restarts in 2 s");
-    expect(trayStatusLabel({ state: "stopped", pid: 7, reason: "schema mismatch", storeRefused: true }, STARTED)).toBe("BYOK Bots stopped");
-    expect(trayStatusLabel({ state: "failed", reason: "exit 1" }, STARTED)).toBe("BYOK Bots stopped working");
+    expect(trayStatusLabel({ state: "restarting", inMs: 1200, reason: "crash" }, STARTED)).toBe(`${brand.productName} restarts in 2 s`);
+    expect(trayStatusLabel({ state: "stopped", pid: 7, reason: "schema mismatch", storeRefused: true }, STARTED)).toBe(`${brand.productName} stopped`);
+    expect(trayStatusLabel({ state: "failed", reason: "exit 1" }, STARTED)).toBe(`${brand.productName} stopped working`);
 
-    expect(describeHostState(null, PENDING)).toBe("Starting BYOK Bots");
-    expect(describeHostState(null, START_FAILED)).toBe("BYOK Bots stopped: The app has stopped running.");
-    expect(describeHostState({ state: "running", pid: 7, activeWork: 0 }, STARTED)).toBe("BYOK Bots is running");
-    expect(describeHostState({ state: "restarting", inMs: 1200, reason: "oops" }, STARTED)).toBe("BYOK Bots restarts in 2 s");
-    expect(describeHostState({ state: "failed", reason: "boom" }, STARTED)).toBe("BYOK Bots stopped working");
+    expect(describeHostState(null, PENDING)).toBe(`Starting ${brand.productName}`);
+    expect(describeHostState(null, START_FAILED)).toBe(`${brand.productName} stopped: The app has stopped running.`);
+    expect(describeHostState({ state: "running", pid: 7, activeWork: 0 }, STARTED)).toBe(`${brand.productName} is running`);
+    expect(describeHostState({ state: "restarting", inMs: 1200, reason: "oops" }, STARTED)).toBe(`${brand.productName} restarts in 2 s`);
+    expect(describeHostState({ state: "failed", reason: "boom" }, STARTED)).toBe(`${brand.productName} stopped working`);
   });
 
   test("the tray shows the status, Open, Settings… and Quit", () => {
@@ -1705,7 +1706,7 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
     expect(tray.map((item) => item.type ?? item.label)).toEqual([
       "● Active tasks: 2",
       "separator",
-      "Open BYOK Bots",
+      `Open ${brand.productName}`,
       "Settings…",
       "Quit",
     ]);
@@ -1716,7 +1717,7 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
     expect([shown, pages, quit]).toEqual([1, [undefined], 1]);
 
     const startFailed = buildTrayMenuItems(menuOptions({ host: null, start: START_FAILED })) as Entry[];
-    expect(startFailed[0]!.label).toBe("■ BYOK Bots stopped: The app has stopped running.");
+    expect(startFailed[0]!.label).toBe(`■ ${brand.productName} stopped: The app has stopped running.`);
   });
 
   test("the tray adds the approvals line under the status while any Bot has one, singular and plural (#2698)", () => {
@@ -1726,7 +1727,7 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       "● Active tasks: 0",
       "1 approval needed",
       "separator",
-      "Open BYOK Bots",
+      `Open ${brand.productName}`,
       "Settings…",
       "Quit",
     ]);
@@ -1748,14 +1749,14 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
         onShowInspectorTab: (tab) => tabs.push(tab),
       }),
     );
-    expect(items.map((item) => (item as { label?: string }).label)).toEqual(["BYOK Bots", "File", "Edit", "Bot", "View", "Window", "Debug"]);
+    expect(items.map((item) => (item as { label?: string }).label)).toEqual([brand.productName, "File", "Edit", "Bot", "View", "Window", "Debug"]);
     // macOS quits through the Quit role item; elsewhere the menu carries its own Quit with Ctrl+Q.
-    expect(shortcuts(submenu(items, "BYOK Bots"))).toEqual([
+    expect(shortcuts(submenu(items, brand.productName))).toEqual([
       "Settings… mod+,",
-      "Restart BYOK Bots mod+shift+r",
-      ...(platform.os === "macos" ? [] : ["Quit BYOK Bots mod+q"]),
+      `Restart ${brand.productName} mod+shift+r`,
+      ...(platform.os === "macos" ? [] : [`Quit ${brand.productName} mod+q`]),
     ]);
-    expect(submenu(items, "BYOK Bots").some((entry) => entry.label === "Check for Updates…")).toBe(true);
+    expect(submenu(items, brand.productName).some((entry) => entry.label === "Check for Updates…")).toBe(true);
     expect(shortcuts(submenu(items, "File"))).toEqual(["New Bot… mod+n", "New Thread… mod+t", "Find Bot mod+f"]);
     expect(shortcuts(submenu(items, "Bot"))).toEqual(["Edit Bot… mod+e", "Clear Context mod+shift+k", "Stop escape"]);
     expect(submenu(items, "Bot").find((entry) => entry.label === "Archive Bot…")?.shortcut).toBeUndefined();
@@ -1804,14 +1805,14 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
     expect(submenu(buildApplicationMenuItems(menuOptions({ canStopTurn: true })), "Bot").find((entry) => entry.label === "Stop")?.disabled).toBe(false);
 
     const busy = buildApplicationMenuItems(menuOptions({ host: { state: "failed", reason: "exit" }, recoveryBusy: true }));
-    expect(submenu(busy, "BYOK Bots").find((entry) => entry.label === "Restart BYOK Bots")?.disabled).toBe(true);
+    expect(submenu(busy, brand.productName).find((entry) => entry.label === `Restart ${brand.productName}`)?.disabled).toBe(true);
     const starting = buildApplicationMenuItems(menuOptions({ host: { state: "starting", pid: 7 } }));
-    expect(submenu(starting, "BYOK Bots").find((entry) => entry.label === "Restart BYOK Bots")?.disabled).toBe(true);
+    expect(submenu(starting, brand.productName).find((entry) => entry.label === `Restart ${brand.productName}`)?.disabled).toBe(true);
   });
 
   test("appMenuSections lists each menu's own items without the platform's role items", () => {
     const sections = appMenuSections(buildApplicationMenuItems(menuOptions()));
-    expect(sections.map((section) => section.label)).toEqual(["BYOK Bots", "File", "Bot", "View", "Debug"]);
+    expect(sections.map((section) => section.label)).toEqual([brand.productName, "File", "Bot", "View", "Debug"]);
     const labels = sections.map((section) => section.entries.map((entry) => entry.label));
     expect(labels[0]).toContain("Settings…");
     expect(labels.flat()).not.toContain("Undo");

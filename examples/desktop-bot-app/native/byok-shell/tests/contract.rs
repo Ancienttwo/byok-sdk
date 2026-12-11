@@ -1,7 +1,9 @@
 use byok_shell::{
-    BridgeContract, ContractError, EXPECTED_BRIDGE_VERSION, EXPECTED_SCHEMA_VERSION,
-    HANDLED_MAIN_METHODS,
+    BridgeContract, ContractError, DEFAULT_KEEP_AWAKE_WHO, EXPECTED_BRIDGE_VERSION,
+    EXPECTED_SCHEMA_VERSION, HANDLED_MAIN_METHODS, PRODUCT_ID, PRODUCT_NAME,
 };
+
+const NSH_APP_CONFIG_JSON: &str = include_str!("../../../nsh-app/nsh.json");
 
 const VALID_CONTRACT_JSON: &str =
     include_str!("../../../src/bridge/bridge-contract.json");
@@ -134,4 +136,20 @@ fn contract_parser_fails_closed_on_version_schema_and_invariant_drift() {
             "coreMethods must contain exactly hello, status, and shutdown"
         ))
     );
+}
+
+#[test]
+fn product_identity_comes_from_nsh_json() {
+    let app: serde_json::Value =
+        serde_json::from_str(NSH_APP_CONFIG_JSON).expect("nsh.json must parse");
+    let expected_name = app["name"].as_str().expect("nsh.json name");
+    let expected_id = app["id"]
+        .as_str()
+        .and_then(|id| id.rsplit_once('.'))
+        .map(|(_, tail)| tail)
+        .expect("nsh.json reverse-DNS id");
+
+    assert_eq!(PRODUCT_NAME, expected_name);
+    assert_eq!(PRODUCT_ID, expected_id);
+    assert_eq!(DEFAULT_KEEP_AWAKE_WHO, PRODUCT_ID);
 }

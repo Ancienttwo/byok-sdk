@@ -1,5 +1,7 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import type { ByokServer } from '@byok-sdk/server';
+import { createEnvelope, PROTOCOL_VERSION, type Envelope } from '@byok-sdk/protocol';
+import { createByokServer, type ByokServer, type TaskApprovalSnapshot, type TaskTimelineSnapshot } from '@byok-sdk/server';
 import type { HostContext } from '../domains.ts';
 import { TaskLinks } from '../task-links.ts';
 import { createActivityDomain } from './domain.ts';
@@ -36,41 +38,69 @@ const feed = (failure?: Error): Tasks['events'] => async function* (_taskId, opt
   await new Promise(resolve => options?.signal?.addEventListener('abort', resolve));
 };
 
-const activity = {
-  tenantId: 'tenant', taskId: 'task-1', floor: 0, after: 0, sourceDropped: 0, byteCapacity: 1024, retainedBytes: 0, dropped: 0,
-  entries: [{
-    kind: 'progress', taskId: 'task-1', sourceEnvelopeId: 'env-1', batchSeq: 1, sourceDropped: 0, revision: 1, receivedAt: NOW,
-    events: [
-      { type: 'tool_use', tool: 'read', toolCallId: 'a', input: {} },
-      { type: 'tool_result', tool: 'read', toolCallId: 'a', output: 'boom', isError: true },
-      { type: 'tool_use', tool: 'write', toolCallId: 'b', input: {} },
-    ],
-  }],
-} as unknown as Awaited<ReturnType<Tasks['activity']>>;
-type ApprovalEvent = { type: 'approval_requested'; approvalId: string; summary: string } | { type: 'approval_resolved'; approvalId: string; decision: 'approve' };
-/** An approval timeline of one task with these events, in order. */
-const timeline = (taskId: string, events: readonly ApprovalEvent[]) => ({
-  tenantId: 'tenant', taskId, dropped: 0, cursor: events.length,
-  entries: events.map((event, index) => ({
-    taskId, sourceEnvelopeId: `${taskId}-approval-${index}`, revision: index + 1, receivedAt: NOW,
-    event: event.type === 'approval_resolved' ? { ...event, resolvedBy: 'local', at: NOW } : event,
+const timelineSnapshot: TaskTimelineSnapshot = {
+  taskId: 'task-1',
+  dropped: 0,
+  gaps: [],
+  items: [
+    {
+      kind: 'tool',
+      tool: 'read',
+      toolCallId: 'a',
+      state: 'output-error',
+      input: {},
+      output: 'boom',
+      eventKeys: [
+        { sourceEnvelopeId: 'env-1', eventIndex: 0 },
+        { sourceEnvelopeId: 'env-1', eventIndex: 1 },
+      ],
+      orderKey: { taskId: 'task-1', revision: 1, offset: 0 },
+    },
+    {
+      kind: 'tool',
+      tool: 'write',
+      toolCallId: 'b',
+      state: 'input-available',
+      input: {},
+      eventKeys: [{ sourceEnvelopeId: 'env-1', eventIndex: 2 }],
+      orderKey: { taskId: 'task-1', revision: 1, offset: 2 },
+    },
+  ],
+};
+type ApprovalItemSpec = { approvalId: string; summary: string; status: 'pending' | 'approved' };
+/** A folded approval snapshot of one task with these items, in order. */
+const approvalSnapshot = (taskId: string, items: readonly ApprovalItemSpec[]): TaskApprovalSnapshot => ({
+  taskId,
+  dropped: 0,
+  cursor: items.length,
+  items: items.map((item, index) => ({
+    kind: 'approval',
+    approvalId: item.approvalId,
+    lifecycle: item.status === 'pending' ? 'approval-requested' : 'approval-responded',
+    status: item.status,
+    correlation: item.status === 'pending' ? 'unpaired-request' : 'paired',
+    firstRevision: index + 1,
+    sourceRevisions: [index + 1],
+    sourceEnvelopeIds: [`${taskId}-approval-${index}`],
+    summary: item.summary,
+    ...(item.status === 'approved' ? { decision: 'approve' as const, resolvedBy: 'local' as const, resolvedAt: NOW } : {}),
   })),
-}) as unknown as Awaited<ReturnType<Tasks['approvalTimeline']>>;
-const approvals = timeline('task-1', [{ type: 'approval_requested', approvalId: 'ap-1', summary: 'Write?' }]);
+});
+const approvals = approvalSnapshot('task-1', [{ approvalId: 'ap-1', summary: 'Write?', status: 'pending' }]);
 /** The server's task records: task-1 has ended, task-2 still runs, and the server no longer holds the others. */
 const records: Record<string, { createdAt: string; updatedAt: string; terminalAt?: string; result?: unknown }> = {
   'task-1': { createdAt: NOW, terminalAt: '2026-11-12T00:02:30.000Z', updatedAt: '2026-11-12T00:09:00.000Z', result: { status: 'succeeded' } },
   'task-2': { createdAt: NOW, updatedAt: '2026-11-12T00:01:00.000Z' },
 };
 
-function domain(events: Tasks['events'], options: { taskIds?: readonly string[]; timelines?: Record<string, ReturnType<typeof timeline>>; links?: TaskLinks } = {}) {
+function domain(events: Tasks['events'], options: { taskIds?: readonly string[]; approvalsByTask?: Record<string, TaskApprovalSnapshot>; links?: TaskLinks } = {}) {
   const changed = vi.fn();
   const approve = vi.fn<Tasks['approve']>(async () => {});
-  const timelines = options.timelines ?? { 'task-1': approvals };
+  const approvalsByTask = options.approvalsByTask ?? { 'task-1': approvals };
   const tasks = {
     events, approve, reject: vi.fn(),
-    activity: async (taskId: string) => taskId === 'task-1' ? activity : undefined,
-    approvalTimeline: async (taskId: string) => timelines[taskId],
+    timeline: async (taskId: string) => taskId === 'task-1' ? timelineSnapshot : undefined,
+    approvals: async (taskId: string) => approvalsByTask[taskId],
     get: async (taskId: string) => records[taskId],
   };
   const server = { events: createdEvents(options.taskIds ?? ['task-0', 'task-1']), tasks } as unknown as ByokServer;
@@ -106,15 +136,16 @@ describe('activity domain', () => {
     ]));
     const { changed, created } = domain(feed(), {
       links, taskIds: ['task-0', 'task-1', 'task-2', 'task-3', 'task-4'],
-      timelines: {
+      approvalsByTask: {
         // An unowned task's approval counts on its card and for no Bot.
-        'task-0': timeline('task-0', [{ type: 'approval_requested', approvalId: 'ap-0', summary: 'Deploy?' }]),
+        'task-0': approvalSnapshot('task-0', [{ approvalId: 'ap-0', summary: 'Deploy?', status: 'pending' }]),
         'task-1': approvals,
-        'task-2': timeline('task-2', [
-          { type: 'approval_requested', approvalId: 'ap-2', summary: 'Run git push?' }, { type: 'approval_requested', approvalId: 'ap-5', summary: 'Tag v1?' },
-          { type: 'approval_requested', approvalId: 'ap-3', summary: 'Read?' }, { type: 'approval_resolved', approvalId: 'ap-3', decision: 'approve' },
+        'task-2': approvalSnapshot('task-2', [
+          { approvalId: 'ap-2', summary: 'Run git push?', status: 'pending' },
+          { approvalId: 'ap-5', summary: 'Tag v1?', status: 'pending' },
+          { approvalId: 'ap-3', summary: 'Read?', status: 'approved' },
         ]),
-        'task-3': timeline('task-3', [{ type: 'approval_requested', approvalId: 'ap-4', summary: 'Edit?' }, { type: 'approval_resolved', approvalId: 'ap-4', decision: 'approve' }]),
+        'task-3': approvalSnapshot('task-3', [{ approvalId: 'ap-4', summary: 'Edit?', status: 'approved' }]),
       },
     });
     const { handlers, close } = await created;
@@ -146,5 +177,99 @@ describe('activity domain', () => {
     await vi.waitFor(() => expect(changed).toHaveBeenCalled());
     await vi.waitFor(() => expect(handlers['activity.cards'](undefined)).rejects.toThrow('feed broke'));
     await close!();
+  });
+
+  it('projects real server.tasks.timeline/approvals into ActivityCard and clears pending approvals once settled', async () => {
+    const productId = 'activity-domain-live';
+    const server = createByokServer({ productId, storage: { kind: 'memory' }, longPollHoldMs: 50 });
+    const changed = vi.fn();
+    const links = new TaskLinks();
+    links.bindOwners(() => new Map([
+      ['task-empty', { botId: 'writer', turnId: 'turn-0', turnOrdinal: 1 }],
+      ['task-live', { botId: 'writer', turnId: 'turn-1', turnOrdinal: 2 }],
+    ]));
+    const { handlers, close } = await createActivityDomain({ server, changed, tasks: links } as unknown as HostContext);
+    try {
+      const { publicKey } = generateKeyPairSync('ed25519');
+      const { code: pairingCode } = await server.pairing.createPairingCode({ productId });
+      const pairing = await server.hono.request('/byok/pair', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ pairingCode, deviceName: 'desktop-test', devicePublicKey: publicKey.export({ format: 'jwk' }).x, expectedDeviceDigest: null }),
+      });
+      expect(pairing.status).toBe(200);
+      const { deviceId, accessToken } = await pairing.json() as { deviceId: string; accessToken: string };
+      const send = async (envelope: Envelope) => {
+        const res = await server.hono.request('/byok/messages', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
+          body: JSON.stringify({ messages: [envelope] }),
+        });
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({ accepted: 1 });
+      };
+      const agentRef = { agentId: 'writer', profileRevision: 'rev-1' };
+      await send(createEnvelope('conn.hello', {
+        deviceId, productId, protocolVersions: [PROTOCOL_VERSION],
+        capabilities: ['agent-home-contract', 'agent-egress-policy', 'agent-egress-reliable-ack', 'agent-egress-fresh-session', 'terminal-projection-selection'],
+        harnesses: [{ id: 'pi', capabilities: { steer: true, resume: true, approvalInteractive: false, selectionModes: ['device-default'], effort: false } }],
+      }));
+      const egressPolicy = {
+        policyRevision: '1',
+        activity: { delivery: 'latest-value' as const, maxCoalesceMs: 250, maxEventBytes: 262144 },
+        reliable: { maxPendingEventsPerAgent: 8, maxPendingBytesPerAgent: 4096, maxPendingBytesPerTenant: 8192 },
+        transfers: { workspace: 'disabled' as const, transcript: 'disabled' as const, artifact: 'disabled' as const },
+      };
+      const payload = {
+        instruction: 'check activity card',
+        target: { lane: 'harness' as const, harnessId: 'pi' as const, selection: { mode: 'device-default' as const } },
+        session: { mode: 'fresh' as const },
+        agentRef,
+        egressPolicy,
+        terminalProjection: { mode: 'none' as const },
+      };
+
+      await server.executions.submit({ taskId: 'task-empty', deviceId, payload });
+      await server.executions.submit({ taskId: 'task-live', deviceId, payload });
+      await send(createEnvelope('task.claim', { deviceId, agentRef, executor: { id: 'pi' } }, { taskId: 'task-live' }));
+      await send(createEnvelope('task.started', {}, { taskId: 'task-live' }));
+      await send(createEnvelope('task.progress', {
+        seq: 1,
+        events: [
+          { type: 'tool_use', tool: 'read', toolCallId: 'c1', input: { file: 'a.ts' } },
+          { type: 'tool_result', tool: 'read', toolCallId: 'c1', output: 'ok', isError: false },
+          { type: 'tool_use', tool: 'edit', toolCallId: 'c2', input: { file: 'b.ts' } },
+          { type: 'tool_result', tool: 'edit', toolCallId: 'c2', output: 'denied', isError: true },
+          { type: 'tool_use', tool: 'search', toolCallId: 'c3', input: { query: 'todo' } },
+        ],
+      }, { taskId: 'task-live' }));
+      await send(createEnvelope('task.await_approval', { summary: 'Run deploy?', approvalId: 'ap-live' }, { taskId: 'task-live' }));
+
+      await vi.waitFor(async () => {
+        const cards = await handlers['activity.cards'](undefined);
+        expect(cards.map((c) => c.taskId)).toEqual(['task-live', 'task-empty']);
+      });
+
+      const emptyCard = await handlers['activity.card']({ taskId: 'task-empty' });
+      expect(emptyCard).toMatchObject({ taskId: 'task-empty', timeline: null, approvals: null, summary: { tools: 0, failures: 0, pendingApprovals: 0 } });
+
+      const pendingCard = await handlers['activity.card']({ taskId: 'task-live' });
+      expect(pendingCard.summary).toEqual({ tools: 3, activeTool: 'search', failures: 1, pendingApprovals: 1 });
+      const beforeSettle = await links.approvals();
+      expect([...beforeSettle.byBot]).toEqual([['writer', 1]]);
+      expect(beforeSettle.byTask.get('task-live')).toEqual([{ approvalId: 'ap-live', summary: 'Run deploy?', undoability: 'unknown' }]);
+
+      // Pending -> settled: desktop card and per-Bot counts must no longer show pending approvals.
+      await handlers['activity.approve']({ taskId: 'task-live', approvalId: 'ap-live' });
+      const settledCard = await handlers['activity.card']({ taskId: 'task-live' });
+      expect(settledCard.summary).toEqual({ tools: 3, activeTool: 'search', failures: 1, pendingApprovals: 0 });
+      expect(settledCard.approvals?.items[0]).toMatchObject({ approvalId: 'ap-live', status: 'approved', correlation: 'paired' });
+      const afterSettle = await links.approvals();
+      expect([...afterSettle.byBot]).toEqual([]);
+      expect([...afterSettle.byTask]).toEqual([]);
+    } finally {
+      await close!();
+      await server.close();
+    }
   });
 });

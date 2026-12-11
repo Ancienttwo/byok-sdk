@@ -2,7 +2,7 @@ import {
   ApprovalObservationSchema,
   type ApprovalObservation,
   type ApprovalTimelineTail,
-} from '@byok-sdk/cloud';
+} from '../approval-timeline.js';
 import {
   ApprovalProjectionError,
   type ApprovalProjectionItem,
