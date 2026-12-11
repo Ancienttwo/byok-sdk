@@ -10,7 +10,7 @@ appliesTo:
 
 # ADR-065: Desktop Host Bridge Domains — Connect Apps, Usage, and Permission Rules
 
-群聊引擎的下线及后续 Host 群组模型见 [ADR-0074](./ADR-0074-remove-rooms.md)。
+群聊引擎的下线及后续 Host 群组模型见 [ADR-0077](./ADR-0077-remove-rooms.md)。
 
 > **Origin & Tracking**: [#2692](https://github.com/Ancienttwo/byok-sdk/issues/2692) (deferred bridge domains from [#2551](https://github.com/Ancienttwo/byok-sdk/issues/2551), including the 2026-12-07 AiphaBee requirements comment); follows [#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707).
 > **Builds on**: [ADR-040](./ADR-0040-byok-mcp-server-external-bot-beta.md) (Streamable HTTP MCP server & external caller keys), [ADR-043](./ADR-0043-explicit-file-scope.md) (superseded by ADR-057 resource folders; internal Pi reader guard retained), [ADR-045](./ADR-0045-hosted-wire-e2ee.md) (hosted wire E2EE), [ADR-052](./ADR-0052-desktop-native-ui-nsh-mixed.md) (NSH Mixed, S2 `bridge-contract.json`, `capabilities`, Scheme A credential lifecycle, https `openUrl`), [ADR-055](./ADR-0055-nsh-badge-and-clipboard-capabilities.md) (`clipboard` & `notifications` capabilities), [ADR-056](./ADR-0056-desktop-dynamic-reports.md) (Host extension points & public-app neutrality), [ADR-057](./ADR-0057-bot-threads.md) (K8 threads, resource folders & zero-migrator rule), [ADR-058](./ADR-0058-external-effect-tools.md) (external-effect tools, single per-tool `allow`/`ask`/`deny` layer, custody argv roles), [ADR-059](./ADR-0059-watch-triggers.md) (optional Host capabilities & `watch.view`), and [ADR-060](./ADR-0060-runtime-minimum-versions.md) (runtime minimum versions).

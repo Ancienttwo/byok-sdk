@@ -25,7 +25,7 @@
 5. **执行与时钟在设备上**：BYOK routine 不需要官方 key。执行和时钟都在设备上，用用户自己的 key 或 runtime。云端只保存定义、结果投影和可见性状态。
 6. **hosted 真相层不为 routine 计时**：没有 cron，没有 DO alarm，没有服务端定时器。设备端时钟由 `@byok-sdk/server` 的 wake 队列提供（PRD §7）。周期规则留在 Host。设备上没有 Host 进程的 Host 可以用自己服务端的定时器提交 routine 执行，执行仍在设备上（PRD O8）。
 7. **Bot 与 Host 执行核心**：Bot 是持久的 Agent，即一个 AgentRef 加它的 home。它的执行有三种触发来源：用户输入、routine、其他 Bot。三者进同一个 Host 执行核心：每个 Agent 一个 FIFO；按 intent 派生 `taskId` 和代际；只有读到设备 terminal 才换代；执行结算和 intent 结论分开记录（PRD §9.2）。核心是 SDK 的一部分，以 `@byok-sdk/server/execution-core` 子路径发布，Host 直接依赖，不再复制（2026-10-29 修订，见文末）。per-Agent 队列的策略仍归 Host，SDK 只提供这个核心。
-8. **协作由 Host 编排**：Host 编排委派所需的多次 fresh 执行（ADR-036 D1）。群聊引擎的下线及后续 Host 群组模型见 [ADR-0074](../adr/ADR-0074-remove-rooms.md)。
+8. **协作由 Host 编排**：Host 编排委派所需的多次 fresh 执行（ADR-036 D1）。群聊引擎的下线及后续 Host 群组模型见 [ADR-0077](../adr/ADR-0077-remove-rooms.md)。
 9. **上下文进，outcome 出**：Bot 要读的内容由 Host 放进 ContextPack。Bot 的意图在执行结束时以结构化 outcome 提交，Host 按 `taskId` 只应用一次。Host 生成的 schema 就是权限边界：花名册写成 enum，管理类动作只出现在 Main Bot 的 schema 里。不从模型正文推导语义；缺 outcome 或执行失败不算 PASS。运行中往返 Host 的动作通道推迟，只有测量数据证明需要时才做（PRD K9）。
 10. **统一提交（K5）**：`executions.submit`（cloud 侧 `submitAgentExecution`）取代 `recurring.submit` 和 `dispatchFreshAgentEgress`，`messageEgress` 改为可选。旧入口直接删除，不留别名。
 11. **busy 带 typed code（K6）**：home busy 的 `task.decline` 带封闭枚举 `code`：`agent_home_writer_busy`、`agent_home_reader_busy`。按协议 v2 的冻结规则，这是新增的可选字段。Host 只看 `code`，不解析 reason 文本。
