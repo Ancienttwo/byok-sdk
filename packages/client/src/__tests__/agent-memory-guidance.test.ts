@@ -24,7 +24,8 @@ import {
   prependAgentReaderResultGuidance,
 } from '../daemon/memory-guidance';
 import { serveAgentMemoryMcpOverStdio, serveGrantedAgentMemoryMcpOverStdio } from '../agent-memory/mcp-server';
-import { TaskRunner, type TaskRunnerDeps } from '../daemon/task-runner';
+import { TaskRunner } from '../daemon/task-runner';
+import type { TaskRunnerDeps } from '../daemon/task-runner/deps';
 import { StubRuntimeAdapter } from './fixtures/stub-adapter';
 import { FRESH_OFFER, freshOfferRunnerDeps } from './fixtures/fresh-offer';
 import { testHarnesses, testIngressBudget, acceptClaimSettlement } from './fixtures/activity-ingress';

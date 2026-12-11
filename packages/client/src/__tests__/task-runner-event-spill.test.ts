@@ -13,7 +13,8 @@ import {
 } from '@byok-sdk/protocol/constants';
 import { ApprovalRegistry } from '../daemon/approvals';
 import type { BlobResolver } from '../daemon/blob-client';
-import { TaskRunner, type TaskRunnerDeps } from '../daemon/task-runner';
+import { TaskRunner } from '../daemon/task-runner';
+import type { TaskRunnerDeps } from '../daemon/task-runner/deps';
 import { StubRuntimeAdapter } from './fixtures/stub-adapter';
 import { testHarnesses, testIngressBudget, acceptClaimSettlement } from './fixtures/activity-ingress';
 import { DEFAULT_AGENT_EGRESS_POLICY } from '../daemon/agent-egress-policy';

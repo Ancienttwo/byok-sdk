@@ -15,7 +15,7 @@ import type { ActiveTask } from './support.js';
 import { AGENT_TERMINAL_EVIDENCE_RETRY_DELAY_MS, isKnownRuntimeId, terminalUsageNumber, errorMessage, taskTearingDown, taskMessageSendAttempted } from './support.js';
 import type { TaskRunner } from '../task-runner.js';
 import { RESULT_NOT_SUBMITTED_REASON_PREFIX, RESULT_UNREADABLE_REASON_PREFIX } from './result-reason-prefixes.js';
-import { AGENT_TERMINAL_EVIDENCE_MAX_ATTEMPTS } from './state.js';
+import { AGENT_TERMINAL_EVIDENCE_MAX_ATTEMPTS } from './constants.js';
 
 export function terminalInferenceUsagePayload(this: TaskRunner, active: ActiveTask): { usage?: TerminalInferenceUsage } {
   const release = this['deps'].localAgentRelease;

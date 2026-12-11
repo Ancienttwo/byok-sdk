@@ -5,7 +5,8 @@
 // host recorded the same decline/claim boundary the wire saw.
 import { describe, expect, it } from 'vitest';
 import { createEnvelope, isSealedTaskPlainOutput, type Envelope } from '@byok-sdk/protocol';
-import { TaskRunner, type TaskRunnerDeps } from '../daemon/task-runner';
+import { TaskRunner } from '../daemon/task-runner';
+import type { TaskRunnerDeps } from '../daemon/task-runner/deps';
 import { ApprovalRegistry } from '../daemon/approvals';
 import { hostFor, forgetHost } from '../daemon/task-runner/host';
 import { FRESH_OFFER, freshOfferRunnerDeps } from './fixtures/fresh-offer';

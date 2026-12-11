@@ -11,7 +11,7 @@ import { hostDeclineSender, offeredPreparation, settledOrWithdrawn } from './sup
 import { INPUT_IMAGES_CAPABILITY } from '@byok-sdk/protocol/constants';
 import type { TaskRunner } from '../task-runner.js';
 import type { DaemonOfferOptions } from '../create-daemon.js';
-import type { AcceptedOfferPayload } from './support.js';
+import type { AcceptedOfferPayload } from './deps.js';
 import type { OfferAdmissionTiming } from './offer-admission-timing.js';
 import { hostFor } from './host.js';
 import { createOfferFacts, offerSettled } from './state.js';

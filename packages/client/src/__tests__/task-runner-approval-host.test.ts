@@ -9,7 +9,8 @@
 // queued barrier completion (#1218).
 import { describe, expect, it, vi } from 'vitest';
 import { createEnvelope, type Envelope } from '@byok-sdk/protocol';
-import { TaskRunner, type TaskRunnerDeps } from '../daemon/task-runner';
+import { TaskRunner } from '../daemon/task-runner';
+import type { TaskRunnerDeps } from '../daemon/task-runner/deps';
 import { ApprovalRegistry } from '../daemon/approvals';
 import { hostFor, forgetHost, type TaskRunnerHost } from '../daemon/task-runner/host';
 import { createOfferFacts, type ReducerEvent, type ReducerEventType } from '../daemon/task-runner/state';
