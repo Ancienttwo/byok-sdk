@@ -238,6 +238,27 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(count(calls, "settings.get")).toBe(2);
   });
 
+  test("General: Retry reads the nightly memory settings again after a failed read, without leaving the page (#3029)", async () => {
+    const calls: Call[] = [];
+    let reads = 0;
+    const dreaming = () => {
+      if (++reads === 1) throw Object.assign(new Error("Host busy"), { code: "host_unavailable" });
+      return { enabled: true, models: ["m1"] };
+    };
+    const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: settingsShell(calls, { dreaming }) });
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:settings-dreaming-load-error");
+    expect(app.shows("id:settings-dreaming-form")).toBe(false);
+    expect(count(calls, "settings.get")).toBe(1);
+
+    await app.press("id:settings-dreaming-retry");
+    await app.waitFor("id:settings-dreaming-form");
+    expect(app.shows("id:settings-dreaming-load-error")).toBe(false);
+    expect(app.shows("id:settings-dreaming-retry")).toBe(false);
+    await app.wait(50);
+    expect(count(calls, "settings.get")).toBe(2);
+  });
+
   test("edits MCP toolsets with a picked executable and reloads after a structured revision conflict", async () => {
     const calls: Call[] = [];
     const base = settingsShell(calls)["byok-nsh-adapter"];
@@ -1154,6 +1175,13 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.press("id:settings-refresh");
     await app.waitUntil(() => count(calls, "settings.device") === 4);
     expect(calls.filter((call) => call.method === "settings.device").slice(2).map((call) => call.params)).toEqual([null, null]);
+
+    // A signed-in AI's Check again (in its ⋯ menu) re-reads only that AI's quota; the others keep theirs (#3030).
+    await app.press("id:settings-nav-agents");
+    await app.press("id:settings-agent-claude-more");
+    await app.press("id:settings-agent-claude-check-again");
+    await app.waitUntil(() => count(calls, "usage.refresh") === 1);
+    expect(calls.find((call) => call.method === "usage.refresh")?.params).toEqual({ target: "runtime", runtimeId: "claude" });
   });
 
   test("without the Host's sign-in, no AI offers Sign in and each offers Check again", async () => {

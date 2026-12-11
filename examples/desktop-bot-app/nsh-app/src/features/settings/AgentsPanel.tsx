@@ -220,7 +220,7 @@ function AgentRow(props: { runtime: RuntimeView } & Pick<AgentsPanelProps, "onCh
   const canSwitch = () => active() === null && props.runtime.outcome === "available" && canSignIn(id()) && props.runtime.authPresent === true;
   const checkAgain = () => {
     props.onCheckAgain();
-    void refreshUsage().catch(() => undefined);
+    void refreshUsage(id()).catch(() => undefined);
   };
   return (
     <View testID={`settings-agent-${id()}`} class="border-t border-border first:border-t-0">

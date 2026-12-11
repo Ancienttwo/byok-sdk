@@ -60,24 +60,30 @@ const meterUnavailable = (invalid: boolean): ProductMeterView => ({
 });
 
 const viewParams = z.strictObject({ refresh: z.boolean().optional() });
-const refreshParams = z.strictObject({ target: z.enum(['all', 'runtimes', 'productMeter']).optional() });
+const refreshParams = z.union([
+  z.strictObject({ target: z.enum(['all', 'runtimes', 'productMeter']).optional() }),
+  z.strictObject({ target: z.literal('runtime'), runtimeId: z.string().min(1) }),
+]);
+type RefreshTarget = UsageMethods['usage.refresh']['params'];
 
 export async function createUsageDomain(context: HostContext): Promise<HostDomain<UsageMethods>> {
   const meter = context.usage?.productMeter;
   const billingUrl = typeof meter?.managePlanUrl === 'string' ? parseHostExternalUrl(meter.managePlanUrl, brand.externalOrigins) : null;
-  const runtimes = cachedRead(() => Promise.all(context.adapters.map(async (adapter): Promise<RuntimeQuotaView> => {
+  const runtimes = context.adapters.map(adapter => {
     const runtimeId = adapter.descriptor.id;
     const label = (Object.hasOwn(brand.models, runtimeId) ? brand.models[runtimeId]?.label : undefined) ?? runtimeId;
-    let usage: RuntimeQuotaView['usage'] = { kind: 'unsupported', reason: 'capability_unavailable' };
-    if (adapter.accountUsage) {
-      try {
-        usage = await readWithDeadline(signal => adapter.accountUsage!({ signal }), context.shutdownSignal);
-      } catch {
-        usage = { kind: 'unsupported', reason: 'quota_unavailable' };
+    return { runtimeId, read: cachedRead(async (): Promise<RuntimeQuotaView> => {
+      let usage: RuntimeQuotaView['usage'] = { kind: 'unsupported', reason: 'capability_unavailable' };
+      if (adapter.accountUsage) {
+        try {
+          usage = await readWithDeadline(signal => adapter.accountUsage!({ signal }), context.shutdownSignal);
+        } catch {
+          usage = { kind: 'unsupported', reason: 'quota_unavailable' };
+        }
       }
-    }
-    return { runtimeId, label, usage, fetchedAt: new Date().toISOString() };
-  })));
+      return { runtimeId, label, usage, fetchedAt: new Date().toISOString() };
+    }) };
+  });
   const productMeter = cachedRead(async (): Promise<ProductMeterView | null> => {
     if (!meter) return null;
     try {
@@ -88,8 +94,12 @@ export async function createUsageDomain(context: HostContext): Promise<HostDomai
       return meterUnavailable(false);
     }
   });
-  const view = async (target?: 'all' | 'runtimes' | 'productMeter'): Promise<UsageView> => {
-    const [runtimeRows, meterView] = await Promise.all([runtimes(target === 'all' || target === 'runtimes'),
+  const view = async (refresh?: RefreshTarget): Promise<UsageView> => {
+    const target = refresh?.target;
+    const rereads = (runtimeId: string) => target === 'all' || target === 'runtimes'
+      || (refresh?.target === 'runtime' && refresh.runtimeId === runtimeId);
+    const [runtimeRows, meterView] = await Promise.all([
+      Promise.all(runtimes.map(runtime => runtime.read(rereads(runtime.runtimeId)))),
       productMeter(target === 'all' || target === 'productMeter')]);
     if (context.shutdownSignal?.aborted) throw new BridgeError('method_failed', 'Host is shutting down');
     return { runtimes: runtimeRows, productMeter: meterView, billingUrl };
@@ -99,12 +109,12 @@ export async function createUsageDomain(context: HostContext): Promise<HostDomai
       'usage.view': raw => {
         const parsed = viewParams.safeParse(raw ?? {});
         if (!parsed.success) throw new BridgeError('invalid_params', 'usage.view expects optional { refresh }');
-        return view(parsed.data.refresh ? 'all' : undefined);
+        return view(parsed.data.refresh ? { target: 'all' } : undefined);
       },
       'usage.refresh': raw => {
         const parsed = refreshParams.safeParse(raw ?? {});
-        if (!parsed.success) throw new BridgeError('invalid_params', 'usage.refresh expects optional { target }');
-        return view(parsed.data.target ?? 'all');
+        if (!parsed.success) throw new BridgeError('invalid_params', 'usage.refresh expects optional { target } or { target: "runtime", runtimeId }');
+        return view(parsed.data.target === undefined ? { target: 'all' } : parsed.data);
       },
     },
   };

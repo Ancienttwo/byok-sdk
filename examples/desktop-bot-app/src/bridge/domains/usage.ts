@@ -5,7 +5,11 @@ export type { ProductMeterRow, ProductMeterView, RuntimeQuotaView, UsageView } f
 
 export interface UsageMethods {
   'usage.view': { params: { refresh?: boolean } | undefined; result: UsageView };
-  'usage.refresh': { params: { target?: 'all' | 'runtimes' | 'productMeter' } | undefined; result: UsageView };
+  /** `runtime` re-reads that one AI's quota; the others and the product meter keep their cached reads. */
+  'usage.refresh': {
+    params: { target?: 'all' | 'runtimes' | 'productMeter' } | { target: 'runtime'; runtimeId: string } | undefined;
+    result: UsageView;
+  };
 }
 
 export const USAGE_DOMAIN = {
