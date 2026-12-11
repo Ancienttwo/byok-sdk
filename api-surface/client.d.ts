@@ -299,8 +299,6 @@
 //   LocalStorageEmergencyError -> dist/daemon/retention/pressure.d.ts
 //   LocalStorageUsage -> dist/daemon/journal/journal.d.ts
 //   LocalTaskJournal -> dist/daemon/journal/journal.d.ts
-//   LocalTeamWorkspace -> dist/daemon/team-workspace.d.ts
-//   LocalTeamWorkspaceService -> dist/daemon/team-workspace.d.ts
 //   LocalTerminalRecord -> dist/daemon/journal/journal.d.ts
 //   LocalToolApprovalPolicy -> dist/daemon/approvals.d.ts
 //   LocalTransitionRecord -> dist/daemon/journal/journal.d.ts
@@ -358,7 +356,6 @@
 //   NodeAgentProgramOptions -> dist/lifecycle/service-types.d.ts
 //   OpenCodeAdapter -> dist/adapters/opencode/opencode-adapter.d.ts
 //   OpenCodeAdapterOptions -> dist/adapters/opencode/opencode-adapter.d.ts
-//   OpenTeamTmuxViewInput -> dist/util/team-tmux-view.d.ts
 //   OperationalHealthSnapshot -> dist/daemon/operational-health.d.ts
 //   OperationalHealthState -> dist/daemon/operational-health.d.ts
 //   OutboundRejection -> dist/daemon/outbound-settlement.d.ts
@@ -549,20 +546,6 @@
 //   TaskAssertionIssueErrorCode -> dist/daemon/control-protocol.d.ts
 //   TaskAssertionIssueParams -> dist/daemon/control-protocol.d.ts
 //   TaskAssertionIssueResult -> dist/daemon/control-protocol.d.ts
-//   TeamMemberLease -> dist/daemon/team-workspace.d.ts
-//   TeamMessage -> dist/daemon/team-workspace.d.ts
-//   TeamTmuxViewError -> dist/util/team-tmux-view.d.ts
-//   TeamWorkspaceConflictError -> dist/daemon/team-workspace.d.ts
-//   TeamWorkspaceCorruptError -> dist/daemon/team-workspace.d.ts
-//   TeamWorkspaceDefinition -> dist/daemon/team-workspace.d.ts
-//   TeamWorkspaceError -> dist/daemon/team-workspace.d.ts
-//   TeamWorkspaceLeaseError -> dist/daemon/team-workspace.d.ts
-//   TeamWorkspaceLimits -> dist/daemon/team-workspace.d.ts
-//   TeamWorkspaceMemberReceipt -> dist/daemon/team-workspace.d.ts
-//   TeamWorkspaceNotFoundError -> dist/daemon/team-workspace.d.ts
-//   TeamWorkspaceQuotaError -> dist/daemon/team-workspace.d.ts
-//   TeamWorkspaceReceiptError -> dist/daemon/team-workspace.d.ts
-//   TeamWorkspaceValidationError -> dist/daemon/team-workspace.d.ts
 //   TerminalTruthState -> dist/daemon/journal/journal.d.ts
 //   ToolAuthorizationDecision -> dist/tool-authorization.d.ts
 //   ToolAuthorizationDenialCode -> dist/tool-authorization.d.ts
@@ -615,9 +598,7 @@
 //   createServiceInstallation -> dist/lifecycle/service-installation.d.ts
 //   createServiceLifecycle -> dist/lifecycle/create-service-lifecycle.d.ts
 //   createStoredDeviceProofSigner -> dist/daemon/device-proof-signer.d.ts
-//   decodeTeamMemberContext -> dist/daemon/team-workspace.d.ts
 //   diagnoseDevice -> dist/diagnostics/device-doctor.d.ts
-//   encodeTeamMemberContext -> dist/daemon/team-workspace.d.ts
 //   ensureSecureDir -> dist/util/secure-dir.d.ts
 //   exportDeviceSupportBundle -> dist/diagnostics/operator-actions.d.ts
 //   freezeRuntimeAdapterDescriptor -> dist/types.d.ts
@@ -642,7 +623,6 @@
 //   localStateRelocation -> dist/local-state-relocation.d.ts
 //   nodeAgentProgram -> dist/lifecycle/service-types.d.ts
 //   normalizeMcpToolSchemaForGemini -> dist/mcp/schema-normalizer.d.ts
-//   openTeamTmuxView -> dist/util/team-tmux-view.d.ts
 //   parseInputPreparationCancelParams -> dist/daemon/control-protocol.d.ts
 //   parseInputPreparationLookupParams -> dist/daemon/control-protocol.d.ts
 //   parseInputPreparationRequestParams -> dist/daemon/control-protocol.d.ts
@@ -4212,169 +4192,6 @@ export declare class DaemonTaskUnknownError extends Error {
     readonly code: 'daemon_task_unknown';
     constructor(taskId: string);
 }
-// ==== @byok-sdk/client dist/daemon/team-workspace.d.ts ====
-// support
-export declare const TEAM_WORKSPACE_VERSION: 1;
-// support
-export type TeamWorkspaceRevision = `sha256:${string}`;
-export interface TeamWorkspaceLimits {
-    readonly maxMembers: number;
-    readonly maxMessages: number;
-    readonly maxBytes: number;
-}
-export interface TeamWorkspaceDefinition {
-    readonly version: typeof TEAM_WORKSPACE_VERSION;
-    readonly workspaceId: string;
-    readonly revision: TeamWorkspaceRevision;
-    readonly members: readonly string[];
-    readonly limits: TeamWorkspaceLimits;
-    readonly createdAt: string;
-    readonly updatedAt: string;
-}
-export interface TeamWorkspaceMemberReceipt {
-    readonly workspaceId: string;
-    readonly memberId: string;
-    readonly acknowledgedThroughSeq: number;
-    readonly deliveredThroughSeq: number;
-    readonly registryRevision: TeamWorkspaceRevision;
-    readonly updatedAt: string;
-}
-export interface TeamMessage {
-    readonly version: typeof TEAM_WORKSPACE_VERSION;
-    readonly workspaceId: string;
-    readonly seq: number;
-    readonly messageId: string;
-    readonly senderMemberId: string;
-    readonly body: string;
-    readonly contentType: string;
-    readonly byteCount: number;
-    readonly contentHash: TeamWorkspaceRevision;
-    readonly createdAt: string;
-}
-export interface TeamMemberLease {
-    readonly opaqueToken: string;
-    readonly workspaceId: string;
-    readonly memberId: string;
-    readonly registryRevision: TeamWorkspaceRevision;
-    readonly expiresAt: string;
-}
-// support
-export interface CreateTeamWorkspaceInput {
-    readonly workspaceId: string;
-    readonly members: readonly string[];
-    readonly limits: TeamWorkspaceLimits;
-}
-// support
-export interface CreateTeamMemberLeaseInput {
-    readonly workspaceId: string;
-    readonly memberId: string;
-    readonly ttlMs?: number;
-}
-// support
-export interface TeamPostMessageInput {
-    readonly lease: TeamMemberLease;
-    readonly body: string;
-    readonly contentType?: string;
-}
-// support
-export interface TeamReadMessagesInput {
-    readonly lease: TeamMemberLease;
-    readonly afterSeq?: number;
-}
-// support
-export interface TeamAckMessagesInput {
-    readonly lease: TeamMemberLease;
-    readonly throughSeq: number;
-}
-// support
-export interface TeamMessageAcceptedReceipt {
-    readonly accepted: true;
-    readonly durable: true;
-    readonly workspaceId: string;
-    readonly memberId: string;
-    readonly seq: number;
-    readonly messageId: string;
-    readonly message: TeamMessage;
-}
-// support
-export interface TeamReadMessagesResult {
-    readonly workspaceId: string;
-    readonly memberId: string;
-    readonly messages: readonly TeamMessage[];
-    readonly afterSeq: number;
-    readonly deliveredThroughSeq: number;
-    readonly receipt: TeamWorkspaceMemberReceipt;
-}
-// support
-export interface TeamAckReceipt {
-    readonly accepted: true;
-    readonly durable: true;
-    readonly throughSeq: number;
-    readonly receipt: TeamWorkspaceMemberReceipt;
-}
-// support
-export interface LocalTeamWorkspaceOptions {
-    readonly now?: () => number;
-}
-export declare class TeamWorkspaceError extends Error {
-    constructor(message: string);
-}
-export declare class TeamWorkspaceValidationError extends TeamWorkspaceError {
-    constructor(message: string);
-}
-export declare class TeamWorkspaceNotFoundError extends TeamWorkspaceError {
-    readonly workspaceId: string;
-    constructor(workspaceId: string);
-}
-export declare class TeamWorkspaceConflictError extends TeamWorkspaceError {
-    constructor(message: string);
-}
-export declare class TeamWorkspaceQuotaError extends TeamWorkspaceError {
-    readonly quota: 'members' | 'messages' | 'bytes';
-    constructor(quota: 'members' | 'messages' | 'bytes', message: string);
-}
-export declare class TeamWorkspaceLeaseError extends TeamWorkspaceError {
-    constructor(message: string);
-}
-export declare class TeamWorkspaceReceiptError extends TeamWorkspaceError {
-    constructor(message: string);
-}
-export declare class TeamWorkspaceCorruptError extends TeamWorkspaceError {
-    constructor(message: string);
-}
-export declare function encodeTeamMemberContext(lease: TeamMemberLease): string;
-export declare function decodeTeamMemberContext(value: unknown): TeamMemberLease;
-export declare class LocalTeamWorkspace {
-    private readonly rootDir;
-    private readonly statePath;
-    private readonly now;
-    private readonly queueKey;
-    constructor(storeDir: string, options?: LocalTeamWorkspaceOptions);
-    initialize(): Promise<void>;
-    createWorkspace(input: CreateTeamWorkspaceInput): Promise<TeamWorkspaceDefinition>;
-    listWorkspaces(): Promise<readonly TeamWorkspaceDefinition[]>;
-    inspectMessages(workspaceId: string, afterSeq?: number): Promise<readonly TeamMessage[]>;
-    createMemberLease(input: CreateTeamMemberLeaseInput): Promise<TeamMemberLease>;
-    revokeMemberLease(input: {
-        readonly lease: TeamMemberLease;
-    }): Promise<void>;
-    postMessage(input: TeamPostMessageInput): Promise<TeamMessageAcceptedReceipt>;
-    notificationSnapshot(input: TeamReadMessagesInput): Promise<{
-        workspaceId: string;
-        memberId: string;
-        registryRevision: TeamWorkspaceRevision;
-        expiresAt: string;
-        acknowledgedThroughSeq: number;
-        latestPeerSeq: number | null;
-    }>;
-    readMessages(input: TeamReadMessagesInput): Promise<TeamReadMessagesResult>;
-    ackMessages(input: TeamAckMessagesInput): Promise<TeamAckReceipt>;
-    private resolveLease;
-    private load;
-    private save;
-    private enqueue;
-}
-export { LocalTeamWorkspace as LocalTeamWorkspaceService };
 // ==== @byok-sdk/client dist/daemon/toolset-registry.d.ts ====
 import { type HostReservedToolsetConfig } from '../types.js';
 export type HostReservedToolsetConfigInput = Record<string, HostReservedToolsetConfig> | undefined;
@@ -4761,8 +4578,6 @@ export { DaemonJournalProtocolUnsupportedError, DeviceStoreBindingMismatchError,
 export { APPROVAL_REQUIRES_HOST } from './daemon/approvals.js';
 export type { ApprovalKind, LocalToolApprovalPolicy } from './daemon/approvals.js';
 export { RESULT_NOT_SUBMITTED_REASON_PREFIX, RESULT_UNREADABLE_REASON_PREFIX } from './daemon/task-runner/result-reason-prefixes.js';
-export { LocalTeamWorkspace, LocalTeamWorkspaceService, TeamWorkspaceError, TeamWorkspaceValidationError, TeamWorkspaceNotFoundError, TeamWorkspaceConflictError, TeamWorkspaceQuotaError, TeamWorkspaceLeaseError, TeamWorkspaceReceiptError, TeamWorkspaceCorruptError, encodeTeamMemberContext, decodeTeamMemberContext, type TeamWorkspaceDefinition, type TeamWorkspaceLimits, type TeamMessage, type TeamMemberLease, type TeamWorkspaceMemberReceipt, } from './daemon/team-workspace.js';
-export { openTeamTmuxView, TeamTmuxViewError, type OpenTeamTmuxViewInput } from './util/team-tmux-view.js';
 export type { Daemon, EmbeddedPairingServer, DaemonConfig, DaemonOfferOptions, DaemonStatus, DaemonOverrides, DaemonBranding, DeviceAssertionConfig, InputPreparationDaemonConfig, AgentEgressConfig, AgentContentReadConfig, AgentContentReadSurfaceConfig, AgentReliableEgressInput, } from './daemon/create-daemon.js';
 export { ProviderProvisioningNoticeError, PROVIDER_PROVISIONING_NOTICE_FAILURE_REASONS, } from './daemon/provider-provisioning.js';
 export type { ProviderProvisioningHandler, ProviderProvisioningNotice, ProviderProvisioningNoticeFailureReason, } from './daemon/provider-provisioning.js';
@@ -6446,7 +6261,7 @@ export declare const sdkDistributionManifest: Readonly<{
 }>;
 // ==== @byok-sdk/client dist/sdk-reserved-helper-host.d.ts ====
 export declare const BYOK_SDK_HELPER_SUBCOMMAND = "__byok_sdk_helper";
-export type SdkReservedHelperKind = 'agent-message-mcp' | 'agent-result-mcp' | 'agent-memory-mcp' | 'agent-memory-describe' | 'agent-team-mcp' | 'mcp-hub' | 'pi-rpc' | 'pi-prepared' | 'pi-durable';
+export type SdkReservedHelperKind = 'agent-message-mcp' | 'agent-result-mcp' | 'agent-memory-mcp' | 'agent-memory-describe' | 'mcp-hub' | 'pi-rpc' | 'pi-prepared' | 'pi-durable';
 export interface SdkHelperHostConfig {
     readonly mode: 'self-executable';
     readonly executable?: string;
@@ -7116,27 +6931,6 @@ export interface ServiceInstallationRecord {
     installRoot: string;
 }
 export declare function readServiceInstallationRecord(storeDir: string): Promise<ServiceInstallationRecord | undefined>;
-// ==== @byok-sdk/client dist/util/team-tmux-view.d.ts ====
-// support
-export type TmuxRunner = (file: string, args: readonly string[]) => Promise<{
-    stdout?: string;
-    stderr?: string;
-}>;
-export declare class TeamTmuxViewError extends Error {
-    readonly code: 'unsupported_platform' | 'invalid_tmux_binary' | 'tmux_unavailable';
-    constructor(code: 'unsupported_platform' | 'invalid_tmux_binary' | 'tmux_unavailable', message: string);
-}
-export interface OpenTeamTmuxViewInput {
-    tmuxBin: string;
-    sessionName: string;
-    watcherCommand: string;
-    watcherArgs: readonly string[];
-    platform?: NodeJS.Platform;
-    run?: TmuxRunner;
-}
-export declare function openTeamTmuxView(input: OpenTeamTmuxViewInput): Promise<{
-    sessionName: string;
-}>;
 // ==== @byok-sdk/client dist/windows-logon-registry.d.ts ====
 // support
 export interface WindowsRegistryString {

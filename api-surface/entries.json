@@ -3555,7 +3555,6 @@
         "node:net",
         "node:os",
         "node:path",
-        "node:readline",
         "node:readline/promises",
         "node:stream",
         "node:string_decoder",
@@ -3569,7 +3568,6 @@
       "lazyImports": [
         "#byok-acp-runtime",
         "#byok-oar-readers",
-        "#byok-pi-runtime-host",
         "@earendil-works/chord/context",
         "@earendil-works/pi-ai",
         "@earendil-works/pi-ai/api/openai-completions",
@@ -3604,7 +3602,6 @@
           "node:net",
           "node:os",
           "node:path",
-          "node:readline",
           "node:readline/promises",
           "node:stream",
           "node:string_decoder",
