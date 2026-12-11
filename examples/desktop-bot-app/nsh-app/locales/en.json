@@ -1754,5 +1754,13 @@
   "starters.generic.3": "Write a polite follow-up email",
   "starters.generic.4": "Compare two products I'm choosing between",
   "starters.generic.5": "Turn these notes into a to-do list",
-  "starters.generic.6": "Remind me what's worth checking every morning"
+  "starters.generic.6": "Remind me what's worth checking every morning",
+  "inbox.stalled.minutes": "No news for %{count} min. It may be stuck.",
+  "inbox.stalled.hours": "No news for %{count} hours. It may be stuck.",
+  "reminders.title": "Reminders",
+  "reminders.brief.title": "Daily brief",
+  "reminders.brief.hint": "Each morning: what got done and what needs your call",
+  "reminders.brief.set": "Set it up",
+  "reminders.brief.prompt": "Every morning at 9, send me a short brief: what each thread finished since yesterday, and what needs my decision today.",
+  "reminders.always": "Always on: Summaries tells you when a thread has had no news for 30 minutes, and the Bot offers to schedule a task you ask for again."
 }

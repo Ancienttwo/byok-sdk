@@ -1754,5 +1754,13 @@
   "starters.generic.3": "写一封得体的跟进邮件",
   "starters.generic.4": "帮我对比两个正在纠结的产品",
   "starters.generic.5": "把这些笔记整理成待办清单",
-  "starters.generic.6": "告诉我每天早上值得看哪些事"
+  "starters.generic.6": "告诉我每天早上值得看哪些事",
+  "inbox.stalled.minutes": "已经 %{count} 分钟没有新进展，可能卡住了",
+  "inbox.stalled.hours": "已经 %{count} 小时没有新进展，可能卡住了",
+  "reminders.title": "主动提醒",
+  "reminders.brief.title": "每日简报",
+  "reminders.brief.hint": "每天早上告诉你：做完了什么，什么要你拿主意",
+  "reminders.brief.set": "安排",
+  "reminders.brief.prompt": "每天早上 9 点给我一份简短的简报：从昨天到现在各线程做完了什么，今天有什么要我拿主意。",
+  "reminders.always": "一直开着：线程 30 分钟没有新进展，概览会提醒你；同一类活你又交代一次，Bot 会问要不要定时做。"
 }

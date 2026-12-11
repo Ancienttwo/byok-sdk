@@ -1266,7 +1266,9 @@ answers what the Bots ask without opening each thread, and sees at once what the
   whether it can be undone (`reason.undoability`); and each pending tool approval of the thread's running work
   (`approvals`: task, approval, summary, undoability). The renderer builds one entry per ask, keyed by the ask itself
   (`q<question>`, `c<card>`, `a<task>:<approval>`), or `t<thread>` for a thread that needs the owner for another reason
-  (blocked, failed, out of quota).
+  (blocked, failed, out of quota). A working thread with no pending approval that has written no row for 30 minutes
+  is one more entry, keyed by its last row's time (`s<thread>:<at>`), so a thread that stalls again comes back: "No
+  news for 40 min. It may be stuck." (hours from two hours on) with **Take a look**.
 - **For you** (overview, after the greeting; only while any thread needs the owner or has a result): a small muted
   level-3 header and two chips, **To handle · n** and **FYI · n** (`TabsList variant="chips"`); To handle shows first while it has any.
 - **To handle**: one `Card` per entry, at most 8, then "and N more" (the right panel lists the rest):
@@ -1322,6 +1324,11 @@ Written with the code (`conversation/Starters.tsx`, `Composer.tsx`, `messageActi
   lists, gets the general six (`starters.generic.*`). More ideas shows the next three, wrapping round. A press puts the
   task in that thread's composer, replacing its draft, and gives the field the focus; nothing is sent until the owner
   sends it. They show in any empty thread and leave with the first message.
+- **Reminders** (Bot settings › Profile, after Autonomy): a field "Reminders" holding one row, **Daily brief** with a
+  muted line ("Each morning: what got done and what needs your call") and an `outline` `sm` **Set it up**, which puts a
+  plain request for a 9 AM brief in the Bot's `main` composer, as a starter does; the Bot makes the routine (§23's
+  Routines list shows it). Under it one `FieldDescription` names what is always on: the inbox's may-be-stuck entry
+  (§30) and the brand instruction that has a Bot offer once to schedule a task asked for a second time.
 - **Job** (职责, was Role): the field keeps its one-line placeholder and gains one `FieldDescription` under it, "Other
   Bots, and your main Bot, read this line to decide what to hand to it." (the roster K8 gives each Bot carries it).
 

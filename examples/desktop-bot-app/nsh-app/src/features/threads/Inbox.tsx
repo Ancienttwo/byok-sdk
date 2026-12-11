@@ -27,10 +27,18 @@ export type InboxEntry =
       readonly options: readonly { readonly id: string; readonly label: string }[]; readonly recommended?: string }
   | { readonly kind: "card"; readonly key: string; readonly thread: ThreadSummary; readonly cardId: string; readonly summary: string; readonly undoability: Undoability }
   | { readonly kind: "approval"; readonly key: string; readonly thread: ThreadSummary; readonly approval: ThreadApproval }
-  | { readonly kind: "other"; readonly key: string; readonly thread: ThreadSummary };
+  | { readonly kind: "other"; readonly key: string; readonly thread: ThreadSummary }
+  | { readonly kind: "stalled"; readonly key: string; readonly thread: ThreadSummary; readonly quietFor: number };
 
-/** What the threads ask of the owner, from the Host's reasons and pending approvals; newest thread first as the Host groups them. */
-export function inboxEntries(threads: readonly ThreadSummary[]): InboxEntry[] {
+/** How long a working thread can go without a new row before the inbox says it may be stuck (owner 2026-12-11). */
+export const STALL_MS = 30 * 60_000;
+
+/**
+ * What the threads ask of the owner, from the Host's reasons and pending approvals, plus each working thread that has
+ * written nothing for {@link STALL_MS} (keyed by its last row, so a thread that stalls again comes back); newest thread
+ * first as the Host groups them.
+ */
+export function inboxEntries(threads: readonly ThreadSummary[], now: number = Date.now()): InboxEntry[] {
   const entries = new Map<string, InboxEntry>();
   const add = (entry: InboxEntry) => {
     if (!entries.has(entry.key)) entries.set(entry.key, entry);
@@ -48,6 +56,9 @@ export function inboxEntries(threads: readonly ThreadSummary[]): InboxEntry[] {
       }
     }
     for (const approval of thread.approvals) add({ kind: "approval", key: `a${approval.taskId}:${approval.approvalId}`, thread, approval });
+    if (thread.status === "working" && thread.approvals.length === 0 && now - thread.at >= STALL_MS) {
+      add({ kind: "stalled", key: `s${thread.id}:${thread.at}`, thread, quietFor: now - thread.at });
+    }
   }
   return [...entries.values()];
 }
@@ -185,6 +196,14 @@ function AskList(props: { entries: readonly InboxEntry[]; snoozed: readonly Inbo
   );
 }
 
+/** "No news for 40 min, it may be stuck"; hours from two hours on. */
+function stalledText(quietFor: number): string {
+  const minutes = Math.floor(quietFor / 60_000);
+  return minutes < 120
+    ? t("inbox.stalled.minutes", { count: formatNumber(minutes) })
+    : t("inbox.stalled.hours", { count: formatNumber(Math.floor(minutes / 60)) });
+}
+
 /** The words of an entry: the question, the card's or the approval's summary, else the Host's reason. */
 function entryText(entry: InboxEntry): string {
   switch (entry.kind) {
@@ -192,6 +211,7 @@ function entryText(entry: InboxEntry): string {
     case "card": return entry.summary;
     case "approval": return entry.approval.summary ?? t("conversation.approval.title.other");
     case "other": return detailText(entry.thread) ?? t("threads.status.needs_you");
+    case "stalled": return stalledText(entry.quietFor);
   }
 }
 
@@ -256,6 +276,7 @@ function EntryActions(props: { entry: InboxEntry }) {
     case "card": return <CardActions entry={entry} />;
     case "approval": return <ApprovalActions entry={entry} />;
     case "other":
+    case "stalled":
       return (
         <Button testID={`inbox-item-${entry.key}-open`} size="sm" variant="outline" onPress={() => openThread(entry.thread.botId, entry.thread.id)}>
           {t("overview.look")}

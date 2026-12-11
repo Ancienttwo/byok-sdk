@@ -79,7 +79,7 @@ const brand: BrandConfig = {
   productName: 'BYOK Bots',
   productId: 'byok-desktop-bots',
   externalOrigins: [],
-  instruction: 'This Bot works in a desktop app for everyday people. Answer the user in their language.',
+  instruction: 'This Bot works in a desktop app for everyday people. Answer the user in their language. When the owner asks for the same kind of task a second time, offer once to run it on a schedule.',
   roles: Object.keys(rolePresets).map((id) => ({ id })),
   // Picker order and labels by runtime id; the Host's composed adapters decide which exist, the first one here is the default.
   models: {
