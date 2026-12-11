@@ -13,6 +13,7 @@ import { projectMcpTools, qualifiedMcpToolName } from '../mcp/projection';
 import { createPiMcpTools } from '../adapters/pi/mcp-tools';
 import { buildToolExecutorsFromObservation } from '../adapters/pi/input-preparation';
 import { BYOK_PI_MCP_CONFIG_PATH } from '../adapters/pi/mcp-config';
+import { AGENT_MEMORY_MCP_SERVER_NAME, AGENT_MESSAGE_MCP_SERVER_NAME } from '../sdk-reserved-mcp';
 
 
 /**
@@ -174,14 +175,13 @@ describe('MCP projection — the ordinary extension and the core agree', () => {
   });
 
   it('registers an SDK-reserved helper under its own bare protocol tool names', async () => {
-    // A reserved helper's tool names are fixed by a protocol this SDK owns and
-    // are quoted verbatim in the relay prompts and in docs/spec.md. Host
-    // toolset tools stay namespaced per server; these must not be renamed.
+    // Reserved helpers expose bare protocol tool names alongside namespaced
+    // host toolset tools.
     const dir = await tempDir();
     const configPath = path.join(dir, 'mcp-config.json');
     await fs.writeFile(configPath, JSON.stringify({
       mcpEnv: ENV,
-      mcpServers: { byokagentteam: serverSpec() },
+      mcpServers: { [AGENT_MESSAGE_MCP_SERVER_NAME]: serverSpec() },
       observation: {},
       launchCwd: process.cwd(),
     }));
@@ -201,7 +201,7 @@ describe('MCP projection — the ordinary extension and the core agree', () => {
     expect(names).toEqual([]);
     await onSessionStart?.();
     expect(names).toEqual(['echo', 'find_leads']);
-    expect(names).not.toContain('mcp__byokagentteam__echo');
+    expect(names).not.toContain(`mcp__${AGENT_MESSAGE_MCP_SERVER_NAME}__echo`);
   });
 
   it('namespacing alone is not a clash: a reserved bare name may equal a host tool\'s bare name', async () => {
@@ -212,7 +212,7 @@ describe('MCP projection — the ordinary extension and the core agree', () => {
       mcpEnv: ENV,
       mcpServers: {
         ...Object.fromEntries(Object.keys(observation).map((name) => [name, serverSpec()])),
-        byokagentteam: serverSpec(),
+        [AGENT_MESSAGE_MCP_SERVER_NAME]: serverSpec(),
       },
       observation,
       launchCwd: process.cwd(),
@@ -245,7 +245,10 @@ describe('MCP projection — the ordinary extension and the core agree', () => {
     const configPath = path.join(dir, 'mcp-config.json');
     await fs.writeFile(configPath, JSON.stringify({
       mcpEnv: ENV,
-      mcpServers: { byokagentteam: serverSpec(), byokagentmessage: serverSpec() },
+      mcpServers: {
+        [AGENT_MEMORY_MCP_SERVER_NAME]: serverSpec(),
+        [AGENT_MESSAGE_MCP_SERVER_NAME]: serverSpec(),
+      },
       observation: {},
       launchCwd: process.cwd(),
     }));
