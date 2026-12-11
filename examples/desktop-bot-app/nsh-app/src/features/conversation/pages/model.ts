@@ -1,5 +1,5 @@
 /**
- * A web page artifact as its card, tile and Library row show it (ADR-0070 D4, DESIGN.md §33). The page itself only
+ * A web page artifact as its card, tile and Library row show it (ADR-0070 D4, DESIGN.md §34). The page itself only
  * ever opens in the default browser; the app shows its title, its version and when it last changed.
  */
 import type { PageItem } from "../../../../../src/host/conversation/view.ts";

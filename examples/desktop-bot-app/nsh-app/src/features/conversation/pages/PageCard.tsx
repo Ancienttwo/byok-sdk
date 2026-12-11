@@ -6,7 +6,7 @@ import { Button, Card, CardHeader, DropdownMenu, DropdownMenuItem, Icon, Separat
 import { pageSubtitle, versionLine, versionsNewestFirst } from "./model.ts";
 
 /**
- * A web page artifact in the transcript (ADR-0070 D4, DESIGN.md §33): a card of fixed height with the title, "Web page ·
+ * A web page artifact in the transcript (ADR-0070 D4, DESIGN.md §34): a card of fixed height with the title, "Web page ·
  * Version n · when", the AI-made notice (or why the last open or save failed), then Versions, Save as file… and Open in
  * browser. The page itself only ever opens in the default browser.
  */
