@@ -5,9 +5,11 @@
  *    round-trip -> `result`; `abort` cancels an in-flight call; `close` or stdin EOF closes the backend cleanly.
  * 2. With `mcp <browser|desktop> <serverUrl> [contextFile]`: serves the controlled stdio MCP proxy mounted via
  *    `DaemonConfig.hostReservedToolsets` and `readerToolsetDefaults`.
+ * 3. With `import-cookies`: decrypts the chosen sites' sign-ins from the person's browser once and exits (ADR-0073 D6).
  */
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
+import { IMPORT_COOKIES_SUBCOMMAND } from '../cookie-import.ts';
 import {
   EFFECTS_MCP_SUBCOMMAND, EFFECTS_RUNNER_COMMAND, runnerToHostSchema,
   type RunnerToHost, type SessionConfig,
@@ -45,12 +47,17 @@ const hostToRunnerSchema = z.discriminatedUnion('type', [
     tool: z.string().min(1).max(128),
     arguments: z.record(z.string(), z.unknown()),
     grants: z.array(z.string().max(256)).max(1024),
+    targetId: z.string().min(1).max(128).optional(),
   }),
   z.strictObject({
     type: z.literal('authorization'),
     callId: z.string().min(1).max(128),
     approved: z.boolean(),
     reason: z.string().max(1000).optional(),
+  }),
+  z.strictObject({
+    type: z.literal('browserDispatch'), callId: z.string().min(1).max(128),
+    refusal: z.enum(['person_in_control', 'tool_failed']).optional(),
   }),
   z.strictObject({ type: z.literal('abort'), callId: z.string().min(1).max(128) }),
   z.strictObject({ type: z.literal('close') }),
@@ -76,6 +83,7 @@ interface ActiveCall {
   readonly callId: string;
   readonly controller: AbortController;
   resolveAuth?: (verdict: { readonly approved: boolean; readonly reason?: string }) => void;
+  resolveDispatch?: (refusal?: 'person_in_control' | 'tool_failed' | 'aborted') => void;
   done: Promise<void>;
 }
 
@@ -85,6 +93,10 @@ export async function runEffectsRunner(args: readonly string[], options: RunnerO
     // Loaded lazily so the isolated session runner never imports client-package MCP helpers.
     const { runEffectsMcpProxy } = await import('./mcp-proxy.ts');
     return runEffectsMcpProxy(args.slice(1));
+  }
+  if (args[0] === IMPORT_COOKIES_SUBCOMMAND && args.length === 1) {
+    const { runImportCookies } = await import('./import-cookies.ts');
+    return runImportCookies();
   }
   if (args.length !== 0) {
     diagnostic(`${EFFECTS_RUNNER_COMMAND} takes no arguments`);
@@ -130,6 +142,8 @@ export async function runEffectsRunner(args: readonly string[], options: RunnerO
     const resolveAuth = current.resolveAuth;
     current.resolveAuth = undefined;
     resolveAuth?.({ approved: false, reason });
+    current.resolveDispatch?.('aborted');
+    current.resolveDispatch = undefined;
   };
 
   for (;;) {
@@ -150,6 +164,13 @@ export async function runEffectsRunner(args: readonly string[], options: RunnerO
         const resolve = current.resolveAuth;
         current.resolveAuth = undefined;
         resolve({ approved: message.approved, ...(message.reason === undefined ? {} : { reason: message.reason }) });
+      }
+      continue;
+    }
+    if (message.type === 'browserDispatch') {
+      if (current?.callId === message.callId) {
+        current.resolveDispatch?.(message.refusal);
+        current.resolveDispatch = undefined;
       }
       continue;
     }
@@ -182,6 +203,13 @@ export async function runEffectsRunner(args: readonly string[], options: RunnerO
     active.done = session.call(message.callId, message.tool, message.arguments, message.grants, {
       signal: controller.signal,
       requestAuthorization,
+      ...(message.targetId === undefined ? {} : {
+        targetId: message.targetId,
+        beforeBrowserDispatch: target => new Promise(resolve => {
+          active.resolveDispatch = resolve;
+          send({ type: 'beforeBrowserDispatch', callId: message.callId, ...(target ? { target } : {}) });
+        }),
+      }),
     })
       .then(result => send({ type: 'result', result }))
       .catch((error: Error) => diagnostic(`call ${active.callId} produced no result: ${error.message}`))

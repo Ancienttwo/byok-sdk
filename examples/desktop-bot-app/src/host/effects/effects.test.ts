@@ -17,10 +17,11 @@ import {
   BROWSER_TOOLSET_ID, DESKTOP_TOOLSET_ID, EFFECTS_BROWSER_ROUTE,
   EFFECTS_DESKTOP_ROUTE, EFFECTS_TOOLSET_AUDIENCE,
 } from '../../effects/protocol.ts';
-import { browserRuntimePaths, browserSessionName, ensurePrivateDir } from '../../effects/private-dir.ts';
+import { browserRuntimePaths, SHARED_BROWSER_SESSION, ensurePrivateDir } from '../../effects/private-dir.ts';
+import { fakeBrowserCdp, fakeBrowserViewer } from '../browser/fake-cdp.test-support.ts';
 import type { HostContext } from '../domains.ts';
 import { EFFECT_SHOTS_PER_BOT, HostStore } from '../store/store.ts';
-import { cleanupLeftoverBrowserSessions } from './browser-cleanup.ts';
+import { cleanupBrowserSession } from './browser-cleanup.ts';
 import { installTools, offlineFetch } from './fake-tools.ts';
 import { createEffectsDomain } from './domain.ts';
 import { effectsMcpToolRules, effectsReservedToolsets } from './mcp-endpoint.ts';
@@ -157,7 +158,7 @@ async function pairEffectsDevice(server: ByokServer) {
   return { deviceId, startTask, assertion };
 }
 
-async function open(modes: string[] = [], options: Partial<EffectsServiceOptions> = {}, route?: Parameters<typeof fakeBinding>[2], agentBrowser?: string): Promise<Fixture> {
+async function open(modes: string[] = [], options: Partial<EffectsServiceOptions> = {}, route?: Parameters<typeof fakeBinding>[2], agentBrowser?: string, askPerson?: EffectsBinding['askPerson']): Promise<Fixture> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'effects-'));
   const { installed, tools } = await configuredTools(root, agentBrowser);
   const log = path.join(root, 'runner.log');
@@ -183,13 +184,18 @@ async function open(modes: string[] = [], options: Partial<EffectsServiceOptions
     changed: () => {},
     tools,
     runtimeBase,
+    connectBrowser: async () => fakeBrowserCdp(),
+    openBrowserViewer: fakeBrowserViewer().start,
     ...options,
     sessions: { idleMs: 60_000, abortGraceMs: 200, closeGraceMs: 1_000, cleanupGraceMs: 2_000, ...options.sessions },
   });
-  await service.bind(fakeBinding(store, async req => {
-    fixture.authRequests.push(req);
-    return fixture.authHandler(req);
-  }, route), []);
+  await service.bind({
+    ...fakeBinding(store, async req => {
+      fixture.authRequests.push(req);
+      return fixture.authHandler(req);
+    }, route),
+    ...(askPerson ? { askPerson } : {}),
+  }, []);
   fixture.service = service;
   fixtures.push(fixture);
   return fixture;
@@ -415,7 +421,7 @@ it('checks signed reader assertions on the effects routes and refuses writer off
   }
 });
 
-it('binds browser session and profile from botId, marks external data untrusted, records Preview shots, and handles store errors gracefully', async () => {
+it('binds the shared browser session and profile, marks external data untrusted, records Preview shots, and handles store errors gracefully', async () => {
   const f = await open(['shot']);
   const first = await callBrowser(f, 'writer', 'agent_browser_open', { url: 'https://example.com/' }, { turnId: 't1', threadId: 'th-1' });
   expect(first).toMatchObject({
@@ -441,13 +447,12 @@ it('binds browser session and profile from botId, marks external data untrusted,
     backend: 'agent-browser',
     executable: f.installed.browser.agentBrowser,
     chromeExecutable: f.installed.browser.chrome,
-    session: browserSessionName('writer'),
-    profileDir: layout.profileDir('writer'),
-    stateDir: layout.browserStateDir('writer'),
-    runtimeDir: layout.browserRuntimeDir('writer'),
+    session: SHARED_BROWSER_SESSION,
+    profileDir: layout.profileDir,
+    stateDir: layout.browserStateDir,
+    runtimeDir: layout.browserRuntimeDir,
   });
-  expect(browserSessionName('writer')).toMatch(/^b[0-9a-f]{16}$/);
-  expect((await stat(layout.profileDir('writer'))).isDirectory()).toBe(true);
+  expect((await stat(layout.profileDir)).isDirectory()).toBe(true);
 
   // Screenshot store failure still returns the call result with previewUnavailable: true and no shotId.
   const recordShots = vi.spyOn(f.store, 'recordShots').mockImplementation(() => { throw new Error('disk full'); });
@@ -534,7 +539,7 @@ it('asks once for a desktop app grant naming "will act as you in <app>", asks ev
   expect(backendTools).toEqual(['launch_app', 'click']);
 });
 
-it('serializes browser calls per Bot, runs Bots in parallel, and serializes desktop calls Host-wide with a visible queue reason', async () => {
+it('serializes browser calls across Bots and desktop calls Host-wide with a visible queue reason', async () => {
   const f = await open(['delay=250']);
   const a1p = callBrowser(f, 'writer', 'agent_browser_get_url', {}, { taskId: 'a1', threadId: 'th-a1' });
   const a2p = callBrowser(f, 'writer', 'agent_browser_get_url', {}, { taskId: 'a2', threadId: 'th-a2' });
@@ -562,16 +567,12 @@ it('serializes browser calls per Bot, runs Bots in parallel, and serializes desk
     from: starts.find(e => e.callId === callId)!.at,
     to: ends.find(e => e.callId === callId)!.at,
   });
-  const browserWriter = starts.filter(e => e.tool === 'agent_browser_get_url');
-  const [writerPid, criticPid] = [...new Set(browserWriter.map(e => e.pid))];
-  expect(writerPid).toBeDefined();
-  expect(criticPid).toBeDefined();
-  const writerCalls = browserWriter.filter(e => e.pid === writerPid).map(e => byCallId(e.callId as string));
-  const criticCalls = browserWriter.filter(e => e.pid === criticPid).map(e => byCallId(e.callId as string));
-  const [firstW, secondW] = writerCalls.length === 2 ? writerCalls : criticCalls;
-  const [onlyOther] = writerCalls.length === 2 ? criticCalls : writerCalls;
-  expect(secondW!.from).toBeGreaterThanOrEqual(firstW!.to);
-  expect(onlyOther!.from).toBeLessThan(firstW!.to);
+  const browserCalls = starts.filter(e => e.tool === 'agent_browser_get_url');
+  expect(new Set(browserCalls.map(event => event.pid)).size).toBe(1);
+  expect(new Set(browserCalls.map(event => event.targetId)).size).toBe(3);
+  const [first, second, third] = browserCalls.map(event => byCallId(event.callId as string));
+  expect(second!.from).toBeGreaterThanOrEqual(first!.to);
+  expect(third!.from).toBeGreaterThanOrEqual(second!.to);
 
   const d1Span = byCallId(starts.find(e => e.tool === 'list_apps')!.callId as string);
   const d2Span = byCallId(starts.find(e => e.tool === 'list_windows')!.callId as string);
@@ -581,41 +582,65 @@ it('serializes browser calls per Bot, runs Bots in parallel, and serializes desk
   expect(f.service.view().desktopSession).toMatchObject({ state: 'ready', running: null, queued: [], queueReason: null });
 });
 
-it('ends an idle session and opens a fresh runner on the next call', async () => {
+it('ends an idle desktop session and opens a fresh runner on the next call', async () => {
   const f = await open([], { sessions: { idleMs: 150, closeGraceMs: 1_000 } });
-  expect((await callBrowser(f, 'writer', 'agent_browser_get_url')).ok).toBe(true);
+  expect((await callDesktop(f, 'writer', 'list_apps')).ok).toBe(true);
   const first = (await events(f)).find(event => event.event === 'open')!.pid;
-  await vi.waitFor(() => expect(f.service.view().browserSessions).toEqual({}), { timeout: 5_000 });
+  await vi.waitFor(() => expect(f.service.view().desktopSession).toBeNull(), { timeout: 5_000 });
   await vi.waitFor(() => expect(alive(first)).toBe(false));
-  expect((await events(f)).some(event => event.event === 'close' && event.pid === first)).toBe(true);
 
-  expect((await callBrowser(f, 'writer', 'agent_browser_get_url')).ok).toBe(true);
+  expect((await callDesktop(f, 'writer', 'list_apps')).ok).toBe(true);
   const opens = (await events(f)).filter(event => event.event === 'open').map(event => event.pid);
   expect(opens).toHaveLength(2);
   expect(opens[1]).not.toBe(first);
 });
 
-it('owner close ends a session; Bot archive deletes profile, screenshots, thread previews, and persisted grants', async () => {
+it('closes the archived Bot tab and deletes its previews and grants while keeping the shared browser', async () => {
   const f = await open(['shot', 'ask-site']);
   const res = await callBrowser(f, 'writer', 'agent_browser_open', { url: 'https://example.com/' }, { threadId: 'th-w' });
   expect(res.ok).toBe(true);
   const shot = res.structuredContent.shotId as string;
-  expect((await callDesktop(f, 'critic', 'list_apps')).ok).toBe(true);
-
-  await f.service.closeSession({ desktop: true });
-  expect(f.service.view().desktopSession).toBeNull();
-
-  const botDir = effectsLayout(f.root).botDir('writer');
-  expect((await stat(botDir)).isDirectory()).toBe(true);
+  expect((await callBrowser(f, 'critic', 'agent_browser_get_url')).ok).toBe(true);
+  const profile = effectsLayout(f.root).profileDir;
   expect(f.service.grantsForBot('writer').sites).toEqual(['https://example.com']);
 
   await f.service.botArchived('writer');
-  await expect(stat(botDir)).rejects.toThrow(/ENOENT/);
+  expect((await stat(profile)).isDirectory()).toBe(true);
+  expect((await f.service.browser.view(true, false)).tabs.map(tab => tab.opener)).toEqual([
+    { kind: 'bot', botId: 'critic', threadId: 'thread-critic', threadTitle: null },
+  ]);
   expect(f.service.shot(shot)).toBeNull();
   expect(f.service.threadPreviews('th-w')).toEqual([]);
   expect(f.service.grantsForBot('writer')).toEqual({ sites: [], apps: [] });
   expect((await effectsSettingsStore(effectsSettingsFile(f.root)).read()).grants).toBeUndefined();
-  for (const pid of new Set((await events(f)).map(event => event.pid))) expect(alive(pid)).toBe(false);
+  expect((await events(f)).filter(event => event.event === 'open')).toHaveLength(1);
+});
+
+it('refuses a queued browser dispatch after the person takes over during authorization', async () => {
+  const f = await open(['ask-site']);
+  let approve!: (verdict: { approved: boolean }) => void;
+  f.authHandler = () => new Promise(resolve => { approve = resolve; });
+  const opening = callBrowser(f, 'writer', 'agent_browser_open', { url: 'https://example.com' });
+  await vi.waitFor(() => expect(f.authRequests).toHaveLength(1));
+  const [tab] = (await f.service.browser.view(true, false)).tabs;
+  f.service.browser.setControl(tab!.id, 'user');
+  approve({ approved: true });
+  expect(await opening).toMatchObject({ ok: false, code: 'person_in_control' });
+  expect((await events(f)).filter(event => event.event === 'backend-call')).toEqual([]);
+  expect(await callBrowser(f, 'writer', 'agent_browser_get_url')).toMatchObject({ ok: false, code: 'person_in_control' });
+  f.service.browser.setControl(tab!.id, 'bot');
+  expect((await callBrowser(f, 'writer', 'agent_browser_get_url')).ok).toBe(true);
+});
+
+it('hands the thread page to the person and raises the existing ask path', async () => {
+  const request = vi.fn(async () => true);
+  const f = await open([], {}, undefined, undefined, request);
+  const result = await callBrowser(f, 'writer', 'browser_ask_person', { reason: 'Sign in to continue' });
+  expect(result.ok).toBe(true);
+  expect(request).toHaveBeenCalledWith(expect.objectContaining({ botId: 'writer', threadId: 'thread-writer' }), 'Sign in to continue');
+  expect((await f.service.browser.view(true, false)).tabs[0]).toMatchObject({
+    control: 'user', needsYou: 'Sign in to continue',
+  });
 });
 
 it.skipIf(process.platform === 'win32')('kills the whole process group when a session ends, a backend daemon included', async () => {
@@ -682,7 +707,7 @@ it('aborts a running call, drops a queued call, ends a hung runner, and keeps an
   await vi.waitFor(async () => expect((await events(slowOpen)).some(event => event.event === 'open')).toBe(true));
   early.abort();
   expect(await e1).toMatchObject({ ok: false, code: 'aborted' });
-  await vi.waitFor(() => expect(slowOpen.service.view().browserSessions.writer?.state).toBe('ready'));
+  await vi.waitFor(async () => expect((await slowOpen.service.browser.view(true, false)).state).toBe('ready'));
   expect((await callBrowser(slowOpen, 'writer', 'agent_browser_get_url')).ok).toBe(true);
 });
 
@@ -733,18 +758,30 @@ it('keeps each Bot\'s newest screenshots in a schema 15 store', async () => {
 
 it('derives every session directory under the Host storage root', () => {
   const layout = effectsLayout('/data/host-root');
-  expect([layout.botDir('writer'), layout.profileDir('writer'), layout.browserStateDir('writer'), layout.desktopStateDir]).toEqual([
-    path.join('/data/host-root', 'host', 'effects', 'browser', 'bot-writer'),
-    path.join('/data/host-root', 'host', 'effects', 'browser', 'bot-writer', 'profile'),
-    path.join('/data/host-root', 'host', 'effects', 'browser', 'bot-writer', 'run'),
+  expect([layout.profileDir, layout.browserStateDir, layout.desktopStateDir]).toEqual([
+    path.join('/data/host-root', 'host', 'effects', 'browser', 'profile'),
+    path.join('/data/host-root', 'host', 'effects', 'browser', 'run'),
     path.join('/data/host-root', 'host', 'effects', 'desktop', 'run'),
   ]);
-  const runtime = layout.browserRuntimeDir('writer');
+  const runtime = layout.browserRuntimeDir;
   if (process.platform !== 'win32') {
-    expect(runtime).toMatch(/^\/tmp\/byok-\d+-[0-9a-f]{8}\/b[0-9a-f]{16}$/);
-    const session = browserSessionName('writer');
+    expect(runtime).toMatch(/^\/tmp\/byok-\d+-[0-9a-f]{8}\/shared$/);
+    const session = SHARED_BROWSER_SESSION;
     expect(Buffer.byteLength(path.join(runtime, 's', 'namespaces', session, 'run', `${session}.sock`))).toBeLessThanOrEqual(103);
   }
+});
+
+it('clears all persistent storage in the managed profile and preserves the browser setting', async () => {
+  const cdp = fakeBrowserCdp();
+  const f = await open([], { connectBrowser: async () => cdp });
+  expect((await callBrowser(f, 'writer', 'agent_browser_get_url')).ok).toBe(true);
+  const layout = effectsLayout(f.root, f.root);
+  await writeFile(path.join(layout.profileDir, 'fixture'), 'managed profile data');
+  await f.service.dismissBrowserImport();
+  await f.service.clearBrowserData();
+  expect(cdp.commands.map(command => command.method)).toEqual(expect.arrayContaining(['Storage.clearCookies', 'Network.clearBrowserCache']));
+  await expect(stat(layout.profileDir)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(JSON.parse(await readFile(layout.browserSettingsFile, 'utf8'))).toEqual({ importDismissed: true });
 });
 
 it('serves the effects bridge methods and refuses malformed params', async () => {
@@ -946,7 +983,7 @@ async function createFakeAgentBrowser(): Promise<{
  * `runtimeRoot`, opens one `setsid` fake daemon session, then SIGKILLs only the runner process group so the detached
  * daemon and Chrome stay behind with zero Host `onExit` cleanup having run.
  */
-async function spawnKilledHostLeftover(botId: string, mode: 'setsid-daemon' | 'setsid-daemon-hang', executable: string): Promise<{
+async function spawnKilledHostLeftover(mode: 'setsid-daemon' | 'setsid-daemon-hang', executable: string): Promise<{
   readonly root: string;
   readonly log: string;
   readonly runtimeRoot: string;
@@ -962,10 +999,10 @@ async function spawnKilledHostLeftover(botId: string, mode: 'setsid-daemon' | 's
   const layout = effectsLayout(root, '/tmp');
   const runtimeRoot = layout.runtimeRoot!;
   extraDirs.push(runtimeRoot);
-  const session = browserSessionName(botId);
-  const sessionDir = layout.browserRuntimeDir(botId);
-  await mkdir(layout.browserStateDir(botId), { recursive: true, mode: 0o700 });
-  await mkdir(layout.profileDir(botId), { recursive: true, mode: 0o700 });
+  const session = SHARED_BROWSER_SESSION;
+  const sessionDir = layout.browserRuntimeDir;
+  await mkdir(layout.browserStateDir, { recursive: true, mode: 0o700 });
+  await mkdir(layout.profileDir, { recursive: true, mode: 0o700 });
   ensurePrivateDir(sessionDir, { parentToo: true });
 
   const child = spawn(process.execPath, [FAKE_RUNNER, log, mode], { detached: true, stdio: ['pipe', 'pipe', 'inherit'] });
@@ -981,7 +1018,7 @@ async function spawnKilledHostLeftover(botId: string, mode: 'setsid-daemon' | 's
     type: 'open',
     config: {
       backend: 'agent-browser', executable, chromeExecutable: FAKE_CHROME,
-      session, profileDir: layout.profileDir(botId), stateDir: layout.browserStateDir(botId), runtimeDir: sessionDir,
+      session, profileDir: layout.profileDir, stateDir: layout.browserStateDir, runtimeDir: sessionDir,
     },
   })}\n`);
   await ready;
@@ -999,7 +1036,7 @@ async function spawnKilledHostLeftover(botId: string, mode: 'setsid-daemon' | 's
 
 it.skipIf(process.platform === 'win32')('next Host start closes owned leftover browser sessions via agent-browser CLI without touching another Host or signalling any process', async () => {
   const cli = await createFakeAgentBrowser();
-  const killed = await spawnKilledHostLeftover('writer', 'setsid-daemon', cli.executable);
+  const killed = await spawnKilledHostLeftover('setsid-daemon', cli.executable);
   const host2 = await open(['setsid-daemon'], { runtimeBase: '/tmp' }, undefined, cli.executable);
   expect((await callBrowser(host2, 'writer', 'agent_browser_get_url')).ok).toBe(true);
 
@@ -1013,7 +1050,7 @@ it.skipIf(process.platform === 'win32')('next Host start closes owned leftover b
   expect(await cli.invocations()).toEqual([]);
 
   const writerPaths = browserRuntimePaths(killed.sessionDir, killed.session);
-  const writerDirReal = realpathSync(killed.sessionDir);
+  const writerDirReal = realpathSync(effectsLayout(killed.root).browserStateDir);
 
   const killSpy = vi.spyOn(process, 'kill');
   const nextStore = HostStore.open(':memory:');
@@ -1055,9 +1092,9 @@ it.skipIf(process.platform === 'win32')('next Host start closes owned leftover b
   }
 });
 
-it.skipIf(process.platform === 'win32')('leftover cleanup leaves an unresponsive daemon to its idleTimeout without deleting its session dir or signalling it', async () => {
+it.skipIf(process.platform === 'win32')('leftover cleanup preserves an unresponsive daemon’s runtime directory without signalling it', async () => {
   const cli = await createFakeAgentBrowser();
-  const hung = await spawnKilledHostLeftover('writer', 'setsid-daemon-hang', cli.executable);
+  const hung = await spawnKilledHostLeftover('setsid-daemon-hang', cli.executable);
   expect(alive(hung.daemonPid)).toBe(true);
   expect(alive(hung.chromePid)).toBe(true);
   expect(await cli.invocations()).toEqual([]);
@@ -1091,7 +1128,7 @@ it.skipIf(process.platform === 'win32')('leftover cleanup leaves an unresponsive
 
 it.skipIf(process.platform === 'win32')('session lease asks agent-browser CLI to close leftover daemons on runner crash and before opening a new lease without signalling them', async () => {
   const cli = await createFakeAgentBrowser();
-  const writerSession = browserSessionName('writer');
+  const writerSession = SHARED_BROWSER_SESSION;
 
   const killSpyCrash = vi.spyOn(process, 'kill');
   const crashed = await open(['setsid-daemon', 'crash'], { runtimeBase: '/tmp' }, undefined, cli.executable);
@@ -1112,7 +1149,7 @@ it.skipIf(process.platform === 'win32')('session lease asks agent-browser CLI to
     ['--session', writerSession, '--namespace', writerSession, 'close'],
   ]);
 
-  const left = await spawnKilledHostLeftover('writer', 'setsid-daemon', cli.executable);
+  const left = await spawnKilledHostLeftover('setsid-daemon', cli.executable);
   expect(alive(left.daemonPid)).toBe(true);
   expect(alive(left.chromePid)).toBe(true);
 
@@ -1121,15 +1158,15 @@ it.skipIf(process.platform === 'win32')('session lease asks agent-browser CLI to
     runner: { command: process.execPath, args: [FAKE_RUNNER, left.log] },
     config: () => ({
       backend: 'agent-browser', executable: cli.executable, chromeExecutable: FAKE_CHROME,
-      session: left.session, profileDir: layout.profileDir('writer'),
-      stateDir: layout.browserStateDir('writer'), runtimeDir: layout.browserRuntimeDir('writer'),
+      session: left.session, profileDir: layout.profileDir,
+      stateDir: layout.browserStateDir, runtimeDir: layout.browserRuntimeDir,
     }),
     changed: () => {},
     cleanupGraceMs: 2_000,
   });
   const killSpyOpen = vi.spyOn(process, 'kill');
   try {
-    const outcome = await freshSessions.call({ kind: 'browser', botId: 'writer' }, {
+    const outcome = await freshSessions.call({ kind: 'browser' }, {
       callId: 'l2', taskId: 't2', botId: 'writer', tool: 'agent_browser_get_url', arguments: {},
       grants: () => [], signal: new AbortController().signal, authorize: async () => ({ approved: true }),
     });
@@ -1162,7 +1199,7 @@ it.skipIf(process.platform === 'win32')('leftover cleanup sends close only for v
   const openRoot = path.join(base, 'open-root');
   await mkdir(openRoot, { mode: 0o755 });
   await chmod(openRoot, 0o755);
-  const openRootSession = browserSessionName('open-root-bot');
+  const openRootSession = SHARED_BROWSER_SESSION;
   await mkdir(path.join(openRoot, openRootSession), { mode: 0o700 });
   await writeFile(path.join(openRoot, openRootSession, 'keep'), 'safe');
 
@@ -1174,14 +1211,17 @@ it.skipIf(process.platform === 'win32')('leftover cleanup sends close only for v
   await mkdir(foreignDir, { mode: 0o700 });
   await writeFile(path.join(foreignDir, 'keep'), 'foreign');
 
-  const symlinkSession = browserSessionName('symlink-bot');
+  const symlinkSession = SHARED_BROWSER_SESSION;
   const symlinkOutside = path.join(base, 'outside');
   await mkdir(symlinkOutside, { mode: 0o700 });
   await writeFile(path.join(symlinkOutside, 'keep'), 'outside');
-  await symlink(symlinkOutside, path.join(rtRoot, symlinkSession));
+  const symlinkDir = path.join(rtRoot, 'link-parent', symlinkSession);
+  await mkdir(path.dirname(symlinkDir), { mode: 0o700 });
+  await symlink(symlinkOutside, symlinkDir);
 
-  const unsafeSession = browserSessionName('unsafe-bot');
-  const unsafeDir = path.join(rtRoot, unsafeSession);
+  const unsafeSession = SHARED_BROWSER_SESSION;
+  const unsafeDir = path.join(rtRoot, 'unsafe-parent', unsafeSession);
+  await mkdir(path.dirname(unsafeDir), { mode: 0o700 });
   const unsafePaths = browserRuntimePaths(unsafeDir, unsafeSession);
   await mkdir(unsafePaths.runDir, { recursive: true, mode: 0o700 });
   await chmod(unsafeDir, 0o755);
@@ -1189,7 +1229,7 @@ it.skipIf(process.platform === 'win32')('leftover cleanup sends close only for v
   const unsafeServer = net.createServer();
   await new Promise<void>(resolve => unsafeServer.listen(unsafePaths.socketPath, resolve));
 
-  const ownedSession = browserSessionName('owned-bot');
+  const ownedSession = SHARED_BROWSER_SESSION;
   const ownedDir = path.join(rtRoot, ownedSession);
   const ownedPaths = browserRuntimePaths(ownedDir, ownedSession);
   await mkdir(ownedPaths.runDir, { recursive: true, mode: 0o700 });
@@ -1205,11 +1245,12 @@ it.skipIf(process.platform === 'win32')('leftover cleanup sends close only for v
 
   const killSpy = vi.spyOn(process, 'kill');
   try {
-    expect(await cleanupLeftoverBrowserSessions({ runtimeRoot: link, executable: cli.executable })).toEqual({ sessions: 0, closeSent: 0, removed: 0 });
-    expect(await cleanupLeftoverBrowserSessions({ runtimeRoot: openRoot, executable: cli.executable })).toEqual({ sessions: 0, closeSent: 0, removed: 0 });
-    expect(await cleanupLeftoverBrowserSessions({ runtimeRoot: rtRoot, executable: cli.executable, graceMs: 2_000 })).toEqual({
-      sessions: 2, closeSent: 1, removed: 1,
-    });
+    for (const runtimeDir of [path.join(link, SHARED_BROWSER_SESSION), path.join(openRoot, SHARED_BROWSER_SESSION), symlinkDir, unsafeDir]) {
+      expect(await cleanupBrowserSession({ session: SHARED_BROWSER_SESSION, runtimeDir, executable: cli.executable }))
+        .toEqual({ closeSent: false, removed: false });
+    }
+    expect(await cleanupBrowserSession({ session: SHARED_BROWSER_SESSION, runtimeDir: ownedDir, executable: cli.executable }))
+      .toEqual({ closeSent: true, removed: true });
     expect(killSpy).not.toHaveBeenCalled();
     expect((await cli.invocations()).map(call => call.argv)).toEqual([
       ['--session', ownedSession, '--namespace', ownedSession, 'close'],
@@ -1236,8 +1277,8 @@ it.skipIf(process.platform === 'win32')('drains in-flight pre-open browser clean
   await writeFile(log, '');
   const layout = effectsLayout(root, '/tmp');
   extraDirs.push(layout.runtimeRoot!);
-  const session = browserSessionName('writer');
-  const runtimeDir = layout.browserRuntimeDir('writer');
+  const session = SHARED_BROWSER_SESSION;
+  const runtimeDir = layout.browserRuntimeDir;
   const paths = browserRuntimePaths(runtimeDir, session);
   ensurePrivateDir(runtimeDir, { parentToo: true });
   await mkdir(paths.runDir, { recursive: true, mode: 0o700 });
@@ -1267,24 +1308,24 @@ it.skipIf(process.platform === 'win32')('drains in-flight pre-open browser clean
     runner: { command: process.execPath, args: [FAKE_RUNNER, log, 'touch-runtime'] },
     config: () => ({
       backend: 'agent-browser', executable: cli.executable, chromeExecutable: FAKE_CHROME,
-      session, profileDir: layout.profileDir('writer'),
-      stateDir: layout.browserStateDir('writer'), runtimeDir,
+      session, profileDir: layout.profileDir,
+      stateDir: layout.browserStateDir, runtimeDir,
     }),
     changed: () => {},
     cleanupGraceMs: 5_000,
   });
 
   try {
-    const call1 = sessions.call({ kind: 'browser', botId: 'writer' }, {
+    const call1 = sessions.call({ kind: 'browser' }, {
       callId: 'r1', taskId: 't1', botId: 'writer', tool: 'agent_browser_get_url', arguments: {},
       grants: () => [], signal: new AbortController().signal, authorize: async () => ({ approved: true }),
     });
     await closeReceived;
 
     let closeDone = false;
-    const closing = sessions.end({ kind: 'browser', botId: 'writer' }, 'The owner closed the session')
+    const closing = sessions.end({ kind: 'browser' }, 'The owner closed the session')
       .then(() => { closeDone = true; });
-    const call2 = sessions.call({ kind: 'browser', botId: 'writer' }, {
+    const call2 = sessions.call({ kind: 'browser' }, {
       callId: 'r2', taskId: 't2', botId: 'writer', tool: 'agent_browser_get_url', arguments: {},
       grants: () => [], signal: new AbortController().signal, authorize: async () => ({ approved: true }),
     });

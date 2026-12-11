@@ -76,6 +76,14 @@ const obj = (
  * `agent_browser_close` is runner-internal (lifecycle only) and `agent_browser_eval` is excluded.
  */
 export const BROWSER_TOOL_SPECS: Readonly<Record<string, EffectToolSpec>> = Object.freeze({
+  browser_ask_person: {
+    name: 'browser_ask_person',
+    access: 'read',
+    description: 'Hand this thread’s browser page to the person and ask them to take over.',
+    inputSchema: obj({ reason: { type: 'string', minLength: 1, maxLength: 512 } }, ['reason']),
+    allowedArgs: ['reason'],
+    untrustedOutput: false,
+  },
   agent_browser_open: {
     name: 'agent_browser_open',
     access: 'write',
@@ -168,7 +176,7 @@ export const BROWSER_TOOL_SPECS: Readonly<Record<string, EffectToolSpec>> = Obje
   agent_browser_tab_list: {
     name: 'agent_browser_tab_list',
     access: 'read',
-    description: 'List open tabs in this Bot browser session.',
+    description: 'Describe the browser tab owned by this thread.',
     inputSchema: obj({}),
     allowedArgs: [],
     untrustedOutput: true,
@@ -176,10 +184,18 @@ export const BROWSER_TOOL_SPECS: Readonly<Record<string, EffectToolSpec>> = Obje
 });
 
 /** Browser tools the runner calls internally for lifecycle management (never exposed to models). */
-export const BROWSER_INTERNAL_TOOLS = ['agent_browser_close'] as const;
+export const BROWSER_BOOTSTRAP = 'browser_bootstrap';
+export const PERSON_IN_CONTROL = 'The person is using this page. Wait for them, or ask them in chat.';
+export const browserClickTargetSchema = z.strictObject({
+  box: z.strictObject({ x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive() }),
+  label: z.string().max(512),
+});
+export type BrowserClickTarget = z.infer<typeof browserClickTargetSchema>;
+
+export const BROWSER_INTERNAL_TOOLS = ['agent_browser_close', 'agent_browser_tab_switch'] as const;
 /** Every tool the runner requires `agent-browser`'s `tools/list` to advertise. */
 export const BROWSER_REQUIRED_BACKEND_TOOLS: readonly string[] = Object.freeze([
-  ...Object.keys(BROWSER_TOOL_SPECS),
+  ...Object.keys(BROWSER_TOOL_SPECS).filter(tool => tool !== 'browser_ask_person'),
   ...BROWSER_INTERNAL_TOOLS,
 ]);
 
@@ -597,6 +613,7 @@ export const EFFECT_ERROR_CODES = [
   'aborted',
   'effects_not_configured',
   'needs_permission',
+  'person_in_control',
   /** A write or high-risk action timed out after it reached the backend; part of it may have happened. */
   'outcome_unknown',
 ] as const;
@@ -612,9 +629,11 @@ export type HostToRunner =
       readonly tool: string;
       readonly arguments: Readonly<Record<string, unknown>>;
       readonly grants: readonly string[];
+      readonly targetId?: string;
     }
   /** Owner authorization verdict for a runner `authorize` request. */
   | { readonly type: 'authorization'; readonly callId: string; readonly approved: boolean; readonly reason?: string }
+  | { readonly type: 'browserDispatch'; readonly callId: string; readonly refusal?: 'person_in_control' | 'tool_failed' }
   /** Abort the in-flight call. */
   | { readonly type: 'abort'; readonly callId: string }
   /** End the session cleanly and exit. */
@@ -653,6 +672,7 @@ export type RunnerToHost =
       readonly highRisk: boolean;
       readonly summary: string;
     }
+  | { readonly type: 'beforeBrowserDispatch'; readonly callId: string; readonly target?: BrowserClickTarget }
   | { readonly type: 'result'; readonly result: ToolCallReport };
 
 const effectErrorCodeSchema = z.enum(EFFECT_ERROR_CODES);
@@ -682,6 +702,9 @@ export const runnerToHostSchema = z.discriminatedUnion('type', [
     target: z.string().min(1).max(256),
     highRisk: z.boolean(),
     summary: z.string().min(1).max(1000),
+  }),
+  z.strictObject({
+    type: z.literal('beforeBrowserDispatch'), callId: z.string().min(1).max(128), target: browserClickTargetSchema.optional(),
   }),
   z.strictObject({ type: z.literal('result'), result: toolCallReportSchema }),
 ]);
