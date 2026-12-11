@@ -636,6 +636,11 @@ pub(crate) async fn dispatch_call(
                 .await
                 .map_err(|err| JsError::Error(err.to_string()).with_code("method_failed"))?;
         }
+        "shell.openVoiceSettings" => {
+            return blocking(move || crate::voice_settings::handle(&params))
+                .await
+                .map_err(|err| JsError::Error(err.to_string()).with_code("method_failed"))?;
+        }
         _ => {}
     }
 

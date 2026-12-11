@@ -80,6 +80,11 @@ export interface ShellMethods {
    * flips its switch. Answers the permissions after the request; refused (`unsupported`) off macOS.
    */
   'shell.requestComputerAccess': { params: { kind: 'accessibility' | 'screenRecording' }; result: ComputerAccess | null };
+  /**
+   * Opens the system settings page where the person allows voice input (ADR-0074): Privacy & Security on macOS (Microphone
+   * and Speech Recognition), Settings › Privacy › Speech on Windows. Refused (`unsupported`) elsewhere.
+   */
+  'shell.openVoiceSettings': { params: undefined; result: null };
 }
 
 /** What macOS allows this app now: reading and driving other apps, and capturing the screen for Preview. */
@@ -93,7 +98,7 @@ export const SHELL_DOMAIN = {
   main: [
     'shell.state', 'shell.restore', 'shell.startFresh', 'shell.pickFile', 'shell.pickFolder', 'shell.openMemory', 'shell.saveFile', 'shell.print',
     'shell.openPage', 'shell.savePage',
-    'shell.computerAccess', 'shell.requestComputerAccess',
+    'shell.computerAccess', 'shell.requestComputerAccess', 'shell.openVoiceSettings',
   ],
   shellToHost: [],
 } as const satisfies BridgeDomain<ShellMethods>;

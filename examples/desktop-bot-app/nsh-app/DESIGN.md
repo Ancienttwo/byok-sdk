@@ -1223,7 +1223,7 @@ and no pills: K8 drops a message's reactions with its Turn.
 ## 29. Artifact carousel and Library (#2733)
 
 Written with the code (`threads/Artifacts.tsx`, `shell/Inspector.tsx`, `store.ts`; Host `threads/artifacts.ts`). An
-artifact is a widget (`w<n>`), a report (`r<n>`) or a web page (`g<n>`, §37) of a thread; each belongs to the thread of the Turn that made it
+artifact is a widget (`w<n>`), a report (`r<n>`) or a web page (`g<n>`, §38) of a thread; each belongs to the thread of the Turn that made it
 (#2732). One order, owned by the Host, serves the transcript, the carousel and the Library: a Turn's artifacts sit after
 its anchor entry, its widgets by id, then its report; newest first is the reverse.
 
@@ -1404,7 +1404,14 @@ Settings › General › Notifications, under "Notify me when something needs me
 - **Play a sound** (on): the system's notification sound; off sends the notification silently. The app ships no sound of its own.
 - **Keep reminding me until I'm back** (off): a new ask also asks for the window's attention until the owner opens the app. Its line names what happens on this computer: "The Dock icon keeps bouncing…" on macOS, "The taskbar button keeps flashing…" elsewhere. Quiet hours and the window being in front hold it like a notification (ADR-0069 D5).
 
-## 37. Web page artifacts (owner 2026-12-11, ADR-0070)
+## 37. Voice input in the message box (owner 2026-12-11, ADR-0074)
+
+- **Mic.** A ghost icon button (`mic`, tooltip "Voice input") between the model chip and Send, shown only where the computer recognizes speech (`Speech.available()`): macOS, and Windows with a dictation language and a microphone. It uses the system's own recognizer (Apple's dictation engine, Windows speech recognition) in the system's language; there is no language picker.
+- **Listening.** One press starts; there is no press-and-hold. The toolbar row becomes: a pulsing destructive dot, "Listening", the time `m:ss`, then `Cancel` (outline, ✕) and `Done` (default, ✓). Send is hidden meanwhile. Under the box: "What you say appears in the box. Press Done, check it, then send." with `Esc` Cancel. What is recognized goes into the field as it comes, after the text that was there (a space only after Latin text). The field cannot colour words still being recognized, so the text shows in one colour.
+- **Never sends.** Done or Return ends listening and leaves the text to check; Cancel or Escape puts the draft back as it was; typing ends listening and keeps the field as it shows.
+- **Problems.** A warning `Alert` under the box says why in one sentence: permission off (macOS: allow microphone and speech recognition in Privacy & Security; Windows: online speech recognition or the microphone is off) with `Open System Settings` / `Open Settings` (`shell.openVoiceSettings`), didn't catch that, no microphone, can't reach recognition, language not supported, not working right now. ✕ dismisses it; the next session clears it.
+
+## 38. Web page artifacts (owner 2026-12-11, ADR-0070)
 
 Written with the code (`conversation/pages/PageCard.tsx`, `conversation/pages/model.ts`, `threads/Artifacts.tsx`,
 `store.ts`). A web page (`g<n>`) is a page or small app the Bot wrote. The app never draws it: every version opens in
