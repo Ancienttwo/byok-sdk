@@ -45,6 +45,7 @@ import {
   hostState,
   inspector,
   inspectorShown,
+  sidebarHidden,
   isQuitting,
   isRecoveryBusy,
   noteWindowWidth,
@@ -340,9 +341,11 @@ export function App() {
           class="flex-1"
           handleClass="w-0.5 bg-transparent group-hover:bg-ring group-active:bg-ring"
           handleAccessibilityLabel={t("shell.resizeColumns")}
-          onResize={({ sizes }) =>
-            setPaneWidths(inspectorShown() ? { sidebar: sizes[0], inspector: sizes[2] } : { sidebar: sizes[0] })
-          }
+          onResize={({ sizes }) => {
+            // `sizes` lists the shown columns only: a folded sidebar and a closed inspector have none.
+            const [sidebar, , inspector] = sidebarHidden() ? [undefined, ...sizes] : sizes;
+            setPaneWidths({ sidebar, inspector: inspectorShown() ? inspector : undefined });
+          }}
         >
           <ResizablePanel
             testID="shell-sidebar-column"
@@ -350,6 +353,7 @@ export function App() {
             minSize={PANE_LIMITS.sidebar.min}
             maxSize={PANE_LIMITS.sidebar.max}
             fixed
+            visible={!sidebarHidden()}
           >
             <ShellSidebar appMenu={() => buildApplicationMenuItems(menuOptions())} />
           </ResizablePanel>

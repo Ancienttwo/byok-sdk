@@ -30,6 +30,7 @@ import { StatusGlyph } from "../threads/StatusGlyph.tsx";
 import { topicMentions, withMention } from "./mentions.ts";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
 import { InspectorShowButton } from "../shell/InspectorToggle.tsx";
+import { SidebarToggle } from "../shell/SidebarToggle.tsx";
 import {
   Badge, Button, Collapsible, CollapsibleTrigger, DropdownMenu, DropdownMenuItem, Icon, InputGroup, InputGroupAddon,
   InputGroupTextarea, Spinner, showAlertDialog,
@@ -131,8 +132,9 @@ function GroupHeader(props: { view: GroupView }) {
   };
   return (
     <View class="shrink-0">
-      <ColumnHeader testID="group-header" column="page" class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5">
+      <ColumnHeader testID="group-header" column="page" class="h-13 flex-row items-center justify-between gap-3 pl-2.5 pr-2.5">
         <View class="flex-1 min-w-0 flex-row items-center gap-2">
+          <SidebarToggle />
           <Icon name="hash" class="size-4 text-muted-foreground" />
           <Text role="header" accessibilityLevel={1} class="min-w-0 shrink line-clamp-1 text-sm font-medium text-foreground">
             {props.view.group.name}
@@ -351,6 +353,7 @@ function TopicHeader(props: { view: TopicView }) {
   return (
     <View class="shrink-0">
       <ColumnHeader testID="topic-header" column="page" class="h-13 flex-row items-center justify-between gap-2 pl-2.5 pr-2.5">
+        <SidebarToggle />
         <Button variant="ghost" testID="topic-back" size="icon-sm" accessibilityLabel={t("groups.back", { name: props.view.topic.groupName })} onPress={closeTopic}>
           <Icon name="chevron-left" />
         </Button>

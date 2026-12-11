@@ -15,11 +15,12 @@ import trayIcon from "../assets/tray/tray.png";
 import trayTemplateIcon from "../assets/tray/trayTemplate.svg";
 import brand from "../../brand.config.ts";
 import type { SupervisedHostState } from "../../src/bridge/protocol.ts";
-import { inQuietHours, notifyPrefs } from "./notifyPrefs.ts";
+import { inQuietHours, noticeOptions, notifyPrefs } from "./notifyPrefs.ts";
 import {
   bindMainWindow,
   hideMainWindow,
   openThread,
+  requestMainWindowAttention,
   INSPECTOR_TABS,
   showMainWindow,
   trayStatusLabel,
@@ -368,6 +369,9 @@ export function mainWindowChrome(os: string = platform.os): Partial<WindowAttrib
 /** Whether the app draws the main window's title bar itself (macOS, Windows). Components ask this, never `platform`. */
 export const drawsOwnTitleBar = (): boolean => mainWindowChrome().titleBar?.style === "hidden";
 
+/** Whether asking for attention bounces a Dock icon (macOS) rather than flashing a taskbar button. */
+export const asksWithDock = (): boolean => platform.os === "macos";
+
 /**
  * Whether the system material (Mica) shows behind the window (Windows; DESIGN.md §20). The app root is then a
  * translucent `bg-background/50` canvas over it and the sidebar draws no fill of its own. NSH keeps a window opaque where
@@ -432,12 +436,14 @@ export function syncAskNotifications(notices: readonly AskNotice[] | null): void
   const fresh = notices.filter((notice) => !seen.has(notice.key));
   const prefs = notifyPrefs();
   if (fresh.length === 0 || !prefs.enabled || inQuietHours(prefs, new Date()) || focusedWindow() !== null) return;
+  // Keeps asking (the Dock icon bounces, the taskbar button flashes) until the owner brings the app forward.
+  if (prefs.insist) requestMainWindowAttention();
   permission ??= Notifications.requestPermission().then((state) => state === "granted", () => false);
   void permission.then((granted) => {
     if (!granted) return;
     for (const notice of fresh) {
       noticeTargets.set(notice.key, { botId: notice.botId, threadId: notice.threadId });
-      void Notifications.show({ id: notice.key, title: notice.title, body: notice.body }).catch(() => undefined);
+      void Notifications.show(noticeOptions(notice, prefs)).catch(() => undefined);
     }
   });
 }
