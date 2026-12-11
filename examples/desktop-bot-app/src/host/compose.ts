@@ -30,7 +30,7 @@ import { DriveArtifacts } from './drive/service.ts';
 import { renderDrivePdf } from './drive/pdf.ts';
 import { GoogleOAuth, type GoogleOAuthClients } from './google/oauth.ts';
 import { GoogleConnection } from './google/service.ts';
-import { platformSecretStore } from './keys/secret-store.ts';
+import { ciMacosKeychainPath, platformSecretStore } from './keys/secret-store.ts';
 import { EffectsTools } from './effects/tools.ts';
 import { k8LedgerTenant } from './k8/conversation.ts';
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
@@ -106,6 +106,8 @@ export interface HostCompositionOptions {
   readonly reportExtensions?: ReportExtensionsFactory;
   /** Enrollment custody; omitted, the daemon uses this product's OS credential store. */
   readonly deviceCredentials?: DeviceCredentialBackend;
+  /** CI-only macOS keychain override (defaults to `BYOK_CI_MACOS_KEYCHAIN_PATH` when `CI=true` on macOS). */
+  readonly macosKeychainPath?: string;
   /** Called when a bridge domain's views changed (`HostContext.changed`). */
   readonly onChanged: () => void;
   /** Called when a domain emits a structured Host bridge push event (e.g. `watch.auth`). */
@@ -348,13 +350,21 @@ function hostingOf(options: SdkHostingOptions | undefined): SdkHosting | undefin
   }
 }
 
-const launcherOf = (hosting: SdkHosting | undefined, hostStorageRoot: string) =>
-  (hosting ? { piByokLauncher: piByokLauncher(hosting.daemon.sdkHelperHost, hostStorageRoot) } : {});
+const launcherOf = (hosting: SdkHosting | undefined, hostStorageRoot: string, macosKeychainPath?: string) =>
+  (hosting
+    ? { piByokLauncher: piByokLauncher(hosting.daemon.sdkHelperHost, hostStorageRoot, macosKeychainPath === undefined ? undefined : { macosKeychainPath }) }
+    : {});
 
 /** The DaemonConfig the Host runs its daemon with; `serverUrl` is the embedded server's loopback URL. */
-function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'productName' | 'storeDir' | 'hostStorageRoot' | 'releaseVersion'>,
+function hostDaemonConfig(
+  options: Pick<HostCompositionOptions, 'productId' | 'productName' | 'storeDir' | 'hostStorageRoot' | 'releaseVersion' | 'macosKeychainPath' | 'deviceCredentials'>,
   hosting: SdkHosting | undefined, serverUrl: string,
   registries?: Pick<DaemonConfig, 'mcpToolsets' | 'hostReservedToolsets' | 'readerToolsetDefaults' | 'resolveOfferOptions' | 'skills'>): DaemonConfig {
+  const macosKeychainPath = options.macosKeychainPath ?? ciMacosKeychainPath();
+  // DaemonConfig.deviceCredentials conflicts with an injected credential backend (`create-daemon/config.ts`).
+  const deviceCredentials = options.deviceCredentials === undefined && macosKeychainPath !== undefined
+    ? { deviceCredentials: { macosKeychainPath } }
+    : {};
   return {
     productId: options.productId,
     productName: options.productName,
@@ -377,7 +387,8 @@ function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'p
     deviceAssertion: { audiences: [WIDGET_TOOLSET_AUDIENCE, EFFECTS_TOOLSET_AUDIENCE] },
     localAgentRelease: { version: options.releaseVersion },
     ...hosting?.daemon,
-    ...launcherOf(hosting, options.hostStorageRoot),
+    ...deviceCredentials,
+    ...launcherOf(hosting, options.hostStorageRoot, macosKeychainPath),
     ...registries,
   };
 }
@@ -407,6 +418,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     remote?.changed();
   };
   const hosting = hostingOf(options.sdkHosting);
+  const macosKeychainPath = options.macosKeychainPath ?? ciMacosKeychainPath();
   const hostDir = path.join(options.hostStorageRoot, 'host');
   const serverDb = path.join(hostDir, 'server.sqlite');
   const hostStoreDb = path.join(hostDir, 'store.sqlite');
@@ -514,7 +526,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     }
   };
   try {
-    const launcher = launcherOf(hosting, options.hostStorageRoot);
+    const launcher = launcherOf(hosting, options.hostStorageRoot, macosKeychainPath);
     const toolsRoot = catalogToolsRoot(options.hostStorageRoot);
     const adapters = createRuntimeAdapters({
       ...hosting?.adapters,
@@ -604,7 +616,10 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     }, googleConfig && (store => {
       const google = new GoogleConnection({
         oauth: new GoogleOAuth(googleConfig),
-        secrets: platformSecretStore<string>({ nativeAssetRoot: hosting?.daemon.nativeAssetRoot }),
+        secrets: platformSecretStore<string>({
+          nativeAssetRoot: hosting?.daemon.nativeAssetRoot,
+          ...(macosKeychainPath === undefined ? {} : { macosKeychainPath }),
+        }),
         credentialName: `google-oauth-${createHash('sha256').update(options.productId).digest('hex')}`, store, externalOrigins: googleConfig.externalOrigins,
         shutdownSignal: shutdown.signal, changed,
         onAuthEvent: auth => options.onEvent?.({ event: 'google.auth', auth }),

@@ -1950,6 +1950,103 @@ describe('desktop Host composition', () => {
       await rm(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it('wires the CI-only macOS keychain option across secret-store, launcher, compose, and recovery without colliding with injected backends', async () => {
+    await makeRoot();
+    const ciKeychain = '/private/tmp/byok-ci.keychain-db';
+    try {
+      const { CI_MACOS_KEYCHAIN_PATH_ENV, ciMacosKeychainPath } = await import('./keys/secret-store.ts');
+
+      expect(ciMacosKeychainPath({}, 'darwin')).toBeUndefined();
+      expect(ciMacosKeychainPath({ CI: 'true', [CI_MACOS_KEYCHAIN_PATH_ENV]: '' }, 'darwin')).toBeUndefined();
+      expect(ciMacosKeychainPath({ CI: 'true', [CI_MACOS_KEYCHAIN_PATH_ENV]: ciKeychain }, 'linux')).toBeUndefined();
+      expect(ciMacosKeychainPath({ CI: 'true', [CI_MACOS_KEYCHAIN_PATH_ENV]: ciKeychain }, 'win32')).toBeUndefined();
+      expect(ciMacosKeychainPath({ CI: 'true', [CI_MACOS_KEYCHAIN_PATH_ENV]: ciKeychain }, 'darwin')).toBe(ciKeychain);
+      expect(() => ciMacosKeychainPath({ [CI_MACOS_KEYCHAIN_PATH_ENV]: ciKeychain }, 'darwin')).toThrow(/CI=true/);
+      expect(() => ciMacosKeychainPath({ CI: 'true', [CI_MACOS_KEYCHAIN_PATH_ENV]: 'relative.keychain-db' }, 'darwin')).toThrow(/absolute single-line/);
+      expect(() => ciMacosKeychainPath({ CI: 'true', [CI_MACOS_KEYCHAIN_PATH_ENV]: '/tmp/a\nkeychain' }, 'darwin')).toThrow(/absolute single-line/);
+
+      vi.stubGlobal('process', {
+        ...process,
+        platform: 'darwin',
+        env: { ...process.env, CI: 'true', [CI_MACOS_KEYCHAIN_PATH_ENV]: ciKeychain },
+      });
+
+      const capturedKeychains: Array<string | undefined> = [];
+      const clearCalls: Array<{ options: unknown; overrides: unknown }> = [];
+      vi.resetModules();
+      vi.doMock('@byok-sdk/keys', async () => {
+        const actual = await vi.importActual<typeof import('@byok-sdk/keys')>('@byok-sdk/keys');
+        return {
+          ...actual,
+          MacOsKeychainSecretStore: class extends actual.MacOsKeychainSecretStore {
+            constructor(opts?: ConstructorParameters<typeof actual.MacOsKeychainSecretStore>[0]) {
+              super(opts);
+              capturedKeychains.push(opts?.keychainPath);
+            }
+          },
+        };
+      });
+      vi.doMock('@byok-sdk/client', async () => {
+        const actual = await vi.importActual<typeof import('@byok-sdk/client')>('@byok-sdk/client');
+        return {
+          ...actual,
+          clearDeviceEnrollment: vi.fn(async (opts: unknown, overrides?: unknown) => {
+            clearCalls.push({ options: opts, overrides });
+          }),
+        };
+      });
+
+      const { platformSecretStore: mockedSecretStore } = await import('./keys/secret-store.ts');
+      const { piByokLauncher: mockedLauncher } = await import('./keys/launcher.ts');
+      const { stoppedDaemonConfig: mockedStoppedConfig } = await import('./compose.ts');
+      const { startFresh: mockedStartFresh } = await import('./recovery.ts');
+
+      mockedSecretStore();
+      mockedSecretStore({ macosKeychainPath: '/private/tmp/explicit.keychain-db' });
+      expect(capturedKeychains).toEqual([ciKeychain, '/private/tmp/explicit.keychain-db']);
+
+      const helperHost = { executable: process.execPath, entry: '/tmp/host.cjs' };
+      expect(mockedLauncher(helperHost, root).macosKeychainPath).toBe(ciKeychain);
+      expect(mockedLauncher(helperHost, root, { macosKeychainPath: '/private/tmp/explicit.keychain-db' }).macosKeychainPath)
+        .toBe('/private/tmp/explicit.keychain-db');
+
+      const hostStorageRoot = path.join(root, 'home');
+      const storeDir = path.join(root, 'store');
+      await mkdir(path.join(hostStorageRoot, 'host'), { recursive: true });
+      await writeFile(path.join(hostStorageRoot, 'host', 'loopback-port'), '45678\n');
+      const baseStopped = {
+        productId: 'byok-desktop-test',
+        productName: 'BYOK Desktop Test',
+        releaseVersion: '0.0.1',
+        storeDir,
+        hostStorageRoot,
+        effectsRunner: { command: process.execPath, args: ['-e', '0'] },
+        effectsToolsFetch: offlineFetch,
+      };
+      expect((await mockedStoppedConfig(baseStopped)).deviceCredentials).toEqual({ macosKeychainPath: ciKeychain });
+      expect((await mockedStoppedConfig({ ...baseStopped, deviceCredentials: new InMemoryDeviceCredentialBackend() })).deviceCredentials)
+        .toBeUndefined();
+
+      await mkdir(storeDir, { recursive: true });
+      const layout = { storeDir, scratchRoot: { path: path.join(storeDir, 'tmp') }, hostStorageRoot };
+      await mockedStartFresh({ layout, productId: 'byok-desktop-test', stamp: 'ci-a' });
+      expect(clearCalls).toHaveLength(1);
+      expect(clearCalls[0]?.options).toMatchObject({ deviceCredentials: { macosKeychainPath: ciKeychain } });
+
+      await mkdir(storeDir, { recursive: true });
+      const injected = new InMemoryDeviceCredentialBackend();
+      await mockedStartFresh({ layout, productId: 'byok-desktop-test', stamp: 'ci-b', deviceCredentials: injected });
+      expect(clearCalls).toHaveLength(2);
+      expect((clearCalls[1]?.options as { deviceCredentials?: unknown }).deviceCredentials).toBeUndefined();
+      expect(clearCalls[1]?.overrides).toMatchObject({ deviceCredentials: injected });
+    } finally {
+      vi.doUnmock('@byok-sdk/keys');
+      vi.doUnmock('@byok-sdk/client');
+      vi.resetModules();
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 

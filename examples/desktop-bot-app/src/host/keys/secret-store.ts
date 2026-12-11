@@ -1,8 +1,30 @@
+import path from 'node:path';
 import { loadSdkKoffiAsset } from '@byok-sdk/client/packaging';
 import {
   ByokKeysError, LinuxSecretServiceSecretStore, MacOsKeychainSecretStore, WindowsCredentialManagerSecretStore,
   type ModelProviderSecretName, type SecretStore,
 } from '@byok-sdk/keys';
+
+/**
+ * CI-only macOS keychain path so self-hosted CI runners never write into the owner's login keychain.
+ * Ignored outside macOS; fails closed outside `CI=true` or on a non-absolute / multi-line value.
+ */
+export const CI_MACOS_KEYCHAIN_PATH_ENV = 'BYOK_CI_MACOS_KEYCHAIN_PATH';
+
+export function ciMacosKeychainPath(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  const raw = env[CI_MACOS_KEYCHAIN_PATH_ENV];
+  if (platform !== 'darwin' || raw === undefined || raw === '') return undefined;
+  if (env.CI !== 'true') {
+    throw new ByokKeysError('KEYCHAIN_ARGUMENT_INVALID', `${CI_MACOS_KEYCHAIN_PATH_ENV} is allowed only when CI=true`);
+  }
+  if (!path.posix.isAbsolute(raw) || /[\u0000\r\n]/u.test(raw)) {
+    throw new ByokKeysError('KEYCHAIN_ARGUMENT_INVALID', `${CI_MACOS_KEYCHAIN_PATH_ENV} must be an absolute single-line path`);
+  }
+  return raw;
+}
 
 export interface PlatformSecretStoreOptions {
   readonly secretServicePrefix?: string;
@@ -19,8 +41,10 @@ export interface PlatformSecretStoreOptions {
 export function platformSecretStore<TName extends string = ModelProviderSecretName>(options: PlatformSecretStoreOptions = {}): SecretStore<TName> {
   const servicePrefix = options.secretServicePrefix;
   switch (process.platform) {
-    case 'darwin':
-      return new MacOsKeychainSecretStore<TName>({ keychainPath: options.macosKeychainPath, servicePrefix });
+    case 'darwin': {
+      const keychainPath = options.macosKeychainPath ?? ciMacosKeychainPath();
+      return new MacOsKeychainSecretStore<TName>({ ...(keychainPath === undefined ? {} : { keychainPath }), servicePrefix });
+    }
     case 'linux':
       return new LinuxSecretServiceSecretStore<TName>({ servicePrefix });
     case 'win32': {

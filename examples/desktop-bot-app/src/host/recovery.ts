@@ -10,6 +10,7 @@ import { ByokKeysError, inspectProviderProfileStore, SqliteProviderProfileStore 
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND, type RestoreReceipt, type SnapshotReceipt, type SnapshotStatusReceipt, type StartFreshReceipt } from '../recovery/protocol.ts';
 import type { ProductAccountAdapter } from './connect/types.ts';
 import { keysDbPath } from './keys/launcher.ts';
+import { ciMacosKeychainPath } from './keys/secret-store.ts';
 import {
   asideSets,
   completeSnapshot,
@@ -31,6 +32,8 @@ export interface StartFreshOptions {
   readonly nativeAssetRoot?: string;
   /** Tests inject the device credential backend, as the daemon takes one. */
   readonly deviceCredentials?: DeviceCredentialBackend;
+  /** CI-only macOS keychain override (defaults to `BYOK_CI_MACOS_KEYCHAIN_PATH` when `CI=true` on macOS). */
+  readonly macosKeychainPath?: string;
   /** The user chose Start fresh after a store_not_bound refusal. */
   readonly replaceOtherStore?: true;
   /** Product builds supply their custody-owning adapter to the Start fresh role. */
@@ -93,6 +96,9 @@ async function assertKeysConfigurationIdle(hostStorageRoot: string): Promise<voi
  * store_not_bound refusal, Start fresh can also discard another store's OS entry.
  */
 export async function startFresh(options: StartFreshOptions): Promise<readonly Move[]> {
+  const macosKeychainPath = options.deviceCredentials === undefined
+    ? (options.macosKeychainPath ?? ciMacosKeychainPath())
+    : undefined;
   const done = await moveAll(startFreshMoves(options.layout, options.stamp));
   const store = done.find(move => move.from === options.layout.storeDir);
   try {
@@ -102,7 +108,12 @@ export async function startFresh(options: StartFreshOptions): Promise<readonly M
     }
     if (store !== undefined) {
       await clearDeviceEnrollment(
-        { productId: options.productId, storeDir: store.to, ...(options.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: options.nativeAssetRoot }) },
+        {
+          productId: options.productId,
+          storeDir: store.to,
+          ...(options.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: options.nativeAssetRoot }),
+          ...(macosKeychainPath === undefined ? {} : { deviceCredentials: { macosKeychainPath } }),
+        },
         {
           ...(options.deviceCredentials === undefined ? {} : { deviceCredentials: options.deviceCredentials }),
           ...(options.replaceOtherStore ? { replaceOtherStore: true } : {}),
