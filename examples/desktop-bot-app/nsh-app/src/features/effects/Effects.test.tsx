@@ -131,7 +131,7 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     } as const;
     const host: Host = {
       items: [reply, card({ subject, undoability: "undoable", summary: "Your scout for tech earnings" })], effects: EMPTY_EFFECTS,
-      summary: mainSummary("w", { status: "needs_you", reason: { kind: "card" } }),
+      summary: mainSummary("w", { status: "needs_you", reason: { kind: "card", cardId: "c1", summary: "Your scout for tech earnings", undoability: "undoable" } }),
     };
     const app = await openBot(calls, host);
     await app.waitFor("id:conv-card-c1-bot");
