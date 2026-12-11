@@ -42,6 +42,6 @@ Pins the ten-package official closure from [upstream v1.9.1](https://github.com/
     - `xiaomi-token-plan-ams` (`openai-completions`): `mimo-v2.6-pro-ultraspeed`
     - `xiaomi-token-plan-cn` (`openai-completions`): `mimo-v2.6-pro-ultraspeed`
     - `xiaomi-token-plan-sgp` (`openai-completions`): `mimo-v2.6-pro-ultraspeed`
-- **MCP search re-qualification: open.** The strict `*` runtime-contract suite on macOS arm64 was not re-run in this change (it requires `bun run build`). `SEARCH_RUNTIME_EVIDENCE` (`packages/client/src/daemon/search-runtime-evidence.ts`) and `docs/adapter-capabilities.md` still list Pi `1.8.0`, so offers requesting search-exposed MCP toolsets on Pi `1.9.1` fail `matchSearchRuntimeEvidence` and decline before claim with a retryable unavailable reason until the 19-scenario macOS arm64 qualification is repeated and recorded in [2026-11-19-mcp-search-runtime-qualification.md](2026-11-19-mcp-search-runtime-qualification.md).
+- **MCP search qualification.** The strict `*` runtime-contract suite passed all 19 scenarios on macOS arm64 (Node 24.18.0, Bun 1.4.5) with Pi 1.9.1 enabled in the production table, including `qualified-launch` (7 attempts, 4 writes) and 256-server discovery (peak 8 inner children, 39 helper FDs, zero remaining fixture processes). See [Pi 1.9.1 search qualification](2026-11-19-mcp-search-runtime-qualification.md#pi-191).
 
 [Host upgrade steps](../releases/next/pi-1-9-1.md#pi-191-closure)
