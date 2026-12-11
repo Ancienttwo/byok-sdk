@@ -363,6 +363,87 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     await app.press("id:inbox-item-qq1-tick");
     await app.waitUntil(() => app.accessibility("id:inbox-batch-run")?.disabled === true);
   });
+
+  test("the inbox batch excludes suggestions hidden below the first eight rows (#3045)", async () => {
+    const approvalThread = (n: number): ThreadSummary => ({
+      id: `delegation:ap${n}`, botId: "r", origin: "delegation", title: `Tool step ${n}`, from: "w",
+      state: "open", status: "needs_you",
+      approvals: [{ taskId: "k", approvalId: `a${n}`, summary: `Run tool ${n}`, undoability: "unknown" }],
+      at: 200 - n,
+    });
+    const hiddenCard: ThreadSummary = {
+      id: "delegation:c9", botId: "r", origin: "delegation", title: "Send summary", from: "w",
+      state: "open", status: "needs_you",
+      reason: { kind: "card", cardId: "c9", summary: "Send the summary", undoability: "undoable" },
+      approvals: [], at: 100,
+    };
+    const mountWith = (initial: ThreadSummary[]) => {
+      const calls: Call[] = [];
+      let rows = [...initial];
+      const modules = shell(calls);
+      const answer = modules["byok-nsh-adapter"]["ByokShell.call"];
+      modules["byok-nsh-adapter"]["ByokShell.call"] = (method: string, params: any) => {
+        if (method === "activity.approve") {
+          calls.push({ method, params });
+          rows = rows.filter((thread) => !thread.approvals.some((a) => a.taskId === params.taskId && a.approvalId === params.approvalId));
+          return null;
+        }
+        if (method !== "board.view" || params?.botId != null) return answer(method, params);
+        const base = view(params);
+        return {
+          ...base,
+          groups: [{ status: "needs_you", threads: rows, total: rows.length }],
+        };
+      };
+      return { calls, modules };
+    };
+
+    // First 8 rows are non-batchable approvals; 9th row is a reversible confirm card hidden below the cap.
+    const hiddenOnly = mountWith([...Array.from({ length: 8 }, (_, n) => approvalThread(n)), hiddenCard]);
+    const app1 = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: hiddenOnly.modules });
+    await app1.waitFor("id:inbox-item-ak:a7");
+    expect(app1.shows("id:inbox-item-cc9")).toBe(false);
+    expect(app1.shows("id:inbox-more")).toBe(true);
+    expect(app1.shows("id:inbox-batch")).toBe(false);
+    expect(app1.shows("id:inbox-batch-run")).toBe(false);
+    expect(hiddenOnly.calls.filter((call) => call.method === "thread.decideCard")).toEqual([]);
+
+    // Once a visible row leaves and the 9th card enters the visible 8 rows, the owner sees its summary and can untick or confirm it.
+    await app1.press("id:inbox-item-ak:a0-approve");
+    await app1.waitFor("id:inbox-item-cc9");
+    expect(app1.shows("id:inbox-item-cc9 >> text:Send the summary")).toBe(true);
+    expect(app1.shows("id:inbox-item-cc9-tick")).toBe(true);
+    expect(app1.shows("id:inbox-batch >> text:1 ticked, each done the way the Bot suggests")).toBe(true);
+    await app1.press("id:inbox-item-cc9-tick");
+    await app1.waitUntil(() => app1.accessibility("id:inbox-batch-run")?.disabled === true);
+    await app1.press("id:inbox-item-cc9-tick");
+    await app1.waitUntil(() => app1.accessibility("id:inbox-batch-run")?.disabled === false);
+    await app1.press("id:inbox-batch-run");
+    await app1.waitUntil(() => hiddenOnly.calls.some((call) => call.method === "thread.decideCard"));
+    expect(hiddenOnly.calls.filter((call) => call.method === "thread.decideCard").map((call) => call.params))
+      .toEqual([{ cardId: "c9", decision: "confirmed" }]);
+
+    // Mixed: 1 visible recommended question + 7 non-batchable approvals + 9th hidden reversible card.
+    // Batch count, select-all toggle and confirm only ever include the visible suggestion.
+    const mixed = mountWith([ASKING, ...Array.from({ length: 7 }, (_, n) => approvalThread(n)), hiddenCard]);
+    const app2 = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: mixed.modules });
+    await app2.waitFor("id:inbox-item-ak:a6");
+    expect(app2.shows("id:inbox-item-cc9")).toBe(false);
+    expect(app2.shows("id:inbox-batch >> text:1 ticked, each done the way the Bot suggests")).toBe(true);
+    expect(app2.shows("id:inbox-batch-run >> text:Handle 1 as suggested")).toBe(true);
+    await app2.press("id:inbox-batch-all");
+    await app2.waitUntil(() => app2.accessibility("id:inbox-batch-run")?.disabled === true);
+    await app2.press("id:inbox-batch-all");
+    await app2.waitUntil(() => app2.accessibility("id:inbox-batch-run")?.disabled === false);
+    expect(app2.shows("id:inbox-batch >> text:1 ticked, each done the way the Bot suggests")).toBe(true);
+    mixed.calls.length = 0;
+    await app2.press("id:inbox-batch-run");
+    await app2.waitUntil(() => mixed.calls.some((call) => call.method === "thread.act"));
+    const acts = mixed.calls.filter((call) => call.method === "thread.act").map((call) => call.params);
+    expect(acts).toHaveLength(1);
+    expect(acts[0]).toMatchObject({ itemKey: "qq1", values: { answer: "y26" } });
+    expect(mixed.calls.filter((call) => call.method === "thread.decideCard")).toEqual([]);
+  });
 });
 
 /**
