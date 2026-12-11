@@ -7,11 +7,13 @@
  * as the owner. Such calls are capped per owner post, so Bots never talk over each other. K8 knows nothing of groups: the
  * Host ties each input's and forward's Turn root to its topic.
  */
+import { stateOf, threadFacts } from '@byok-sdk/bot-collaboration/host-kit';
+import { threadStatus } from '@byok-sdk/bot-collaboration/rules';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { Conversation } from '../k8/conversation.ts';
 import { OWNER_PRINCIPAL } from '../k8/conversation.ts';
 import { StoreConflictError, type HostStore } from '../store/store.ts';
-import type { BotRow, GroupProfile, TopicPostRecord, TopicRow, TranscriptEntry } from '../store/types.ts';
+import type { BotRow, GroupProfile, InputEntry, TopicPostRecord, TopicRow, TranscriptEntry } from '../store/types.ts';
 import type { ThreadStatus } from '../threads/project.ts';
 import {
   hashtags, topicTitle, topStatus, type GroupBot, type GroupSummary, type GroupView, type TopicItem, type TopicSummary, type TopicView, type TopicWorker,
@@ -101,9 +103,13 @@ export class TopicService {
   }
 
   async archiveGroup(groupId: string): Promise<void> {
-    const topics = this.#store.archiveGroup(groupId);
-    for (const topicId of topics) await this.#closeThreads(topicId);
-    this.#changed();
+    if (!this.#store.groups().some(group => group.id === groupId)) throw new StoreConflictError(`Unknown group ${groupId}`);
+    try {
+      for (const topic of this.#store.topics(groupId)) await this.#closeThreads(topic.id);
+      this.#store.archiveGroup(groupId);
+    } finally {
+      this.#changed();
+    }
   }
 
   pin(topicId: string, pinned: boolean): void {
@@ -112,8 +118,13 @@ export class TopicService {
   }
 
   async archiveTopic(topicId: string): Promise<void> {
-    if (this.#store.archiveTopic(topicId)) await this.#closeThreads(topicId);
-    this.#changed();
+    this.#store.topic(topicId);
+    try {
+      await this.#closeThreads(topicId);
+      this.#store.archiveTopic(topicId);
+    } finally {
+      this.#changed();
+    }
   }
 
   /**
@@ -121,21 +132,27 @@ export class TopicService {
    * writes it with its targets first; then each target's `main` takes it.
    */
   async post(input: { actionId: string; text: string; mentions: string[] } & ({ groupId: string } | { topicId: string })): Promise<string> {
-    for (const botId of input.mentions) this.#requireLive(botId);
+    const prior = this.#store.topicPosts('groupId' in input ? `topic-${input.actionId}` : input.topicId)
+      .find(post => post.actionId === input.actionId);
+    if (!prior) for (const botId of input.mentions) this.#requireLive(botId);
     const tags = hashtags(input.text);
     let record: TopicPostRecord;
     if ('groupId' in input) {
-      const targets = input.mentions.length ? input.mentions : [this.#requireMain()];
+      const targets = prior ? [...prior.targets] : input.mentions.length ? input.mentions : [this.#requireMain()];
       record = this.#store.recordTopicPost({ actionId: input.actionId, author: 'user', text: input.text, mentions: input.mentions, targets, tags,
         groupId: input.groupId, title: topicTitle(input.text) });
     } else {
-      const working = this.#store.topicBots(input.topicId).map(row => row.botId).filter(botId => this.#live(botId));
-      const targets = input.mentions.length ? input.mentions : working.length ? working : [this.#requireMain()];
+      const targets = prior ? [...prior.targets] : input.mentions.length ? input.mentions : (() => {
+        const working = this.#store.topicBots(input.topicId).map(row => row.botId).filter(botId => this.#live(botId));
+        return working.length ? working : [this.#requireMain()];
+      })();
       record = this.#store.recordTopicPost({ actionId: input.actionId, author: 'user', text: input.text, mentions: input.mentions, targets, tags,
         topicId: input.topicId });
     }
-    this.#changed();
-    await this.#deliver(record);
+    if (!record.delivered) {
+      this.#changed();
+      await this.#deliver(record);
+    }
     return record.topicId;
   }
 
@@ -175,15 +192,23 @@ export class TopicService {
     for (const topic of this.#store.liveTopics()) {
       const bots = this.#store.topicBots(topic.id);
       if (!bots.length) continue;
-      const roots = this.#store.topicRoots(topic.id);
+      const roots = this.#topicRoots(topic.id);
       for (const row of bots) {
         const replies = this.#botReplies(row.botId, roots.get(row.botId)).filter(reply => reply.seq > row.scanned);
         for (const reply of replies) {
-          const mentions = this.#calls(reply.text, row.botId);
-          if (mentions.length && this.#callsLeft(topic.id) > 0) {
-            const record = this.#store.recordTopicPost({ actionId: `${CALL_PREFIX}${reply.seq}`, author: row.botId, text: reply.text, mentions, targets: mentions, tags: [],
-              topicId: topic.id });
-            await this.#deliver(record);
+          const actionId = `${CALL_PREFIX}${reply.seq}`;
+          const existing = this.#store.topicPosts(topic.id).find(post => post.actionId === actionId);
+          if (existing) {
+            if (!existing.delivered) await this.#deliver(existing);
+          } else {
+            const mentions = this.#calls(reply.text, row.botId);
+            const left = this.#callsLeft(topic.id);
+            if (mentions.length && left > 0) {
+              const targets = mentions.slice(0, left);
+              const record = this.#store.recordTopicPost({ actionId, author: row.botId, text: reply.text, mentions, targets, tags: [],
+                topicId: topic.id });
+              await this.#deliver(record);
+            }
           }
           this.#store.markTopicScanned(topic.id, row.botId, reply.seq);
         }
@@ -191,26 +216,27 @@ export class TopicService {
     }
   }
 
-  /** Bot calls left for the topic's latest owner post. */
+  /** Bot calls left for the topic's latest owner post (counted by called Bot targets). */
   #callsLeft(topicId: string): number {
     let calls = 0;
-    for (const post of this.#store.topicPosts(topicId)) calls = post.author === 'user' ? 0 : calls + 1;
-    return BOT_CALLS_PER_POST - calls;
+    for (const post of this.#store.topicPosts(topicId)) calls = post.author === 'user' ? 0 : calls + post.targets.length;
+    return Math.max(0, BOT_CALLS_PER_POST - calls);
   }
 
-  /** The other live Bots that `text` calls by `@name`, longest names first so one name inside another is not matched twice. */
+  /** The other live Bots that `text` calls by `@name` in order of appearance, longest names matched first. */
   #calls(text: string, self: string): string[] {
     const bots = this.#bots().filter(bot => !bot.archived && bot.id !== self).sort((a, b) => b.name.length - a.name.length);
     let rest = text;
-    const called: string[] = [];
+    const called: Array<{ id: string; at: number }> = [];
     for (const bot of bots) {
       const mark = `@${bot.name}`;
-      if (rest.includes(mark)) {
-        called.push(bot.id);
-        rest = rest.split(mark).join(' ');
+      const at = rest.indexOf(mark);
+      if (at !== -1) {
+        called.push({ id: bot.id, at });
+        rest = rest.split(mark).join(' '.repeat(mark.length));
       }
     }
-    return called;
+    return called.sort((a, b) => a.at - b.at).map(entry => entry.id);
   }
 
   /** Each target joins the topic and its `main` takes the post with what it has not seen of the topic yet. */
@@ -224,7 +250,9 @@ export class TopicService {
       if (post.author === 'user') {
         const actionId = `${post.actionId}:${botId}`;
         this.#store.recordTopicInput(actionId, topic.id, botId);
-        await conversation.send(actionId, botId, main, this.#input(topic, post, botId));
+        const existing = this.#store.transcript(main).find((entry): entry is InputEntry => entry.kind === 'input' && entry.actionId === actionId);
+        if (existing?.turnId !== undefined) continue;
+        await conversation.send(actionId, botId, main, existing?.text ?? this.#input(topic, post, botId));
         continue;
       }
       // A Bot's call forwards its reply: the called Bot reads it with bot authority, never as the owner's word.
@@ -245,7 +273,7 @@ export class TopicService {
   #input(topic: TopicRow, post: TopicPostRecord, botId: string): string {
     const group = this.#store.group(topic.groupId);
     const name = (id: string) => (id === 'user' ? 'Owner' : this.#bots().find(bot => bot.id === id)?.name ?? id);
-    const roots = this.#store.topicRoots(topic.id);
+    const roots = this.#topicRoots(topic.id);
     const posts = this.#store.topicPosts(topic.id);
     const seen = posts.reduce((at, prior) => (prior.seq < post.seq && prior.targets.includes(botId) ? Math.max(at, prior.at) : at), 0);
     const joined = this.#store.topicBots(topic.id).find(row => row.botId === botId)!.joined;
@@ -284,25 +312,83 @@ export class TopicService {
     return this.#store.transcript(main).filter((entry): entry is Reply => entry.kind === 'reply' && roots.has(rootOf.get(entry.turnId) ?? ''));
   }
 
+  #botRoots(topicId: string, botId: string): Set<string> {
+    const roots = new Set<string>();
+    for (const [root, ownerTopicId] of this.#conversation().topicRoots(botId)) {
+      if (ownerTopicId === topicId) roots.add(root);
+    }
+    return roots;
+  }
+
+  #topicRoots(topicId: string): Map<string, Set<string>> {
+    const roots = this.#store.topicRoots(topicId);
+    for (const row of this.#store.topicBots(topicId)) {
+      const live = this.#botRoots(topicId, row.botId);
+      if (live.size) roots.set(row.botId, live);
+    }
+    return roots;
+  }
+
   #replies(topicId: string): Reply[] {
-    return [...this.#store.topicRoots(topicId)].flatMap(([botId, roots]) => this.#botReplies(botId, roots));
+    return [...this.#topicRoots(topicId)].flatMap(([botId, roots]) => this.#botReplies(botId, roots));
   }
 
   /** One called Bot: the threads its Turns under the topic's roots opened, and the most pressing status. */
   #worker(topicId: string, botId: string, calledBy: string): TopicWorker {
-    const roots = this.#store.topicRoots(topicId).get(botId) ?? new Set<string>();
+    const roots = this.#botRoots(topicId, botId);
     const conversation = this.#conversation();
     const main = conversation.mainThreadId(botId);
-    const state = conversation.bot.snapshot();
+    const ledger = conversation.bot.ledger.snapshot();
+    const state = stateOf(ledger.application);
     const turns = this.#store.turns(botId).filter(turn => roots.has(turn.root));
-    const threadIds = [...new Set(turns.map(turn => turn.threadId).filter((id): id is string => id !== undefined && id !== main))];
+    const liveTurns = Object.values(state.turns).filter(turn => turn.botId === botId && roots.has(turn.root));
+    const threadIds = [...new Set([
+      ...turns.map(turn => turn.threadId),
+      ...liveTurns.map(turn => turn.threadId),
+    ].filter((id): id is string => id !== undefined && id !== main))];
     const threads = threadIds.flatMap(threadId => {
       const thread = state.threads[threadId];
       return thread ? [{ threadId, title: thread.title, status: conversation.bot.threadStatus(threadId, OWNER_PRINCIPAL).status as ThreadStatus }] : [];
     });
-    const mainBusy = Object.values(state.turns).some(turn => turn.botId === botId && turn.threadId === main && turn.conclusion === undefined && roots.has(turn.root));
     const replied = turns.some(turn => turn.threadId === main && turn.reply !== undefined);
-    const own: ThreadStatus = mainBusy || (!roots.size && this.#live(botId)) ? 'working' : replied ? 'ready_for_review' : 'idle';
+    const topicMainTurnIds = new Set(liveTurns.filter(turn => turn.threadId === main).map(turn => turn.id));
+    const mainThread = state.threads[main];
+    let own: ThreadStatus;
+    if (mainThread && topicMainTurnIds.size > 0) {
+      const all = threadFacts(ledger, main, OWNER_PRINCIPAL, []);
+      const ofTopic = (turnId: string) => topicMainTurnIds.has(turnId);
+      const mainReason = conversation.bot.threadStatus(main, OWNER_PRINCIPAL).reason;
+      const toolApproval = mainReason?.kind === 'tool_approval'
+        && ofTopic(conversation.taskOwners().get(mainReason.taskId)?.turnId ?? '')
+        ? { taskId: mainReason.taskId, approvalId: mainReason.approvalId } : undefined;
+      const providerExhausted = mainReason?.kind === 'provider_exhausted'
+        && mainReason.turnId !== undefined && ofTopic(mainReason.turnId)
+        ? {
+          turnId: mainReason.turnId,
+          ...(mainReason.provider === undefined ? {} : { provider: mainReason.provider }),
+          ...(mainReason.resetsAt === undefined ? {} : { resetsAt: mainReason.resetsAt }),
+          ...(mainReason.scope === undefined ? {} : { scope: mainReason.scope }),
+        } : undefined;
+      const concurrencyFull = mainReason?.kind === 'concurrency_full' && ofTopic(mainReason.turnId)
+        ? { turnId: mainReason.turnId, ...(mainReason.scope === undefined ? {} : { scope: mainReason.scope }) } : undefined;
+      const topicTurns = all.turns.filter(turn => ofTopic(turn.id));
+      const hasQueued = topicTurns.some(turn => turn.conclusion === undefined && turn.status !== 'blocked' && turn.id !== all.running);
+      const status = threadStatus(mainThread, {
+        turns: topicTurns,
+        questions: all.questions.filter(id => ofTopic(state.questions[id]!.turnId)),
+        cards: all.cards.filter(id => ofTopic(state.cards[id]!.turnId)),
+        actions: all.actions.filter(id => ofTopic(state.cards[id]!.turnId)),
+        delegations: all.delegations.filter(id => ofTopic(state.delegations[id]!.fromTurnId)),
+        ...(all.running !== undefined && ofTopic(all.running) ? { running: all.running } : {}),
+        ahead: hasQueued ? all.ahead : [],
+        ...(toolApproval === undefined ? {} : { toolApproval }),
+        ...(providerExhausted === undefined ? {} : { providerExhausted }),
+        ...(concurrencyFull === undefined ? {} : { concurrencyFull }),
+      }).status as ThreadStatus;
+      own = status === 'idle' ? (replied ? 'ready_for_review' : 'idle') : status;
+    } else {
+      own = !roots.size && this.#live(botId) ? 'working' : replied ? 'ready_for_review' : 'idle';
+    }
     return { botId, calledBy, status: topStatus([own, ...threads.map(thread => thread.status)]), threads };
   }
 
