@@ -76,7 +76,7 @@ Claude Artifacts 让模型写一个完整的网页或小应用（计算器、流
 
 ### D5. 在默认浏览器中打开（Owner 2026-12-11 裁定）
 
-**Bridge**（`BRIDGE_VERSION` 31 → 32，按每个发布至多升一次的规则并入当期）：
+**Bridge**（每个发布至多升一次：0.52.0 发布的是 30，main 已是 31，新方法并入 31，不再升）：
 
 ```ts
 type PageRef = { botId: string; pageId: number; version?: number };
@@ -156,7 +156,7 @@ type PageRef = { botId: string; pageId: number; version?: number };
 
 | 切片 | 内容 | 执行 |
 |---|---|---|
-| S1 | `src/pages/`（规格、上限、外壳生成器）与 `src/host/pages/`（三个工具、存储、`page` 条目、`bot.pageFile`）；壳层 `shell.openPage`、`shell.savePage`；bridge 32 | agy |
+| S1 | `src/pages/`（规格、上限、外壳生成器）与 `src/host/pages/`（三个工具、存储、`page` 条目、`bot.pageFile`）；壳层 `shell.openPage`、`shell.savePage`；bridge 并入 31 | agy |
 | S2 | nsh-app：transcript 卡片、Library「页面」分类与版本列表（浅色与深色截图） | Claude |
 | S3 | O1 (b) 回传通道与第三方 MCP Apps（O3） | 另行裁定 |
 | S4 | 发布到 Cloudflare（O4 b） | 另行裁定 |
