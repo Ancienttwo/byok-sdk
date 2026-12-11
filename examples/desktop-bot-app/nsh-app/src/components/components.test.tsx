@@ -4,7 +4,7 @@ import trayIcon from "../../assets/tray/tray.png";
 import brandUi from "../../brand/ui.ts";
 import type { BoardView } from "../../../src/host/conversation/types.ts";
 import type { BotView, ConversationItem } from "../../../src/host/conversation/view.ts";
-import type { RoomSummary, RoomView } from "../../../src/host/rooms/view.ts";
+import type { GroupSummary, GroupView, TopicSummary, TopicView } from "../../../src/host/groups/view.ts";
 import type { ThreadSummary } from "../../../src/host/threads/project.ts";
 import { artifactsOf, mainId, mainSummary } from "../features/threads/testkit.ts";
 import { botAvatar, validateBrandAvatars } from "./bot-avatar.tsx";
@@ -164,7 +164,11 @@ describe("app components on the kit", () => {
       approvals: [],
       at: 2,
     };
-    const ROOM: RoomSummary = { id: "room-1", name: "Hive", members: ["w", "c", "r"], announcement: null, at: Date.now() };
+    const GROUP: GroupSummary = { id: "group-1", name: "Hive", announcement: "", topics: 1, at: Date.now(), unread: false };
+    const TOPIC: TopicSummary = {
+      id: "topic-1", title: "Launch", tags: [], pinned: false, archived: false, created: Date.now() - 30_000, at: Date.now() - 5_000,
+      latest: { from: "r", text: "Sources verified." }, bots: ["w", "c", "r"], status: "ready_for_review", replies: 3, unread: false, toMain: false,
+    };
     const calls: { method: string; params: any }[] = [];
 
     const makeModules = () => ({
@@ -174,17 +178,21 @@ describe("app components on the kit", () => {
           calls.push({ method, params });
           if (method === "keys.list" || method === "activity.cards" || method === "routine.list") return [];
           if (method === "connect.view") return { account: null, inboundMcp: null };
-          if (method === "room.list") return [ROOM];
-          if (method === "room.view") {
-            const view: RoomView = {
-              room: ROOM,
-              messages: [
-                { id: "m-w", from: "w", text: "Draft is ready.", late: false, at: Date.now() - 20_000 },
-                { id: "m-c", from: "c", text: "Checking now.", late: false, at: Date.now() - 10_000 },
-                { id: "m-r", from: "r", text: "Sources verified.", late: false, at: Date.now() - 5_000 },
+          if (method === "group.list") return [GROUP];
+          if (method === "group.view") {
+            const view: GroupView = { group: GROUP, topics: [TOPIC], bots: [], mainBotId: "w" };
+            return view;
+          }
+          if (method === "group.topic") {
+            const view: TopicView = {
+              topic: { ...TOPIC, groupId: GROUP.id, groupName: GROUP.name },
+              items: [
+                { kind: "reply", id: "m-w", botId: "w", text: "Draft is ready.", at: Date.now() - 20_000 },
+                { kind: "reply", id: "m-c", botId: "c", text: "Checking now.", at: Date.now() - 10_000 },
+                { kind: "reply", id: "m-r", botId: "r", text: "Sources verified.", at: Date.now() - 5_000 },
               ],
-              earlier: 0,
-              replying: [],
+              workers: [],
+              mainBotId: "w",
             };
             return view;
           }
@@ -243,7 +251,7 @@ describe("app components on the kit", () => {
       },
     });
 
-    /** Checks all 5 Bot surfaces: sidebar, board thread rows, delegation thread cards, Inspector Library, RoomScreen messages. */
+    /** Checks all 5 Bot surfaces: sidebar, board thread rows, delegation thread cards, Inspector Library, group topic replies. */
     async function assertSurfaces(
       app: App,
       options: { writerInitials: string; writerHasImage: boolean },
@@ -270,13 +278,14 @@ describe("app components on the kit", () => {
       await expectAvatar("id:conv-bot-c-avatar", "CH", false);
       await expectAvatar("id:conv-bot-r-avatar", "RL", false);
 
-      // 3. RoomScreen messages
-      await app.waitFor("id:room-row-room-1");
-      await app.press("id:room-row-room-1");
-      await app.waitFor("id:room-section");
-      await expectAvatar("id:room-message-m-w-avatar", options.writerInitials, options.writerHasImage);
-      await expectAvatar("id:room-message-m-c-avatar", "CH", false);
-      await expectAvatar("id:room-message-m-r-avatar", "RL", false);
+      // 3. A group topic's replies
+      await app.waitFor("id:group-row-group-1");
+      await app.press("id:group-row-group-1");
+      await app.press("id:topic-row-topic-1");
+      await app.waitFor("id:topic-section");
+      await expectAvatar("id:topic-run-m-w-avatar", options.writerInitials, options.writerHasImage);
+      await expectAvatar("id:topic-run-m-c-avatar", "CH", false);
+      await expectAvatar("id:topic-run-m-r-avatar", "RL", false);
 
       // 4. Delegation ThreadCard rows in transcript
       await app.press("id:conv-bot-c");
