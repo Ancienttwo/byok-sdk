@@ -32,6 +32,8 @@ ADR-052 D2 把 `nsh.json` 的 `capabilities` 固定为 `application` 加只允�
 
 ### D1. `capabilities` 预期集合（替代 ADR-052 D2 中的集合）
 
+> **已由 [ADR-0073](./ADR-0073-desktop-voice-input.md) 修订**（2026-12-11）：集合增加 `speech: true`，只给输入框的语音输入用；完整集合以 ADR-0073 D1 为准。
+
 `nsh.json` 的 `capabilities` 须与下列集合逐字一致：
 
 ```json

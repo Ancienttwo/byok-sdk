@@ -1049,6 +1049,99 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.type("id:conv-composer-input", "你好，机器人");
     expect(app.value("id:conv-composer-input")).toBe("你好，机器人");
   });
+  describe("voice input (ADR-0073)", () => {
+    const SPEECH = "nsh-extra/speech";
+    async function voiceChat(calls: Call[], platform: "macos" | "windows" = "macos") {
+      const app = await openConversation(
+        conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [] })),
+        platform,
+      );
+      await app.press("id:conv-bot-a");
+      await app.waitFor("id:conv-voice-start");
+      return app;
+    }
+
+    test("what is heard goes in after the draft as it is recognized; Done keeps it and nothing is sent", async () => {
+      const calls: Call[] = [];
+      const app = await voiceChat(calls);
+      await app.type("id:conv-composer-input", "Check");
+      await app.press("id:conv-voice-start");
+      await app.waitFor("id:conv-voice-bar");
+      expect(app.shows("id:conv-send-stop")).toBe(false);
+      await app.fake(SPEECH, "hear", ["the weather"]);
+      await app.waitUntil(() => app.value("id:conv-composer-input") === "Check the weather");
+      await app.fake(SPEECH, "hear", ["the weather in Tokyo"]);
+      await app.waitUntil(() => app.value("id:conv-composer-input") === "Check the weather in Tokyo");
+      await app.press("id:conv-voice-done");
+      await app.waitUntil(() => !app.shows("id:conv-voice-bar"));
+      expect(app.value("id:conv-composer-input")).toBe("Check the weather in Tokyo");
+      expect(app.shows("id:conv-voice-problem")).toBe(false);
+      expect(calls.some((call) => call.method === "thread.send")).toBe(false);
+      // The system's language: the app asks for none.
+      expect(await app.fake(SPEECH, "requests")).toEqual([{ lang: null, interim: true }]);
+    });
+
+    test("Chinese joins without a space, and Return ends listening instead of sending", async () => {
+      const calls: Call[] = [];
+      const app = await voiceChat(calls);
+      await app.type("id:conv-composer-input", "帮我看看");
+      await app.press("id:conv-voice-start");
+      await app.fake(SPEECH, "hear", ["这周的美股"]);
+      await app.waitUntil(() => app.value("id:conv-composer-input") === "帮我看看这周的美股");
+      await app.submit("id:conv-composer-input");
+      await app.waitUntil(() => !app.shows("id:conv-voice-bar"));
+      expect(app.value("id:conv-composer-input")).toBe("帮我看看这周的美股");
+      expect(calls.some((call) => call.method === "thread.send")).toBe(false);
+    });
+
+    test("Cancel and Escape put the draft back; typing ends listening and keeps what the field shows", async () => {
+      const calls: Call[] = [];
+      const app = await voiceChat(calls);
+      await app.type("id:conv-composer-input", "Draft");
+      await app.press("id:conv-voice-start");
+      await app.fake(SPEECH, "hear", ["spoken words"]);
+      await app.waitUntil(() => app.value("id:conv-composer-input") === "Draft spoken words");
+      await app.press("id:conv-voice-cancel");
+      await app.waitUntil(() => !app.shows("id:conv-voice-bar"));
+      expect(app.value("id:conv-composer-input")).toBe("Draft");
+
+      await app.press("id:conv-voice-start");
+      await app.fake(SPEECH, "hear", ["more"]);
+      await app.waitUntil(() => app.value("id:conv-composer-input") === "Draft more");
+      await app.keyboard.press("escape");
+      await app.waitUntil(() => !app.shows("id:conv-voice-bar"));
+      expect(app.value("id:conv-composer-input")).toBe("Draft");
+
+      await app.press("id:conv-voice-start");
+      await app.fake(SPEECH, "hear", ["said"]);
+      await app.waitUntil(() => app.value("id:conv-composer-input") === "Draft said");
+      await app.type("id:conv-composer-input", ", typed");
+      await app.waitUntil(() => !app.shows("id:conv-voice-bar"));
+      expect(app.value("id:conv-composer-input")).toBe("Draft said, typed");
+      expect(calls.some((call) => call.method === "thread.send")).toBe(false);
+    });
+
+    test("a refused permission says why under the box and opens the settings page; on Windows it names online speech recognition", async () => {
+      const calls: Call[] = [];
+      const app = await voiceChat(calls, "windows");
+      await app.press("id:conv-voice-start");
+      await app.fake(SPEECH, "end", ["not-allowed"]);
+      await app.waitFor("id:conv-voice-problem");
+      expect(app.shows(`text:${en["composer.voice.problem.permission.windows"]}`)).toBe(true);
+      await app.press("id:conv-voice-settings");
+      await app.waitUntil(() => calls.some((call) => call.method === "shell.openVoiceSettings"));
+      await app.press("id:conv-voice-dismiss");
+      await app.waitUntil(() => !app.shows("id:conv-voice-problem"));
+
+      // Done before any word: "didn't catch that", with no settings to open.
+      await app.press("id:conv-voice-start");
+      await app.press("id:conv-voice-done");
+      await app.waitFor("id:conv-voice-problem");
+      expect(app.shows(`text:${en["composer.voice.problem.noSpeech"]}`)).toBe(true);
+      expect(app.shows("id:conv-voice-settings")).toBe(false);
+    });
+  });
+
   test("an empty chat offers its preset's starter tasks; a chip fills the composer without sending, More ideas shows the next three (DESIGN.md §31)", async () => {
     const calls: Call[] = [];
     const app = await openConversation(conversationShell(calls, (params) => snapshot(

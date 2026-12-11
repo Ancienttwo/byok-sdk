@@ -1,13 +1,14 @@
 import { t } from "../../i18n.ts";
-import { cleanup, effect, keymap, resource, signal, Text, untracked, View, type InputRef } from "nsh";
-import { shortcutLabel } from "../../desktop.ts";
-import { headerCommand, openSettings, openThread, readSkills, sendMessage, setComposerFocused, stopSelectedTurn } from "../../store.ts";
+import { cleanup, effect, keymap, reduceMotion, resource, signal, Text, untracked, View, type InputRef } from "nsh";
+import { shortcutLabel, voiceSettingsSystem } from "../../desktop.ts";
+import { headerCommand, openSettings, openThread, openVoiceSettings, readSkills, sendMessage, setComposerFocused, stopSelectedTurn } from "../../store.ts";
 import { threadErrorText } from "../threads/copy.ts";
 import { clearComposerFill, clearReply, composerFill, quoteSnippet, replyDraft, replyRequests, withQuote } from "./messageActions.ts";
 import { matchSkills, matchThreads, slashQuery, threadQuery, type MentionTarget } from "../threads/mention.ts";
 import { createCommand } from "./command.ts";
 import { ComposerModelPicker, ComposerPlusMenu, type SkillOption } from "./ComposerTools.tsx";
-import { Button, Icon, InputGroupTextarea, Kbd, trackOverlay, type IconName } from "../../ui/index.ts";
+import { Alert, AlertDescription, Button, Icon, InputGroupTextarea, Kbd, Tooltip, trackOverlay, type IconName } from "../../ui/index.ts";
+import { createVoiceInput, type VoiceProblem } from "./voice.ts";
 import { cn } from "../../ui/utils.tsx";
 
 export interface ComposerProps {
@@ -46,6 +47,12 @@ const COMPLETION_KEYS = ["up", "down", "enter", "tab", "escape"] as const;
  * field as a pill, and the message goes straight to that thread while the centre stays where it is. `/` (or the + menu)
  * picks one of the Bot's skills: it shows as a pill too, and the message is sent starting with `/<skill name>`, which the AI
  * reads as "use this skill".
+ *
+ * The mic left of Send is voice input (ADR-0073), where the computer recognizes speech: what the person says goes into the
+ * field as it is recognized, after the text already there, and the row under the field becomes 正在听 with Cancel and
+ * Done. Nothing is sent by voice: Done (or Return) ends listening and leaves the text to check; Cancel (or Escape) puts the
+ * draft back; typing ends listening and keeps the field as it is. A session that could not listen says why under the box,
+ * with the system settings page to open when a permission is off.
  */
 export function Composer(props: ComposerProps) {
   let field: InputRef | undefined;
@@ -69,6 +76,18 @@ export function Composer(props: ComposerProps) {
     skill.set(next);
   };
   const command = createCommand(threadErrorText);
+  const notice = signal<{ text: string; error: boolean } | null>(null);
+  const voice = createVoiceInput({
+    read: text,
+    write: (next) => {
+      draftRevision += 1;
+      text.set(next);
+      if (next !== "") {
+        sentTo.set(null);
+        notice.set(null);
+      }
+    },
+  });
   cleanup(() => {
     setComposerFocused(false);
     field = undefined;
@@ -122,7 +141,6 @@ export function Composer(props: ComposerProps) {
   const mentioning = () => focused() && completion()?.kind === "thread"
     && (props.mentionTargets.length > 0 || threadQuery(text())?.query === "");
   const completing = () => focused() && matches().length > 0;
-  const notice = signal<{ text: string; error: boolean } | null>(null);
   trackOverlay(completing);
   effect(() => {
     // A new list starts at its first row.
@@ -159,6 +177,12 @@ export function Composer(props: ComposerProps) {
       escape: () => dismissedAt.set(text()),
     };
     const unbind = keymap.bind(handlers, { when: "always", overFocused: true });
+    cleanup(unbind);
+  });
+  // Escape while listening puts the draft back as it was (Cancel).
+  effect(() => {
+    if (!voice.listening()) return;
+    const unbind = keymap.bind({ escape: () => voice.cancel() }, { when: "always", overFocused: true });
     cleanup(unbind);
   });
   // A list with nothing to pick still closes with Escape; Return sends as usual.
@@ -207,6 +231,10 @@ export function Composer(props: ComposerProps) {
   };
   const trySend = () => {
     if (completing()) return;
+    if (voice.listening()) {
+      voice.finish();
+      return;
+    }
     if (sendable() && !command.busy() && !disabled()) {
       void send();
     }
@@ -370,6 +398,8 @@ export function Composer(props: ComposerProps) {
           disabled={disabled()}
           submitBehavior="submit"
           onChange={(e) => {
+            // Typing during a session ends it; the field keeps what it shows.
+            voice.release();
             draftRevision += 1;
             text.set(e.value);
             if (e.value !== "") {
@@ -393,6 +423,10 @@ export function Composer(props: ComposerProps) {
             setComposerFocused(false);
           }}
         />
+        <If when={voice.listening()}>
+          <VoiceBar seconds={voice.seconds()} onCancel={() => voice.cancel()} onDone={() => voice.finish()} />
+        </If>
+        <If when={!voice.listening()}>
         <View class="flex-row items-center gap-1 px-2.5">
           <ComposerPlusMenu
             botId={props.botId}
@@ -408,6 +442,25 @@ export function Composer(props: ComposerProps) {
           />
           <View class="flex-1" />
           <ComposerModelPicker botId={props.botId} botName={props.bot.name} botModel={props.bot.model} disabled={disabled()} />
+          <If when={voice.available()}>
+            <Tooltip content={t("composer.voice.start")}>
+              <Button
+                testID="conv-voice-start"
+                variant="ghost"
+                size="icon-sm"
+                class="rounded-xl text-muted-foreground"
+                accessibilityLabel={t("composer.voice.start")}
+                accessibilityHint={t("composer.voice.startHint")}
+                disabled={disabled()}
+                onPress={() => {
+                  voice.start();
+                  field?.focus();
+                }}
+              >
+                <Icon name="mic" />
+              </Button>
+            </Tooltip>
+          </If>
           {/* One button whose role follows the Turn, so a keyboard focus on it stays across the swap. */}
           <Button
             testID="conv-send-stop"
@@ -423,7 +476,18 @@ export function Composer(props: ComposerProps) {
             <Icon name={running() ? "square" : "arrow-up"} />
           </Button>
         </View>
+        </If>
       </View>
+      <If when={voice.listening()}>
+        <View testID="conv-voice-hint" class="flex-row items-center gap-2 px-4">
+          <Text class="min-w-0 flex-1 text-xs text-muted-foreground">{t("composer.voice.hint")}</Text>
+          <Kbd>{shortcutLabel("escape")}</Kbd>
+          <Text class="text-xs text-muted-foreground">{t("composer.voice.cancel")}</Text>
+        </View>
+      </If>
+      <If when={voice.problem()}>
+        {(problem) => <VoiceProblemNotice problem={problem()} onDismiss={() => voice.dismissProblem()} />}
+      </If>
       <If when={command.error()}>
         <View role="alert" testID="conv-composer-error" class="px-4">
           <Text class="text-xs text-destructive">{command.error()}</Text>
@@ -467,5 +531,58 @@ function ComposerPill(props: { testID: string; icon: IconName; label: string; cl
         <Icon name="x" />
       </Button>
     </View>
+  );
+}
+
+/** `m:ss` of a listening session. */
+const clock = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+/** The row under the field while the computer listens: a pulsing dot, 正在听 and the time, then Cancel and Done. */
+function VoiceBar(props: { seconds: number; onCancel: () => void; onDone: () => void }) {
+  return (
+    <View testID="conv-voice-bar" class="h-8 flex-row items-center gap-2 pl-4 pr-2.5" accessibilityLiveRegion="polite">
+      <View accessibilityElementsHidden class={cn("size-2 rounded-full bg-destructive", reduceMotion() ? "" : "animate-pulse")} />
+      <Text class="text-sm text-foreground">{t("composer.voice.listening")}</Text>
+      <Text accessibilityElementsHidden class="text-sm text-muted-foreground">{clock(props.seconds)}</Text>
+      <View class="flex-1" />
+      <Button testID="conv-voice-cancel" variant="outline" size="sm" onPress={props.onCancel}>
+        <Icon name="x" />
+        {t("composer.voice.cancel")}
+      </Button>
+      <Button testID="conv-voice-done" size="sm" onPress={props.onDone}>
+        <Icon name="check" />
+        {t("composer.voice.done")}
+      </Button>
+    </View>
+  );
+}
+
+/** Why voice input did not work, in a sentence, with the settings page to open when a permission is off. */
+function VoiceProblemNotice(props: { problem: VoiceProblem; onDismiss: () => void }) {
+  const desktop = voiceSettingsSystem();
+  const sentence = () =>
+    props.problem === "permission" ? t(`composer.voice.problem.permission.${desktop}`) : t(`composer.voice.problem.${props.problem}`);
+  return (
+    <Alert testID="conv-voice-problem" variant="warning" live class="mx-2 items-center py-2.5">
+      <View class="flex-row flex-wrap items-center gap-x-3 gap-y-1">
+        <View class="min-w-0 flex-1">
+          <AlertDescription>{sentence()}</AlertDescription>
+        </View>
+        <If when={props.problem === "permission"}>
+          <Button testID="conv-voice-settings" variant="link" size="sm" onPress={() => void openVoiceSettings()}>
+            {t(`composer.voice.openSettings.${desktop}`)}
+          </Button>
+        </If>
+        <Button
+          testID="conv-voice-dismiss"
+          variant="ghost"
+          size="icon-xs"
+          accessibilityLabel={t("composer.voice.dismiss")}
+          onPress={props.onDismiss}
+        >
+          <Icon name="x" />
+        </Button>
+      </View>
+    </Alert>
   );
 }

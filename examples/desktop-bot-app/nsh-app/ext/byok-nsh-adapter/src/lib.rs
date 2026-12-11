@@ -6,6 +6,7 @@ mod computer_access;
 mod quit;
 mod supervisor;
 mod updater;
+mod voice_settings;
 
 use byok_shell::EXPECTED_BRIDGE_VERSION;
 use nsh_core::JsonValue;
