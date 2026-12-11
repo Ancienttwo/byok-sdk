@@ -164,6 +164,7 @@ const ACCOUNT_READ_ARGS = [...DISABLE_PLUGINS_ARGS, ...DISABLE_MEMORIES_ARGS];
 const NATIVE_INTERACTIONS_MINIMUM_VERSION = '0.107.0';
 const DEFAULT_MODE_USER_INPUT_ARGS = ['-c', 'features.default_mode_request_user_input=true'] as const;
 const ENABLE_UPDATE_PLAN_ARGS = ['-c', 'tools.update_plan.enabled=true'] as const;
+const INCLUDE_SKILL_DESCRIPTIONS_ARGS = ['-c', 'features.omit_skill_descriptions=false'] as const;
 
 /** Codex app-server is experimental and has no exec compatibility path. Version policy: `codex-version.ts`. */
 export class CodexAdapter implements RuntimeAdapter {
@@ -519,6 +520,8 @@ export class CodexAdapter implements RuntimeAdapter {
           '-c', 'sandbox_workspace_write.exclude_tmpdir_env_var=true',
           '-c', 'sandbox_workspace_write.exclude_slash_tmp=true',
         ]),
+        // Codex 0.176.0 omits skill descriptions by default; include them when Host skills are staged.
+        ...(input.skills?.length ? INCLUDE_SKILL_DESCRIPTIONS_ARGS : []),
         ...launch.launchArgs,
       ];
       const redactor = sessionCredentialRedactor({ env: launch.env, mcpServers });

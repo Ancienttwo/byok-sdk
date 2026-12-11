@@ -80,7 +80,7 @@ for (const mode of ['fresh', 'resume'] as const) {
           ? ['initialize', 'config/read', openMethod, 'mcpServerStatus/list', 'turn/start']
           : ['initialize', openMethod, 'turn/start'],
       );
-      if (excluded) expect(rpc.find(frame => frame.method === openMethod).params.config.features.plugins).toBe(false);
+      if (excluded) expect(rpc.find(frame => frame.method === openMethod).params.config['features.plugins']).toBe(false);
     });
 
     it('excluded still refuses a plugin reported active after opening, before prompting', async () => {
