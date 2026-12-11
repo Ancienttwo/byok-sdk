@@ -10,7 +10,7 @@ appliesTo:
 # ADR-0070：网页 Artifact
 
 > **来源与追踪**：Owner 2026-12-11 问「有没有开源的类似 Claude Artifacts 的方案可以参考加到 Byok 里」。调研结论见本 ADR §1 与 §7。
-> **签核记录**：Owner 于 2026-12-11 裁定显示位置：**在默认浏览器中打开**，不在 NSH 内嵌 WebView，不放宽 [ADR-052](./ADR-0052-desktop-native-ui-nsh-mixed.md) D2。§6 的 O1–O4 待 Owner 裁定；裁定前本 ADR 只是草案，不进实现。
+> **签核记录**：Owner 于 2026-12-11 裁定显示位置：**在默认浏览器中打开**，不在 NSH 内嵌 WebView，不放宽 [ADR-052](./ADR-0052-desktop-native-ui-nsh-mixed.md) D2。同日 Owner 同意网页 Artifact 与 dynamic widget（gen-ui，ADR-068）的 NSH 模块分开（D1）。§6 的 O1–O4 待 Owner 裁定；裁定前本 ADR 只是草案，不进实现。
 > **承接**：[ADR-052](./ADR-0052-desktop-native-ui-nsh-mixed.md) D2（禁止 `webview`）、[ADR-056](./ADR-0056-desktop-dynamic-reports.md) D17/D18（`shell.saveFile`、`shell.print` 把自带样式的 HTML 交给浏览器）、[ADR-058](./ADR-0058-external-effect-tools.md)（截图在执行进程内重编码成规范 PNG）、[ADR-068](./ADR-0068-gen-ui-a2ui.md)（A2UI 生成式 UI；§5 把 A2UI 的 `McpApp` 组件留在本 ADR 外）。
 
 ## 1. 背景
@@ -40,6 +40,7 @@ Claude Artifacts 让模型写一个完整的网页或小应用（计算器、流
 
 - 网页 Artifact 不进 A2UI 目录，不经 ADR-068 的 Host 绑定 profile，也不能引用（cite）研报块。
 - 需要已核实数据的场景仍用 A2UI；模型工具说明里写明这一分工。
+- 代码分开（Owner 2026-12-11）：网页 Artifact 的 Host 服务、外壳生成器与 nsh-app 功能目录各自独立，不放进 widget、研报或 gen-ui 的模块，也不复用它们的条目与存储类型。
 
 ### D2. 格式：MCP Apps 资源
 
