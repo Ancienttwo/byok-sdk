@@ -420,9 +420,10 @@ test('a platform family is selected only by a path it owns', () => {
   assert.throws(() => selectImpact(['examples/desktop-bot-app/assets/tray/other.svg']), /mapping/i);
   assert.throws(() => selectImpact(['examples/desktop-bot-app/assets/logo.png']), /mapping/i);
   // #1811: the packaging scripts and configuration select the desktop example.
-  for (const path of ['scripts/package/bundle-host.mjs', 'scripts/package/smoke-host.ts', 'scripts/package/entitlements-mac.plist', 'scripts/package/license-gate.test.mjs', 'electron-builder.config.mjs']) {
+  for (const path of ['extensions/host.ts', 'scripts/package/bundle-host.mjs', 'scripts/package/smoke-host.ts', 'scripts/package/entitlements-mac.plist', 'scripts/package/license-gate.test.mjs', 'electron-builder.config.mjs']) {
     assert.ok(selectImpact([`examples/desktop-bot-app/${path}`]).families.includes('desktop'), path);
   }
+  assert.throws(() => selectImpact(['examples/desktop-bot-app/extensions/other.ts']), /mapping/i);
   // #2457 / #2460 Slice 0: the reviewed Rust shell crate files select the desktop example; unmapped native paths still throw.
   for (const path of ['native/byok-shell/Cargo.toml', 'native/byok-shell/Cargo.lock', 'native/byok-shell/rust-toolchain.toml', 'native/byok-shell/build.rs', 'native/byok-shell/src/lib.rs', 'native/byok-shell/src/contract.rs', 'native/byok-shell/tests/contract.rs']) {
     const impact = selectImpact([`examples/desktop-bot-app/${path}`]);

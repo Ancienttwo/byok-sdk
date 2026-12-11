@@ -33,7 +33,8 @@ import { k8LedgerTenant } from './k8/conversation.ts';
 import { precheckHostStores } from './precheck.ts';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND } from '../recovery/protocol.ts';
 import { runRestoreCommand, runSnapshotCommand, runSnapshotStatusCommand, runStartFreshCommand, startFresh } from './recovery.ts';
-import { runDesktopHost, superviseHost } from './launch.ts';
+import { runDesktopHost, superviseHost, type DesktopHostExtensions, type HostArgvRoleContext } from './launch.ts';
+import hostExtension from '../../extensions/host.ts';
 import { defaultReportExtensions } from './reports/defaults.ts';
 import { McpToolsetsController } from './settings/domain.ts';
 import { mcpToolsetsFile } from './settings/mcp-store.ts';
@@ -331,6 +332,85 @@ describe('desktop Host composition', () => {
       Object.defineProperty(process, 'stdout', stdout);
       input.destroy();
       output.destroy();
+      compose.mockRestore();
+    }
+  });
+
+  it('dispatches custom argv roles after built-in roles and resolves lazy Host extensions without leaking hooks', async () => {
+    await makeRoot();
+    expectTypeOf(hostExtension).toEqualTypeOf<DesktopHostExtensions>();
+    const argv = process.argv;
+    const stdin = Object.getOwnPropertyDescriptor(process, 'stdin')!;
+    const stdout = Object.getOwnPropertyDescriptor(process, 'stdout')!;
+    const compose = vi.spyOn(composition, 'composeHost').mockRejectedValue(new composition.HostStoppedError('Test Host stopped'));
+    const entry = path.join(root, 'host.cjs');
+    try {
+      const exitRole = vi.fn<(code: number) => void>();
+      const runArgvRole = vi.fn(async ({ args }: HostArgvRoleContext) => (args[0] === 'custom-role' ? 42 : undefined));
+      const createExtensions = vi.fn(async () => ({
+        reportExtensions: defaultReportExtensions,
+        mcpToolRules: [{ server: 'fork-data', tool: 'query', access: 'read' as const, decision: 'allow' as const }],
+      }));
+      process.argv = [process.execPath, entry, 'custom-role', '--probe'];
+      await runDesktopHost(exitRole, { runArgvRole, createExtensions });
+      expect(runArgvRole).toHaveBeenCalledOnce();
+      expect(runArgvRole.mock.calls[0]![0]).toMatchObject({
+        args: ['custom-role', '--probe'],
+        assetRoot: root,
+        helperHost: { executable: process.execPath, entry },
+      });
+      expect(exitRole).toHaveBeenCalledExactlyOnceWith(42);
+      expect(createExtensions).not.toHaveBeenCalled();
+      expect(compose).not.toHaveBeenCalled();
+
+      // Built-in roles take precedence over custom argv roles.
+      runArgvRole.mockClear();
+      const exitBuiltin = vi.fn<(code: number) => void>();
+      const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(((_chunk: unknown, cb?: unknown) => {
+        if (typeof cb === 'function') (cb as () => void)();
+        return true;
+      }) as typeof process.stdout.write);
+      try {
+        process.argv = [process.execPath, entry, SNAPSHOT_STATUS_COMMAND, '1.0.0'];
+        await runDesktopHost(exitBuiltin, { runArgvRole, createExtensions });
+      } finally {
+        stdoutSpy.mockRestore();
+      }
+      expect(runArgvRole).not.toHaveBeenCalled();
+      expect(exitBuiltin).toHaveBeenCalledExactlyOnceWith(0);
+
+      // Normal Host startup skips runArgvRole when argv is empty, runs createExtensions once, and passes only HostCompositionExtensions.
+      const input = new PassThrough(), output = new PassThrough();
+      try {
+        process.argv = [process.execPath, entry];
+        Object.defineProperty(process, 'stdin', { ...stdin, get: () => input });
+        Object.defineProperty(process, 'stdout', { ...stdout, get: () => output });
+        input.write(encodeMessage({ id: 1, method: 'hello', params: { bridgeVersion: BRIDGE_VERSION } }));
+        input.write(encodeMessage({ id: 2, method: 'shutdown' }));
+        const exitHost = vi.fn<(code: number) => void>();
+        await runDesktopHost(exitHost, { runArgvRole, createExtensions });
+        expect(runArgvRole).not.toHaveBeenCalled();
+        expect(createExtensions).toHaveBeenCalledOnce();
+        expect(compose).toHaveBeenCalledOnce();
+        const composed = compose.mock.calls[0]![0];
+        expect(composed.reportExtensions).toBe(defaultReportExtensions);
+        expect(composed.mcpToolRules).toEqual([{ server: 'fork-data', tool: 'query', access: 'read', decision: 'allow' }]);
+        expect('runArgvRole' in composed).toBe(false);
+        expect('createExtensions' in composed).toBe(false);
+        expect(exitHost).toHaveBeenCalledExactlyOnceWith(0);
+      } finally {
+        Object.defineProperty(process, 'stdin', stdin);
+        Object.defineProperty(process, 'stdout', stdout);
+        input.destroy();
+        output.destroy();
+      }
+
+      process.argv = [process.execPath, entry];
+      await expect(runDesktopHost(vi.fn(), { connect: {}, createExtensions })).rejects.toThrow(/cannot set both createExtensions and static composition fields/);
+    } finally {
+      process.argv = argv;
+      Object.defineProperty(process, 'stdin', stdin);
+      Object.defineProperty(process, 'stdout', stdout);
       compose.mockRestore();
     }
   });
