@@ -1049,6 +1049,27 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.type("id:conv-composer-input", "你好，机器人");
     expect(app.value("id:conv-composer-input")).toBe("你好，机器人");
   });
+  test("an empty chat offers its preset's starter tasks; a chip fills the composer without sending, More ideas shows the next three (DESIGN.md §31)", async () => {
+    const calls: Call[] = [];
+    const app = await openConversation(conversationShell(calls, (params) => snapshot(
+      [bot("a", { preset: "writer" }), bot("b")],
+      params.botId === null ? undefined : { botId: params.botId, items: [] },
+    )));
+    await app.press("id:conv-bot-a");
+    await app.waitFor("id:conv-starters");
+    expect(app.texts()).toContain("Try handing me one of these");
+    expect(app.texts()).toContain("Turn my meeting notes into key points and to-dos");
+    await app.press("id:conv-starter-1");
+    expect(app.value("id:conv-composer-input")).toBe("Rewrite this email so it sounds friendlier");
+    expect(calls.filter((call) => call.method === "thread.send")).toEqual([]);
+    await app.press("id:conv-starters-more");
+    expect(app.texts()).toContain("Proofread this paragraph and fix the grammar");
+    expect(app.texts()).not.toContain("Turn my meeting notes into key points and to-dos");
+    await app.press("id:conv-bot-b");
+    await app.waitFor("id:conv-starters");
+    expect(app.texts()).toContain("Plan my week from the things I tell you");
+  });
+
   test("Tools: offers every toolset, flags collisions without saving them, and saves the selection with its registry revision", async () => {
     const calls: Call[] = [];
     const toolsets: ToolsetView[] = ["docs", "copy", "private"].map((id) => ({

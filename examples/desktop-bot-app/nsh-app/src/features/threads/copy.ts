@@ -97,7 +97,7 @@ export function statusLine(thread: Pick<ThreadSummary, "status" | "reason" | "no
   const parts = [statusText(thread.status)];
   const detail = detailText(thread);
   if (detail !== undefined) parts.push(detail);
-  if (thread.approvals > 0) parts.push(tCount("threads.approvals", thread.approvals));
+  if (thread.approvals.length > 0) parts.push(tCount("threads.approvals", thread.approvals.length));
   return parts.join(" · ");
 }
 

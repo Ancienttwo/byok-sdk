@@ -20,7 +20,7 @@ import { memoryFilePath, readMemoryFiles, readMemoryNote } from './memory.ts';
 import { forwardParts } from '../threads/forward.ts';
 import { threadReportParts } from '../threads/report.ts';
 import { cardActivity, cardItem, type CardCatalogLabels } from './cards.ts';
-import { groupThreads, progressTurn, ThreadIndex } from '../threads/project.ts';
+import { groupThreads, progressTurn, ThreadIndex, type ThreadApproval } from '../threads/project.ts';
 import type { BoardView, BotMemory } from './types.ts';
 import {
   botPreview, botViews, conversationItems, showsEnd, turnEnd, type ArtifactItem, type BotLibrary, type BotPreview, type ForwardTarget, type PromptItem,
@@ -158,11 +158,16 @@ export class ConversationService {
     const statuses = new Map(Object.keys(state.threads).map(id => [id, this.#conversation.bot.threadStatus(id, OWNER_PRINCIPAL)] as const));
     const asked = new Set(Object.values(state.questions).map(question => question.turnId));
     const owners = this.#conversation.taskOwners();
-    const approvalsByTurn = new Map<string, number>();
+    const approvalsByTurn = new Map<string, ThreadApproval[]>();
     for (const [taskId, list] of approvals.byTask) {
       const turnId = owners.get(taskId)?.turnId;
-      if (turnId !== undefined) approvalsByTurn.set(turnId, (approvalsByTurn.get(turnId) ?? 0) + list.length);
+      if (turnId !== undefined) approvalsByTurn.set(turnId, [...approvalsByTurn.get(turnId) ?? [], ...list.map(approval => ({ ...approval, taskId }))]);
     }
+    const cardLabels: CardCatalogLabels = {
+      models: new Map(this.#models().map(choice => [choice.id, choice.label])),
+      tools: this.#toolLabels(),
+      skills: this.#skillLabels(),
+    };
     const rows = this.#store.bots();
     const progressByTurn = await this.#progressByTurn(ledger, state, rows.map(row => row.id));
     const records = new Map(rows.map(row => [row.id, this.#store.turns(row.id)] as const));
@@ -170,6 +175,11 @@ export class ConversationService {
       bots: rows, ledger, state, viewer: OWNER_PRINCIPAL, records, times: this.#store.threadTimes(),
       approvals: approvalsByTurn, progress: progressByTurn, watches: this.#watchFacts?.(),
       cardActivity: cardId => Object.hasOwn(state.cards, cardId) ? cardActivity(state.cards[cardId]!) : undefined,
+      cardAsk: cardId => {
+        if (!Object.hasOwn(state.cards, cardId)) return undefined;
+        const { summary, undoability } = cardItem(state.cards[cardId]!, cardLabels);
+        return { summary, undoability };
+      },
       statusOf: id => statuses.get(id),
       ...(this.#desktopQueueReason === undefined ? {} : { desktopQueueReason: this.#desktopQueueReason }),
     });
@@ -219,11 +229,6 @@ export class ConversationService {
       for (const [key, emoji] of Object.entries(state.reactions)) {
         if (emoji.length > 0) reactions.set(key, [...emoji]);
       }
-      const cardLabels: CardCatalogLabels = {
-        models: new Map(this.#models().map(choice => [choice.id, choice.label])),
-        tools: this.#toolLabels(),
-        skills: this.#skillLabels(),
-      };
       view = conversationItems(thread, {
         entries: this.#store.transcript(thread.id), ended, open,
         widgets: this.#store.widgets(selected.id).filter(widget => widget.threadId === thread.id),

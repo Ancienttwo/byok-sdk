@@ -37,6 +37,31 @@ export function clearReply(draft: ReplyDraft): void {
   if (replyDraftSignal() === draft) replyDraftSignal.set(null);
 }
 
+/** A starter task the owner picked (DESIGN.md §31): its thread's composer takes the text once and the focus. */
+export interface ComposerFill {
+  readonly botId: string;
+  readonly threadId: string;
+  readonly text: string;
+}
+
+const composerFillSignal = signal<ComposerFill | null>(null);
+
+/** The text waiting for `botId`'s `threadId` composer, or null. */
+export function composerFill(botId: string, threadId: string): ComposerFill | null {
+  const fill = composerFillSignal();
+  return fill !== null && fill.botId === botId && fill.threadId === threadId ? fill : null;
+}
+
+/** Puts `text` in the composer of `botId`'s `threadId`, replacing what it held; nothing is sent. */
+export function fillComposer(fill: ComposerFill): void {
+  composerFillSignal.set(fill);
+}
+
+/** The composer took `fill`; only that one, so a newer pick stays. */
+export function clearComposerFill(fill: ComposerFill): void {
+  if (composerFillSignal() === fill) composerFillSignal.set(null);
+}
+
 /** The longest quote a reply carries; a longer message is cut with an ellipsis. */
 export const REPLY_QUOTE_MAX_CHARS = 400;
 

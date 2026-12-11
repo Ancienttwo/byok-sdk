@@ -51,10 +51,12 @@ ADR-052 D2 把 `nsh.json` 的 `capabilities` 固定为 `application` 加只允�
 
 ### D2. `notifications` 只用于应用图标角标
 
+> **已由 [ADR-0069](./ADR-0069-desktop-ask-notifications.md) 修订**（2026-12-11）：`desktop.ts` 另为「要你处理」的事发系统通知；可以出现的文字与检查见 ADR-0069。下面是角标部分，仍然有效。
+
 - 只有 `nsh-app/src/desktop.ts` 使用 `Notifications`，且只调用 `setBadge`；它与托盘、应用菜单在同一处（`syncDesktopChrome`）由同一份状态同步。
 - 角标数就是 `totalPendingApprovals()`：Bot 列表徽标的总和、托盘待审批行的数字。为 0 时清除角标。不另算第二个数。
 - `setBadge` 拒绝或平台不支持时静默忽略，不向用户显示错误：角标是辅助提示，同一个数始终显示在 Bot 列表和托盘里。
-- 不调用 `show`、`requestPermission`、`permission`、`close`、`closeAll`、`on`，不启用 `nsh-extra` `Push`，不打包通知音效。
+- 系统通知（`show`、`requestPermission`、`on`）见 ADR-0069；`permission`、`close`、`closeAll` 不用，不启用 `nsh-extra` `Push`，不打包通知音效。
 
 ### D3. `clipboard` 只在用户自己选择复制时写入，从不读取
 
@@ -65,7 +67,7 @@ ADR-052 D2 把 `nsh.json` 的 `capabilities` 固定为 `application` 加只允�
 
 ### D4. 机械检查
 
-- `scripts/nsh.mjs` 的 `verify-bundle`（release 隔离验收）在 AST 层检查：`Clipboard` 只出现在 `src/ui/CopyButton.tsx`，且只以 `Clipboard.writeText` 的形式出现；`Notifications` 只出现在 `src/desktop.ts`，且只以 `Notifications.setBadge` 的形式出现；两者都不得改名导入。与 `openUrl` 只出现在 `src/links.ts` 的检查同一做法。
+- `scripts/nsh.mjs` 的 `verify-bundle`（release 隔离验收）在 AST 层检查：`Clipboard` 只出现在 `src/ui/CopyButton.tsx`，且只以 `Clipboard.writeText` 的形式出现；`Notifications` 只出现在 `src/desktop.ts`，且只以 ADR-0069 D4 列出的调用出现；两者都不得改名导入。与 `openUrl` 只出现在 `src/links.ts` 的检查同一做法。
 - `scripts/nsh.test.mjs` 覆盖这些检查与新的预期集合。
 
 ### 否决方案
@@ -79,7 +81,7 @@ ADR-052 D2 把 `nsh.json` 的 `capabilities` 固定为 `application` 加只允�
 | 约束 | 保护的不变量 | 下游怎么在约束内做同一件事 |
 |---|---|---|
 | `nsh.json` `capabilities` 必须等于 §2 D1 的集合；ADR-052 D2 的永久禁止项不变 | QuickJS VM 与 Shell 同进程，VM 的权限是进程内唯一的边界（ADR-052 D2）；每多一项能力都由 ADR 记录理由 | 需要新能力时先写修订本 ADR 的 ADR，同一个 PR 修改 `nsh.json`、`capabilities.expected.json` 与 `scripts/nsh.mjs` 的 `DECLARED_CAPABILITIES` |
-| `Notifications` 只用 `setBadge`，不发系统通知、不请求通知权限、不听通知点击、不启用 `Push` | 应用内容（模型输出、审批摘要、Bot 名称）从不离开窗口出现在系统通知中心或锁屏上；应用从不弹系统授权框 | 需要提醒用户时用角标数字（以及 Bot 列表徽标、托盘待审批行），点开窗口再看内容；确需系统通知的下游另写 ADR，说明哪些文字可以出现在通知里 |
+| `Notifications` 只在 `desktop.ts`：角标，加上 ADR-0069 的「要你处理」通知；不启用 `Push` | 模型输出与审批摘要从不离开窗口出现在系统通知中心或锁屏上（通知只写 Bot、线程标题和固定事由，ADR-0069 D2） | 点通知或角标进窗口再看内容；要在通知里放更多文字的下游另写 ADR，说明哪些文字可以出现 |
 | 角标数只来自 `totalPendingApprovals()`，0 时清除 | 一个数、三处显示（Bot 列表、托盘、角标）始终一致（DESIGN.md §17） | 改变「要你处理」的范围时改 Host 的 `BotView.pendingApprovals`（或 store 里这一个求和），三处一起变 |
 | `setBadge` 失败静默 | 角标是辅助；平台不支持（Linux 多数 dock、Windows 小任务栏按钮）时不打扰用户 | 关键信息放在窗口内（Bot 列表、托盘），不只依赖角标 |
 | `Clipboard` 只在 `src/ui/CopyButton.tsx` 的 `onPress` 中调用 `writeText`，从不读取 | 剪贴板内容只因用户的明确操作改变；尽管能力允许读取，应用从不读用户在别处复制的内容（密码、私信等） | 需要复制时在文本旁放 `<CopyButton text=…>`；需要粘贴时让用户在输入框里用系统粘贴（不需要能力） |

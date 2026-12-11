@@ -1586,6 +1586,8 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       recoveryBusy: false,
       productName: "BYOK Bots",
       pendingApprovals: 0,
+      asks: 0,
+      onShowAsks: () => undefined,
       bots: [],
       selectedBotId: null,
       inspector: null,

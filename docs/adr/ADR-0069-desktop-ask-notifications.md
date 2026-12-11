@@ -1,0 +1,45 @@
+---
+schemaVersion: archcontext.adr/v1
+title: nsh-app 为「要你处理」的事发系统通知（修订 ADR-055 D2）
+decidedAt: 2026-12-11
+appliesTo:
+  - capability.sdk.sdk-root
+  - module.sdk.ui-runtime
+---
+
+# ADR-0069：nsh-app 为「要你处理」的事发系统通知（修订 ADR-055 D2）
+
+> **来源与追踪**：Owner 2026-12-11 批准借鉴 Mira 的五项 Bot 体验（第 3 项：系统通知与免打扰）；实现与本 ADR 同在 PR [#3033](https://github.com/aimpact-inc/byok-sdk/pull/3033)。Owner 2026-12-07 要求放宽比普通 agent 需要更严的 ADR 规则。
+> **修订对象**：[ADR-055](./ADR-0055-nsh-badge-and-clipboard-capabilities.md) D2「`notifications` 只用于应用图标角标」与 D4 中 `Notifications` 的检查。`capabilities` 集合（ADR-055 D1）不变：`notifications` 已授予。
+
+## 1. 背景
+
+ADR-055 D2 只让 `Notifications.setBadge` 用于角标，理由是应用内容从不出现在通知中心或锁屏上、应用从不弹系统授权框。概览的「待你过目」（DESIGN.md §30）把 Bot 要 Owner 处理的事集中起来，但 Owner 不在窗口前时只有角标数字，看不到是哪个 Bot、哪件事。NSH pin 的 `Notifications` 只能 `show` 标题和正文、`on("press")` 听点击，没有通知内的按钮，所以通知只能把人带回应用，不能在通知里直接批准。
+
+## 2. 决定
+
+### D1. 什么时候发
+
+- 只为「待你过目 › 要你处理」里新出现的一项发一条（问题、确认卡片、步骤审批、其他需要 Owner 的原因、可能卡住的线程）；应用启动后第一次读到的项不发，延后提醒（snooze）的项不发。
+- 只在应用的窗口都不在前台时发（`focusedWindow()` 为空）；Owner 在设置 › 通用 › 通知 里可关掉，或设免打扰时段（默认关），时段内不发。
+- 第一次有通知要发时才 `requestPermission`；被拒绝则本次运行不再问。
+
+### D2. 通知里可以出现的文字
+
+- 标题：Bot 名称 · 线程标题。正文：这类事的固定说法（「有个问题要你回答」「要你确认一步操作」「等你同意后继续」「需要你」「可能卡住了」）。
+- 不出现模型写的内容：问题原文、卡片摘要、审批摘要、回复。它们只在窗口里显示。
+
+### D3. 点通知
+
+- `on("press")` 把主窗口带到前台并打开那个线程；不做别的事，不代 Owner 做任何决定。
+
+### D4. 机械检查
+
+- `Notifications` 仍只出现在 `nsh-app/src/desktop.ts`，以不改名的导入出现；允许 `setBadge`、`requestPermission`、`show`、`on`。`close`、`closeAll`、`permission`、`nsh-extra` `Push` 和通知音效仍不用。`scripts/nsh.mjs` 的 `verify-bundle` 与 `scripts/nsh.test.mjs` 按此检查。
+
+## 3. 约束
+
+| 限制 | 保护的不变量 | 下游怎样在限制内做同样的事 |
+| --- | --- | --- |
+| 通知只写 Bot、线程标题和固定的事由，不写模型输出 | 模型和工具输出（可能含客户数据、价格、内部信息）不离开窗口出现在锁屏和通知中心 | 需要看内容时点通知进窗口；下游品牌要在通知里放更多文字，另写 ADR 说明哪些文字可以出现 |
+| `Notifications` 只在 `desktop.ts` | 通知的出口只有一处，release 检查能机械确认 | 新的提醒种类加进「待你过目」的条目，由 `desktop.ts` 统一发 |
