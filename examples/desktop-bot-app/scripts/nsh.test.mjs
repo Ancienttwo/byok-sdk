@@ -299,6 +299,7 @@ test('verifyCapabilitiesAgainstGolden validates the ADR-055 D1 golden and reject
     clipboard: true,
     picker: false,
     notifications: true,
+    speech: true,
     application: true,
     openUrl: { schemes: ['https'] },
   };
@@ -331,7 +332,10 @@ test('verifyCapabilitiesAgainstGolden validates the ADR-055 D1 golden and reject
   assert.throws(() => verifyCapabilitiesAgainstGolden(noBadge, noBadge), /notifications: true/);
   const noClipboard = { ...structuredClone(golden), clipboard: false };
   assert.throws(() => verifyCapabilitiesAgainstGolden(noClipboard, noClipboard), /clipboard: true/);
-  for (const key of ['picker', 'share', 'speech', 'audio', 'statusBar']) {
+  // ADR-0074: the voice input needs speech.
+  const noSpeech = { ...structuredClone(golden), speech: false };
+  assert.throws(() => verifyCapabilitiesAgainstGolden(noSpeech, noSpeech), /speech: true/);
+  for (const key of ['picker', 'share', 'audio', 'statusBar']) {
     const widened = { ...structuredClone(golden), [key]: true };
     assert.throws(() => verifyCapabilitiesAgainstGolden(widened, widened), new RegExp(`forbids ${key}`));
   }
@@ -511,6 +515,12 @@ test('verifyBundle rejects Gallery modules and text, openUrl outside src/links.t
     verifyBundle(bundle, { repoRoot: root, appDir: root });
     rejects({ 'src/desktop.ts': badge.replace('setBadge(n)', 'closeAll()') }, /Notifications\.closeAll in src\/desktop\.ts/);
     rejects({ 'App.tsx': badge }, /import Notifications in App\.tsx/);
+    // ADR-0074: only the voice input reaches Speech, and only to ask and to start.
+    const voice = 'import { Speech } from "nsh-extra";\nexport const ok = () => Speech.available();\nexport const go = () => Speech.start();';
+    write('export {};', { 'src/features/conversation/voice.ts': voice });
+    verifyBundle(bundle, { repoRoot: root, appDir: root });
+    rejects({ 'src/features/conversation/Composer.tsx': voice }, /import Speech in src\/features\/conversation\/Composer\.tsx/);
+    rejects({ 'src/features/conversation/voice.ts': voice.replace('{ Speech }', '{ Speech as S }') }, /: Speech in src\/features\/conversation\/voice\.ts/);
     write('export {};', { 'src/components/markdown-view.tsx': markdown.replace('"report"', '{mode}') });
     assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), /links prop without a static value/);
     // A spread can supply links, alone or after links="report": a TextView needs links="report" after its last spread.

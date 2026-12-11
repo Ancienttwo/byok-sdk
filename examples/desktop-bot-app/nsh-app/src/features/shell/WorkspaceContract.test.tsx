@@ -208,7 +208,7 @@ describe("Profile › Workspace contract projection & view (#2707)", () => {
     expect(Object.keys(workspaceContractTranslations["zh-Hant"]).sort()).toEqual(enKeys);
   });
 
-  test("Inspector › Library renders Inputs → Capabilities → Outputs in order, never exposes paths/role/switches, and never calls watch.view or routine.list", async () => {
+  test("Inspector › Library renders Inputs → Capabilities → Outputs in order, never exposes paths/persona/switches, and never calls watch.view or routine.list", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", {
       platform: "macos",
@@ -259,7 +259,9 @@ describe("Profile › Workspace contract projection & view (#2707)", () => {
     const allText = app.texts().join(" ");
     expect(allText).not.toContain(SECRET_FOLDER_PATH);
     expect(allText).not.toContain(SECRET_FILE_PATH);
-    expect(allText).not.toContain("Writes financial memos");
+    // The role is the Bot's tag under its name (owner 2026-12-11); its persona stays in its settings.
+    expect(app.shows("id:inspector-library-tab >> text:Writes financial memos")).toBe(true);
+    expect(allText).not.toContain("Concise.");
     expect(app.shows("id:inspector-autonomy-switch")).toBe(false);
     expect(app.shows("id:conv-connector-cloudflare-switch")).toBe(false);
     expect(calls.some((call) => call.method === "watch.view")).toBe(false);

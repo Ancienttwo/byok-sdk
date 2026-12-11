@@ -13,7 +13,8 @@
       ]
     },
     "notifications": true,
-    "clipboard": true
+    "clipboard": true,
+    "speech": true
   },
   "tailwind": {
     "fontFamily": {
@@ -138,6 +139,7 @@
     "byok-nsh-adapter": {
       "path": "ext/byok-nsh-adapter"
     },
-    "fin-ui": "0.2.1"
+    "fin-ui": "0.2.1",
+    "nsh-extra": { "version": "^0.9", "features": ["speech"] }
   }
 }
