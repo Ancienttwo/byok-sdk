@@ -1,23 +1,15 @@
-/**
- * Session leases (ADR-058 D3, D4): at most one browser session per Bot and one desktop session per Host. Each session
- * is one isolated `byok-effects-runner` child in its own process group (POSIX) or kill-on-close Job Object (Windows).
- * The first tool call opens it and later calls reuse it. Browser calls serialize per Bot (different Bots run in
- * parallel); desktop calls serialize Host-wide with a visible queue reason for waiting threads.
- *
- * A session ends SESSION_IDLE_MS after its last call finished, when the owner closes it, when its Bot is archived,
- * when its backend settings change, or when the Host closes. Nothing here outlives the Host.
- */
+/** One isolated runner lease per backend. Each session serializes its queued tool calls. */
 import { mkdir } from 'node:fs/promises';
 import { ensurePrivateDir } from '../../effects/private-dir.ts';
 import {
-  SESSION_IDLE_MS, type EffectErrorCode, type HostToRunner, type RunnerToHost, type SessionConfig, type ToolCallReport,
+  PERSON_IN_CONTROL, SESSION_IDLE_MS, type BrowserClickTarget, type EffectErrorCode, type HostToRunner, type RunnerToHost, type SessionConfig, type ToolCallReport,
 } from '../../effects/protocol.ts';
-import { cleanupBrowserSession } from './browser-cleanup.ts';
+import { browserRuntimeExists, cleanupBrowserSession } from './browser-cleanup.ts';
 import { toolCallReportProblem } from './report.ts';
 import { RunnerProcess, type RunnerCommand, type RunnerProcessOptions } from './runner-process.ts';
 import type { EffectsSessionView } from './types.ts';
 
-export type SessionKey = { readonly kind: 'browser'; readonly botId: string } | { readonly kind: 'desktop' };
+export type SessionKey = { readonly kind: 'browser' } | { readonly kind: 'desktop' };
 
 export interface CallAuthorizationPrompt {
   readonly grantScope?: 'site' | 'app';
@@ -30,7 +22,8 @@ export interface CallAuthorizationPrompt {
 export interface CallJob {
   readonly callId: string;
   readonly taskId: string;
-  readonly botId: string;
+  readonly botId?: string;
+  readonly targetId?: string;
   readonly threadId?: string;
   readonly tool: string;
   readonly arguments: Readonly<Record<string, unknown>>;
@@ -56,15 +49,13 @@ export type CallOutcome =
   | { readonly kind: 'not_run'; readonly code: EffectErrorCode; readonly message: string }
   | { readonly kind: 'lost'; readonly message: string };
 
-/** Live browser sessions at once (matches device task concurrency minus the reserved `main` slot). */
-export const BROWSER_SESSIONS_MAX = 15;
 /** How long a runner may take to abort an in-flight call before its session is ended. */
 export const ABORT_GRACE_MS = 5_000;
 /** How long a runner may take to close its backend session after `close` before its group is killed. */
 export const CLOSE_GRACE_MS = 5_000;
 
 export const DESKTOP_QUEUE_REASON = 'Waiting for another desktop action to finish';
-export const BROWSER_QUEUE_REASON = 'Waiting for another browser action for this Bot to finish';
+export const BROWSER_QUEUE_REASON = 'Waiting for another browser action to finish';
 
 export interface EffectSessionsOptions {
   readonly runner: RunnerCommand;
@@ -75,7 +66,8 @@ export interface EffectSessionsOptions {
   readonly idleMs?: number;
   readonly abortGraceMs?: number;
   readonly closeGraceMs?: number;
-  readonly browserSessionsMax?: number;
+  browserDispatch?(targetId: string, target?: BrowserClickTarget): 'person_in_control' | 'tool_failed' | undefined;
+  browserEnded?(): Promise<void>;
   readonly lineMaxBytes?: number;
   readonly platform?: NodeJS.Platform;
   readonly env?: NodeJS.ProcessEnv;
@@ -104,9 +96,8 @@ class Session {
   queue: QueuedCall[] = [];
   current: QueuedCall | undefined;
   idleTimer: ReturnType<typeof setTimeout> | undefined;
-  slot = false;
+  readonly bots = new Set<string>();
   pumping = false;
-  lastActive = 0;
   handshake: ((answer: { ready: true } | { ready: false; code: EffectErrorCode; message: string }) => void) | undefined;
   readonly ended: Promise<void>;
   markEnded!: () => void;
@@ -115,15 +106,13 @@ class Session {
   }
 }
 
-const nameOf = (key: SessionKey): string => key.kind === 'desktop' ? 'desktop' : `browser:${key.botId}`;
+const nameOf = (key: SessionKey): string => key.kind;
 const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 export class EffectSessions {
   readonly #options: EffectSessionsOptions;
   readonly #leases = new Map<string, Session>();
   readonly #all = new Set<Session>();
-  #waiters: (() => void)[] = [];
-  #clock = 0;
   #closed = false;
 
   constructor(options: EffectSessionsOptions) {
@@ -132,7 +121,7 @@ export class EffectSessions {
 
   /**
    * Queues one controlled tool call on its session and resolves when the call ends.
-   * Browser calls serialize per Bot; desktop calls serialize Host-wide.
+   * Browser calls serialize across tabs because agent-browser has a single active tab.
    */
   call(key: SessionKey, call: CallJob): Promise<CallOutcome> {
     if (this.#closed) return Promise.resolve({ kind: 'not_run', code: 'aborted', message: 'The Host is closing' });
@@ -156,6 +145,7 @@ export class EffectSessions {
     };
     call.signal.addEventListener('abort', onAbort, { once: true });
     session.queue.push(job);
+    if (key.kind === 'browser' && call.botId !== undefined) session.bots.add(call.botId);
     if (session.idleTimer) { clearTimeout(session.idleTimer); session.idleTimer = undefined; }
     this.#options.changed();
     void this.#pump(session);
@@ -188,7 +178,9 @@ export class EffectSessions {
         queued,
         queueReason,
       };
-      if (session.key.kind === 'browser') browser[session.key.botId] = view; else desktop = view;
+      if (session.key.kind === 'browser') {
+        for (const botId of session.bots) browser[botId] = view;
+      } else desktop = view;
     }
     return { browser, desktop };
   }
@@ -229,25 +221,32 @@ export class EffectSessions {
         if (!session.process && !(await this.#open(session))) return;
         const job = session.queue.shift();
         if (!job) break;
+        const targetId = job.call.targetId;
+        if (targetId !== undefined) {
+          const refused = this.#options.browserDispatch?.(targetId);
+          if (refused) {
+            job.done({ kind: 'not_run', code: refused, message: refused === 'person_in_control' ? PERSON_IN_CONTROL : 'The browser tab is closed' });
+            continue;
+          }
+        }
         session.current = job;
-        session.lastActive = ++this.#clock;
         const message: HostToRunner = {
           type: 'call',
           callId: job.call.callId,
           tool: job.call.tool,
           arguments: job.call.arguments,
           grants: [...job.call.grants()],
+          ...(targetId === undefined ? {} : { targetId }),
         };
         session.process!.send(message);
         this.#options.changed();
         await job.outcome;
+        if (targetId !== undefined) this.#options.browserDispatch?.(targetId);
         if (session.current === job) session.current = undefined;
         this.#options.changed();
       }
-      if (session.state === 'ready' && !session.queue.length && !session.current) {
-        session.lastActive = ++this.#clock;
+      if (session.key.kind === 'desktop' && session.state === 'ready' && !session.queue.length && !session.current) {
         session.idleTimer = setTimeout(() => void this.#close(session, 'The session was idle'), this.#options.idleMs ?? SESSION_IDLE_MS);
-        this.#wake();
       }
     } finally {
       session.pumping = false;
@@ -256,7 +255,6 @@ export class EffectSessions {
 
   async #open(session: Session): Promise<boolean> {
     await session.predecessor;
-    if (session.key.kind === 'browser' && !(await this.#admit(session))) return false;
     if (session.state !== 'opening') return false;
     let config: SessionConfig;
     const platform = this.#options.platform ?? process.platform;
@@ -279,7 +277,8 @@ export class EffectSessions {
           });
           session.openingCleanup = cleanup;
           try {
-            await cleanup;
+            const { removed } = await cleanup;
+            if (!removed && browserRuntimeExists(config.runtimeDir)) throw new Error('The previous browser runtime is still present');
           } finally {
             if (session.openingCleanup === cleanup) session.openingCleanup = undefined;
           }
@@ -290,7 +289,9 @@ export class EffectSessions {
       }
       session.config = config;
     } catch (error) {
-      await this.#finish(session, 'backend_failed', error instanceof Error ? error.message : String(error));
+      const reason = session.key.kind === 'browser' ? 'Could not prepare the managed browser directories'
+        : error instanceof Error ? error.message : String(error);
+      await this.#finish(session, 'backend_failed', reason);
       return false;
     }
 
@@ -336,28 +337,6 @@ export class EffectSessions {
     return true;
   }
 
-  async #admit(session: Session): Promise<boolean> {
-    const max = this.#options.browserSessionsMax ?? BROWSER_SESSIONS_MAX;
-    for (;;) {
-      if (session.state !== 'opening') return false;
-      const holders = [...this.#all].filter(other => other.slot);
-      if (holders.length < max) {
-        session.slot = true;
-        return true;
-      }
-      const idle = holders.filter(other => other.state === 'ready' && !other.current && !other.queue.length)
-        .sort((a, b) => a.lastActive - b.lastActive)[0];
-      if (idle) await this.#close(idle, 'Another Bot needed a browser session');
-      else await new Promise<void>(resolve => this.#waiters.push(resolve));
-    }
-  }
-
-  #wake(): void {
-    const waiters = this.#waiters;
-    this.#waiters = [];
-    for (const wake of waiters) wake();
-  }
-
   #receive(session: Session, message: RunnerToHost): void {
     if (session.state === 'opening' && session.handshake) {
       if (message.type === 'ready') session.handshake({ ready: true });
@@ -373,6 +352,15 @@ export class EffectSessions {
       return;
     }
     const job = session.current;
+    if (message.type === 'beforeBrowserDispatch') {
+      if (!job || message.callId !== job.call.callId || job.call.targetId === undefined) {
+        void this.#finish(session, 'backend_failed', 'The runner checked control for an unexpected browser call');
+        return;
+      }
+      const refusal = this.#options.browserDispatch?.(job.call.targetId, message.target);
+      session.process?.send({ type: 'browserDispatch', callId: message.callId, ...(refusal === undefined ? {} : { refusal }) });
+      return;
+    }
     if (message.type === 'authorize') {
       if (!job || message.callId !== job.call.callId || job.authController !== undefined) {
         void this.#finish(session, 'backend_failed', 'The runner sent an unexpected authorize request');
@@ -488,10 +476,11 @@ export class EffectSessions {
         }
       }
     } finally {
-      session.slot = false;
+      if (session.key.kind === 'browser') {
+        await this.#options.browserEnded?.().catch(error => console.error('Could not finish browser cleanup:', error));
+      }
       this.#all.delete(session);
       session.markEnded();
-      this.#wake();
       this.#options.changed();
     }
   }

@@ -65,6 +65,12 @@ function appOf(args) {
   return 'TextEdit';
 }
 
+function dispatch(message) {
+  if (message.targetId === undefined) { executeCall(message); return; }
+  current = { callId: message.callId, awaitingDispatch: true, message };
+  send({ type: 'beforeBrowserDispatch', callId: message.callId });
+}
+
 function executeCall(message) {
   const { callId, tool, arguments: args } = message;
   note({ event: 'backend-call', callId, tool, arguments: args });
@@ -92,7 +98,11 @@ function executeCall(message) {
 
 function handleCall(message) {
   const { callId, tool, arguments: args, grants } = message;
-  note({ event: 'call-start', callId, tool, grants });
+  if (tool === 'browser_bootstrap') {
+    send({ type: 'result', result: { callId, ok: true, untrusted: false, text: 'ws://127.0.0.1/devtools/browser/fake' } });
+    return;
+  }
+  note({ event: 'call-start', callId, tool, grants, targetId: message.targetId });
   if (has('crash')) process.exit(3);
   if (has('hang')) { current = { callId, hang: true }; return; }
   if (has('garbage')) { process.stdout.write('this is not json\n'); return; }
@@ -144,7 +154,7 @@ function handleCall(message) {
     }
   }
 
-  executeCall(message);
+  dispatch(message);
 }
 
 /**
@@ -252,7 +262,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       const pending = current;
       current = undefined;
       if (message.approved) {
-        executeCall(pending.message);
+        dispatch(pending.message);
       } else {
         reply(pending.callId, {
           ok: false,
@@ -262,6 +272,13 @@ createInterface({ input: process.stdin }).on('line', line => {
           target: pending.target,
         });
       }
+    }
+  } else if (message.type === 'browserDispatch') {
+    if (current?.awaitingDispatch && current.callId === message.callId) {
+      const pending = current;
+      if (message.refusal) {
+        reply(pending.callId, { ok: false, code: message.refusal, text: 'Person took over', untrusted: false });
+      } else executeCall(pending.message);
     }
   } else if (message.type === 'abort') {
     if (current && !current.hang && current.callId === message.callId) {

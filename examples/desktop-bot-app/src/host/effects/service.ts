@@ -4,20 +4,20 @@
  * and per-thread Preview screenshot records.
  */
 import { randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Daemon } from '@byok-sdk/client';
 import { HostMcpTaskAssertionError, verifyHostMcpTaskAssertion, type ByokServer } from '@byok-sdk/server';
 import {
-  BROWSER_TOOLSET_ID, BROWSER_TOOL_SPECS, DESKTOP_TOOLSET_ID, DESKTOP_TOOL_SPECS,
+  BROWSER_BOOTSTRAP, BROWSER_TOOLSET_ID, BROWSER_TOOL_SPECS, DESKTOP_TOOLSET_ID, DESKTOP_TOOL_SPECS,
   EFFECTS_BROWSER_ROUTE, EFFECTS_DESKTOP_ROUTE, EFFECTS_TOOLSET_AUDIENCE,
   FORBIDDEN_BROWSER_ARG_KEYS, FORBIDDEN_DESKTOP_ARG_KEYS,
   type EffectErrorCode, type EffectKind, type SessionConfig,
 } from '../../effects/protocol.ts';
-import { browserSessionName, runtimeRoot } from '../../effects/private-dir.ts';
+import { SHARED_BROWSER_SESSION, runtimeRoot } from '../../effects/private-dir.ts';
 import { filterAllowedArgs } from '../../effects/runner/session.ts';
 import type { HostStore } from '../store/store.ts';
-import { cleanupBrowserSession, cleanupLeftoverBrowserSessions, removeEmptyPrivateRuntimeRoot } from './browser-cleanup.ts';
+import { browserRuntimeExists, cleanupBrowserSession, removeEmptyPrivateRuntimeRoot } from './browser-cleanup.ts';
 import { formatMcpCallResult, toolCallShot, type FormattedMcpCallResult } from './report.ts';
 import type { RunnerCommand } from './runner-process.ts';
 import { EffectSessions, type EffectSessionsOptions, type SessionKey } from './sessions.ts';
@@ -29,22 +29,25 @@ import type {
   CloseSessionParams, EffectPreviewRecord, EffectShotView, EffectsBackend, EffectsSettings, EffectsView, SetEnabledParams,
 } from './types.ts';
 
+import { connectBrowserCdp } from '../browser/cdp.ts';
+import { BrowserPages } from '../browser/service.ts';
+import type { openViewerServer } from '../browser/viewer-server.ts';
+import { writeJsonAtomically } from '../settings/atomic-json.ts';
+import { cookieEnv, importSignIns, importSites, importSources } from '../browser/import.ts';
+import type { BrowserImportParams, BrowserImportResult, BrowserImportSite, BrowserImportSource, BrowserImportSourceId } from '../browser/types.ts';
+
 const PREVIEW_RECORDS_PER_THREAD = 50;
 
-/** Where a Bot's browser keeps its profile and run state, and the desktop session its run state (ADR-058 D3, D4). */
 export function effectsLayout(hostStorageRoot: string, runtimeBase?: string, platform: NodeJS.Platform = process.platform) {
   const root = path.join(hostStorageRoot, 'host', 'effects');
   const short = runtimeRoot(hostStorageRoot, platform, runtimeBase);
-  const bot = (botId: string) => path.join(root, 'browser', `bot-${botId}`);
+  const browser = path.join(root, 'browser');
   return {
-    /** Everything of one Bot's browser: deleted when the Bot is archived. */
-    botDir: bot,
-    profileDir: (botId: string) => path.join(bot(botId), 'profile'),
-    browserStateDir: (botId: string) => path.join(bot(botId), 'run'),
+    profileDir: path.join(browser, 'profile'),
+    browserSettingsFile: path.join(browser, 'settings.json'),
+    browserStateDir: path.join(browser, 'run'),
     desktopStateDir: path.join(root, 'desktop', 'run'),
-    /** The browser's short socket and temp dir: under `/tmp` on POSIX, removed with the session. */
-    browserRuntimeDir: (botId: string) => short === undefined ? path.join(bot(botId), 'run', 'rt') : path.join(short, browserSessionName(botId)),
-    /** The Host's short runtime root (POSIX), removed at Host close once every session ended. */
+    browserRuntimeDir: short === undefined ? path.join(browser, 'run', 'rt') : path.join(short, SHARED_BROWSER_SESSION),
     runtimeRoot: short,
   };
 }
@@ -55,6 +58,8 @@ export interface EffectsBinding {
   readonly daemon: Pick<Daemon, 'status' | 'requestToolAuthorization'>;
   readonly server: ByokServer;
   readonly serverUrl: string;
+  threadTitle?(threadId: string): string | null;
+  askPerson?(input: EffectsToolCallInput, reason: string): Promise<boolean>;
   /** Resolves the active Turn and thread of an authenticated task call, if still open. */
   readonly activeTurn?: (
     taskId: string,
@@ -79,7 +84,9 @@ export interface EffectsServiceOptions {
   /** Aborts when Host shutdown begins. */
   readonly shutdownSignal?: AbortSignal;
   /** Session timing and bounds; tests shorten them. */
-  readonly sessions?: Omit<EffectSessionsOptions, 'runner' | 'config' | 'changed'>;
+  readonly sessions?: Omit<EffectSessionsOptions, 'runner' | 'config' | 'changed' | 'browserDispatch' | 'browserEnded'>;
+  readonly connectBrowser?: typeof connectBrowserCdp;
+  readonly openBrowserViewer?: typeof openViewerServer;
 }
 
 export interface EffectsToolCallInput {
@@ -105,10 +112,29 @@ function taskInactive(): Response {
   return Response.json({ ok: false, text: reason, structuredContent: { code: 'task_inactive', reason } });
 }
 
+class BrowserStartupError extends Error {
+  constructor(readonly code: EffectErrorCode, message: string) { super(message); }
+}
+
+/** A caller may stop waiting for shared tool installation without cancelling it for other callers. */
+async function waitForTools<T>(ready: Promise<T>, signal: AbortSignal): Promise<T> {
+  let stop!: () => void;
+  const cancelled = new Promise<never>((_, reject) => { stop = () => reject(signal.reason); });
+  signal.addEventListener('abort', stop, { once: true });
+  if (signal.aborted) stop();
+  try { return await Promise.race([ready, cancelled]); }
+  finally { signal.removeEventListener('abort', stop); }
+}
+
 export class EffectsService {
   readonly #options: EffectsServiceOptions;
   readonly #layout: ReturnType<typeof effectsLayout>;
   readonly #sessions: EffectSessions;
+  readonly browser: BrowserPages;
+  #browserStartup: Promise<void> | undefined;
+  #browserViewAttempted = false;
+  #importDismissed = false;
+  #resettingBrowser: Promise<void> | undefined;
   readonly #previews = new Map<string, EffectPreviewRecord[]>();
   readonly #inflight = new Set<Promise<unknown>>();
   readonly #turnShotStep = new Map<string, number>();
@@ -124,29 +150,40 @@ export class EffectsService {
     this.#options = options;
     this.#settings = options.settings;
     this.#layout = effectsLayout(options.hostStorageRoot, options.runtimeBase, options.sessions?.platform);
+    this.browser = new BrowserPages(options.changed, options.openBrowserViewer);
     this.#sessions = new EffectSessions({
       ...(options.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: options.nativeAssetRoot }),
       ...options.sessions,
       runner: options.runner,
       config: key => this.#config(key),
       changed: () => options.changed(),
+      browserDispatch: (id, target) => this.browser.dispatch(id, target),
+      browserEnded: async () => {
+        this.#browserStartup = undefined;
+        if (this.browser.ready) this.#browserViewAttempted = false;
+        await this.browser.disconnect();
+      },
     });
   }
 
   /**
-   * Binds the store, daemon, and server, closes any leftover POSIX `agent-browser` sessions under this Host's
+   * Binds the store, daemon, and server, closes the leftover POSIX `agent-browser` session under this Host's
    * verified `0700` `runtimeRoot`, and removes leftovers of already-archived Bots.
    */
   async bind(binding: EffectsBinding, archived: readonly string[]): Promise<void> {
     if (this.#binding) throw new Error('External operations are already bound');
     this.#binding = binding;
+    this.#importDismissed = await readFile(this.#layout.browserSettingsFile, 'utf8')
+      .then(text => JSON.parse(text).importDismissed === true, () => false);
     await this.#options.tools.load();
     const browser = this.#options.tools.installed('browser');
     for (const kind of ['browser', 'desktop'] as const) {
       if (this.#settings[kind]) this.#options.tools.prepare(kind);
     }
-    await cleanupLeftoverBrowserSessions({
-      runtimeRoot: this.#layout.runtimeRoot,
+    const cleanup = await cleanupBrowserSession({
+      session: SHARED_BROWSER_SESSION,
+      runtimeDir: this.#layout.browserRuntimeDir,
+      stateDir: this.#layout.browserStateDir,
       ...(browser ? { executable: browser.agentBrowser } : {}),
       ...(this.#options.sessions?.platform === undefined ? {} : { platform: this.#options.sessions.platform }),
       ...(this.#options.sessions?.env === undefined ? {} : { env: this.#options.sessions.env }),
@@ -154,6 +191,7 @@ export class EffectsService {
     }).catch((error: unknown) => {
       console.error('Could not clean up leftover external browser sessions:', error);
     });
+    if (cleanup?.removed) await removeEmptyPrivateRuntimeRoot(this.#layout.runtimeRoot, this.#options.sessions?.platform);
     for (const botId of archived) await this.#forget(botId);
   }
 
@@ -246,6 +284,11 @@ export class EffectsService {
     );
     if (!checked.ok) return refusal('invalid_arguments', checked.message);
 
+    const reason = input.tool === 'browser_ask_person' ? checked.filtered.reason : undefined;
+    if (input.tool === 'browser_ask_person'
+      && (typeof reason !== 'string' || reason.trim() === '' || reason.length > 512)) {
+      return refusal('invalid_arguments', 'Provide a reason between 1 and 512 characters');
+    }
     const kind = input.kind;
     const backendName = kind === 'browser' ? 'Browser' : 'Computer';
     const turnedOff = this.#turnedOff[kind].signal;
@@ -254,31 +297,38 @@ export class EffectsService {
     const signal = AbortSignal.any([input.signal, turnedOff, this.#closing.signal]);
     const cancelled = () => refusal('aborted', 'The tool call was cancelled before it ran');
     if (signal.aborted) return cancelled();
-    const installed = kind === 'browser' ? this.#options.tools.installed('browser') : this.#options.tools.installed('desktop');
-    if (installed === undefined) {
-      const ready = kind === 'browser' ? this.#options.tools.ensure('browser') : this.#options.tools.ensure('desktop');
-      let onAbort!: () => void;
-      const stopped = new Promise<void>(resolve => { onAbort = resolve; });
-      signal.addEventListener('abort', onAbort, { once: true });
-      if (signal.aborted) onAbort();
-      try {
-        await Promise.race([ready, stopped]);
-      } catch {
-        if (!signal.aborted) return refusal('backend_failed', `${backendName} use could not be installed on this device`);
-      } finally {
-        signal.removeEventListener('abort', onAbort);
+    let targetId: string | undefined;
+    try {
+      if (kind === 'browser') {
+        await waitForTools(this.startBrowser(), signal);
+        if (!signal.aborted) {
+          targetId = await this.browser.threadTarget(input.botId, input.threadId, binding.threadTitle?.(input.threadId) ?? null);
+        }
+      } else if (!this.#options.tools.installed('desktop')) {
+        await waitForTools(this.#options.tools.ensure('desktop'), signal);
       }
+    } catch (error) {
+      if (turnedOff.aborted) return off();
+      if (signal.aborted) return cancelled();
+      if (error instanceof BrowserStartupError) return refusal(error.code, error.message);
+      return refusal('backend_failed', `${backendName} use could not start on this device`);
     }
     if (turnedOff.aborted) return off();
-    if (signal.aborted) return cancelled();
+    if (signal.aborted || this.#resettingBrowser && kind === 'browser') return cancelled();
+
+    if (typeof reason === 'string' && targetId !== undefined) {
+      if (!await binding.askPerson?.(input, reason.trim())) return refusal('tool_failed', 'This thread can no longer ask the person');
+      this.browser.needsPerson(targetId, reason.trim());
+      return { ok: true, text: 'The person was asked to take over the page.', structuredContent: { untrusted: false } };
+    }
 
     const callId = `fx-${randomUUID()}`;
-    const key: SessionKey = input.kind === 'browser' ? { kind: 'browser', botId: input.botId } : { kind: 'desktop' };
-    const outcome = await this.#sessions.call(key, {
+    const outcome = await this.#sessions.call({ kind }, {
       callId,
       taskId: input.taskId,
       botId: input.botId,
       threadId: input.threadId,
+      ...(targetId === undefined ? {} : { targetId }),
       tool: input.tool,
       arguments: checked.filtered,
       grants: () => {
@@ -337,6 +387,93 @@ export class EffectsService {
     return formatMcpCallResult(report, shotId, previewUnavailable);
   }
 
+  browserView() {
+    if (this.#settings.browser && !this.#browserViewAttempted) {
+      this.#browserViewAttempted = true;
+      void this.startBrowser().catch(error => console.error('Could not start the managed browser:', error.message));
+    }
+    return this.browser.view(this.#settings.browser,
+      !this.#importDismissed && this.browserImportSources().some(source => source.available));
+  }
+
+  startBrowser(): Promise<void> {
+    if (this.#closed || !this.#settings.browser) return Promise.reject(new Error('Browser use is turned off'));
+    if (this.#resettingBrowser) return this.#resettingBrowser.then(() => this.startBrowser());
+    if (this.#browserStartup) return this.#browserStartup;
+    const startup = this.#startBrowser().catch(async error => {
+      if (this.#browserStartup === startup) {
+        await this.#sessions.end({ kind: 'browser' }, 'The browser could not start');
+        if (this.#browserStartup === startup) this.#browserStartup = undefined;
+      }
+      throw error;
+    });
+    return this.#browserStartup = startup;
+  }
+
+  async #startBrowser(): Promise<void> {
+    const signal = AbortSignal.any([this.#turnedOff.browser.signal, this.#closing.signal]);
+    await waitForTools(this.#options.tools.ensure('browser'), signal);
+    const outcome = await this.#sessions.call({ kind: 'browser' }, {
+      callId: `fx-${randomUUID()}`, taskId: '', tool: BROWSER_BOOTSTRAP, arguments: {}, signal,
+      grants: () => [], authorize: async () => ({ approved: false }),
+    });
+    if (outcome.kind === 'not_run') throw new BrowserStartupError(outcome.code, outcome.message);
+    if (outcome.kind === 'lost') throw new BrowserStartupError('backend_failed', outcome.message);
+    if (!outcome.report.ok) throw new BrowserStartupError(outcome.report.code ?? 'backend_failed', outcome.report.text);
+    signal.throwIfAborted();
+    const connect = this.#options.connectBrowser ?? connectBrowserCdp;
+    let connection: Awaited<ReturnType<typeof connectBrowserCdp>> | undefined;
+    const cdp = connection = await connect(outcome.report.text, () => {
+      if (this.browser.connectedTo(connection)) void this.#sessions.end({ kind: 'browser' }, 'Chrome disconnected');
+    });
+    if (signal.aborted) {
+      cdp.close();
+      signal.throwIfAborted();
+    }
+    await this.browser.connect(cdp);
+  }
+
+  browserImportSources(): BrowserImportSource[] {
+    return importSources(cookieEnv(this.#options.sessions?.platform));
+  }
+
+  browserImportSites(source: BrowserImportSourceId): BrowserImportSite[] {
+    return importSites(source, cookieEnv(this.#options.sessions?.platform));
+  }
+
+  async importBrowserSignIns(params: BrowserImportParams): Promise<BrowserImportResult> {
+    await this.startBrowser();
+    const result = await importSignIns(params, this.#options.runner, cookieEnv(this.#options.sessions?.platform),
+      cookies => this.browser.setCookies(cookies));
+    if (result.refused === null) await this.dismissBrowserImport();
+    return result;
+  }
+
+  async dismissBrowserImport(): Promise<void> {
+    await writeJsonAtomically(this.#layout.browserSettingsFile, { importDismissed: true });
+    this.#importDismissed = true;
+    this.#options.changed();
+  }
+
+  clearBrowserData(): Promise<void> {
+    if (this.#closed) return Promise.reject(new Error('The Host is closing'));
+    return this.#resettingBrowser ??= this.#clearBrowserData().finally(() => {
+      this.#resettingBrowser = undefined;
+      this.#browserViewAttempted = false;
+    });
+  }
+
+  async #clearBrowserData(): Promise<void> {
+    // Storage.clearDataForOrigin cannot cover site data for origins that have no open tab.
+    await this.#browserStartup?.catch(() => undefined);
+    await this.browser.clearCookiesAndCache();
+    await this.#sessions.end({ kind: 'browser' }, 'The person cleared browser data');
+    if (this.#layout.runtimeRoot && browserRuntimeExists(this.#layout.browserRuntimeDir)) {
+      throw new Error('Close the managed Chrome session before clearing its profile');
+    }
+    await rm(this.#layout.profileDir, { recursive: true, force: true });
+  }
+
   /** Persisted site and app grants for one Bot (ADR-058 D1). */
   grantsForBot(botId: string): { readonly sites: readonly string[]; readonly apps: readonly string[] } {
     const entry = this.#settings.grants?.[botId];
@@ -378,9 +515,14 @@ export class EffectsService {
         await this.#options.store.write(next);
         this.#settings = next;
         if (enabled) {
+          if (backend === 'browser') this.#browserViewAttempted = false;
           this.#turnedOff[backend] = new AbortController();
         } else {
           this.#turnedOff[backend].abort();
+          if (backend === 'browser') {
+            this.#browserStartup = undefined;
+            this.#options.changed();
+          }
           await this.#sessions.endKind(backend, `${backend === 'browser' ? 'Browser' : 'Computer'} use was turned off`);
         }
       }
@@ -394,12 +536,13 @@ export class EffectsService {
 
   retryInstall(backend: EffectsBackend): EffectsView {
     if (this.#settings[backend]) this.#options.tools.prepare(backend);
+    if (backend === 'browser') this.#browserViewAttempted = false;
     return this.view();
   }
 
   /** The owner closes a session from Preview (ADR-058 D3). Closing one that is not live does nothing. */
   async closeSession(params: CloseSessionParams): Promise<void> {
-    await this.#sessions.end('desktop' in params ? { kind: 'desktop' } : { kind: 'browser', botId: params.botId }, 'The owner closed the session');
+    await this.#sessions.end('desktop' in params ? { kind: 'desktop' } : { kind: 'browser' }, 'The owner closed the session');
   }
 
   /** One stored screenshot by id, or null once it was deleted. */
@@ -408,7 +551,7 @@ export class EffectsService {
     return shot ? { png: Buffer.from(shot.png).toString('base64'), width: shot.width, height: shot.height } : null;
   }
 
-  /** A Bot was archived: its browser session ends, and its profile, screenshots, previews and grants are removed (ADR-058 D3, D4). */
+  /** A Bot was archived: close its tabs and remove its screenshots, previews, and grants. */
   async botArchived(botId: string): Promise<void> {
     await this.#forget(botId);
   }
@@ -418,6 +561,9 @@ export class EffectsService {
     this.#closed = true;
     this.#closing.abort();
     await this.#sessions.close();
+    await this.#browserStartup?.catch(() => undefined);
+    await this.#resettingBrowser;
+    await this.browser.shutdown();
     await Promise.allSettled(this.#inflight);
     await this.#saving;
     await removeEmptyPrivateRuntimeRoot(this.#layout.runtimeRoot, this.#options.sessions?.platform);
@@ -461,19 +607,7 @@ export class EffectsService {
   }
 
   async #forget(botId: string): Promise<void> {
-    const browser = this.#options.tools.installed('browser');
-    await this.#sessions.end({ kind: 'browser', botId }, 'The Bot was archived');
-    await rm(this.#layout.botDir(botId), { recursive: true, force: true });
-    if (this.#layout.runtimeRoot !== undefined) {
-      await cleanupBrowserSession({
-        session: browserSessionName(botId),
-        runtimeDir: this.#layout.browserRuntimeDir(botId),
-        ...(browser ? { executable: browser.agentBrowser } : {}),
-        ...(this.#options.sessions?.platform === undefined ? {} : { platform: this.#options.sessions.platform }),
-        ...(this.#options.sessions?.env === undefined ? {} : { env: this.#options.sessions.env }),
-        ...(this.#options.sessions?.cleanupGraceMs === undefined ? {} : { graceMs: this.#options.sessions.cleanupGraceMs }),
-      }).catch(() => undefined);
-    }
+    await this.browser.closeBotTabs(botId);
     this.#bound().store.deleteShots(botId);
     for (const [threadId, records] of this.#previews) {
       const kept = records.filter(record => record.botId !== botId);
@@ -489,7 +623,7 @@ export class EffectsService {
     return this.#binding;
   }
 
-  /** Fixed configuration derived only from Bot id, Host layout, and the installed programs (ADR-058 D3, D4). */
+  /** Fixed configuration from the Host layout and installed programs. */
   #config(key: SessionKey): SessionConfig {
     if (key.kind === 'browser') {
       const browser = this.#options.tools.installed('browser');
@@ -498,10 +632,10 @@ export class EffectsService {
         backend: 'agent-browser',
         executable: browser.agentBrowser,
         chromeExecutable: browser.chrome,
-        session: browserSessionName(key.botId),
-        profileDir: this.#layout.profileDir(key.botId),
-        stateDir: this.#layout.browserStateDir(key.botId),
-        runtimeDir: this.#layout.browserRuntimeDir(key.botId),
+        session: SHARED_BROWSER_SESSION,
+        profileDir: this.#layout.profileDir,
+        stateDir: this.#layout.browserStateDir,
+        runtimeDir: this.#layout.browserRuntimeDir,
       };
     }
     const desktop = this.#options.tools.installed('desktop');
