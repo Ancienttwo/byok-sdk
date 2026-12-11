@@ -27,7 +27,7 @@ import * as processTree from '../adapters/process-tree';
 import { observationOf } from './fixtures/mcp-observation';
 import { captureProcessIdentity, expectProcessNotLive } from './support/process-liveness';
 import { CodexProjection } from '../adapters/codex/projection';
-import * as vendoredProjection from '../../vendor/oar/3a62375/runtimes/codex/projection';
+import * as vendoredProjection from '../../vendor/oar/fac30a4/runtimes/codex/projection';
 
 const CODEX_TARGET = { lane: 'harness', harnessId: 'codex', selection: { mode: 'device-default' } } as const;
 const SUBSCRIPTION_TARGET = { lane: 'harness', harnessId: 'codex', selection: { mode: 'subscription', modelId: 'wanted' } } as const;
@@ -102,13 +102,13 @@ describe('Codex persistent app-server adapter', () => {
   it('detects the pinned version, app-server and native auth', async () => {
     expect(await adapter().detect()).toEqual({
       kind: 'available',
-      version: 'codex-cli 0.174.0',
+      version: 'codex-cli 0.175.0',
       authPresent: true,
       subscriptionAuth: true,
       sessionCapabilities: { images: true, steer: true },
       executablePath: fixture,
       executableSource: 'config',
-      versionVerdict: { state: 'allow', minimumVersion: '0.174.0' },
+      versionVerdict: { state: 'allow', minimumVersion: '0.175.0' },
     });
   });
   it('keeps not-logged-in detection honest', async () => {
@@ -119,7 +119,7 @@ describe('Codex persistent app-server adapter', () => {
     });
   });
   it.each([
-    ['codex-cli 0.174.0', 'Logged in using an API key - sk-placeholder'],
+    ['codex-cli 0.175.0', 'Logged in using an API key - sk-placeholder'],
     ['codex-cli 0.175.0', 'API key configured - sk-placeholder\nAuthentication is checked when you send a request.'],
   ])('detects configured API-key auth for %s from the successful status exit', async (version, output) => {
     vi.stubEnv('FAKE_CODEX_VERSION', version);
@@ -155,13 +155,13 @@ describe('Codex persistent app-server adapter', () => {
   it.each([
     ['codex-cli 0.161.0', '0.161.0'],
     ['codex-cli 0.159.1', '0.159.1'],
-    ['codex-cli 0.174.0-alpha.1', '0.174.0-alpha.1'],
+    ['codex-cli 0.175.0-alpha.1', '0.175.0-alpha.1'],
   ])('detect refuses version %j below the minimum with version_unsupported', async (output, installedVersion) => {
     vi.stubEnv('FAKE_CODEX_VERSION', output);
     expect(await adapter().detect()).toEqual({
       kind: 'refused',
       reason: 'version_unsupported',
-      unsupportedVersion: { installedVersion, requiredVersion: '0.174.0' },
+      unsupportedVersion: { installedVersion, requiredVersion: '0.175.0' },
     });
   });
   it('detect blocks an unreadable version token and allows versions above the minimum', async () => {
@@ -169,13 +169,13 @@ describe('Codex persistent app-server adapter', () => {
     expect(await adapter().detect()).toMatchObject({
       kind: 'available',
       version: 'codex 0.161.0',
-      versionVerdict: { state: 'block', minimumVersion: '0.174.0', matched: 'unreadable' },
+      versionVerdict: { state: 'block', minimumVersion: '0.175.0', matched: 'unreadable' },
     });
     vi.stubEnv('FAKE_CODEX_VERSION', 'codex-cli 1.0.0');
     expect(await adapter().detect()).toMatchObject({
       kind: 'available',
       version: 'codex-cli 1.0.0',
-      versionVerdict: { state: 'allow', minimumVersion: '0.174.0' },
+      versionVerdict: { state: 'allow', minimumVersion: '0.175.0' },
     });
   });
   it.each([
@@ -196,21 +196,21 @@ describe('Codex persistent app-server adapter', () => {
   });
   it('detect admits the minimum version with an allow verdict', async () => {
     expect(await adapter().detect()).toMatchObject({
-      kind: 'available', version: 'codex-cli 0.174.0',
-      versionVerdict: { state: 'allow', minimumVersion: '0.174.0' },
+      kind: 'available', version: 'codex-cli 0.175.0',
+      versionVerdict: { state: 'allow', minimumVersion: '0.175.0' },
     });
   });
   it('keeps the Host policy as the whole effective descriptor policy, replacing the default', async () => {
     const versionPolicy = {
-      minimumVersion: '0.174.0',
-      block: [{ kind: 'exact' as const, version: '0.174.1' }],
+      minimumVersion: '0.175.0',
+      block: [{ kind: 'exact' as const, version: '0.175.1' }],
     };
     const host = adapter({ versionPolicy });
     expect(host.descriptor.versionPolicy).toEqual(versionPolicy);
-    expect(adapter().descriptor.versionPolicy).toEqual({ minimumVersion: '0.174.0' });
-    vi.stubEnv('FAKE_CODEX_VERSION', 'codex-cli 0.174.1');
+    expect(adapter().descriptor.versionPolicy).toEqual({ minimumVersion: '0.175.0' });
+    vi.stubEnv('FAKE_CODEX_VERSION', 'codex-cli 0.175.1');
     expect(await host.detect()).toMatchObject({
-      versionVerdict: { state: 'block', minimumVersion: '0.174.0', matched: '0.174.1' },
+      versionVerdict: { state: 'block', minimumVersion: '0.175.0', matched: '0.175.1' },
     });
   });
   it.each([
@@ -270,7 +270,7 @@ describe('Codex persistent app-server adapter', () => {
       reason: expect.stringContaining(detail),
     };
     expect(await runtime.prepare({ ...prepareInput(runtime), detected })).toEqual(refusal);
-    expect(await runtime.prepare({ ...prepareInput(runtime), detected: { kind: 'available', version: 'codex-cli 0.174.0' } })).toEqual(refusal);
+    expect(await runtime.prepare({ ...prepareInput(runtime), detected: { kind: 'available', version: 'codex-cli 0.175.0' } })).toEqual(refusal);
   });
   it.each([
     ['codex-cli 0.105.0', { state: 'allow', minimumVersion: '0.100.0' }],
@@ -364,7 +364,7 @@ describe('Codex persistent app-server adapter', () => {
     if (detected.kind !== 'available') throw new Error('fixture codex is unavailable');
     expect(await probes()).toEqual(['--version', 'app-server --help']);
     expect(await runtime.prepare({ ...prepareInput(runtime), detected }))
-      .toMatchObject({ kind: 'prepared', detected: { version: 'codex-cli 0.174.0' } });
+      .toMatchObject({ kind: 'prepared', detected: { version: 'codex-cli 0.175.0' } });
     expect(await probes()).toEqual([]);
     // One observation serves one prepare(): the same object again probes afresh.
     expect(await runtime.prepare({ ...prepareInput(runtime), detected })).toMatchObject({ kind: 'prepared' });
@@ -382,9 +382,9 @@ describe('Codex persistent app-server adapter', () => {
     }
     // A forged observation cannot skip the version floor a fresh probe applies.
     vi.stubEnv('FAKE_CODEX_VERSION', 'codex-cli 0.47.0');
-    expect(await runtime.prepare({ ...prepareInput(runtime), requiredToolsetIds: ['receipt'], detected: { kind: 'available', version: 'codex-cli 0.174.0' } }))
+    expect(await runtime.prepare({ ...prepareInput(runtime), requiredToolsetIds: ['receipt'], detected: { kind: 'available', version: 'codex-cli 0.175.0' } }))
       .toMatchObject({ kind: 'reject', reason: 'codex installation refused: version_unsupported' });
-    vi.stubEnv('FAKE_CODEX_VERSION', 'codex-cli 0.174.0');
+    vi.stubEnv('FAKE_CODEX_VERSION', 'codex-cli 0.175.0');
     await probes();
     expect(await runtime.prepare(prepareInput(runtime))).toMatchObject({ kind: 'prepared' });
     expect(await probes()).toEqual(['--version', 'app-server --help']);
