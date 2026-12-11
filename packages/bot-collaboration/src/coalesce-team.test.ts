@@ -8,15 +8,10 @@ let fixture: TestTeam;
 afterEach(async () => { await fixture?.close(); });
 const idOf = (key: string, botId = 'main') => hash(['user', mainThreadId(botId), key]);
 
-it('keeps delegation input isolated, seals the origin batch for bot_reply and seals Bot batches at the room boundary (S5)', async () => {
+it('keeps delegation input isolated and seals the origin batch for bot_reply (S5)', async () => {
   fixture = await openTeam({ routeMessages: true });
   const t = crossBot(() => fixture), host = () => fixture.host, seq = (id: string) => host().core.intent(id)!.sequence;
   const [other] = seedBots(fixture, [{ id: 'bot-1', name: 'Bot 1', role: 'Reviewer', persona: 'Persona 1', model: 'default' }]) as [string];
-  const created = await host().input('create', 'Create a room', { threadId: host().mainThreadId() });
-  await t.finish(created, {
-    create_room: [{ localId: 'new_room_1', name: 'Room', members: [other] }],
-  });
-  const room = Object.values(host().snapshot().team.rooms)[0]!;
   await vi.waitFor(async () => { await host().drain(); expect(host().snapshot().team.bots[other]!.readyRevision).toBe('1'); }, { timeout: 5000 });
   // The Host restarts with input coalescing on. The window outlasts the test, so only a boundary seals a batch here.
   fixture.botOptions.coalesce = { windowMs: 60_000 };
@@ -45,10 +40,4 @@ it('keeps delegation input isolated, seals the origin batch for bot_reply and se
 
   const otherBusyAgain = await host().input('other-busy-2', 'More work', { threadId: host().mainThreadId(other) });
   await t.running(otherBusyAgain);
-  const roomQueued = await host().input('other-queued-2', 'Queued again', { threadId: host().mainThreadId(other) });
-  const round = await host().roomInput('room', room.id, 'Review this', [other]);
-  const seat = host().snapshot().team.rounds[round]!.seats[0]!;
-  expect(host().snapshot().inputBatches![roomQueued]).toMatchObject({ state: 'sealed', sealReason: 'boundary', inputIds: [roomQueued] });
-  expect(seq(roomQueued)).toBeLessThan(seq(seat));
-  expect([queued, mainQueued, roomQueued]).toEqual([idOf('other-queued', other), idOf('main-queued'), idOf('other-queued-2', other)]);
 });

@@ -4,7 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { resolvePiRuntimeLaunch } from '../adapters/pi/runtime-launch';
-import { loadPrivateTeamDocument } from '../bin/team-codex-relay';
 import { foldNameAliases } from '../util/fold-name-aliases';
 import { isModeNot0700 } from '../util/secure-dir';
 
@@ -21,8 +20,6 @@ it.skipIf(process.platform === 'win32' || process.geteuid?.() === 0)('owner chec
   await fs.mkdir(storeRoot, { mode: 0o755 });
   await fs.chmod(storeRoot, 0o755);
   await fs.symlink(storeRoot, path.join(root, 'alias'));
-  const document = path.join(root, 'bindings.json');
-  await fs.writeFile(document, '{"version":1}', { mode: 0o600 });
   const sessionCwd = path.join(root, 'session');
   await fs.mkdir(sessionCwd, { mode: 0o700 });
   const scratch = await testExecutionScratch();
@@ -30,7 +27,6 @@ it.skipIf(process.platform === 'win32' || process.geteuid?.() === 0)('owner chec
 
   expect(await isModeNot0700(storeRoot, 'store-root')).toBe(true);
   expect(foldNameAliases(path.join(root, 'alias'))).toBe(storeRoot);
-  expect(await loadPrivateTeamDocument(document)).toEqual({ version: 1 });
   const launch = await resolvePiRuntimeLaunch({
     kind: 'pi-rpc', sessionCwd, scratch, keysSessionDir: path.join(root, 'native-sessions'),
     resolveInvocation: () => ({ command: process.execPath, entry: path.join(root!, 'entry.js') }),

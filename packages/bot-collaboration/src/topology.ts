@@ -55,7 +55,7 @@ export function admitDevice(state: CollaborationState, deviceId: string): void {
   if (row?.mode === 'H') throw new DeviceModeError(deviceId, row.mode, row.revision);
   if (row?.switching) throw new DeviceSwitchingError(deviceId, row.switching, row.revision);
 }
-/** An unknown Bot or room is left to the command, which refuses it. */
+/** An unknown Bot is left to the command, which refuses it. */
 export function admitBot(state: CollaborationState, botId: string): void {
   const bot = state.team.bots[botId];
   if (bot) admitDevice(state, bot.execution.deviceId);

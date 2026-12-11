@@ -57,13 +57,6 @@ export const BOT_TURN_OUTCOME_LIMITS = Object.freeze({
   updateRoutineMaxItems: 1,
   cancelRoutineMaxItems: 2,
   routinePromptMaxLength: 500,
-  postTextMaxLength: 2_730,
-  roomCallMembersMaxItems: 4,
-  createRoomMaxItems: 1,
-  updateRoomMaxItems: 1,
-  roomNameMaxLength: 40,
-  roomMembersMaxItems: 12,
-  roomAnnouncementMaxLength: 300,
   teamNoteMaxLength: 300,
 });
 const L = BOT_TURN_OUTCOME_LIMITS;
@@ -103,13 +96,6 @@ function schedule(timeZones: NonEmptyIds): ResultSchema {
     }, ['minute', 'hour', 'tz']),
   };
 }
-function roomFields(members: NonEmptyIds): Record<string, ResultSchema> {
-  return {
-    name: text(L.roomNameMaxLength),
-    members: { type: 'array', minItems: 1, maxItems: L.roomMembersMaxItems, items: oneOfIds(members) },
-    admin: oneOfIds(members), mode: { enum: ['mention'] }, announcement: text(L.roomAnnouncementMaxLength),
-  };
-}
 
 function checkThreadTargets(threadIds: NonEmptyIds): void {
   if (threadIds.length > L.threadTargetsMaxItems) {
@@ -124,7 +110,7 @@ function checkProviderTargets(providers: NonEmptyIds): void {
 
 /**
  * Every id is a Host-filled enum. New objects use Host-offered localId slots
- * (e.g. "new_thread_1", "new_room_1"), so a same-outcome reference is also an enum member.
+ * (e.g. "new_thread_1"), so a same-outcome reference is also an enum member.
  */
 export const botTurnOutcomeFragments = {
   /**
@@ -247,28 +233,6 @@ export const botTurnOutcomeFragments = {
   cancelRoutine(o: { routineIds: NonEmptyIds }): ResultSchema {
     return list(closed({ routineId: oneOfIds(o.routineIds) }, ['routineId']), L.cancelRoutineMaxItems);
   },
-  /** Room turns only. Exactly one of post or pass. */
-  speech(): ResultSchema {
-    return { oneOf: [
-      closed({ kind: { const: 'post' }, text: text(L.postTextMaxLength) }, ['kind', 'text']),
-      closed({ kind: { const: 'pass' } }, ['kind']),
-    ] };
-  },
-  /** The contract refuses a repeated member. */
-  roomCall(o: { members: NonEmptyIds }): ResultSchema {
-    return closed({ members: { type: 'array', minItems: 1, maxItems: L.roomCallMembersMaxItems, items: oneOfIds(o.members) } }, ['members']);
-  },
-  /**
-   * `members`: existing team Bot ids.
-   * The contract refuses a repeated member and an admin outside the members.
-   */
-  createRoom(o: { localIds: NonEmptyIds; members: NonEmptyIds }): ResultSchema {
-    return list(closed({ localId: oneOfIds(o.localIds), ...roomFields(o.members) }, ['localId', 'name', 'members']), L.createRoomMaxItems);
-  },
-  /** The contract refuses an item that changes no field, or repeats a member. */
-  updateRoom(o: { roomIds: NonEmptyIds; members: NonEmptyIds }): ResultSchema {
-    return list(closed({ roomId: oneOfIds(o.roomIds), ...roomFields(o.members) }, ['roomId']), L.updateRoomMaxItems);
-  },
   teamNote(): ResultSchema {
     return closed({ text: text(L.teamNoteMaxLength) }, ['text']);
   },
@@ -276,7 +240,7 @@ export const botTurnOutcomeFragments = {
 
 export type BotTurnOutcomeKind =
   | 'delegate' | 'cancel_delegation' | 'ask_user' | 'confirmable_action' | 'create_routine' | 'update_routine' | 'cancel_routine'
-  | 'speech' | 'room_call' | 'create_room' | 'update_room' | 'team_note'
+  | 'team_note'
   | 'open_thread' | 'message_thread' | 'forward_to_thread' | 'resolve_thread' | 'retitle_thread' | 'retarget_thread'
   | 'react' | 'status_note';
 
@@ -341,14 +305,6 @@ export type RoutineScheduleFields =
 export interface CreateRoutineAction { readonly localId: string; readonly schedule: RoutineScheduleFields; readonly prompt: string; readonly target?: string }
 export interface UpdateRoutineAction { readonly routineId: string; readonly schedule?: RoutineScheduleFields; readonly prompt?: string }
 export interface CancelRoutineAction { readonly routineId: string }
-export type RoomSpeech = { readonly kind: 'post'; readonly text: string } | { readonly kind: 'pass' };
-export interface RoomCallAction { readonly members: readonly string[] }
-export interface RoomFields {
-  readonly name: string; readonly members: readonly string[]; readonly admin?: string;
-  readonly mode?: 'mention'; readonly announcement?: string;
-}
-export interface CreateRoomAction extends RoomFields { readonly localId: string }
-export interface UpdateRoomAction extends Partial<RoomFields> { readonly roomId: string }
 export interface TeamNoteAction { readonly text: string }
 
 /** Shape of a document that passed a schema composed from these fragments. */
@@ -360,10 +316,6 @@ export interface BotTurnOutcome {
   readonly create_routine?: readonly CreateRoutineAction[];
   readonly update_routine?: readonly UpdateRoutineAction[];
   readonly cancel_routine?: readonly CancelRoutineAction[];
-  readonly speech?: RoomSpeech;
-  readonly room_call?: RoomCallAction;
-  readonly create_room?: readonly CreateRoomAction[];
-  readonly update_room?: readonly UpdateRoomAction[];
   readonly team_note?: TeamNoteAction;
   readonly open_thread?: readonly OpenThreadAction[];
   readonly message_thread?: readonly MessageThreadAction[];

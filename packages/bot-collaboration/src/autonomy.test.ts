@@ -18,18 +18,13 @@ async function finish(id: string, document: unknown = {}) {
   await vi.waitFor(async () => { await host().drain(); expect(host().snapshot().turns[id]?.status).toBe('succeeded'); }, { timeout: 5000 });
 }
 async function createTeam() {
-  const ids = seedBots(fixture, [1, 2, 3].map(i => ({ id: `bot-${i}`, name: `Bot ${i}`, role: 'Reviewer', persona: `Persona ${i}`, model: 'default' })));
-  const id = await host().input('create-team', 'Create one room', { threadId: host().mainThreadId() });
-  await finish(id, {
-    create_room: [{ localId: 'new_room_1', name: 'Review room', members: ids, admin: ids[0] }],
-  });
+  seedBots(fixture, [1, 2, 3].map(i => ({ id: `bot-${i}`, name: `Bot ${i}`, role: 'Reviewer', persona: `Persona ${i}`, model: 'default' })));
   const profiles = Object.values(host().snapshot().team.bots).filter(bot => bot.id !== 'main');
-  const room = Object.values(host().snapshot().team.rooms)[0]!;
   await vi.waitFor(async () => {
     await host().drain();
     for (const profile of profiles) expect(host().snapshot().team.bots[profile.id]?.readyRevision).toBe(host().snapshot().team.bots[profile.id]?.revision);
   }, { timeout: 5000 });
-  return { profiles, room };
+  return { profiles };
 }
 const routine = (prompt: string) => ({ localId: 'new_routine_1', schedule: { hour: 9, minute: 0, tz: 'UTC' }, prompt });
 const projections = () => Object.values(fixture.ledger.snapshot().outbox).filter(row => row.kind === 'projection');
@@ -99,26 +94,6 @@ it('creates new Bots in auto; when switched to observe, cross-Bot delegate and r
   await finish(again, { create_routine: [routine('Applied report')] });
   expect(botRoutines(Object.values(fixture.ledger.snapshot().routines)).map(row => row.definition.prompt)).toEqual(['Applied report']);
   expect(host().wouldDoRecords(reviewer.id)).toHaveLength(2);
-});
-
-it('records an observing seat room_call without a new seat, and applies one after the owner switches it to auto', async () => {
-  fixture = await openTeam();
-  const { profiles, room } = await createTeam();
-  const speaker = profiles[0]!, other = profiles[1]!;
-  await host().setBotAutonomy(speaker.id, 'observe');
-  const round = await host().roomInput('speak', room.id, 'Discuss', [speaker.id]);
-  const seat = host().snapshot().team.rounds[round]!.seats[0]!;
-  await finish(seat, { speech: { kind: 'pass' }, room_call: { members: [other.id] } });
-  expect(host().wouldDoRecords(speaker.id)).toEqual([expect.objectContaining({ action: 'room_call', detail: { members: [other.id] } })]);
-  expect(Object.keys(host().snapshot().team.rounds)).toHaveLength(1);
-  expect(Object.values(host().snapshot().team.seats)).toHaveLength(1);
-  expect(host().snapshot().team.seats[seat]!.status).toBe('pass');
-  await host().setBotAutonomy(speaker.id, 'auto');
-  const second = await host().roomInput('speak-2', room.id, 'Discuss again', [speaker.id]);
-  await finish(host().snapshot().team.rounds[second]!.seats[0]!, { speech: { kind: 'pass' }, room_call: { members: [other.id] } });
-  expect(Object.keys(host().snapshot().team.rounds)).toHaveLength(2);
-  expect(Object.values(host().snapshot().team.seats).map(row => row.botId)).toContain(other.id);
-  expect(host().wouldDoRecords(speaker.id)).toHaveLength(1);
 });
 
 it('keeps messageEgress, confirmable_action and ask_user outside the autonomy gate', async () => {

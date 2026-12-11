@@ -2,10 +2,8 @@ import { expect, it } from 'vitest';
 import { addTurn, type TurnSource } from './turn';
 import { applyTurnOutcome, type OutcomePorts, type OutcomeState } from './outcome';
 import { outcomeSchema, type ContextState } from './schema';
-import { applySpeech, advanceRooms, roomInput, type RoomsState } from './rooms';
 import { autonomyOf, DEFAULT_AUTONOMY, recordWouldDo, wouldDoRows, type Autonomy, type AutonomyGate, type AutonomyState } from './autonomy';
 import { addMainThread, addThread, mainThreadId, ownerThreadId } from './threads';
-/** These cases do not read the room projections. */
 const noPublish = (): void => {};
 
 /** A Turn of a Bot whose schema offers coordinator or executor actions. The rules build the gate from the Bot's autonomy. */
@@ -14,7 +12,7 @@ function setup(autonomy?: Autonomy, taskId = 'task', options: { thread?: 'main' 
     execution: { deviceId: 'device', payload: { agentRef: { agentId: 'main', profileRevision: '1' } } }, ...(autonomy ? { autonomy } : {}) };
   const helper = { ...main, id: 'helper', name: 'Helper', mainBot: false };
   const state: OutcomeState & ContextState & AutonomyState = {
-    team: { bots: { main, helper }, rooms: {}, rounds: {}, seats: {}, roots: {}, notes: [], homeOperations: [] },
+    team: { bots: { main, helper }, notes: [], homeOperations: [] },
     turns: {}, budgets: {}, delegations: {}, batches: {}, replies: {}, rejected: [], audit: [], schemas: {}, cards: {}, questions: {}, threads: {}, threadViews: {}, reactions: {}, sequence: 0,
   };
   addMainThread(state, 'main', 0); addMainThread(state, 'helper', 0);
@@ -85,38 +83,6 @@ it('ADR-057 D10: in observe, owner-input open_thread creates directly while auto
   applyTurnOutcome(fromBotReply.state, 't1', 'task-reply', { open_thread: [openAction] }, fromBotReply.ports);
   expect(Object.values(fromBotReply.state.threads).filter(t => t.origin === 'bot')).toHaveLength(0);
   expect(wouldDoRows(fromBotReply.state)).toEqual([expect.objectContaining({ action: 'open_thread', index: 0, detail: openAction })]);
-});
-
-it('records a room_call in observe while the accepted speech stays, and creates no seat', () => {
-  const team: RoomsState = {
-    bots: { a: { archived: false }, b: { archived: false } },
-    rooms: { r: { id: 'r', name: 'Room', members: ['a', 'b'], mode: 'mention', announcement: '', visibleFrom: { a: 0, b: 0 }, messages: [] } },
-    rounds: {}, seats: {}, roots: {},
-  };
-  const round = roomInput(team, 'key', 'r', 'Review', ['a'], noPublish);
-  advanceRooms(team, {}, 0);
-  const seat = team.rounds[round]!.seats[0]!;
-  const state: AutonomyState = {};
-  const rows: string[] = [];
-  const gate: AutonomyGate = { autonomy: 'observe', record: (action, index, detail) => {
-    const row = recordWouldDo(state, { botId: 'a', turnId: 'turn', taskId: 'task', action, index, at: 1000, detail });
-    if (row) rows.push(row.id);
-  } };
-  const accepted: string[] = [];
-  const accept = (kind: string, work: () => void) => { work(); accepted.push(kind); };
-  applySpeech(team, seat, { speech: { kind: 'post', text: 'Ready' }, room_call: { members: ['b'] } }, 'task', 1, noPublish, accept, gate);
-  expect(team.rooms.r!.messages.map(message => message.text)).toEqual(['Review', 'Ready']);
-  expect(Object.keys(team.rounds)).toHaveLength(1);
-  expect(Object.keys(team.seats)).toHaveLength(1);
-  expect(team.roots[round]).toEqual({ autonomous: 0, late: 0 });
-  expect(accepted).toEqual(['speech', 'room_call']);
-  expect(wouldDoRows(state)).toEqual([expect.objectContaining({ action: 'room_call', detail: { members: ['b'] } })]);
-  expect(rows).toHaveLength(1);
-  delete (state.wouldDo![rows[0]!] as { turnId?: string }).turnId;
-  expect(() => wouldDoRows(state)).toThrow('A would-do row has no turnId');
-  // The same seat cannot speak twice, so a second application records nothing new either.
-  applySpeech(team, seat, { speech: { kind: 'post', text: 'Ready' }, room_call: { members: ['b'] } }, 'task', 1, noPublish, accept, gate);
-  expect(rows).toHaveLength(1);
 });
 
 it('applies autonomous actions by default (auto)', () => {

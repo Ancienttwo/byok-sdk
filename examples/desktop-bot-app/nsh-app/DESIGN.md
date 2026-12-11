@@ -1424,7 +1424,7 @@ Settings › General › Notifications, under "Notify me when something needs me
 - **Never sends.** Done or Return ends listening and leaves the text to check; Cancel or Escape puts the draft back as it was; typing ends listening and keeps the field as it shows.
 - **Problems.** A warning `Alert` under the box says why in one sentence: permission off (macOS: allow microphone and speech recognition in Privacy & Security; Windows: online speech recognition or the microphone is off) with `Open System Settings` / `Open Settings` (`shell.openVoiceSettings`), didn't catch that, no microphone, can't reach recognition, language not supported, not working right now. ✕ dismisses it; the next session clears it.
 
-## 38. Groups: boards of topics (ADR-0077, #3048)
+## 38. Groups: boards of topics (ADR-0080, #3048)
 
 A group looks like a group to the owner and works like a BBS: no members, no host, no one talks over another. It
 replaces the Rooms group chat (archived at tag `archive/rooms`).

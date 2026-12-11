@@ -33,14 +33,14 @@ it('finds a boundary break in each import form that it reads', () => {
   const sample = [
     "import {\n  hash,\n  HostLedger,\n} from '@byok-sdk/server/execution-core';",
     "import type { Turn } from '../model';",
-    "export { roomContext } from '../rooms';",
+    "export { runTurn } from '../host';",
     "import * as k4 from '@byok-sdk/server/execution-core';",
     "import { expect } from 'vitest';",
     "import 'node:fs';",
     "const team = await import('./../team');",
   ].join('\r\n');
   expect(violations('sample.ts', sample)).toEqual([
-    'sample.ts: @byok-sdk/server/execution-core {hash, HostLedger}', 'sample.ts: ../model {Turn}', 'sample.ts: ../rooms {roomContext}',
+    'sample.ts: @byok-sdk/server/execution-core {hash, HostLedger}', 'sample.ts: ../model {Turn}', 'sample.ts: ../host {runTurn}',
     'sample.ts: @byok-sdk/server/execution-core', 'sample.ts: vitest {expect}', 'sample.ts: node:fs', 'sample.ts: ./../team',
     'sample.ts: names Host ledger state',
   ]);

@@ -137,7 +137,7 @@ async function ledgerSubject(port: ChannelPort): Promise<DeliverySubject> {
     advance: async ms => { now += ms; await run(); },
     publish: async (key, { replyMs = 600_000 } = {}) => {
       const message: InboundMessage = { channel: 'fake', platformMessageId: key, conversation, sender: { id: 'owner', kind: 'human' }, text: 'Answer me',
-        mentions: [], ...(replyMs === null ? {} : { replyRoute: { kind: 'reply', channel: 'fake', inboundId: key, token: replyToken(key), expiresAt: now + replyMs } }) };
+        ...(replyMs === null ? {} : { replyRoute: { kind: 'reply', channel: 'fake', inboundId: key, token: replyToken(key), expiresAt: now + replyMs } }) };
       const root = (await bot.receive(message)).id!;
       await bot.drain();
       const taskId = bot.core.intent(root)!.taskId;
@@ -159,7 +159,7 @@ async function ledgerSubject(port: ChannelPort): Promise<DeliverySubject> {
     enablePush: async target => { const id = await bot.enablePushRoute(conversation, 'fake', target); await run(); return id; },
     revokePush: async id => { await bot.revokePushRoute(id); await run(); },
     echo: async (deliveryId, platformMessageId) => {
-      expect(await bot.receive({ channel: 'fake', platformMessageId, conversation, sender: { id: 'own-bot', kind: 'bot' }, text: '', mentions: [], deliveryId }))
+      expect(await bot.receive({ channel: 'fake', platformMessageId, conversation, sender: { id: 'own-bot', kind: 'bot' }, text: '', deliveryId }))
         .toEqual({ kind: 'echo' });
       await run();
     },

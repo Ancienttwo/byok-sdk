@@ -1,10 +1,10 @@
-import { LISTS, MAPS, ROOM_MESSAGE } from './layout';
+import { LISTS, MAPS } from './layout';
 
 /**
  * The H store version (#793 O3). A store refuses a scope row of any version it does not support, under
  * the scope lock and before any write (#798 Q4). Version 3 (#2286): the collaboration state has no
  * `version` field, so a scope written by version 2 is refused at open and the Host provisions a new store.
- * Version 4 (ADR-057): every Bot has threads and every Turn but a room seat names one, so a scope written by version 3 is
+ * Version 4 (ADR-057): every Bot has threads and every Turn names one, so a scope written by version 3 is
  * refused the same way. Version 5 (ADR-058 D4): a claimed card holds its run on the card, not as a card row with a try, so a
  * scope written by version 4 is refused the same way. Version 6 (#2751): collaboration state held owner `reactions` rows.
  * Version 7 (#2751): `reactions` rows hold each human input message's Bot emoji list (`string[]`).
@@ -68,12 +68,10 @@ CREATE TABLE IF NOT EXISTS entity (
 );
 CREATE TABLE IF NOT EXISTS entry (
   scope     text   NOT NULL REFERENCES scope (scope),
-  kind      text   NOT NULL CHECK (kind IN (${names([...LISTS.map(([kind]) => kind), ROOM_MESSAGE])})),
-  -- '' for a state list; the room key for a room message.
-  owner     text   NOT NULL,
+  kind      text   NOT NULL CHECK (kind IN (${names(LISTS.map(([kind]) => kind))})),
   position  bigint NOT NULL CHECK (position >= 0),
   body      json   NOT NULL,
-  PRIMARY KEY (scope, kind, owner, position)
+  PRIMARY KEY (scope, kind, position)
 );
 CREATE TABLE IF NOT EXISTS command (
   scope     text   NOT NULL REFERENCES scope (scope),

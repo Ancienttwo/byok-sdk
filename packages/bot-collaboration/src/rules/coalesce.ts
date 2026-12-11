@@ -96,12 +96,11 @@ function sealInputBatch(state: CoalesceState, batch: InputBatch, reason: SealRea
 }
 /**
  * Boundary rule (ADR-057 D3, D7): before any other new Turn of a thread, seal that thread's open input batch so the
- * thread keeps arrival order without disturbing other threads of the same Bot. When `threadId` is omitted (a Bot-wide
- * `room_slot` Turn), seal every open batch of `botId` in the order they opened.
+ * thread keeps arrival order without disturbing other threads of the same Bot.
  */
-export function sealAtBoundary(state: CoalesceState, botId: string, threadId?: string): BatchTurn[] {
+export function sealAtBoundary(state: CoalesceState, botId: string, threadId: string): BatchTurn[] {
   return Object.values(state.inputBatches ?? {})
-    .filter(batch => batch.botId === botId && (threadId === undefined || batch.threadId === threadId) && batch.state === 'open')
+    .filter(batch => batch.botId === botId && batch.threadId === threadId && batch.state === 'open')
     .sort((a, b) => a.openedAt - b.openedAt).map(batch => sealInputBatch(state, batch, 'boundary'));
 }
 function sealIfDue(state: CoalesceState, batch: InputBatch, bot: BotFacts | undefined, policy: CoalescePolicy | undefined, now: number): BatchTurn | undefined {

@@ -417,15 +417,13 @@ root budget. Self delegation permits four continuations for that root. A
 continuation keeps the hop, authority, and open delegation of its parent.
 It does not consume the Bot budget. A refused action
 enters only its originating Bot's `ContextPack.rejectedActions`. Other accepted actions still apply.
-A Bot in `observe` records `create_routine`, a cross-Bot `delegate` and
-`room_call` instead of applying them; every other action applies as above
+A Bot in `observe` records `create_routine` and cross-Bot `delegate` instead of applying them
 ([Bot autonomy](#bot-autonomy-observe-and-auto-1229)).
 
 `BotOptions.outcome` narrows that offer (#881). `actions.turn` lists the
-actions of a Bot Turn outside a room, from `delegate`, `ask_user`,
-`confirmable_action` and the three routine actions. `actions.main` lists the
-extra actions of an owner Main Bot Turn, from the room management
-actions (`create_room`, `update_room`), `team_note` and `cancel_delegation`. A list only removes actions, and
+actions of a Bot Turn, from `delegate`, `ask_user`,
+`confirmable_action` and the three routine actions. `actions.main` lists
+`team_note` and team-wide `cancel_delegation`. A list only removes actions, and
 an empty list removes all of that kind. `timeZones` holds 1 to 8 IANA zones for
 `create_routine` and `update_routine`, checked by the `@byok-sdk/protocol` routine
 calendar. The default is `UTC` and `America/New_York`. `confirmable` holds 0 to
@@ -444,7 +442,7 @@ refuses a bad offer with no change (#2714): a desktop Host offers `browser_run`
 and `desktop_run` only while their backends are registered. Turns that froze
 before keep their schema. A card claims its run deadline from the current
 offer, so a confirmed card whose action the offer no longer has fails with no
-start. A room seat always gets `speech`. A schema
+start. A schema
 that is over budget blocks its Turn. The H
 sync takes the same offer as `SyncOptions.offer`, a value from `outcomeOffer`.
 
@@ -470,8 +468,7 @@ An offer with `actions.turn` also narrows the system
 prompt of a Bot Turn: it keeps only the sentences for every Bot Turn and for the
 actions in that Turn's frozen schema (`systemPrompt`, `promptActions`). With only
 `delegate`, the prompt names no `ask_user`, `confirmable_action` or routine.
-A narrowed prompt never names `speech` or `room_call`, which only a room seat
-gets. An offer without `actions.turn` keeps
+An offer without `actions.turn` keeps
 `SYSTEM_PROMPT`. A narrowed prompt is shorter, so the
 `minimumInstructionBytes(SYSTEM_PROMPT)` check still bounds it.
 
@@ -481,7 +478,7 @@ answer does not reset that budget. The rules that read only the outcome are
 `bot-turn-outcome.v4` contract rules (#1374, #1375, #3021): blank model text after
 `trim()`, a repeated option id, delegate target, `open_thread`
 localId, `forward_to_thread` item, `react` item or invalid emoji,
-cancel id, room member or weekday, a `create_room` admin outside its members,
+or cancel id,
 an update that changes nothing, and an invalid schedule. The device refuses
 such an outcome on `submit_result`, and the Host refuses it whole.
 An expired card can appear in the recent ContextPack window. It creates no model turn.
@@ -537,7 +534,7 @@ reply text that the user saw. In history mode the external authority gives it
 as a row's `reply` (see External history authority).
 
 `src/rules/` holds the collaboration rules as pure functions (#606, #739 D1):
-room seats, input coalescing, Turns, delegation, the result schema, the
+input coalescing, Turns, delegation, the result schema, the
 ContextPack and the order of outcome actions. They take rows and K4 intent
 facts, do no I/O and import no ledger type. The ContextPack functions take the
 Bot's history as an argument. This example reads that history from the device
@@ -561,7 +558,6 @@ frozen schema. K4, K8-S, the SDK wire and the protocol do not change.
 | --- | --- | --- |
 | `create_routine` | Recorded as would-do. No K4 routine, occurrence or wake. | Applied. |
 | `delegate` to another Bot | Recorded as would-do. No delegation row, `bot_request` Turn or budget unit. | Applied. |
-| `room_call` of a seat | Recorded as would-do. No new round or seat. The seat's speech still applies. | Applied. |
 | Self `delegate` (continuation) | Applied, as in auto. | Applied. |
 | `messageEgress`, `confirmable_action`, `ask_user` | Applied, as in auto. | Applied. |
 
@@ -798,7 +794,7 @@ new BotCollaboration(server, ledger, { ...options,
 ### Compaction
 
 A Turn id is its K4 intent key. K8 reads the intent of a Turn after K4 settles
-it: the next pass copies the conclusion into the Turn, and delegation, room and
+it: the next pass copies the conclusion into the Turn, and delegation and
 reply checks read it later. So `botCompactVeto` refuses an acknowledged key
 while one of these holds:
 
@@ -806,7 +802,6 @@ while one of these holds:
   conclusion is not reported;
 - a delegation without a verdict has the Turn in `chainTurnIds` or as
   `cancel.targetTurnId`, or any delegation has it as `lateTurnId`;
-- its room seat is not released;
 - one of its reply receipts is not settled: K4 does not hold the receipt for
   message replay, or a delegated reply body has no verdict yet;
 - it is the intent of a dream that the sync has not closed (`dreams.open`), so
@@ -826,9 +821,8 @@ Turn's intent tombstone expires with its slot. K4 removes the occurrence with
 the intent, so the pass also fails a routine Turn whose occurrence is gone,
 after its tombstone expired. The check runs before the archived Bot check, so a
 retired Turn of an archived Bot also fails with `result_retired`. The archived
-Bot check cancels only a Turn that has no conclusion. A retired room seat Turn
-also releases its seat as `failed`, with reason `result_retired`, so its round
-moves on. At Host start, a business reply receipt of a compacted Turn stays,
+Bot check cancels only a Turn that has no conclusion.
+At Host start, a business reply receipt of a compacted Turn stays,
 also for a routine Turn after its tombstone expired. A due reply check of a compacted chain intent takes
 the failed readback path. The Host keeps processing other work.
 
@@ -838,25 +832,19 @@ Every transaction reads and rewrites the collaboration state, so settled
 history must leave it. `bot.retain({ acknowledgedRoots, now, retentionMs })`
 does that on the Host's explicit acknowledgement. It never runs on its own.
 
-- A root is the `root` field of a Turn projection, the round root that
-  `roomInput` and a room `receive` return, or the `root` field of a
-  `room-seat:` or `room-root:` projection. One root holds its Turns,
-  budget, delegations and their batches and units, replies, schemas, cards,
+- A root is the `root` field of a Turn projection. One root holds its Turns,
+  budget, delegations and their batches, replies, schemas, cards,
   questions, the rejections that its Turns consumed, its input batch and
-  inputs, its rounds with their seats, seat Turns and `team.roots` row, its
-  inbounds, and the deliveries that its Turns queued (each delivery stores
-  its `turnId`). A seat Turn belongs to its round's root, but
-  its projection shows its seat id as `root`. Acknowledging a seat id throws
-  `RetentionRefused` with code `seat_root` and the round's root in
-  `roundRoot`. Acknowledge that root instead.
+  inputs, its inbounds, and the deliveries that its Turns queued (each delivery stores
+  its `turnId`).
 - One ledger transaction moves every row of each acknowledged root into K4
   application rows by map name and id (the K4 row port). It retires the
-  root's Turn, input and round ids for good.
+  root's Turn and input ids for good.
 - `RetentionRefused` with code `protected_root` rolls back the whole call while a
   root is still in use: a Turn that is not concluded, or that still has its
   K4 intent and is not reported; an unresolved delegation, an unreleased
-  batch or a reserved unit; an open card or question; an open input batch; an
-  open round or seat; an open delivery or a live reply route; an open routine
+  batch or an active budget run; an open card, question, or input batch; an
+  open delivery or a live reply route; an open routine
   occurrence; or a Turn, card or question in the ContextPack window of its
   Bot (the Turns from the oldest turn of its handoff pack to its newest, and
   the last 12 cards and questions, bounded by `contextTurnLimit`).
@@ -882,22 +870,12 @@ does that on the Host's explicit acknowledgement. It never runs on its own.
   adds only start `earlier` at a newer turn, so no freeze reads a turn older
   than the window. `Host.retain` uses the `handoff` budgets of a freeze, and
   `RetentionLimits.handoff` is required, so a store that calls `retainRoots`
-  passes the budgets it freezes with. Room messages and rejections still go by
+  passes the budgets it freezes with. Rejections still go by
   `contextTurnLimit`.
 - Each call moves the audit lines, revoked push routes that no delivery uses,
   and settled persona deliveries: applied ones except the newest of each Bot,
   and failures of an older profile revision. These archived rows stay.
 - `historyWindow.omitted*` counts only rows still in the state.
-- Each call moves the room messages of archived roots to application rows in
-  namespace `roomMessages`, by message id, with or without `roomHistory`. The
-  last `contextTurnLimit` messages of each room stay, because a seat
-  ContextPack reads at most that many. A message of a root that is still in
-  the state stays too. The same call recomputes `visibleFrom`: it is an offset
-  in the kept list, so each member sees the same kept messages as before. The
-  state, and so a snapshot, no longer holds the whole room history.
-  `historyWindow.omittedMessages` and `notice` of a seat ContextPack count only
-  messages still in the state, as `history.omittedTurns` does; a count over moved
-  messages would need a stored count for each Bot.
 
 After retention, a late message for an archived Turn gets `binding_mismatch`,
 and an echo can no longer match an archived delivery. Back up the whole SQLite
@@ -922,7 +900,7 @@ started it rejects after its commit. The K4 outbox keeps the row with
 at most about 5 min, and each later drain, wake delivery or `recover()` also
 retries it. A failed K4 drain does
 not stop the rest of its process pass, and the pass arms the timer, so card
-expiry, delivery retries, reply checks, seat deadlines and input batch seals
+expiry, delivery retries, reply checks, input batch seals
 keep their times. The pass then rethrows the drain error. Startup schedules a reserved wake that the SDK
 no longer holds. K4 rejects a wake whose time differs from its reservation,
 and the SDK delivers it again. K4 records an unknown, inactive or superseded
@@ -966,10 +944,10 @@ the state change, the command record and the outbox rows.
   revision protects a retry: the first commit moved the head, so the retry is a
   `stale_revision` conflict.
 
-The keyed commands are owner input, received IM input, room input, answers,
+The keyed commands are owner input, received IM input, answers,
 card decisions, team snapshots, and three K4 callbacks: a terminal outcome, an Agent message
 and a Bot routine occurrence. The keyless commands are `setMainBot`,
-`updateRoom`, `retryPersona`, `personaReady`, `enablePushRoute`, `revokePushRoute`,
+`retryPersona`, `personaReady`, `enablePushRoute`, `revokePushRoute`,
 `resendDelivery`, `cancelDelegation`, `abandonDelegation`, `cancelTurn` and `endRoutine`.
 A `cancelTurn` or `cancelDelegation` that answers `cancel_pending` or
 `already_settled` commits nothing ([idempotent owner cancels](#idempotent-owner-cancels-1405)).
@@ -1015,8 +993,7 @@ audit row with the reason. `unbound`, `revoked` and `mode` hold with
 `{ owner, turnId, code }`. The rest of the scope syncs. The hold comes before
 the profile check, since a refused device may never apply a profile. The next
 sync with no refusal (the device is bound, or a `team_snapshot` moved the Bot)
-clears `held` and freezes the Turn with the current template. A held room
-seat Turn waits for its seat deadline, as any seat that does not start. Each
+clears `held` and freezes the Turn with the current template. Each
 hold code has its own projection id with one body, so a changed reason never
 conflicts. L sets the fact from its topology records (see "Topology switch").
 `DEVICE_NOT_BOUND` is H's `DeviceBindingError` code.
@@ -1033,7 +1010,7 @@ L runs the step in its sync transaction through `syncTurnInLedger`
 (`src/commit.ts`), which keeps the K4 writes: `enqueue`, `promoteOccurrence`,
 the intent cancel and the occurrence conclusion. The L sync transaction also
 runs other Host steps before and after the per-Turn steps. Before them, it
-seals due input batches, expires pending cards and advances rooms. After
+seals due input batches and expires pending cards. After
 them, it settles delegations, reports card decisions and adds their action
 result Turns, cleans reply tokens and projects input batches. The card steps
 are the K8 rule `src/rules/cards.ts` (`expireCards`, `reportCardDecisions`),
@@ -1045,22 +1022,10 @@ per-Turn steps and the batch projection after them, for L and H.
 
 `collaborationDue(state, timers)` in `src/rules/due.ts` lists the times when a
 sync has collaboration work to do: each open input batch's seal, each pending
-card's expiry, each unreleased seat's deadline, and the delegation times
+card's expiry and the delegation times
 (`delegationDue`). `src/rules/commands.ts` exports it. L arms its timer with
 these times and its own L-only ones. H stores their minimum as the scope's due
 time (#793 S4). Routine slots are K4's, so they are not in the list.
-
-The room step of a Host sync is `advanceRoomSeats(state, facts, now, add, publish)`
-in `src/rules/rooms.ts` (#793 S6). It runs `advanceRooms` on the seat facts,
-fails a seat Turn whose work was not admitted, queues each new seat Turn
-through `add` (`seatTurn` gives its fields), publishes the room projections
-of the seats that became terminal through `publish`, and returns the seats
-whose admitted work the Host cancels. `src/rules/commands.ts` exports both. L builds
-the facts from its K4 intents; H builds them from its intent rows. A Turn
-step can release a seat (a blocked or retired seat Turn). Both Hosts then run
-the room step and the Turn steps again in the same sync, so the next seat gets
-its Turn: L in `advanceRoomsAndTurns` (`src/rooms.ts`), H in its sync loop.
-The `roomVectors` run on both.
 
 `checkReply(state, d, check, now, emit, uncertainAfterMs)` in
 `src/rules/delegation.ts` decides one reply check of a `reply_pending`
@@ -1099,63 +1064,19 @@ transaction freezes only a Turn that still has no offer.
   (#1356).
 - A row's `request` and `reply` become the lines of its turn in `history`, and
   the handoff budgets bound them as for stored Turns (see
-  [Group chat and Main Bot](#group-chat-and-main-bot)).
+  [Main Bot](#main-bot)).
 - The rows replace the stored Turns in that ContextPack. The current Turn
   always comes from this ledger.
 - The collaboration state does not store the rows. The Turn keeps their hash
   in `historyDigest`, which covers `reply`. K4 keeps the frozen instruction
   of the offer, as for every offer.
-- Cards, questions and rejected actions stay Host state. Room seats read room
-  messages, so they read no history.
+- Cards, questions and rejected actions stay Host state.
 - A read that throws or returns another shape leaves the Turn queued. The
   timer reads again after about one second.
 - A read still open after `historyTimeoutMs` (default 10 seconds) counts as
   failed, so a stalled authority cannot hold the Host queue. The Host does
   not abort the read. Reads run one after another, so a pass waits at most
   `historyTimeoutMs` for each Turn that reads.
-
-With the `roomHistory` option, the room messages of a seat ContextPack come
-from an external authority too (#883). Before a seat Turn freezes its offer,
-the Host calls `roomHistory({ roomId, botId, turnId })` outside the ledger
-transaction, in the same phase as `history`.
-
-- The authority returns the messages that this seat's Bot can see, oldest
-  first, as `{ id, from, text, late }` rows. The authority selects them for
-  that Bot, so K8 applies no `visibleFrom` of its own. Rows in another shape
-  are refused.
-- The rows replace `room.messages` in that ContextPack, in the same message
-  window. The state does not store them. The seat Turn keeps their hash in
-  `historyDigest`.
-- K8 still writes `room.messages`. Round counts, mention seats and the seat
-  request text read it.
-- A read that throws or returns another shape leaves the seat queued, and the
-  timer reads again. A read still open after `historyTimeoutMs` or at the
-  seat deadline counts as failed.
-  The seat deadline still applies, so a seat whose read never succeeds is
-  released as `busy` and its Turn expires.
-- Each accepted seat post also publishes the projection
-  `room-message:<roomId>:<messageId>` with `{ roomId, id, from, text, late }`,
-  the row that `room.messages` stores. The message id is the seat id, so a
-  replay has the same id and body; the uploader delivers it at least once, and
-  the Host deduplicates by id. A `pass` and a refused post publish no
-  `room-message:` projection; their seats have `room-seat:` projections.
-  Without the option, no `room-message:` projection exists.
-- The next seat of a room is not read while that room has an undelivered
-  `room-message:` projection. K4 drops a projection only after the Host
-  uploader's `deliver` resolved, so the Host's `deliver` must resolve only
-  after its write can be read back from the authority. The held seat waits
-  like a failed read, and its deadline still applies: a projection that never
-  delivers releases each later seat of its room as `busy` at its deadline.
-- Room input that the Host gives K8 (`roomInput`, or `receive` for a group
-  message) is not projected. The Host writes it to its authority first, then
-  calls K8, so the next seat reads it.
-- The ledger does not store the mode. Each time a Host turns the option on, it
-  first writes the posts made while it was off to its authority, deduplicated
-  by id. Turn the option on before the first retention: retention moves the
-  room messages of archived roots out of `snapshot().team.rooms` (see
-  Retention). After a retention, the backfill also reads the archived rows of
-  namespace `roomMessages`, which the owner switch export carries in its
-  `archived` section.
 
 The team comes from this ledger, unless the `team: 'external'` option is set.
 
@@ -1184,17 +1105,15 @@ template.
   revision.
 - The snapshot covers the Bots only. `setMainBot` refuses with `external_team`.
   Team notes and persona retries stay local.
-  Rooms stay local too, unless the external rooms mode below is on.
 - The ledger stores the mode. A ledger with a local team cannot open in
   external mode, and an external ledger cannot open without the option.
 
 A snapshot Bot can carry `participation: 'suspended'` (#1319). The Bot stays in
-the team, its rooms and its routines, but takes no new K8 work. `participation`
+the team and its routines, but takes no new K8 work. `participation`
 is `'suspended'` or absent; any other value refuses the whole snapshot as
 `Invalid team snapshot Bot`, and nothing changes. A suspended Bot:
 
-- leaves the `delegate.to` and `room_call` member lists of every schema frozen
-  after the snapshot, and gets no room seat, even when a message names it;
+- leaves the `delegate.to` list of every schema frozen after the snapshot;
 - ends its open work as an archived Bot's does: a Turn that has not frozen
   concludes `cancelled`, a frozen intent that has not started is cancelled, and
   work that started runs on with its outcome kept as audit only. An open
@@ -1207,7 +1126,7 @@ is `'suspended'` or absent; any other value refuses the whole snapshot as
   nothing. `setAutonomy`, `persona_ready` and push routes stay available.
 
 A later snapshot without the field restores the Bot as it was: its profile
-revision, `readyRevision`, autonomy, room memberships and routines are kept.
+revision, `readyRevision`, autonomy and routines are kept.
 Work cancelled or refused while it was suspended, and routine slots that it
 missed, do not come back. Archive stays for a deleted Bot: a suspended Bot that
 a snapshot no longer lists is archived.
@@ -1233,45 +1152,10 @@ there is one projection writer and one revision for each agentRef.
 - The ledger stores this mode too, so a restart cannot change it. The mode is
   fixed once stored, with no migration. The option needs `team: 'external'`.
 
-With `rooms: 'external'` as well, the team snapshot also owns the rooms
-(#1321). Each snapshot carries `rooms`, the authority's whole room list, and
-`applyTeam({ revision, bots, rooms })` writes it after the Bots. Without the
-mode, a snapshot with `rooms` is refused; with it, a snapshot without `rooms`
-is refused, and nothing changes.
-
-- A room has `id`, `name`, `members`, and optionally `admin`, `mode`,
-  `announcement` and `memberMentions`. The id matches
-  `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` and is not an `Object.prototype` key.
-  The rules are those of `create_room`, with one difference: a room can have
-  no member. Its members are Bots of the same snapshot, 0 to 12 and distinct,
-  and its admin is a member. `mode` is `mention` or omitted, `memberMentions`
-  is `execute`, `ignore` or omitted. A snapshot holds at most
-  `TEAM_ROOM_LIMIT` (64) rooms, and room order is not content.
-- A new room starts with no visible history for its members. A listed room
-  takes the snapshot's fields as a whole: an omitted admin, announcement or
-  `memberMentions` is cleared, and `memberMentions` returns to `execute`. A
-  member that stays keeps its visibility, a new member sees messages from now
-  on, and a member that left and came back starts again from now.
-- A room that the snapshot no longer lists is archived for good: it shows
-  `archived: true`, with no member, no visibility and no admin. At the next
-  pass its seats are removed as for a member that left: a seat that has not
-  started is cancelled, a seat that started runs on and its speech is kept as
-  audit only, and the round closes once every seat is released. `roomInput`,
-  a room `receive` and a `room_call` round in it throw `Room is archived`, so
-  the Host stops giving K8 its inbound messages first. A snapshot that lists
-  an archived room is refused, and nothing changes.
-- `createRoom`, `updateRoom` and `setMemberMentions` refuse with
-  `external_rooms`. The Main Bot schema offers neither `create_room` nor
-  `update_room`, and an outcome that has one is refused with `external_rooms`.
-- A suspended Bot (#1319) can be a room member, under the suspension rules
-  above.
-- The ledger stores this mode too, so a restart cannot change it. The mode is
-  fixed once stored, with no migration. The option needs `team: 'external'`.
-
 With `history` and `team: 'external'` together, the device ledger holds
 neither the history nor the team authority.
 
-## Group chat and Main Bot
+## Main Bot
 
 The supplied Agent template is the initial Main Bot. A team can have multiple
 Main Bots. `setMainBot(botId, value)` is an owner API. The Host must authenticate
@@ -1289,11 +1173,9 @@ AgentRef, request id, and digest. New execution input then uses that revision.
 Already frozen executions keep their old input. A pending projection does not
 permit dispatch. All management actions participate in the K4 outcome commit.
 
-Main Bot schemas offer room and team-note actions: `create_room`, `update_room`,
-`team_note`, and team-wide `cancel_delegation` (direct Bot creation, update and
-deletion actions were removed in #3021). The Host checks the current role again
-when applying each action. Room creation offers one local room slot, and room
-members are existing active Bot ids. Model ids come from `BotOptions.models`.
+An owner-authority Main Bot `main` Turn may propose a `team_note` or cancel
+a team delegation. The Host checks the authority and current role when applying
+each action. Model ids come from `BotOptions.models`.
 The default model id is `default`. Each model
 has a Host-owned execution template. A Bot update cannot move its device.
 The Host can replace the templates at run time with `setModels(models)`, for
@@ -1327,80 +1209,11 @@ sending the same revision and digest. Delay starts at one second and caps at
 60 seconds. Recovery reuses stored ids. Old duplicate controls cannot replace
 a newer revision. Each revision remains gated on an exact accepted readback.
 
-Use `roomInput(key, roomId, text, mentions, principal)` for a user message. `mentions` is
-an ordered Bot id list or the structured value `all`. The default is empty.
-The optional `principal` is the verified sender ([IM channel input](#im-channel-input)).
-The Host never scans text for names or `[PASS]`. Rooms support mention mode.
-An admin identity grants a larger budget. It does not create an implicit seat.
-A room has no admin mode, so the outcome fragment offers only `mention`. `updateRoom` is an authenticated owner API
-for membership, admin, name, and announcement changes.
-
-`createRoom(roomId, fields)` is an authenticated owner API that creates a room
-with a Host room id and no model run (#1321). The id follows the snapshot room
-id rule ([External team authority](#external-team-authority)), and the fields
-follow `create_room`: 1 to 12 distinct active members, an admin that is a
-member, and mention mode only. The command id comes from the room id. The same
-id with the same name, members, admin and announcement replays the first
-result, and other fields are an `identity_conflict` (`Room identity conflict`).
-An id that already has a room, also one that a Main Bot outcome created, throws
-`Room already exists`. A new room starts with no visible history for its
-members. Later membership changes follow `updateRoom`. A local room cannot be
-deleted. In the external rooms mode, `createRoom` refuses with
-`external_rooms`.
-
-`setMemberMentions(roomId, value, principal)` is an owner API for the
-`memberMentions` setting of a room (#1230). The value is `execute` or `ignore`;
-the default is `execute`. With `execute`, a structured mention from any verified
-human opens a seat. With `ignore`, a structured mention from a human who is not
-the owner opens no seat: the message stays room background, with no device work
-and no BYOK key. The owner's own mention still opens seats. Only the owner
-changes the setting, and only inbound messages that arrive after it see the new
-value; an open root and an established seat keep their admission
-([R6](../../docs/host-im-adapter.md#r6-structured-mentions)).
-
-A room turn is a fresh member Agent execution. It uses `bot-turn-outcome.v2`
-with required `speech`, plus optional `room_call`. It has no messageEgress.
-`{ speech: { kind: 'post', text: 'Evidence' } }` writes shared history.
-`{ speech: { kind: 'pass' } }` is an explicit pass. Empty or blank speech,
-missing outcome, and execution failure are visible seat failures. A textual
-mention in a post cannot create a seat. Main Bot room seats have the same speech-only authority as other members.
-Management actions are available only outside room seats. Only structured `room_call.members` can add seats after a Bot speaks.
-
-Seats run in reservation order within a round. Each seat enters the same K4
-FIFO as that Bot's own turns. The waiting grace is 240 seconds. First observed claim starts a separate
-240-second running grace. This persisted deadline does not reset on later
-scans or recovery. The K4 fallback
-waiting bound stays at 300 seconds. Room admission cancels waiting work first.
-If the member is still waiting at grace, the seat becomes `busy`. If it has
-started, the round can proceed while its writer stays held in K4. A later post
-uses its seat id and enters history once. Removed waiting seats are invalid.
-Removed running members can produce audit evidence, but cannot post or call.
-Already completed post, pass, and failure states remain unchanged.
-
-A round permits initial seats + 4, plus 4 when it has an admin. Each member
-gets at most two seats; the round admin gets at most four. A reservation spends
-budget even if it fails, passes, or times out. Batch room calls are atomic.
-A late room_call after a round closes can open a new round. At most three such
-rounds share one user root. At most ten late posts share that root. A new user
-message starts a new root. ContextPack selects up to the most recent 100
-eligible messages. The 32 KiB budget counts the UTF-8 bytes of the frozen
-Request plus the serialized ContextPack. `historyWindow.currentRequestBytes`
-records the exact Request size, including the room request wrapper. The Host
-drops oldest whole rows until that budget fits. `historyWindow.notice` reports
-omitted messages and refusals.
-History overflow does not block a seat. The frozen Request section keeps the
-complete accepted request. Only a Request that alone exceeds 32 KiB blocks
-the turn. The seat reason and blocked projection (code
-`current_request_too_large`) report its byte count, the limit, and a request
-to shorten the input.
-For room_call seats, the visible caller post is the current request and its
-author id is retained. A pass inherits the earlier visible trigger. This
-request is preserved even if it has left the recent message window.
 The ledger retains its full audit history. No Summary is generated. Authority
 enums and required control metadata are not silently truncated. If non-history
 metadata plus the accepted Request exceeds the budget after history is removed,
 the notice reports that separate condition. That condition does not block.
-A Bot Turn outside a room carries its history in `history`, the
+A Bot Turn carries its history in `history`, the
 `@byok-sdk/protocol` `buildHandoffPack` result (#1446). A row becomes a turn:
 `lines` is `{ speaker: source, text: request }`, then
 `{ speaker: 'bot', text: reply }` when the row has a reply, and `meta` is
@@ -1414,15 +1227,13 @@ candidate as the newest turn of `recent`, which may be cut; an empty `recent`
 with turns in the input means the candidate did not fit, and the last turn of
 `earlier` is not the candidate. `contextMaxBytes` covers the Request and the
 ContextPack without `history`. `contextTurnLimit` selects no history; it still
-bounds refusals, cards, questions and the room messages that retention keeps.
-A room seat keeps `room.messages`, as above.
+bounds refusals, cards and questions.
 
 Cards and questions each retain at most 12 items. Pending work takes priority.
-The Host removes old refusals, settled items, old messages, then pending items.
-`historyWindow.turnLimit` names the message or item count limit. Both room and
-private context also report `omittedMessages`, `omittedCards`,
+The Host removes old refusals and settled items before pending items.
+`historyWindow.turnLimit` names the item count limit. It also reports `omittedCards`,
 `omittedQuestions`, `omittedPendingCards`, `omittedPendingQuestions`, and
-`omittedRejections`, and a room seat reports `omittedTurns`. Zero counts remain
+`omittedRejections`. Zero counts remain
 explicit. `historyWindow.notice` also reports turns that `history` omits. Full
 outcomes stay in the ledger. Context includes action names and the current
 routine definition.
@@ -1445,77 +1256,6 @@ byte count of `schema_over_budget` follows the team, so each team change can
 publish one more row while the Turn stays blocked. A Host routes these rows by
 the `blocked:` prefix and reads the turn id from the value.
 Other schema composition errors propagate as Host defects.
-
-Unmentioned messages are stored as background. They do not create a seat, but
-a later selected member can see eligible background messages. Each member has
-a persisted offset into `room.messages` in `visibleFrom`. New members see only
-messages appended after joining. Retained members keep their offset; retention
-lowers it by the messages that it moves from before it, so the member sees the
-same kept messages. Leaving and
-rejoining resets it. Both owner edits and Main Bot room edits use this rule.
-A pre-join root request is also excluded from a new member's Request section.
-A delayed post appended after joining is visible. Already frozen offers keep
-their selected window. A room without an earlier offset starts at the next
-user input; its older history is not disclosed.
-
-A room Turn never gets `memory_save` (#1446): other users' and Bots' text
-reaches it, and what a Turn saves comes back in every later Turn of that Bot.
-`syncTurn` freezes a `room_slot` Turn with a lower `payload.agentMemory`:
-`read-write` becomes `read`, `read-write-if-admitted` becomes
-`read-if-admitted`, and a template without the field freezes as
-`read-if-admitted`. `none`, `read` and `read-if-admitted` stay. The mode only
-goes down. Every other source keeps the template value, a sealed routine Turn
-too, and the frozen execution stores the mode that the offer carries, so replay
-does not change. `read-if-admitted` needs a device that advertises
-`agent-memory-selection` and `agent-memory-read-if-admitted`; a daemon with an
-Agent home advertises both.
-
-Read-only here means no `memory_save` and no memory-writing guidance. The SDK
-does not make memory files read-only ([protocol](../../docs/protocol.md)
-§2.2): a Bot whose toolset can write files can still change `MEMORY.md` from a
-room Turn. A Host that needs to stop that narrows the toolset or the file scope
-of the Bot's template.
-
-`src/group-chat.test.ts` uses a real embedded SDK, daemon, HTTP transport,
-SQLite reopen, persona writes, and submit_result helper. `src/rooms.test.ts`
-checks budgets, authority, atomic refusal, and context limits as state rules.
-`roomInput` and all other mutations use the same serial Host consumer. Do not
-call K4 mutation APIs directly. Upload projections with `core.flushProjections`
-or read `snapshot().team` for seats, profile delivery state and the room
-messages that retention has not moved.
-
-### Room seat projections
-
-K8 publishes how each seat of a room round ended, and when a round root has
-ended, in every mode, with or without `roomHistory` (#1393). The state does
-not store them; each is published once, in the transaction that makes it
-true.
-
-- `room-seat:<roomId>:<seatId>` with `{ roomId, root, roundId, seatId, botId,
-  status, late, reason?, triggerMessageId? }`, when the seat becomes terminal: `post`, `pass`,
-  `failed`, `busy`, `removed` or `blocked`. `late` is not terminal; a late
-  seat is published when its Turn ends. `reason` is the conclusion or block
-  reason that the seat stores. A seat with no admitted Turn, such as a
-  waiting seat whose Bot left the room, is published too, though it has no
-  `bot-turn:` projection. Only a seat that a `room_call` opened has
-  `triggerMessageId`, the message the seat answers: the caller's post (its
-  seat id), or, when the caller passed, the message the caller answered (its
-  own `triggerMessageId`, else the root). A Host tells a mentioned seat from a
-  `room_call` seat by this field and does not derive it from the seat id. A
-  seat opened before the release that added the field is not backfilled.
-  A `cancelTurn` of a seat Turn that has no intent ends its seat `failed`
-  with reason `cancelled` in the same commit, so the next seat queues at
-  once; the seat deadline never changes the Turn's `cancelled` conclusion
-  (#2247).
-- `room-root:<roomId>:<root>` with `{ roomId, root, seats }`, when every seat
-  of every round of the root is terminal, the seats that a `room_call` added
-  included. `seats` lists their ids in reservation order; each has its
-  `room-seat:` projection in the same or an earlier transaction. A root that
-  opens no seat is published in its `room_input` or `receive` transaction,
-  with `seats: []`. The root is the id that `retain` acknowledges.
-- A Host must handle both prefixes before it upgrades to the release that
-  adds them: a Host that refuses an unknown projection prefix fails its flush
-  on the first one.
 
 ## Shared vector migration
 
@@ -1585,10 +1325,10 @@ This section covers slices X1–X6 and X2M of the
 See the [acceptance matrix](VALIDATION.md) for evidence and open rows.
 A Bot can delegate requests to other Bots of the same team. The `to` enum
 lists this Bot first, then each active team Bot after its first persona
-readback. It lists Bot ids only. A room seat has no `delegate` fragment.
+readback. It lists Bot ids only.
 
 One outcome can hold two cross-Bot items. The Host refuses an item with
-a delegation verdict and a reason: `room_seat`,
+a delegation verdict and a reason:
 `target_archived`, `hop_limit`, or `budget_exhausted`.
 A refusal also enters the initiator's `rejectedActions`.
 An accepted item creates a `bot_request` Turn for the target. Its id is
@@ -1641,14 +1381,14 @@ after `uncertainAfterMs` also shows `uncertain`. The Host never resubmits and
 never starts a new generation. A later terminal gives the normal verdict.
 
 A Main Bot cancels through the `cancel_delegation` outcome fragment. Only a
-Main Bot Turn with `authority = owner` outside a room seat gets it. Its
+Main Bot Turn with `authority = owner` gets it. Its
 `delegationId` enum lists open delegations: no verdict, no cancel yet, and
 status `queued`, `waiting_device`, `running`, or `reply_pending`. The list is
 newest first and has at most 24 ids. The ContextPack `openDelegations` block shows each listed
 id with its Bots, status, and the first 80 code points of the request. It
 also counts the omitted delegations and shows a notice. The owner cancels
 those with `cancelDelegation`. Apply runs after the management actions and
-before the routine actions. It checks room seat, owner authority, and the
+before the routine actions. It checks owner authority and the
 Main Bot role again. Then it runs the same arbitration transaction. The cancel fact records
 `reason: 'main_bot_cancelled'`, and the verdict keeps that reason. A resolved
 delegation gives the rejected action `already_resolved` and no second
@@ -1704,7 +1444,7 @@ ContextPack. A unit is spent at the first observed claim and released when it
 can no longer be needed. `spent + reserved <= 12` holds after each transaction.
 
 A `bot_request` or `bot_reply` instruction puts request text and reply bodies
-once, as raw UTF-8 in length-framed blocks. Team notes, rooms, and routines
+once, as raw UTF-8 in length-framed blocks. Team notes and routines
 are trimmed oldest first, and background has priority: `history` gets only the
 bytes left after it, up to `handoff.totalBytes`. A larger
 `instructionMaxBytes` can therefore leave less history, because more background
@@ -1713,10 +1453,6 @@ Construction refuses a value below
 `minimumInstructionBytes(SYSTEM_PROMPT)`. The minimum includes the
 `openDelegations` block of a Main Bot reply Turn.
 
-A Main Bot with 24 Bots, 8 routines, and a room exceeds the outcome schema cap
-of 16 384 bytes. The Host blocks such a Turn with a visible reason. It does
-not cut an enum. Without the room, 24 open delegations in the
-`cancel_delegation` enum still fit (15 949 bytes).
 
 ### Topology switch (§4.1)
 
@@ -1757,8 +1493,6 @@ While the device is frozen, each entry that can create execution for it throws
 `DeviceSwitchingError` (`code: 'device_switching'`) and writes nothing:
 
 - `input`, and `receive` owner input, for a Bot on the device;
-- `roomInput`, and `receive` room input or bot background, when any Bot member
-  of the room is on the device;
 - `answer`, when the question's Bot is on the device, and `decide` (either
   decision), when the card's Bot is on the device, since each adds a Turn for
   that Bot;
@@ -1786,7 +1520,7 @@ Other refusals and holds:
   abort. From the export on every slot refuses, also after the commit, and the
   new owner schedules the routine's wakes on its own SDK.
 - **Sync:** any other path that adds a Turn for a Bot on the device is held.
-  This covers a Bot outcome that delegates, a room round, and a batch that
+  This covers a Bot outcome that delegates and a batch that
   seals.
 - **Agent home:** a home write for the device's Bots is not sent, so one Agent
   home never has two writers. A sent write is still read back. A write that
@@ -2045,7 +1779,7 @@ An input to a busy Bot opens a batch or joins the open batch of that Bot.
 A Bot has at most one open batch. Inputs join one batch only when the Bot,
 conversation, sender principal id, authority, Bot revision, and Bot model are
 the same. In this example, each Bot has one 1:1 conversation, so the Bot id
-also identifies the conversation. Room input never coalesces.
+also identifies the conversation.
 
 A sealed batch becomes one `user` Turn. Its id is the id of the first input.
 `input` returns this id for each member. The K4 intent key is this Turn id, so
@@ -2077,7 +1811,7 @@ budget blocks with a visible reason, as before.
 | `archived` | The Bot is archived. |
 
 Every other new Turn of the Bot seals its open batch first: `answer`,
-`action_result`, `routine`, `room_slot`, `bot_request`, `bot_reply`, and
+`action_result`, `routine`, `bot_request`, `bot_reply`, and
 `continuation`. So the queue keeps arrival order. A replayed Turn does not
 seal. The seal check runs at the start of each Host sync and before each new
 input. `recover()` runs a sync first, so a due batch seals after a restart.
@@ -2156,15 +1890,9 @@ keeps its original reply credential and expiry. The earlier refusal stays in aud
 | `coalesced(turnId)` | In the Turn `turnId`, including a merged input whose batch is still open. |
 | `answered(turnId)` | The Turn succeeded. |
 | `failed(turnId)` | The Turn failed, expired or was superseded. |
-| `cancelled(turnId)` | The root Turn or its batch was cancelled, not merely a round seat. |
+| `cancelled(turnId)` | The root Turn or its batch was cancelled. |
 
-A 1:1 input names the batch Turn that answers it. A room input names its round
-id. An existing root Turn decides first, including its explicit cancellation.
-Otherwise, the round reports whether the message got an answer: any seat that
-succeeded or delivered makes it `answered`, even if another seat later fails
-or is cancelled. With no successful seat, any failed or cancelled seat makes
-it `failed`; otherwise it stays `coalesced`. Cancelling every seat still means
-`failed`, not cancellation of the round root. A recorded message whose Turn
+A direct input names the Turn or batch that answers it. A recorded message whose Turn
 was retained away reads `failed`, never nothing, so the Host UI cannot show a
 message with no destination.
 
@@ -2177,9 +1905,8 @@ Each transition is published once as
 The id names the destination, so a projection value never changes. The rows
 are Host UI history: never in a ContextPack and never on the wire.
 
-`echo`, a direct bot message (`bot_audit`) and a group bot message
-(`bot_background`) keep their delivery, audit and round rows; this projection
-covers every inbound human message.
+The projection covers direct human input. Echoes reconcile deliveries. Direct bot
+messages and unsupported group messages are recorded in the audit.
 
 ## IM channel input
 
@@ -2187,10 +1914,8 @@ This section covers slices M2 and M3 of the Octop plan for issue #552.
 The rules are in the [Host IM adapter guide](../../docs/host-im-adapter.md).
 A channel adapter takes the sender from authenticated platform data and gives
 a `Principal` with an `id` and the `kind` `human` or `bot`. Give principal ids
-a namespace that no Bot id uses, for example `im:<platform user id>`. Room
-history shows both kinds of id in `from`. The adapter maps the platform chat
-to a Bot id (`direct`) or a room id (`group`). It maps mention entities to Bot
-ids.
+a namespace that no Bot id uses, for example `im:<platform user id>`. Use a
+Bot id for direct conversations and a platform conversation id for group audit.
 
 `receive(message)` classifies one `InboundMessage` with `classifyInbound`, in
 the order of the guide's §3. The first match wins.
@@ -2198,12 +1923,11 @@ the order of the guide's §3. The first match wins.
 | Sender and conversation | Result |
 | --- | --- |
 | No verified principal | `unverified_sender`. Audit only. |
-| Own bot account, listed in `channel.self` | `echo`. Exact delivery reconciliation only. No Turn or seat. |
+| Verified human or bot, group | `group_unsupported`. Audit only. |
+| Own bot account in a direct conversation, listed in `channel.self` | `echo`. Exact delivery reconciliation only. No Turn. |
 | Bot, 1:1 | `bot_audit`. Audit only. No Turn. |
-| Bot, group | `bot_background`. A room message without a seat, also with mention entities. |
 | Owner, 1:1 | `owner_input`. `input` with the principal. |
 | Other human, 1:1 | `not_owner`. Audit only. |
-| Human, group | `room_input`. `roomInput` with the principal. Mention entities select seats. |
 
 The input key is `inboundKey(message)`, the hash of channel, conversation kind,
 conversation id and platform message id. A direct chat and a group with the
@@ -2222,12 +1946,6 @@ the caller. A given `undefined`, `null`, or malformed principal is refused with
 `not_owner`. Each refusal writes an audit row before the call rejects. For an
 IM action, pass the principal that the adapter verified. Accept an approval
 only from a verified button callback, never from a text command.
-
-`roomInput` takes the same optional `principal`, with the same
-`unverified_sender` rule. Any verified human can post. The room message
-records the principal id in `from`, and a seat request records it in
-`requestFrom`. Without a principal, `from` is `user`. A bot principal's
-mentions select no seat. The delivery owner APIs below use the same principal rule.
 
 ### Delivery outbox
 
@@ -2255,8 +1973,7 @@ Delivery is the Host's `inboundKey`; the port receives the original platform
 inbound id and credential. Reply tokens stay in Host-only ledger state.
 Do not publish or log the raw ledger or `snapshot()` as an IM view.
 
-Push is off by default. These owner APIs operate on a direct Bot conversation
-or a group room:
+Push is off by default. These owner APIs operate on a direct Bot conversation.
 
 ```ts
 const routeId = await bot.enablePushRoute(
@@ -2280,7 +1997,7 @@ the original send arrived.
 
 `consumeMessage` records first acceptance and its pending Delivery in the
 same SQLite transaction. Exact redelivery creates no second row. Applied
-room posts, confirmation summaries and questions also create deliveries in
+confirmation summaries and questions also create deliveries in
 their acceptance transaction. Drafts and typed activity create no delivery.
 Routine output uses only its own conversation's opted-in push route.
 Without a route, the Host keeps the content in its UI and audits
@@ -2307,9 +2024,9 @@ from message text. A different bot, human, channel or conversation cannot
 confirm a delivery. Echoes can arrive while `send` is pending; they do not
 wait behind the send operation.
 
-Reply tokens are removed at expiry. A non-seat blocked Turn remains open
+Reply tokens are removed at expiry. A blocked Turn remains open
 because it can resume. Tokens are also removed after the root has no open
-Turn or seat and no staged/pending/sending/unknown delivery on that route.
+Turn and no staged/pending/sending/unknown delivery on that route.
 Metadata and delivery audit remain. All delivery state is Host state; it
 does not change K4, K7, the SDK message disposition or wire messages.
 

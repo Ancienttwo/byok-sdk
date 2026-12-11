@@ -1,6 +1,12 @@
-import type { ActivityTail, TimelineEvent } from '@byok-sdk/cloud';
 import { describe, expect, it } from 'vitest';
-import { createTimelineState, foldTimelineEvent, projectTimeline, replayTimeline } from '../index';
+import {
+  createTimelineState,
+  foldTimelineEvent,
+  projectTimeline,
+  replayTimeline,
+  type ActivityTail,
+  type TimelineEvent,
+} from '../../index';
 
 function observation(batchSeq: number, eventIndex: number, event: TimelineEvent['event']): TimelineEvent {
   return {

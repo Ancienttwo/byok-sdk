@@ -150,35 +150,6 @@ test('CI comparison rejects baseline expansion even when the candidate source ma
 });
 
 
-test('ui-runtime value imports from cloud are locked to exact files and members', t => {
-  const f = fixture(t);
-  f.pkg('ui-runtime', { '@byok-sdk/cloud': 'workspace:*' }); f.pkg('cloud');
-  f.write('packages/cloud/src/index.ts', 'export const TimelineEventSchema = 1, projectTimelineEvents = 2, ApprovalObservationSchema = 3;');
-  f.write('packages/ui-runtime/src/timeline.ts', "import { TimelineEventSchema, projectTimelineEvents, type TimelineEvent } from '@byok-sdk/cloud';\nexport const x: TimelineEvent | number = TimelineEventSchema + projectTimelineEvents;");
-  f.write('packages/ui-runtime/src/approval-timeline.ts', "import { ApprovalObservationSchema } from '@byok-sdk/cloud';\nexport const y = ApprovalObservationSchema;");
-  assert.deepEqual(inspectRepository(f.root), []);
-  f.write('packages/ui-runtime/src/timeline.ts', "import { TimelineEventSchema, projectTimelineEvents, ConversationScope } from '@byok-sdk/cloud';\nexport const x = TimelineEventSchema + projectTimelineEvents + ConversationScope;");
-  assert.deepEqual(inspectRepository(f.root), [
-    'ui-runtime-value: packages/ui-runtime/src/timeline.ts -> @byok-sdk/cloud {ConversationScope, TimelineEventSchema, projectTimelineEvents} (locked: {TimelineEventSchema, projectTimelineEvents})',
-  ]);
-  f.write('packages/ui-runtime/src/timeline.ts', "import { TimelineEventSchema, projectTimelineEvents } from '@byok-sdk/cloud';\nexport const x = TimelineEventSchema + projectTimelineEvents;");
-  f.write('packages/ui-runtime/src/new-value.ts', "import { TimelineEventSchema } from '@byok-sdk/cloud';\nexport const z = TimelineEventSchema;");
-  assert.deepEqual(inspectRepository(f.root), [
-    'ui-runtime-value: packages/ui-runtime/src/new-value.ts -> @byok-sdk/cloud {TimelineEventSchema} (not in reviewed allowlist)',
-  ]);
-  rmSync(path.join(f.root, 'packages/ui-runtime/src/new-value.ts'));
-  rmSync(path.join(f.root, 'packages/ui-runtime/src/timeline.ts'));
-  assert.deepEqual(inspectRepository(f.root), [
-    'ui-runtime-value: packages/ui-runtime/src/timeline.ts -> @byok-sdk/cloud (locked import missing)',
-  ]);
-});
-
-test('ui-runtime lock stays off for manifest-only synthetic roots', t => {
-  const f = fixture(t);
-  f.pkg('ui-runtime'); f.pkg('cloud');
-  assert.deepEqual(inspectRepository(f.root), []);
-});
-
 test('the checked-in K8 rules stay clear of the K4 Node-only closure', () => {
   const repo = path.resolve(import.meta.dirname, '../..');
   assert.deepEqual(inspectExamplePortability(repo), []);

@@ -22,7 +22,7 @@ it('reports a cancel as cancelled and every other terminal as failed', () => {
   for (const conclusion of ['failed', 'expired', 'declined', 'superseded', 'abandoned']) {
     expect(inboundDisposition(state({ t: turn('t', 'failed', conclusion) }), row('m1', 't'))).toEqual({ id: 'm1', disposition: 'failed', turnId: 't' });
   }
-  // A status alone can make a Turn failed, for example a seat without a conclusion.
+  // A status alone can make a Turn failed.
   expect(inboundDisposition(state({ t: turn('t', 'failed') }), row('m1', 't'))).toEqual({ id: 'm1', disposition: 'failed', turnId: 't' });
 });
 

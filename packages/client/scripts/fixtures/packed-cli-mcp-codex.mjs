@@ -128,7 +128,6 @@ createInterface({ input: process.stdin }).on('line', line => {
       ['echo', { echo: { approval_mode: 'approve' } }],
       ['byokagentmessage', { send_agent_message: { approval_mode: 'approve' } }],
       ['byokagentmemory', { memory_recall: { approval_mode: 'approve' }, memory_save: { approval_mode: 'approve' } }],
-      ['byokagentteam', { post_team_message: { approval_mode: 'approve' }, read_team_messages: { approval_mode: 'approve' }, ack_team_messages: { approval_mode: 'approve' } }],
       ['byokagentresult', { submit_result: { approval_mode: 'approve' } }],
     ]);
     for (const [name, server] of Object.entries(servers)) {

@@ -132,7 +132,7 @@ async function hostedSubject(port: ChannelPort) {
   /** Owner message `key` reaches Bot `main`, and its Turn's final Agent message is accepted. Returns the Turn id. */
   const accept = async (key: string, replyMs: number | null = 600_000) => {
     const message: InboundMessage = { channel: 'fake', platformMessageId: key, conversation: DIRECT, sender: { id: 'owner', kind: 'human' },
-      text: 'Answer me', mentions: [], ...(replyMs === null ? {} : { replyRoute: { kind: 'reply', channel: 'fake', inboundId: key, token: replyToken(key), expiresAt: now + replyMs } }) };
+      text: 'Answer me', ...(replyMs === null ? {} : { replyRoute: { kind: 'reply', channel: 'fake', inboundId: key, token: replyToken(key), expiresAt: now + replyMs } }) };
     const received = await store.receive(scope, message, IDENTITY, clock);
     expect(received).toMatchObject({ kind: 'owner_input' });
     const turnId = received.id!;
@@ -167,7 +167,7 @@ async function hostedSubject(port: ChannelPort) {
     revokePush: async id => { await keyless({ kind: 'revoke_push_route', routeId: id }); await run(); },
     echo: async (deliveryId, platformMessageId) => {
       expect(await store.receive(scope, { channel: 'fake', platformMessageId, conversation: DIRECT, sender: { id: 'own-bot', kind: 'bot' }, text: '',
-        mentions: [], deliveryId }, IDENTITY, clock)).toEqual({ kind: 'echo' });
+        deliveryId }, IDENTITY, clock)).toEqual({ kind: 'echo' });
       await run();
     },
     resend: async id => { const next = await keyless({ kind: 'resend_delivery', deliveryId: id }) as string; await run(); return next; },

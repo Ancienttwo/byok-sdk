@@ -196,7 +196,7 @@ task receipt、task 行、`agent_message_admission` 行和 `agent_egress_event` 
 | 参与方 | 包含 | 持有的密钥 |
 | --- | --- | --- |
 | 设备 | daemon、本机 runtime、OS credential store | Ed25519 设备身份；成员签名密钥；成员 KEM 密钥；所属 scope 的 scope key |
-| 用户客户端 | 浏览器页面；嵌入 `ui-runtime` 的宿主应用；移动应用 | 成员签名密钥；成员 KEM 密钥；所属 scope 的 scope key |
+| 用户客户端 | 浏览器页面；桌面宿主应用；移动应用 | 成员签名密钥；成员 KEM 密钥；所属 scope 的 scope key |
 | Host 云端 | `createByokCloud`、`cloud-dataplane`、Postgres（含 Hyperdrive）、R2、Durable Object、日志、备份、运维人员 | 没有内容密钥。持有 JWT 签名密钥、公钥目录和密文 |
 | 产品后端 | 调用 SDK 的产品代码；`agentMessage.consume`；产品自己的数据库（例如 `BotConversationDO`） | 没有内容密钥。AiphaBee 的产品后端与 Host 云端是同一运营方、同一个 Worker |
 | 用户的其他客户端 | 同一用户的其他浏览器和设备 | 被成员链接纳并收到 key package 之后才有密钥 |
@@ -227,7 +227,7 @@ task receipt、task 行、`agent_message_admission` 行和 `agent_egress_event` 
 ### 5.4 接受的泄露与残余风险
 
 - 元数据：tenant、设备、scope、Agent、task、消息 id、时间、频率、填充后的长度、token 用量和 keyed MAC。MAC 只让 Host 看出同一身份（例如同一 taskId）的两次提交是否相同（§9.1）。
-- Host 下发的前端代码。浏览器客户端的代码来自 Host。恶意前端可以在输入时取走明文，也可以跳过检查。这与 `docs/spec.md:114-120` 对 sealed provider secret 的说明一致。只有代码来源固定的客户端（原生应用、签名发布的 `ui-runtime` 宿主）能防这一项。
+- Host 下发的前端代码。浏览器客户端的代码来自 Host。恶意前端可以在输入时取走明文，也可以跳过检查。这与 `docs/spec.md:114-120` 对 sealed provider secret 的说明一致。只有代码来源固定的客户端（原生应用、签名发布的桌面宿主）能防这一项。
 - 主动 Host 可以扣留成员链的 `remove` 条目，让某个发送方继续用旧 epoch。§7.6 能检测这种情况，但不能阻止。
 - 撤销不能收回已导出的明文，也不能清除离线设备上的密钥。
 - 浏览器成员会丢失密钥。Safari ITP 会删除 7 天没有用户交互的站点的 IndexedDB（按 Safari 的使用天数计）。用户清除站点数据也会删除密钥。这时由仍持有 scope key 的成员重新批准浏览器，按 scope 恢复（§7.8），代价是一次重新批准。scope 按设备划分，所以没有存活的客户端时，一台设备只能恢复它自己的 scope。一个 scope 只有在它的全部成员都丢失密钥时，才会丢数据（§14 D13）。

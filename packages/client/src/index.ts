@@ -219,26 +219,6 @@ export {
 export { APPROVAL_REQUIRES_HOST } from './daemon/approvals.js';
 export type { ApprovalKind, LocalToolApprovalPolicy } from './daemon/approvals.js';
 export { RESULT_NOT_SUBMITTED_REASON_PREFIX, RESULT_UNREADABLE_REASON_PREFIX } from './daemon/task-runner/result-reason-prefixes.js';
-export {
-  LocalTeamWorkspace,
-  LocalTeamWorkspaceService,
-  TeamWorkspaceError,
-  TeamWorkspaceValidationError,
-  TeamWorkspaceNotFoundError,
-  TeamWorkspaceConflictError,
-  TeamWorkspaceQuotaError,
-  TeamWorkspaceLeaseError,
-  TeamWorkspaceReceiptError,
-  TeamWorkspaceCorruptError,
-  encodeTeamMemberContext,
-  decodeTeamMemberContext,
-  type TeamWorkspaceDefinition,
-  type TeamWorkspaceLimits,
-  type TeamMessage,
-  type TeamMemberLease,
-  type TeamWorkspaceMemberReceipt,
-} from './daemon/team-workspace.js';
-export { openTeamTmuxView, TeamTmuxViewError, type OpenTeamTmuxViewInput } from './util/team-tmux-view.js';
 export type {
   Daemon,
   EmbeddedPairingServer,

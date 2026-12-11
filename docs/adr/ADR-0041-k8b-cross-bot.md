@@ -8,6 +8,8 @@ appliesTo:
 ---
 # ADR-041: K8b Cross-Bot: Bot↔Bot delegation in Bot mode
 
+群聊引擎的下线及后续 Host 群组模型见 [ADR-0080](./ADR-0080-remove-rooms.md)。
+
 > **Origin**: PR [#542](https://github.com/Ancienttwo/byok-sdk/pull/542), issue [#540](https://github.com/Ancienttwo/byok-sdk/issues/540); X5/X6 in PR [#578](https://github.com/Ancienttwo/byok-sdk/pull/578) and PR [#579](https://github.com/Ancienttwo/byok-sdk/pull/579). The decisions are §12 Q1–Q12. The other sections are their context.
 > **Moved**: #1291 moved this file here from the retired plans directory (`2026-10-19-k8b-cross-bot.md`, title "K8b Cross-Bot: Bot↔Bot delegation in Bot mode (plan)"). The text is unchanged, except links to moved or removed files, which now point to the new path or to the PR that merged the removed file.
 > **修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）**：依据 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（R1、R2c、R4、R10 及 Owner 2026-12-07 决定）确定按 root 可调的成本与时长预算、对齐 `main` 协调者与并行执行者线程的星形拓扑、允许委派方 Bot 取消自己发起的未结委派，并汇总各项保留限制所保护的不变量与下游做法。线程模型与归属见 [ADR-057](./ADR-0057-bot-threads.md)。
@@ -31,7 +33,7 @@ A (main) execution ── messageEgress: short ack ("I asked B")
                         ▼
 Host tx (applyOutcome, once per A.taskId):
   delegation row  id = H(A.taskId, 'delegate', index)
-  checks: A is main (not room seat), target active, hop ≤ 4, root cost/duration budget (§6.2)
+  checks: A is main, target active, hop ≤ 4, root cost/duration budget (§6.2)
   B delegation thread (title) + B Turn source=bot_request → K4 enqueue(key = Turn id, source 'bot')
                         │ K8 single-active-per-thread & concurrency slots, memory-reader
                         ▼
@@ -140,11 +142,10 @@ Main Bot privilege (platform PRD §9.3: `delegate` is for all Bots).
 
 ### 2.2 Enum contents
 
-按 [ADR-057](./ADR-0057-bot-threads.md) D2 的星形拓扑，Bot X 的非房间 Turn 依角色填充 `delegate` 枚举：
+按 [ADR-057](./ADR-0057-bot-threads.md) D2 的星形拓扑，Bot X 的 Turn 依角色填充 `delegate` 枚举：
 
 - **`main` 协调者 Turn**：Host 构造 `delegate({ to: [...others] })`，仅含跨 Bot 目标，不含 `X`（`main` 不做自委派续跑）。`others` is every active, non-archived Bot in X's team, except X, whose persona was applied at least once (`readyRevision` is set on #531), in roster order. A target with a newer pending profile stays in the enum. Its Turn waits without a K4 intent until the persona is ready (`host.ts:262-264` on #531). §8.8 covers cancel in that state.
 - **执行者线程 Turn（`owner`、`bot`、`delegation`、`routine`、`watch`）**：Host 仅构造 `delegate({ to: [X] })`（`to == X` 表示自委派续跑，不含 `others`）。执行者线程需要其他 Bot 协作时，经回报信箱交给本 Bot 的 `main`，由 `main` 发起跨 Bot `delegate`。
-- Room-seat Turns get no `delegate` fragment (§5).
 - A team has at most 24 active Bots (`team.ts:31` on #531). The enum then has
   at most 24 ids. The Host still runs `composeBotTurnOutcomeSchema`. On
   `schema-over-budget` it does not cut the enum without notice (product PRD
@@ -187,7 +188,7 @@ of §1.1, so `delegate` runs last. Cross-Bot then replaces the
 3. Duplicate `to` in the same outcome: the `bot-turn-outcome.v4` contract
    refuses it at `submit_result` (#1375), so the apply transaction never sees
    one.
-4. Initiator & target check: 跨 Bot 委派（`to != A`）仅允许由非房间席位的 `main` Turn 发起；房间席位拒绝（`room_seat`），非 `main` 执行者线程上的旧冻结 offer 携带跨 Bot 项时拒绝（`not_main_thread`）。Target must be active, not archived, same team; otherwise `refused` (`target_archived`).
+4. Initiator & target check: 跨 Bot 委派（`to != A`）仅允许由`main` Turn 发起；非 `main` 执行者线程上的旧冻结 offer 携带跨 Bot 项时拒绝（`not_main_thread`）。Target must be active, not archived, same team; otherwise `refused` (`target_archived`).
 5. Hop: `hop = A.turn.hop + 1`. If `hop > 4`, `refused` (`hop_limit`).
 6. Fan-out: until X3 ships the join, X1 accepts one cross-Bot item per
    outcome. A second cross-Bot item gets `refused` (`fan_out_not_enabled`).
@@ -375,13 +376,11 @@ way as to group and 1:1 history:
 - Fixed ContextPack part `F`: the roster (≤ 24 Bots; id 64 bytes, name ≤ 40
   and role ≤ 80 code points at 6 bytes each, plus keys) and the truncation
   notice. `F_max` ≤ 24 × 848 + 256 = 20 608 bytes. Every other ContextPack
-  field is history or background: turns, team notes, rooms, routines, cards,
+  field is history or background: turns, team notes, routines, cards,
   questions and `rejectedActions`. It is truncated recent-N, oldest first,
   with an explicit notice.
 - Construction check: the Host computes `P` and refuses an
-  `instructionMaxBytes` below `P + max(R_reply, R_req) + F_max`. The
-  reference default is 65 536 bytes, the same as the #531 ContextPack cap
-  (`ROOM_CONTEXT_BYTES`).
+  `instructionMaxBytes` below `P + max(R_reply, R_req) + F_max`. The reference default is 65 536 bytes.
 - Proof: instruction = `P` + request + `F` + history. The request is at most
   `max(R_reply, R_req)`, `F` is at most `F_max`, and history truncates to fit
   the rest, which is never negative. So a Cross-Bot Turn never blocks because
@@ -440,7 +439,7 @@ way as to group and 1:1 history:
 ### 3.10 Example reconcile loop
 
 The collaboration Host owns a reconcile loop for delegation state that K4 does
-not track. #531 uses the same shape for seats and persona projections: state in
+not track. #531 uses the same shape for persona projections: state in
 the ledger, an in-process timer, and a full scan at start.
 
 - Persisted work items: `reply_pending` checks (§3.3), uncertain thresholds
@@ -477,7 +476,7 @@ New map `CollaborationState.delegations: Record<string, Delegation>` in
 | `cancel` | `{ requestedAt, targetTurnId, delivered }`, frozen in the arbitration transaction (§8.8) |
 | `nextCheckAt` | Next reconcile time (§3.10) |
 | `verdict` | `answered` · `failed` · `cancelled` · `refused` · `expired` · `abandoned`; set once |
-| `reason` | Code: `target_archived`, `hop_limit`, `budget_exhausted`, `no_reply`, `busy`, `user_cancelled`, `initiator_cancelled`, `main_bot_cancelled`, `claim_raced_deadline`, `initiator_archived`, `room_seat`, `not_main_thread`, `fan_out_not_enabled`, `continuation_refused`, `reply_held` |
+| `reason` | Code: `target_archived`, `hop_limit`, `budget_exhausted`, `no_reply`, `busy`, `user_cancelled`, `initiator_cancelled`, `main_bot_cancelled`, `claim_raced_deadline`, `initiator_archived`, `not_main_thread`, `fan_out_not_enabled`, `continuation_refused`, `reply_held` |
 | `reply` | Accepted reply body reference (B's `taskId`) when `answered` or `cancelled` after acceptance |
 | `replyTurnId` | A's reply Turn id; set once |
 | `uncertainSince`, `resolvedAt` | Timers and audit |
@@ -503,26 +502,9 @@ New map `CollaborationState.delegations: Record<string, Delegation>` in
   conversation as an audit note only. It is never forwarded to A (platform
   PRD §9.4 item 5).
 
-## 5. Group versus 1:1
+## 5. Coordinator and executor Turns
 
-- 按 [ADR-057](./ADR-0057-bot-threads.md) D2 的星形拓扑，跨 Bot 委派（`to != self`）仅由 Bot 的 `main` 协调者 Turn 发起（非房间席位，如 `user`、`answer`、`bot_reply`、`thread_report` 及转发 Turn）。执行者线程 Turn（`owner`、`bot`、`delegation`、`routine`、`watch`，含 `bot_request`、`continuation`、`action_result`）仅提供自委派续跑（`to == self`），不提供跨 Bot `delegate`；需要其他 Bot 协作时经回报交给 `main` 发起。若非 `main` 执行者线程上的旧冻结 offer 携带跨 Bot `delegate`，apply 时拒绝（`not_main_thread`）。
-- Room-seat Turns (`room_slot`) get neither `delegate` nor `cancel_delegation` fragments. #531 already
-  builds room seats with `speech` and `room_call` only, and its room prompt
-  says the seat "cannot ... request a continuation" (`schema.ts` on #531).
-  Cross-Bot keeps this.
-- Bot-to-Bot addressing inside a room stays `room_call`: public, in-room,
-  inside the round budget (platform PRD §9.5).
-- A room member cannot delegate privately from a room seat in v1 (Q6). A
-  private hand-off would take room content into B's 1:1 conversation, and the
-  reply would land in the member's 1:1 conversation, not in the room. The user
-  then sees an answer in a place that does not match the question.
-- An offer frozen with an older schema can still carry `delegate` on a room
-  seat. Apply rejects it (`room_seat`), as #531 rejects management on seats
-  (`host.ts:93-97` on #531).
-- Non-@ room messages stay background only. They never create a
-  `bot_request`.
-- Room membership does not limit 1:1 delegation. Any active team Bot is a
-  target.
+- 按 [ADR-057](./ADR-0057-bot-threads.md) D2 的星形拓扑，跨 Bot 委派（`to != self`）仅由 Bot 的 `main` 协调者 Turn 发起（如 `user`、`answer`、`bot_reply`、`thread_report` 及转发 Turn）。执行者线程 Turn（`owner`、`bot`、`delegation`、`routine`、`watch`，含 `bot_request`、`continuation`、`action_result`）仅提供自委派续跑（`to == self`），不提供跨 Bot `delegate`；需要其他 Bot 协作时经回报交给 `main` 发起。若非 `main` 执行者线程上的旧冻结 offer 携带跨 Bot `delegate`，apply 时拒绝（`not_main_thread`）。
 
 ## 6. Auth, ACL and limits
 
@@ -532,10 +514,7 @@ New map `CollaborationState.delegations: Record<string, Delegation>` in
   team.
 - Apply gate: the Host rechecks target state and team at apply time.
 - Authority gate (Q5). A check on `source === 'bot_request'` is not enough.
-  B can continue itself, and the continuation has source `continuation`. In
-  #531 every non-room Main Bot Turn gets management fragments
-  (`schema.ts:44`), and apply checks only the role (`host.ts:93`,
-  `team.ts:70`). So each Turn stores a durable `authority`:
+  Each Turn stores a durable `authority`:
   - `owner` for `user` and `answer` Turns.
   - `bot` for `bot_request` Turns.
   - A continuation inherits the authority of the Turn that created it.
@@ -546,10 +525,9 @@ New map `CollaborationState.delegations: Record<string, Delegation>` in
     Turns inherit that value.
   - `thread_open` 继承发起 Turn 的 `authority`（[ADR-057](./ADR-0057-bot-threads.md) D5）；`thread_message` 为 `bot`；转发 Turn 取转发方与原文作者两者中较低的 `authority`（`bot < owner`，[ADR-057](./ADR-0057-bot-threads.md) D7）；执行者线程经回报信箱并入 `main` 的 `thread_report` Turn 取所含全部回报来源中最低的 `authority`（`bot < owner`），确保来自 `delegation` 线程（`authority = 'bot'`）的回报到达 `main` 时不会提升权限。
 - Management fragments, `create_routine.target`, and team-wide `cancel_delegation` for other Bots' delegations are offered only when the
-  Bot is a Main Bot in a non-room `main` Turn with `authority = owner`. Apply checks the same stored
+  Bot is a Main Bot in a `main` Turn with `authority = owner`. Apply checks the same stored
   field, so an offer frozen before a change cannot bypass it. 委派方 Bot 取消自己发起的未结委派不要求 `authority = owner` 或 Main Bot 权限（§8.8）。
-- Another Bot's request text therefore never drives `create_room`,
-  `update_room`, `team_note` or `create_routine.target`, at any depth (direct
+- Another Bot's request text therefore never drives `team_note` or `create_routine.target`, at any depth (direct
   Bot management actions were removed in [ADR-057](./ADR-0057-bot-threads.md) /
   [#3021](https://github.com/aimpact-inc/byok-sdk/issues/3021)). The
   Main Bot keeps management on its owner-rooted Turns, including the
@@ -717,8 +695,8 @@ Cross-Bot Turn blocks because of its size.
     execution. The verdict is `cancelled`. The reply Turn carries the accepted
     body and marks it partial.
 - **委派方 Bot 与 Main Bot 取消（Q7、[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) R10）**：两者共用 `@byok-sdk/protocol` 的 `cancel_delegation` outcome 片段，每项为 `{ delegationId }`（`delegationId` 由 Host 填充枚举；单次 outcome 上限 `BOT_TURN_OUTCOME_LIMITS.cancelDelegationMaxItems = 2`，与 `delegateMaxItems` 一致，见 Q12）：
-  - **委派方 Bot 取消自己发起的未结委派**：任何 Bot 在非房间席位的 Turn 中，只要本线程存在由本 Bot 发起且尚未结案的委派，outcome 即提供 `cancel_delegation` 片段（不要求 `authority = owner`，也不要求 Main Bot 权限）。枚举列出本线程内由本 Bot 发起的未结委派，按最新优先至多 24 项；若超出 24 项，在 ContextPack 中写明未列出数量，不静默截断（product PRD §5.2），用户仍可在界面取消其余委派。Apply 时复核 `delegation.fromBotId === turn.botId` 且来源线程匹配，执行与 `cancelDelegation` 相同的取消仲裁事务，原因码 `initiator_cancelled`。
-  - **Main Bot 团队级取消**：Main Bot 在 `authority = owner` 且非房间席位的 `main` Turn 中，除自己发起的未结委派外，其 `cancel_delegation` 枚举还包含团队内其他 Bot 的未结委派（合计按最新优先至多 24 项；超出时在 ContextPack 写明未列出数量）。Apply 时复核 Main Bot 角色与存储的 `authority = owner`（§6.1），取消其他 Bot 的委派记原因码 `main_bot_cancelled`（取消自己发起的委派记 `initiator_cancelled`）。
+  - **委派方 Bot 取消自己发起的未结委派**：任何 Bot 在 Turn 中，只要本线程存在由本 Bot 发起且尚未结案的委派，outcome 即提供 `cancel_delegation` 片段（不要求 `authority = owner`，也不要求 Main Bot 权限）。枚举列出本线程内由本 Bot 发起的未结委派，按最新优先至多 24 项；若超出 24 项，在 ContextPack 中写明未列出数量，不静默截断（product PRD §5.2），用户仍可在界面取消其余委派。Apply 时复核 `delegation.fromBotId === turn.botId` 且来源线程匹配，执行与 `cancelDelegation` 相同的取消仲裁事务，原因码 `initiator_cancelled`。
+  - **Main Bot 团队级取消**：Main Bot 在 `authority = owner` 的 `main` Turn 中，除自己发起的未结委派外，其 `cancel_delegation` 枚举还包含团队内其他 Bot 的未结委派（合计按最新优先至多 24 项；超出时在 ContextPack 写明未列出数量）。Apply 时复核 Main Bot 角色与存储的 `authority = owner`（§6.1），取消其他 Bot 的委派记原因码 `main_bot_cancelled`（取消自己发起的委派记 `initiator_cancelled`）。
   - **应用顺序与已结案处理**：`cancel_delegation` 在单事务中排在管理动作之后、routine 动作之前。对已结案委派发起 `cancel_delegation` 时，不改写原结论，并在发起线程的下一 ContextPack 中记入被拒动作 `already_resolved`。
 - B's staged outcome is never applied after a cancel. K7 sends no document
   with a cancelled terminal.
@@ -757,11 +735,9 @@ conversation, for B's own execution.
 | `enqueueAgentHomeProjection` and `readAgentHomeProjection` | Not used directly by Cross-Bot. #531 already gates new Bots on persona readback (`home-projections.ts` on #531). A target enters the enum after its first persona readback (§2.2) |
 | K2 wake queue | Only through the K4 scan wake for open intents. Delegation timers use the example reconcile loop (§3.10). No new wake keys |
 | #530 continuation, budgets, `rejectedActions`, ContextPack truncation | Extended, not replaced |
-| #531 roster, team archive, room seat schema | Roster feeds the enum. Archive feeds refusals |
+| #531 roster, team archive | Roster feeds the enum. Archive feeds refusals |
 
-Coding-agent messaging (Session mode) is not reused. `LocalTeamWorkspace` is
-local-only and has no cloud protocol, so platform PRD §9.7 rejects it as a
-base. Cross-Bot does not carry intent in `agent.message.publish` bodies either:
+Cross-Bot requests are separate from `agent.message.publish` bodies:
 the intent goes through `submit_result`, and the body is only B's reply text.
 One pattern is borrowed. `send_agent_message` takes no routing parameter
 (`packages/client/src/bin/agent-message-mcp-server.ts:17-33`): the Host owns
@@ -773,9 +749,7 @@ from a Host enum, and the Host owns where the request and the reply go.
 - External-bot beta Cross-Bot: beta v1 does not add `byok_agent_message` or
   Cross-Bot for external Bots (#536, #539; ruling 2026-10-19 ~14:15 HKT).
 - Coding-agent messaging: `send_agent_message` as a Session-mode team helper,
-  `team`, `LocalTeamWorkspace`, and `agent.message.publish` bodies as intent
-  carriers. Platform PRD §9.7 rejects the last two as a base, and this plan
-  keeps that ruling.
+  or `agent.message.publish` bodies as intent carriers.
 - herdr on the execution path. Delivery is Host ledger → K4 →
   `executions.submit` → daemon.
 - Main Bot routine `target` (`create_routine.target` for another Bot). It does
@@ -802,8 +776,7 @@ decisions in [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856).
 | Q3 | Is a fan-out of 2 per outcome enough? | Yes for v1. Keep the frozen `delegateMaxItems = 2`; more targets take another round | Decided (Aimpact, 2026-10-19 14:59 HKT) | The cap is frozen public API since #525; raising it is an SDK change with no data yet |
 | Q4 | Who can a Bot address? | Any active Bot in the same team. No per-Bot allowlist, no cross-team | Decided (Aimpact, 2026-10-19 14:59 HKT) | One owner owns every Bot in a ledger; the enum and the apply-time recheck already bound the scope |
 | Q5 | May a Main Bot use management actions on a `bot_request` Turn? | No. `bot_request` Turns never get management fragments | Decided (Aimpact, 2026-10-19 14:59 HKT) | Another Bot's request text must not be able to create, delete or rewire Bots |
-| Q6 | May a group member delegate privately from a room seat? | No. In-room addressing stays `room_call` | Decided (Aimpact, 2026-10-19 14:59 HKT) | A private hand-off moves room content into 1:1 conversations and puts the answer where the user did not ask |
-| Q7 | 谁可以取消委派？ | 用户（owner）、委派方 Bot（在非房间席位 Turn 取消本线程自己发起的未结委派，不要求 `authority = owner` 或 Main Bot 权限，原因码 `initiator_cancelled`）或 Main Bot（在非房间席位且 `authority = owner` 的 `main` Turn 取消团队内其他 Bot 的未结委派，原因码 `main_bot_cancelled`）；Bot 取消均走 `cancel_delegation` 片段（§8.8） | 已决定（Owner，2026-12-07，[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)） | 委派方 Bot 应能直接取消自己发起的未结委派；Main Bot 保留团队级管理取消权限；owner 随时可在界面取消 |
+| Q7 | 谁可以取消委派？ | 用户（owner）、委派方 Bot（在 Turn 取消本线程自己发起的未结委派，不要求 `authority = owner` 或 Main Bot 权限，原因码 `initiator_cancelled`）或 Main Bot（在 `authority = owner` 的 `main` Turn 取消团队内其他 Bot 的未结委派，原因码 `main_bot_cancelled`）；Bot 取消均走 `cancel_delegation` 片段（§8.8） | 已决定（Owner，2026-12-07，[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)） | 委派方 Bot 应能直接取消自己发起的未结委派；Main Bot 保留团队级管理取消权限；owner 随时可在界面取消 |
 | Q8 | What is the reply size cap, and how is the context bound proven? | `BOT_REPLY_MAX_BYTES = 8 192`. The size bound is proven on the final encoded instruction: raw framed request text with no second JSON encoding, metadata at 6 bytes per code point, `R_reply ≤ 20 672` and `R_req ≤ 6 144` bytes, and a construction check `instructionMaxBytes ≥ P + max(R_reply, R_req) + F_max` (§3.7) | Decided (Aimpact, 2026-10-19 ~15:07 HKT reopen) | Encoding growth can then never trip the "block only if the current request alone exceeds the budget" rule (Codex P1-4) |
 | Q9 | When does a delegation become uncertain? | Cancel requested with no terminal for 60 s, or claimed with no terminal for 30 min | Decided (Aimpact, 2026-10-19 14:59 HKT) | It is display-only and enables "End"; 30 min avoids marking normal long runs as uncertain |
 | Q10 | 跨 Bot 委派按 root 如何受预算约束？ | 按 `root` 配置用户可调的成本与时长预算（`rootBudget: { maxCost?, maxDurationMs? }`），随所属 `root` 的各 Turn 结算累加实测费用与累计执行时长，订阅制账号由时间预算兜底；超限时拒绝新委派（`budget_exhausted`），在途委派照常完成并送回结论；预算耗尽后的纯拒绝报告 Turn 仅作送达记录（`delivery only`），不启动模型（§6.2、§8.2） | 已决定（Owner，2026-12-07，[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)） | 防止并行多线程与多轮委派导致失控消费或无界后台执行，同时不阻断正常并行扇出与在途回报 |
@@ -825,8 +798,7 @@ This PR does not edit the PRD.
 | 跨 Bot 沟通只提供单一 `delegate` 动作，不提供无回执的 `message` 动作（§1.2、Q1） | 每条跨 Bot 委派恰有一个结论（verdict）并向发起方报告一次（I8），不产生无处落脚的后台执行 | 只需通知对方时，目标 Bot 回复一句简短确认即可，发起方收到 `bot_reply` Turn 后返回空 outcome `{}` |
 | 跨 Bot `delegate` 仅由 `main` 协调者发起，执行者线程只保留面向本 Bot 的自委派续跑（§1、§2.2、§5，对齐 [ADR-057](./ADR-0057-bot-threads.md) D2） | 协调者掌握本 Bot 全部跨 Bot 委派的全局视野，避免多个执行者线程无协调地各自向外扇出或串线 | 执行者线程需要其他 Bot 协作时，将需求写入回报交给本 Bot 的 `main`，由 `main` 发起跨 Bot `delegate` 并将结果经 `message_thread` 回传 |
 | `to` 枚举仅含同团队活跃未归档 `botId`（≤ 24 个 Bot，不含显示名、不跨团队/跨 owner）；单次 outcome 最多 2 个 `delegate` / 2 个 `cancel_delegation`；`cancel_delegation` 枚举至多列 24 条未结委派并提示省略数量（§2、§3.7、§8.8、Q3、Q4、Q12） | 寻址唯一且不跨租户/团队，单轮 outcome schema 与编码后指令体积在构造期有确定上界（`instructionMaxBytes ≥ P + max(R_reply, R_req) + F_max`），不会因编码膨胀或静默截断出错 | 通过 ContextPack `roster` 展示名称与角色；需要委派或取消多于 2 个目标时分批在后续 Turn 派出，或在界面由 owner 取消其余未结委派 |
-| 房间席位（`room_slot`）不提供 `delegate` 与 `cancel_delegation`（§5、Q6） | 群聊内容不经私密委派泄入 1:1 线程，回复不会落在用户未提问的频道 | 群内 Bot 互叫使用公开的 `room_call`（受房间轮次预算约束）；需要私下委派其他 Bot 时，在 1:1 线程由 `main` 发起 |
-| 持久 `Turn.authority` 门禁：`bot_request` 及其续跑恒为 `bot`；`thread_report` 取所含回报来源中最低 authority（`bot < owner`）；团队管理动作与取消他人委派仅限 Main Bot 在非房间 `owner` 权限 `main` Turn 执行（§6.1、§8.8、Q5、Q7） | 其他 Bot 的请求文本在任意跳数、续跑深度与回报中转下都不能触发创建/修改/删除 Bot、修改房间、为他人建 routine 或取消他人委派 | 团队配置变更由 owner 在主对话向 Main Bot 发起；被委派 Bot 需要用户决策时，在自己的 `delegation` 线程使用 `ask_user` 或确认卡；委派方 Bot 取消自己发起的未结委派走 `initiator_cancelled` 路径，不要求 `owner` 权限 |
+| 持久 `Turn.authority` 门禁：`bot_request` 及其续跑恒为 `bot`；`thread_report` 取所含回报来源中最低 authority（`bot < owner`）；团队管理动作与取消他人委派仅限 Main Bot 在 `owner` 权限 `main` Turn 执行（§6.1、§8.8、Q5、Q7） | 其他 Bot 的请求文本在任意跳数、续跑深度与回报中转下都不能触发创建/修改/删除 Bot、为他人建 routine 或取消他人委派 | 团队配置变更由 owner 在主对话向 Main Bot 发起；被委派 Bot 需要用户决策时，在自己的 `delegation` 线程使用 `ask_user` 或确认卡；委派方 Bot 取消自己发起的未结委派走 `initiator_cancelled` 路径，不要求 `owner` 权限 |
 | 跳数上限 `hop ≤ 4`（§6.2） | 防止跨 Bot 委派链形成无限递归或无界嵌套循环（如 `A → B → C → A`），保证任一条委派链深度恒 ≤ 4 | 采用星形协调模式——由发起方 `main` 向各专家 Bot 委派，`bot_reply` 返回后 `hop` 恢复原值，在 `rootBudget` 内可开展任意多轮协作 |
 | 按 `root` 可调的成本与时长预算 `rootBudget: { maxCost?, maxDurationMs? }`（§6.2、§8.2、Q10） | 防止并行多线程与多轮跨 Bot 委派导致失控消费或无界后台执行，同时保证已在途的委派结论总能送回发起方（I8） | 在设置中按团队并发度与任务体量调整 `maxCost` 与 `maxDurationMs`（订阅制账号由 `maxDurationMs` 兜底）；超限后由 owner 调高预算或发新消息开启新 `root` |
 | 回复正文上限 `BOT_REPLY_MAX_BYTES = 8 192` 字节且仅由 `consumeMessage` 捕获，不从 outcome 或模型自由文本推导；A 的历史永不进入 B 的 ContextPack（§3.2、§3.3、§3.7、Q8） | 回复正文拥有单一接受权威（I10）并与取消仲裁共享同一事务边界，编码后指令永不超预算，且维持 Bot 间对话隐私边界 | 超长交付物写入线程产物或资源文件夹，在回复正文中给出摘要与路径引用；需要跨 Bot 共享的背景显式写入 `delegate.request` 或团队笔记 |

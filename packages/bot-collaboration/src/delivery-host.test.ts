@@ -44,7 +44,7 @@ const conversation = { kind: 'direct', id: 'main' } as const;
 const owner = { id: 'owner', kind: 'human' } as const;
 const outsider = { id: 'outsider', kind: 'human' } as const;
 function inbound(id = 'in1', expiresAt = Date.now() + 600_000): InboundMessage {
-  return { channel: 'fake', platformMessageId: id, conversation, sender: owner, text: 'Answer me', mentions: [],
+  return { channel: 'fake', platformMessageId: id, conversation, sender: owner, text: 'Answer me',
     replyRoute: { kind: 'reply', channel: 'fake', inboundId: id, token: `secret-${id}`, expiresAt } };
 }
 /** Real SQLite HostLedger, embedded server, HTTP and daemon. Only the external ChannelPort is scripted. */
@@ -403,36 +403,4 @@ it('delivers the final message and question through the received main reply rout
   });
   expect(noticeDelivery.body).not.toContain('Unapproved draft body');
   expect(send).toHaveBeenCalledTimes(3);
-});
-
-it('delivers a real room speech post to its group reply route and sends nothing for pass', async () => {
-  const send = vi.fn<ChannelPort['send']>(async input => ({ result: 'accepted', platformMessageId: `platform-${input.deliveryId}` }));
-  h = await openDeliveryHost({ send });
-  const setup = await h.bot.input('create-delivery-room', 'Create a review room', { threadId: h.bot.mainThreadId() });
-  await h.finish(setup, { create_room: [{ localId: 'new_room_1', name: 'Delivery room', members: ['main'] }] });
-  const room = Object.values(h.bot.snapshot().team.rooms)[0]!;
-  expect(room).toMatchObject({ name: 'Delivery room', members: ['main'] });
-  expect(send).not.toHaveBeenCalled();
-  // This direct route must never become authority to push into the room.
-  await h.bot.enablePushRoute(conversation, 'fake', 'direct-target');
-  const group: InboundMessage = { ...inbound('group-post', h.options.now!() + 600_000),
-    conversation: { kind: 'group', id: room.id }, sender: outsider, mentions: ['main'] };
-  const post = await h.bot.receive(group);
-  expect(post.kind).toBe('room_input');
-  const seat = h.bot.snapshot().team.rounds[post.id!]!.seats[0]!;
-  await h.finish(seat, { speech: { kind: 'post', text: 'The group review is complete.' } });
-  expect(h.bot.snapshot().team.seats[seat]!.status).toBe('post');
-  expect(h.bot.snapshot().team.rooms[room.id]!.messages).toContainEqual(expect.objectContaining({ id: seat, from: 'main', text: 'The group review is complete.' }));
-  expect(h.rows()).toEqual([expect.objectContaining({ messageId: `speech:${seat}`, body: 'The group review is complete.',
-    state: 'accepted', conversation: { kind: 'group', id: room.id }, route: { kind: 'reply', inboundId: inboundKey(group) } })]);
-  expect(send).toHaveBeenCalledTimes(1);
-  expect(send.mock.calls[0]![0].route).toMatchObject({ kind: 'reply', inboundId: 'group-post', token: 'secret-group-post' });
-  const passInbound: InboundMessage = { ...group, platformMessageId: 'group-pass',
-    replyRoute: { kind: 'reply', channel: 'fake', inboundId: 'group-pass', token: 'secret-pass', expiresAt: h.options.now!() + 600_000 } };
-  const pass = await h.bot.receive(passInbound);
-  const passSeat = h.bot.snapshot().team.rounds[pass.id!]!.seats[0]!;
-  await h.finish(passSeat, { speech: { kind: 'pass' } });
-  expect(h.bot.snapshot().team.seats[passSeat]!.status).toBe('pass');
-  expect(send).toHaveBeenCalledTimes(1);
-  expect(h.rows()).toHaveLength(1);
 });

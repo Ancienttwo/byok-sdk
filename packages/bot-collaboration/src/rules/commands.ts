@@ -1,10 +1,7 @@
-import { type RoomFields } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { addBatchTurns, addTurn, json, stampTurnEnded, type Json, type Turn } from './turn.js';
-import { activeBot, archiveBot, inactive, profileRevision, refuseExternalRooms, refuseExternalTeam, refuseSuspended, requireMain, roomId, teamSnapshot, TeamModeError,
+import { activeBot, archiveBot, profileRevision, refuseExternalTeam, refuseSuspended, requireMain, teamSnapshot, TeamModeError,
   type ExternalTeam, type TeamSnapshot, type TeamSnapshotBot } from './team.js';
-import { applyRoomSnapshot, createRoom, publishSettled, roomInput, seatSettled, setMemberMentions, updateRoom, type MemberMentions,
-  type Mentions } from './rooms.js';
 import { sealBatchForCancel, validateInputImages, type InputFields } from './coalesce.js';
 import { abandonDelegation, arbitrateCancel, releaseRootBudget, type IntentFacts, type Publish, type RootBudgetPolicy } from './delegation.js';
 import { applyTurnOutcome, type OutcomePorts, type OutcomeState } from './outcome.js';
@@ -25,7 +22,6 @@ export { DEVICE_NOT_BOUND, DEVICE_SWITCHING, OFFER_WAIT_MS, SEALED_ROUTINE_AGENT
   type FreezeExecution, type SealedRoutineTemplate, type SyncBot, type SyncFacts, type SyncOptions, type SyncRefusal, type SyncState, type SyncStep } from './sync.js';
 export { checkReply, delegationDue, observeDevices, replyCheckDue, settleDelegations, type DelegationTimers, type ReplyCheck,
   type ReplyReadback } from './delegation.js';
-export { advanceRoomSeats, seatTurn, type SeatFacts } from './rooms.js';
 export { collaborationDue } from './due.js';
 export { compactVeto, type CompactFacts, type CompactState } from './compaction.js';
 export { cancelCardRun, cardCallDue, cardRunning, CONNECTOR_OUTCOME_UNKNOWN, endCardRun, expireCardRuns, expireCards, reportCardDecisions, settleCardCall, settleCardRun,
@@ -37,8 +33,6 @@ export type KeyedCommand =
   | ({ kind: 'input' } & Pick<InputFields, 'threadId' | 'key' | 'request' | 'images' | 'sender'>)
   /** A received IM message that the Host classified (docs/host-im-adapter.md §3). `key` is its inbound key. */
   | { kind: 'receive'; inbound: 'owner_input'; key: string; botId: string; request: string; sender: string }
-  | { kind: 'receive'; inbound: 'room_input'; key: string; roomId: string; text: string; mentions: Mentions; from: string }
-  | { kind: 'room_input'; key: string; roomId: string; text: string; mentions: Mentions; from?: string }
   | { kind: 'answer'; questionId: string; answer: string }
   | { kind: 'decide'; cardId: string; decision: 'confirmed' | 'rejected' }
   /** K4 callback: the outcome document of a success terminal. `turnId` is the intent key. */
@@ -49,8 +43,6 @@ export type KeyedCommand =
   | { kind: 'occurrence'; key: string }
   /** External team mode (#739 Q4c): the authority's team snapshot. The command id comes from its team revision. */
   | { kind: 'team_snapshot'; snapshot: TeamSnapshot }
-  /** Owner room (#1321). The Host gives the room id, and the command id comes from it. */
-  | { kind: 'create_room'; roomId: string; fields: RoomFields }
   /** ADR-057 D7: an owner thread of `botId` and its first Turn. `requestId` is the idempotency key. */
   | { kind: 'open_thread'; botId: string; requestId: string; title: string; provider?: string }
   /**
@@ -66,9 +58,6 @@ export interface Conversation { kind: 'direct' | 'group'; id: string }
  */
 export type KeylessCommand =
   | { kind: 'set_main_bot'; botId: string; mainBot: boolean }
-  | { kind: 'update_room'; roomId: string; update: Partial<RoomFields> }
-  /** Owner setting (#1230): whether a non-owner structured mention in this group opens seats. */
-  | { kind: 'set_room_member_mentions'; roomId: string; memberMentions: MemberMentions }
   | { kind: 'retry_persona'; botId: string }
   /** Host persona mode (#879): the Host applied this profile revision of the Bot's Agent home. */
   | { kind: 'persona_ready'; botId: string; revision: string }
@@ -114,21 +103,18 @@ export type CommandScopeState = Pick<CommandState, 'turns' | 'questions' | 'card
 /**
  * The Bots on whose devices a new command would create work (#957, #975). A Host refuses the command in `CommandPorts.admit`
  * while one of their devices is frozen for an owner switch or owned by the other Host, so both Hosts refuse the same commands.
- * `input` and an owner `receive` name their Bot. A room input can seat any Bot member of the room. An answer adds a Turn for
+ * `input` and an owner `receive` name their Bot. An answer adds a Turn for
  * the question's Bot, and a decided card adds an `action_result` Turn for the card's Bot and can start its connector call.
- * A suspended room member gets no seat (#1319), so its device never refuses a room input.
- * Any other command, and an unknown Bot, room, question or card, names none: the command refuses an unknown id itself.
+ * Any other command, and an unknown Bot, question or card, names none: the command refuses an unknown id itself.
  */
 export function commandBots(state: CommandScopeState, command: Command): string[] {
   const own = <T>(rows: Readonly<Record<string, T>>, id: string): T | undefined => Object.hasOwn(rows, id) ? rows[id] : undefined;
   const bots = (ids: readonly (string | undefined)[]) => ids.filter((id): id is string => id !== undefined && Object.hasOwn(state.team.bots, id));
   const turnBot = (turnId: string | undefined) => bots([turnId === undefined ? undefined : own(state.turns, turnId)?.botId]);
-  const members = (roomId: string) => bots(own(state.team.rooms, roomId)?.members ?? []).filter(id => !inactive(state.team.bots[id]));
   switch (command.kind) {
     case 'input': return bots([own(state.threads, command.threadId)?.botId]);
     case 'open_thread': case 'forward': return bots([command.botId]);
-    case 'receive': return command.inbound === 'owner_input' ? bots([command.botId]) : members(command.roomId);
-    case 'room_input': return members(command.roomId);
+    case 'receive': return bots([command.botId]);
     case 'answer': return turnBot(own(state.questions, command.questionId)?.turnId);
     case 'decide': case 'cancel_card': return turnBot(own(state.cards, command.cardId)?.turnId);
     default: return [];
@@ -211,7 +197,7 @@ export interface CommandPorts {
  * K4 dedups terminals and occurrences, and accepted messages by their receipt. A refused message still gets a record.
  */
 /** The identities that retention retires for good (#798). An owner command can bring one back, so each commit checks them. */
-export type RetiredNamespace = 'turn' | 'input' | 'round';
+export type RetiredNamespace = 'turn' | 'input';
 /** The ids that one `decide` added, by namespace. */
 export type AdmittedIds = Record<RetiredNamespace, string[]>;
 /** A commit would admit an identity that retention retired. The store rolls the commit back. */
@@ -227,8 +213,8 @@ export class RetiredIdentityError extends Error {
  */
 export function refuseRetired(ids: AdmittedIds | undefined, isRetired: (namespace: RetiredNamespace, id: string) => boolean): void {
   if (!ids) return;
-  for (const namespace of ['turn', 'input', 'round'] as const) {
-    for (const id of ids[namespace]) if (retiredIdentity(namespace, id, isRetired)) throw new RetiredIdentityError(namespace, id);
+  for (const namespace of ['turn', 'input'] as const) {
+    for (const id of ids[namespace]) if (retiredIdentity(id, isRetired)) throw new RetiredIdentityError(namespace, id);
   }
 }
 /**
@@ -236,8 +222,8 @@ export function refuseRetired(ids: AdmittedIds | undefined, isRetired: (namespac
  * The coalescing policy can change between retention and a retry, so a Turn id and an input id are one identity space:
  * each is checked against both namespaces.
  */
-export function retiredIdentity(namespace: RetiredNamespace, id: string, isRetired: (namespace: RetiredNamespace, id: string) => boolean): boolean {
-  return namespace === 'round' ? isRetired('round', id) : isRetired('turn', id) || isRetired('input', id);
+export function retiredIdentity(id: string, isRetired: (namespace: RetiredNamespace, id: string) => boolean): boolean {
+  return isRetired('turn', id) || isRetired('input', id);
 }
 export interface CommandStore {
   scope: string; recordCallbacks: boolean;
@@ -251,7 +237,7 @@ export interface CommandStore {
 }
 
 const CALLBACKS = new Set<Command['kind']>(['outcome', 'message', 'occurrence']);
-const KEYLESS = new Set<Command['kind']>(['set_main_bot', 'update_room', 'set_room_member_mentions', 'retry_persona', 'persona_ready', 'enable_push_route', 'revoke_push_route',
+const KEYLESS = new Set<Command['kind']>(['set_main_bot', 'retry_persona', 'persona_ready', 'enable_push_route', 'revoke_push_route',
   'resend_delivery', 'cancel_delegation', 'abandon_delegation', 'cancel_turn', 'cancel_card', 'end_routine', 'set_autonomy', 'close_thread', 'reopen_thread',
   'rename_thread', 'mark_thread_viewed', 'set_watch_state']);
 export function isKeyless(command: Command): command is KeylessCommand { return KEYLESS.has(command.kind); }
@@ -260,11 +246,7 @@ export function commandEvidence(command: KeyedCommand): Json {
   switch (command.kind) {
     case 'input': return { kind: command.kind, threadId: command.threadId, key: command.key, request: command.request,
       ...(command.images === undefined ? {} : { images: json(command.images) }) };
-    case 'receive': return command.inbound === 'owner_input'
-      ? { kind: command.kind, inbound: command.inbound, botId: command.botId, key: command.key, request: command.request }
-      : { kind: command.kind, inbound: command.inbound, roomId: command.roomId, key: command.key, text: command.text, mentions: mentionsJson(command.mentions), from: command.from };
-    case 'room_input': return { kind: command.kind, roomId: command.roomId, key: command.key, text: command.text,
-      mentions: mentionsJson(command.mentions), from: command.from ?? null };
+    case 'receive': return { kind: command.kind, inbound: command.inbound, botId: command.botId, key: command.key, request: command.request };
     case 'answer': return { kind: command.kind, questionId: command.questionId, answer: command.answer };
     case 'decide': return { kind: command.kind, cardId: command.cardId, decision: command.decision };
     case 'outcome': return { kind: command.kind, taskId: command.taskId, document: command.document };
@@ -272,21 +254,17 @@ export function commandEvidence(command: KeyedCommand): Json {
       contentHash: command.message.payload.contentHash };
     case 'occurrence': return { kind: command.kind, key: command.key };
     case 'team_snapshot': return { kind: command.kind, snapshot: json(teamSnapshot(command.snapshot)) };
-    case 'create_room': return { kind: command.kind, roomId: command.roomId, name: command.fields.name, members: [...command.fields.members],
-      admin: command.fields.admin ?? null, announcement: command.fields.announcement ?? '' };
     case 'open_thread': return { kind: command.kind, botId: command.botId, requestId: command.requestId, title: command.title,
       ...(command.provider === undefined ? {} : { provider: command.provider }) };
     case 'forward': return { kind: command.kind, ref: { turnId: command.ref.turnId, inputId: command.ref.inputId ?? null }, botId: command.botId,
       threadId: command.threadId, note: command.note ?? null, body: command.body ?? null };
   }
 }
-const mentionsJson = (value: Mentions): Json => value === 'all' ? 'all' : Array.isArray(value) ? [...value] : null;
 /** Keeps the error text of each existing identity check. */
 function conflictMessage(state: CommandState, command: KeyedCommand): string {
   switch (command.kind) {
     case 'input': return 'Input identity conflict';
-    case 'receive': return command.inbound === 'owner_input' ? 'Input identity conflict' : 'Room input identity conflict';
-    case 'room_input': return 'Room input identity conflict';
+    case 'receive': return 'Input identity conflict';
     case 'answer': return 'Answer identity conflict';
     case 'decide': {
       const card = state.cards[command.cardId];
@@ -296,7 +274,6 @@ function conflictMessage(state: CommandState, command: KeyedCommand): string {
     case 'message': return 'message_conflict';
     case 'occurrence': return 'Occurrence identity conflict';
     case 'team_snapshot': return 'Team snapshot identity conflict';
-    case 'create_room': return 'Room identity conflict';
     case 'open_thread': return 'Thread identity conflict';
     case 'forward': return 'Forward identity conflict';
   }
@@ -331,19 +308,15 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
         ...(command.images === undefined ? {} : { images: command.images }) }));
     }
     case 'receive': {
-      let root: string;
-      if (command.inbound === 'owner_input') {
-        activeBot(state.team, command.botId);
-        refuseSuspended(state.team, command.botId);
-        // D4a: the IM channel carries only the Bot's `main` thread.
-        const threadId = mainThreadId(command.botId);
-        root = need(ports.admitInput, command.kind)({ id: hash(['user', threadId, command.key]), key: command.key,
-          botId: command.botId, threadId, request: command.request, sender: command.sender, authority: 'owner' });
-      } else root = roomInput(state.team, command.key, command.roomId, command.text, command.mentions, publish, command.from);
+      activeBot(state.team, command.botId);
+      refuseSuspended(state.team, command.botId);
+      // D4a: the IM channel carries only the Bot's `main` thread.
+      const threadId = mainThreadId(command.botId);
+      const root = need(ports.admitInput, command.kind)({ id: hash(['user', threadId, command.key]), key: command.key,
+        botId: command.botId, threadId, request: command.request, sender: command.sender, authority: 'owner' });
       ports.remember?.(root);
       return accepted(root);
     }
-    case 'room_input': return accepted(roomInput(state.team, command.key, command.roomId, command.text, command.mentions, publish, command.from));
     case 'answer': {
       const question = state.questions[command.questionId];
       if (!question) throw new Error('Question not found');
@@ -398,21 +371,9 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
       need(ports.occurrence, command.kind)();
       return accepted();
     case 'team_snapshot': return applyTeamSnapshot(state, teamSnapshot(command.snapshot), ports);
-    case 'create_room':
-      refuseExternalRooms(state.team, 'createRoom');
-      createRoom(state.team, roomId(command.roomId), command.fields);
-      return accepted();
     case 'set_main_bot':
       refuseExternalTeam(state.team, 'setMainBot');
       activeBot(state.team, command.botId).mainBot = command.mainBot;
-      return accepted();
-    case 'update_room':
-      refuseExternalRooms(state.team, 'updateRoom');
-      updateRoom(state.team, command.roomId, command.update);
-      return accepted();
-    case 'set_room_member_mentions':
-      refuseExternalRooms(state.team, 'setMemberMentions');
-      setMemberMentions(state.team, command.roomId, command.memberMentions);
       return accepted();
     case 'retry_persona': {
       if (state.team.external?.persona) throw new TeamModeError('external_persona', 'external_persona: the Host owns persona projections');
@@ -439,10 +400,9 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
     case 'enable_push_route': {
       const { conversation } = command;
       if (typeof conversation.id !== 'string' || !conversation.id.trim()) throw new Error('Invalid conversation');
-      if (conversation.kind === 'direct') {
-        if (!Object.hasOwn(state.team.bots, conversation.id)) throw new Error('Bot not found');
-        activeBot(state.team, conversation.id);
-      } else if (conversation.kind !== 'group' || !Object.hasOwn(state.team.rooms, conversation.id)) throw new Error('Room not found');
+      if (conversation.kind !== 'direct') throw new Error('Only direct conversations support push routes');
+      if (!Object.hasOwn(state.team.bots, conversation.id)) throw new Error('Bot not found');
+      activeBot(state.team, conversation.id);
       return accepted(need(ports.routes, command.kind).enable(conversation, command.channel, command.target, command.owner));
     }
     case 'revoke_push_route':
@@ -520,8 +480,8 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
   }
 }
 /**
- * T2–T5: a newer snapshot archives each missing Bot, then writes each listed Bot and its Main Bot flag. In the external rooms
- * mode (#1321) it then writes the rooms. A snapshot that is not newer is refused with `stale_team`. A replay of an applied
+ * T2–T5: a newer snapshot archives each missing Bot, then writes each listed Bot and its Main Bot flag.
+ * A snapshot that is not newer is refused with `stale_team`. A replay of an applied
  * snapshot never gets here.
  */
 function applyTeamSnapshot(state: CommandState, snapshot: TeamSnapshot, ports: CommandPorts): Disposition {
@@ -536,9 +496,6 @@ function applyTeamSnapshot(state: CommandState, snapshot: TeamSnapshot, ports: C
   if (snapshot.bots.some(bot => (bot.profileRevision !== undefined) !== !!external.persona)) {
     throw new Error(external.persona ? 'Each snapshot Bot needs a profileRevision in the Host persona mode' : 'profileRevision needs the Host persona mode');
   }
-  if (!snapshot.rooms !== !external.rooms) throw new Error(external.rooms ? 'A team snapshot needs rooms in the external rooms mode' : 'Snapshot rooms need the external rooms mode');
-  // A room archive is permanent too.
-  if (snapshot.rooms?.some(room => team.rooms[room.id]?.archived)) throw new Error('An archived room cannot return');
   const listed = new Set(snapshot.bots.map(bot => bot.id));
   for (const bot of Object.values(team.bots)) if (!bot.archived && !listed.has(bot.id)) archiveBot(team, bot.id);
   const write = need(ports.teamBot, 'team_snapshot');
@@ -551,7 +508,6 @@ function applyTeamSnapshot(state: CommandState, snapshot: TeamSnapshot, ports: C
     if (bot.participation) row.participation = bot.participation;
     else delete row.participation;
   }
-  if (snapshot.rooms) applyRoomSnapshot(team, snapshot.rooms);
   external.revision = snapshot.revision;
   return accepted();
 }
@@ -574,19 +530,13 @@ function cancelTurn(state: CommandState, turnId: string, ports: CommandPorts, pu
     stampTurnEnded(state, turn, ports.now());
     releaseRootBudget(state, turn.root, target);
     delete turn.blockedReason;
-    // Seat facts come only from intents, so a seat Turn without one settles its seat here, as `blockTurn` does (#2247).
-    const seat = state.team.seats[target];
-    if (seat && !seatSettled(seat)) {
-      seat.status = 'failed'; seat.released = true; seat.reason = 'cancelled';
-      publishSettled(state.team, [seat.id], publish);
-    }
     publish(`bot-turn:${target}`, json({ owner: turn.botId, ...turn }));
     turn.reported = true;
   }
   return accepted({ target, admitted: false });
 }
 /** The root of a command's effect, for its record. An input answered by an open batch belongs to the batch's root. */
-function commandRoot(state: CommandState, command: Command, disposition: Disposition, turns: string[], rounds: string[]): string | undefined {
+function commandRoot(state: CommandState, command: Command, disposition: Disposition, turns: string[]): string | undefined {
   const turnRoot = (turnId: string | undefined) => turnId === undefined ? undefined : state.turns[turnId]?.root;
   // The input's own Turn or batch decides first: an input can also seal an earlier batch, which adds that batch's Turn.
   const value = disposition.outcome === 'accepted' ? disposition.value : undefined;
@@ -595,7 +545,6 @@ function commandRoot(state: CommandState, command: Command, disposition: Disposi
   // decides only when it is the command's only Turn: a cancel that sealed the batch it cancels.
   const own = turns.find(id => !state.turns[id]!.inputIds) ?? turns[0];
   if (own !== undefined) return state.turns[own]!.root;
-  if (rounds.length) return state.team.rounds[rounds[0]!]!.root;
   switch (command.kind) {
     case 'answer': return turnRoot(Object.hasOwn(state.questions, command.questionId) ? state.questions[command.questionId]!.turnId : undefined);
     case 'decide': case 'cancel_card': return turnRoot(Object.hasOwn(state.cards, command.cardId) ? state.cards[command.cardId]!.turnId : undefined);
@@ -609,13 +558,13 @@ export function commitCommand(state: CommandState, request: CommitRequest<Comman
   let root: string | undefined;
   const decide = (out: (intent: OutboxIntent) => void): Disposition => {
     ports.admit?.(command);
-    const before = { turn: new Set(Object.keys(state.turns)), input: new Set(Object.keys(state.inputs ?? {})), round: new Set(Object.keys(state.team.rounds)) };
+    const before = { turn: new Set(Object.keys(state.turns)), input: new Set(Object.keys(state.inputs ?? {})) };
     const disposition = decideCommand(state, command, ports, out);
     const added = (namespace: RetiredNamespace, rows: Record<string, unknown>) => Object.keys(rows).filter(id => !before[namespace].has(id));
-    const turns = added('turn', state.turns), rounds = added('round', state.team.rounds);
+    const turns = added('turn', state.turns);
     // Admission (#798): the store checks these ids before its commit, so a retired identity never comes back as new work.
-    store.admitted({ turn: turns, input: added('input', state.inputs ?? {}), round: rounds });
-    root = commandRoot(state, command, disposition, turns, rounds);
+    store.admitted({ turn: turns, input: added('input', state.inputs ?? {}) });
+    root = commandRoot(state, command, disposition, turns);
     return disposition;
   };
   if (isKeyless(command)) return commit(state, request, { scope: store.scope }, decide);

@@ -117,7 +117,6 @@ export const FORBIDDEN_BUNDLE_PACKAGES = [
   'electron',
   '@byok-sdk/client',
   '@byok-sdk/server',
-  '@byok-sdk/ui-runtime',
   '@byok-sdk/cloud',
 ];
 const WORKSPACE_SCOPE = '@byok-sdk/';

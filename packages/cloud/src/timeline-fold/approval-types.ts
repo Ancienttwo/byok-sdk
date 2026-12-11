@@ -1,4 +1,4 @@
-import type { ApprovalObservation } from '@byok-sdk/cloud';
+import type { ApprovalObservation } from '../approval-timeline.js';
 
 export const APPROVAL_LIFECYCLE_STATES = [
   'approval-requested',

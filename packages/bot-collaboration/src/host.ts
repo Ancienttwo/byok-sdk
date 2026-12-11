@@ -42,8 +42,6 @@ import { capacityHold, dispatchRow, executorTurn, threadHead } from './thread-sc
 import { addBot, applyManagement, applyModels, composeBotExecution, updateBot, writeSnapshotBot } from './team.js';
 import { botCompactVeto, K8_FORMAT } from './compaction.js';
 import { teamSnapshot, TeamModeError, type TeamSnapshot } from './rules/team.js';
-import { advanceRoomsAndTurns, memberMentions, roomMessageProjection, roomMessages, type MemberMentions, type Mentions, type RoomMessage } from './rooms.js';
-import type { RoomFields } from '@byok-sdk/protocol';
 
 import { HISTORY_MAX_BYTES, HISTORY_MAX_ITEMS } from './rules/history.js';
 import { flushHomes, type HomeServer } from './home-projections.js';
@@ -146,7 +144,7 @@ export interface BotOptions {
    * External history authority (#739 Q4). Absent: the ContextPack reads this ledger's Turns.
    * Present: before a Bot Turn freezes its offer, the Host reads the Bot's earlier history here, oldest first,
    * in the ContextPack row shape. The rows replace the stored Turns in that ContextPack and are not stored;
-   * the Turn keeps only their hash. Cards, questions and rejected actions stay Host state. Room seats read `roomHistory`.
+   * the Turn keeps only their hash. Cards, questions and rejected actions stay Host state.
    * A read that throws, returns another shape or is still open after `historyTimeoutMs` leaves the Turn queued, and the timer
    * tries again. ADR-057 D4: each read names a thread, and every row must carry that `threadId`, or the whole read is refused.
    * The first Turn of a `bot` thread also reads its parent thread as background. A dream (#1475) reads here too, with
@@ -154,16 +152,7 @@ export interface BotOptions {
    */
   history?: (input: { botId: string; threadId: string | null; turnId: string }) => Promise<readonly ContextTurn[]>;
   /**
-   * External room history authority (#883). Absent: a seat ContextPack reads the room messages of this ledger.
-   * Present: before a seat Turn freezes its offer, the Host reads here the room messages that the seat's Bot can see,
-   * oldest first. The authority selects them for that Bot. The rows replace `room.messages` in that ContextPack and are
-   * not stored; the seat Turn keeps only their hash. `room.messages` is still written, for the request text and mentions.
-   * A read that throws, returns another shape or is still open after `historyTimeoutMs` or at the seat deadline leaves the seat
-   * queued, and the timer tries again until the seat deadline.
-   */
-  roomHistory?: (input: { roomId: string; botId: string; turnId: string }) => Promise<readonly RoomMessage[]>;
-  /**
-   * How long a `history` or `roomHistory` read may stay open before it counts as failed. The reads run one after another
+   * How long a `history` read may stay open before it counts as failed. The reads run one after another
    * in the Host queue, so this bounds how long a stalled authority holds it. The read is not aborted. Default 10_000.
    */
   historyTimeoutMs?: number;
@@ -181,12 +170,6 @@ export interface BotOptions {
    * The ledger stores the mode, so a restart cannot change it.
    */
   persona?: 'external';
-  /**
-   * External rooms mode (#1321), only with `team: 'external'`. Each team snapshot carries the authority's whole room list,
-   * and a room that it no longer lists is archived for good. `createRoom`, `updateRoom`, `setMemberMentions` and the Main Bot's
-   * `create_room` and `update_room` refuse with `external_rooms`. The ledger stores the mode, so a restart cannot change it.
-   */
-  rooms?: 'external';
   /**
    * Outcome offer (#881): allowlists of actions by Turn kind, the IANA time zones of routine actions, and the
    * `confirmable_action` branches. Each field only narrows the default. It applies to Turns frozen after construction,
@@ -241,7 +224,6 @@ function openIntent(intents: LedgerState['intents'], key: string): Intent {
 /** Phase 1 of a history-mode sync: the injected rows of each Turn that can freeze its offer next, by Turn id. */
 interface InjectedHistory {
   turns: ReadonlyMap<string, { rows: ContextTurn[]; background?: ContextTurn[]; digest: string }>;
-  rooms: ReadonlyMap<string, { rows: RoomMessage[]; digest: string }>;
   dreams: ReadonlyMap<string, readonly ContextTurn[] | null>;
 }
 /** Reply readback port (§3.3). The Host acceptance record stays the body authority. */
@@ -268,7 +250,7 @@ function valueOf<T>(result: CommitResult): T {
   if (result.disposition.outcome !== 'accepted') throw new Error('Unexpected refused command');
   return result.disposition.value as T;
 }
-/** The Turn or round id of an input command. These commands never refuse; they throw. */
+/** The Turn or open input batch id of an input command. These commands never refuse; they throw. */
 function turnOf(result: CommitResult): string {
   if (result.disposition.outcome !== 'accepted' || typeof result.disposition.value !== 'string') throw new Error('Input command has no Turn id');
   return result.disposition.value;
@@ -311,7 +293,7 @@ function inputCommandId(key: string, threadId: string): string {
 }
 /** A synthetic executor Turn for checking `confirmable_action` and `watch_*` schemas at construction and `setOffer`. */
 function executorBudgetTurn(botId: string): Turn {
-  return { id: 'check', root: 'check', botId, threadId: ownerThreadId(botId, 'check'), source: 'user', request: 'check', hop: 0, status: 'queued', authority: 'owner' };
+  return { id: 'check', root: 'check', botId, threadId: ownerThreadId(botId, 'check'), ordinal: 1, source: 'user', request: 'check', hop: 0, status: 'queued', authority: 'owner' };
 }
 /** The local K8 Host. Use one instance per ledger tenant. */
 export class BotCollaboration {
@@ -379,12 +361,6 @@ export class BotCollaboration {
     }
     if (team.external && !!team.external.persona !== (options.persona === 'external')) {
       throw new Error(`This ledger has ${team.external.persona ? 'Host' : 'K8'} persona projections`);
-    }
-    if (options.rooms !== undefined && (options.rooms !== 'external' || options.team !== 'external')) {
-      throw new Error("The external rooms mode needs team: 'external'");
-    }
-    if (team.external && !!team.external.rooms !== (options.rooms === 'external')) {
-      throw new Error(`This ledger has ${team.external.rooms ? 'external' : 'local'} rooms`);
     }
     this.hostIntentHandlers = new Map(Object.entries(options.hostIntents ?? {}));
     this.hostIntentMessageHandlers = new Map(Object.entries(options.hostIntentMessages ?? {}));
@@ -470,8 +446,7 @@ export class BotCollaboration {
           const state = stateOf(s.application);
           if (configuration) (state.providers ??= {}).configuration = structuredClone(configuration);
           if (options.team === 'external') {
-            state.team.external ??= { revision: 0, ...(options.persona === 'external' ? { persona: true as const } : {}),
-              ...(options.rooms === 'external' ? { rooms: true as const } : {}) };
+            state.team.external ??= { revision: 0, ...(options.persona === 'external' ? { persona: true as const } : {}) };
           } else {
             // ADR-057 D1, D10: the first-run Main Bot is named Captain with a generic coordinator persona and its `main` thread.
             if (!state.team.bots[options.botId]) addBot(state, { id: options.botId, name: 'Captain', role: 'Coordinator',
@@ -772,7 +747,7 @@ export class BotCollaboration {
   /**
    * IM entry (#552). Classify one message that the channel adapter translated (docs/host-im-adapter.md §3).
    * The input key is `inboundKey(message)`. Only audit rows record a refused or 1:1 bot message.
-   * `id` is the Turn id of `owner_input`, or the room input id of `room_input` and `bot_background`.
+   * `id` is the Turn or open input batch id of `owner_input`.
    */
   async receive(message: InboundMessage): Promise<{ kind: InboundClass; id?: string }> {
     if (this.closed) throw new Error('Bot Host is closed');
@@ -786,23 +761,15 @@ export class BotCollaboration {
       });
       return { kind };
     }
-    if (kind === 'owner_input' || kind === 'room_input') return this.exclusive(async () => {
-      const principal = kind === 'owner_input' ? this.ownerOnly([sender], 'input', conversation.id) : this.verifiedOnly(sender, 'roomInput', conversation.id);
+    if (kind === 'owner_input') return this.exclusive(async () => {
+      const principal = this.ownerOnly([sender], 'input', conversation.id);
       const key = inboundKey(message);
-      const command: Command = kind === 'owner_input'
-        ? { kind: 'receive', inbound: kind, key, botId: conversation.id, request: message.text, sender: principal.id }
-        : { kind: 'receive', inbound: kind, key, roomId: conversation.id, text: message.text,
-          mentions: this.seatMentions(conversation.id, principal, message.mentions), from: principal.id };
-      // #1229 item 3: remember every inbound human message, with or without a channel, so the Host UI can project its
-      // destination. A room input's root is its round id; the seat Turns carry their own roots.
+      const command: Command = { kind: 'receive', inbound: kind, key, botId: conversation.id, request: message.text, sender: principal.id };
       const result = this.commitOwner(hash(['receive', key]), command,
         (_s, state) => ({ remember: root => rememberInbound(state, message, root) }));
       await this.process();
       return { kind, id: turnOf(result) };
     });
-    if (kind === 'bot_background') {
-      return { kind, id: await this.roomInput(inboundKey(message), conversation.id, message.text, message.mentions, sender) };
-    }
     const who = verified(sender) ? ` ${sender.kind}:${sender.id}` : '';
     // #1229 item 3: a refused human message gets a durable inbound row too, so it never lacks a destination.
     const filtered = kind === 'unverified_sender' || kind === 'not_owner' ? kind : undefined;
@@ -847,18 +814,6 @@ export class BotCollaboration {
     this.audit(`Action refused unverified_sender: ${action} ${target}`);
     throw new Error(`unverified_sender: ${action} needs a verified principal`);
   }
-  /**
-   * The mention entities that may open seats (#1230). A bot mentions nothing (R5). In a group whose `memberMentions`
-   * setting is `ignore`, a human who is not the owner mentions nothing either: the message stays room background, with
-   * no seat, no device work and no BYOK key. The owner's mention still selects seats, and an omitted principal is the
-   * Host's own call. The setting is read here, so it applies to this inbound message only, never to an open root or seat.
-   */
-  private seatMentions(roomId: string, principal: Principal | undefined, mentions: Mentions): Mentions {
-    if (!principal || isOwner(principal, this.owner.id)) return mentions;
-    if (principal.kind === 'bot') return [];
-    const room = this.snapshot().team.rooms[roomId];
-    return room && memberMentions(room) === 'ignore' ? [] : mentions;
-  }
   /** R2: only the owner principal acts. An omitted principal is the owner. A given `undefined` is unverified. */
   private ownerOnly(by: PrincipalArg, action: string, target: string): Principal {
     const principal = this.verifiedOnly(by.length ? by[0] : this.owner, action, target);
@@ -892,7 +847,6 @@ export class BotCollaboration {
         ...botOutcomePorts({
           taskId,
           routines: tx.routines,
-          roomPosts: !!this.options.roomHistory,
           manage: (turn, outcome, managed) => applyManagement(state, turn.botId, taskId, outcome, managed),
           providerAvailable: (botId, providerKey) => this.providersFor(committed, state, botId, this.now(), Infinity).some(provider => provider.key === providerKey),
           submitted: turnId => { const intent = intentFor(committed, turnId); return !!intent && !(intent.phase === 'queued' && intent.attempts === 0); },
@@ -1233,47 +1187,6 @@ export class BotCollaboration {
       this.ownerOnly(by, 'setBotAutonomy', botId);
       if (autonomy !== 'observe' && autonomy !== 'auto') throw new Error('Invalid autonomy');
       this.commitKeyless({ kind: 'set_autonomy', botId, autonomy });
-      await this.process();
-    });
-  }
-  /** Any verified human can post in a room. The room message records the principal id; without one it is from `user`. */
-  async roomInput(key: string, roomId: string, text: string, mentions: Mentions = [], ...by: PrincipalArg): Promise<string> {
-    let id!: string;
-    await this.exclusive(async () => {
-      const principal = by.length ? this.verifiedOnly(by[0], 'roomInput', roomId) : undefined;
-      // R5 and #1230: a bot message, and an ignored non-owner mention, are room background. They select no seat.
-      const called = this.seatMentions(roomId, principal, mentions);
-      const result = this.commitOwner(hash(['room_input', roomId, key]),
-        { kind: 'room_input', key, roomId, text, mentions: called, ...(principal ? { from: principal.id } : {}) });
-      id = turnOf(result);
-      await this.process();
-    });
-    return id;
-  }
-  /**
-   * Owner API (#1230): whether a structured mention from a non-owner human in this group opens seats. Only the owner
-   * changes it, and only inbound messages that arrive after it see the new value.
-   */
-  async setMemberMentions(roomId: string, value: MemberMentions, ...by: PrincipalArg): Promise<void> {
-    await this.exclusive(async () => {
-      this.ownerOnly(by, 'setMemberMentions', roomId);
-      this.commitKeyless({ kind: 'set_room_member_mentions', roomId, memberMentions: value });
-      await this.process();
-    });
-  }
-  /**
-   * Owner API (#1321): create room `roomId` with no model run. The command id comes from the room id, so the same id with
-   * the same fields replays, and other fields are an identity conflict.
-   */
-  async createRoom(roomId: string, fields: RoomFields): Promise<void> {
-    await this.exclusive(async () => {
-      this.commitOwner(hash(['create_room', roomId]), { kind: 'create_room', roomId, fields });
-      await this.process();
-    });
-  }
-  async updateRoom(roomId: string, update: Partial<RoomFields>): Promise<void> {
-    await this.exclusive(async () => {
-      this.commitKeyless({ kind: 'update_room', roomId, update });
       await this.process();
     });
   }
@@ -1697,23 +1610,24 @@ export class BotCollaboration {
       }
       return meta;
     };
-    const materialized = advanceRoomsAndTurns(s, state, now, turn => {
-      if (supersedeWaitingRoutine(s, turn, now)) return true;
+    let materialized = false;
+    for (const turn of Object.values(state.turns)) {
+      if (supersedeWaitingRoutine(s, turn, now)) { materialized = true; continue; }
       const prior = intentFor(s, turn.id);
-      if (!prior && !turn.conclusion && !this.mayFreeze(s, state, turn)) return false;
+      if (!prior && !turn.conclusion && !this.mayFreeze(s, state, turn)) continue;
       const main = isMainThread(state, turn.botId, turn.threadId);
       const providers = main || turn.source === 'watch' ? this.providersFor(s, state, turn.botId, now) : [];
-      return syncTurnInLedger(this.ledger, s, rows, turn, {
+      materialized = syncTurnInLedger(this.ledger, s, rows, turn, {
         now,
         models: modelKeys, providers: providers.map(provider => provider.key),
         ...(main ? { threadOverviewMeta: overviewMeta(turn.botId), providerSummaries: providers.map(provider => provider.summary) } : {}),
         limits, historyMode: !!this.options.history,
-        history: injected?.turns.get(turn.id), roomHistoryMode: !!this.options.roomHistory, roomHistory: injected?.rooms.get(turn.id), routines,
+        history: injected?.turns.get(turn.id), routines,
         offer: this.offer, draftChoices: this.options.draftChoices, ...(watch ? { watch } : {}),
         anotherAccount: failed => main ? coordinatorAccounts(state, failed.botId, models, runtime, now).length > 0
           : failed.provider !== undefined && providersFor(failed.botId).some(provider => provider.key === failed.provider),
-      }, candidate => resolveTurnExecution(state, candidate, models, runtime, providersFor, now));
-    }, emit);
+      }, candidate => resolveTurnExecution(state, candidate, models, runtime, providersFor, now)) || materialized;
+    }
     // After the Turns of this pass, so a dream queues behind them.
     const dreamed = syncDreams(s, { tenant: this.ledger.tenant, policy: this.dreaming, models: this.models(), instructionMaxBytes: this.instructionMaxBytes,
       now, refused: botId => botDeviceRefusal(state, botId) !== undefined, history: injected?.dreams, historyMode: !!this.options.history });
@@ -1908,37 +1822,24 @@ export class BotCollaboration {
     return this.write((s, rows) => this.sync(s, rows, injected));
   }
   private async readHistory(): Promise<InjectedHistory | undefined> {
-    const read = this.options.history, readRoom = this.options.roomHistory;
-    if (!read && !readRoom) return undefined;
+    const read = this.options.history;
+    if (!read) return undefined;
     const ledger = this.ledger.snapshot(), state = stateOf(ledger.application);
-    const injected = { turns: new Map<string, { rows: ContextTurn[]; background?: ContextTurn[]; digest: string }>(), rooms: new Map<string, { rows: RoomMessage[]; digest: string }>(),
+    const injected = { turns: new Map<string, { rows: ContextTurn[]; background?: ContextTurn[]; digest: string }>(),
       dreams: new Map<string, readonly ContextTurn[] | null>() };
     for (const turn of Object.values(state.turns)) {
       if (!awaitsOffer(ledger, state, turn) || !this.mayFreeze(ledger, state, turn) || this.unread.has(turn.id)) continue;
-      const seat = turn.source === 'room_slot' ? state.team.seats[turn.id] : undefined;
       try {
-        if (seat && readRoom && !seat.released) {
-          const roomId = state.team.rounds[seat.roundId]!.roomId;
-          // Q2 A (#883): the Host writes each post to its authority before the next seat reads it. A seat whose room still has
-          // an undelivered post waits like a failed read, so the pass does not spin and the timer looks again.
-          if (Object.values(ledger.outbox).some(row => row.kind === 'projection' && row.id.startsWith(roomMessageProjection(roomId, ''))
-            && (row.value as { roomId?: unknown }).roomId === roomId)) { this.unread.add(turn.id); continue; }
-          // A read still open at the seat deadline fails too, so the sync can expire the seat (#883).
-          const ms = Math.min(this.historyTimeoutMs, seat.deadline === undefined ? Infinity : seat.deadline - this.now());
-          const rows = roomMessages(await bounded(readRoom({ roomId, botId: turn.botId, turnId: turn.id }), ms));
-          injected.rooms.set(turn.id, { rows, digest: hash(canonical(rows)) });
-        } else if (turn.source !== 'room_slot' && read) {
-          // ADR-057 D4: the read names the Turn's thread, and a row of another thread refuses the whole history. A `bot`
-          // thread's first Turn also reads its parent thread as background, from the same authority.
-          const threadId = turn.threadId!, parent = backgroundThread(state, turn);
-          const rows = contextTurns(await bounded(read({ botId: turn.botId, threadId, turnId: turn.id }), this.historyTimeoutMs), threadId);
-          const background = parent === undefined ? undefined
-            : contextTurns(await bounded(read({ botId: turn.botId, threadId: parent, turnId: turn.id }), this.historyTimeoutMs), parent);
-          injected.turns.set(turn.id, background ? { rows, background, digest: hash(canonical({ rows, background })) } : { rows, digest: hash(canonical(rows)) });
-        }
+        // ADR-057 D4: the read names the Turn's thread, and a row of another thread refuses the whole history. A `bot`
+        // thread's first Turn also reads its parent thread as background, from the same authority.
+        const threadId = turn.threadId, parent = backgroundThread(state, turn);
+        const rows = contextTurns(await bounded(read({ botId: turn.botId, threadId, turnId: turn.id }), this.historyTimeoutMs), threadId);
+        const background = parent === undefined ? undefined
+          : contextTurns(await bounded(read({ botId: turn.botId, threadId: parent, turnId: turn.id }), this.historyTimeoutMs), parent);
+        injected.turns.set(turn.id, background ? { rows, background, digest: hash(canonical({ rows, background })) } : { rows, digest: hash(canonical(rows)) });
       } catch { this.unread.add(turn.id); }
     }
-    if (read) for (const { key, botId, turnId } of dreamReads(state)) {
+    for (const { key, botId, turnId } of dreamReads(state)) {
       // A dream reads every thread of its Bot (D4): one memory per Bot.
       injected.dreams.set(key, await bounded(read({ botId, threadId: null, turnId }), this.historyTimeoutMs).then(rows => contextTurns(rows, null)).catch(() => null));
     }

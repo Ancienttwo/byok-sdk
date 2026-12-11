@@ -3365,100 +3365,6 @@
       ]
     }
   },
-  "@byok-sdk/ui-runtime": {
-    "kind": "exports",
-    "policy": {
-      "purpose": "UI folds; current cloud/Hono/Zod closure",
-      "budgetBytes": 649803,
-      "zod": true,
-      "codegen": true,
-      "nodeBuiltins": {
-        "workspace": false,
-        "thirdParty": false
-      },
-      "thirdParty": [
-        "@cfworker/json-schema",
-        "hono",
-        "zod"
-      ]
-    },
-    "facts": {
-      "target": "packages/ui-runtime/dist/index.js",
-      "conditions": [
-        "import"
-      ],
-      "types": [
-        "packages/ui-runtime/dist/index.d.ts"
-      ],
-      "bareImports": [
-        "@byok-sdk/cloud",
-        "@byok-sdk/core",
-        "@byok-sdk/core/provider-model",
-        "@byok-sdk/protocol",
-        "@cfworker/json-schema",
-        "hono",
-        "zod"
-      ],
-      "lazyImports": [],
-      "thirdParty": [
-        "@cfworker/json-schema",
-        "hono",
-        "zod"
-      ],
-      "unavailableOptional": [],
-      "opaqueImports": [],
-      "nodeBuiltins": {
-        "workspace": [],
-        "thirdParty": []
-      },
-      "codegen": [
-        {
-          "file": "zod/v4/core/compile.js",
-          "line": 180,
-          "rule": "Function reference"
-        },
-        {
-          "file": "zod/v4/core/doc.js",
-          "line": 33,
-          "rule": "Function reference"
-        },
-        {
-          "file": "zod/v4/core/util.js",
-          "line": 228,
-          "rule": "Function reference"
-        }
-      ]
-    }
-  },
-  "@byok-sdk/ui-runtime/package.json": {
-    "kind": "exports",
-    "policy": {
-      "purpose": "Package metadata",
-      "budgetBytes": 1348,
-      "zod": false,
-      "codegen": false,
-      "nodeBuiltins": {
-        "workspace": false,
-        "thirdParty": false
-      },
-      "thirdParty": []
-    },
-    "facts": {
-      "target": "packages/ui-runtime/package.json",
-      "conditions": [],
-      "types": [],
-      "bareImports": [],
-      "lazyImports": [],
-      "thirdParty": [],
-      "unavailableOptional": [],
-      "opaqueImports": [],
-      "nodeBuiltins": {
-        "workspace": [],
-        "thirdParty": []
-      },
-      "codegen": []
-    }
-  },
   "@byok-sdk/watch-worker": {
     "kind": "exports",
     "policy": {
@@ -3645,7 +3551,6 @@
         "node:net",
         "node:os",
         "node:path",
-        "node:readline",
         "node:readline/promises",
         "node:stream",
         "node:string_decoder",
@@ -3659,7 +3564,6 @@
       "lazyImports": [
         "#byok-acp-runtime",
         "#byok-oar-readers",
-        "#byok-pi-runtime-host",
         "@earendil-works/chord/context",
         "@earendil-works/pi-ai",
         "@earendil-works/pi-ai/api/openai-completions",
@@ -3694,7 +3598,6 @@
           "node:net",
           "node:os",
           "node:path",
-          "node:readline",
           "node:readline/promises",
           "node:stream",
           "node:string_decoder",
@@ -3833,49 +3736,6 @@
     },
     "facts": {
       "target": "packages/client/dist/bin/byok-agent-result-mcp.js",
-      "conditions": [],
-      "types": [],
-      "bareImports": [
-        "@byok-sdk/protocol/constants",
-        "node:crypto",
-        "node:fs",
-        "node:net",
-        "node:path"
-      ],
-      "lazyImports": [
-        "#byok-mcp-hub-runtime",
-        "#byok-pi-runtime-host"
-      ],
-      "thirdParty": [],
-      "unavailableOptional": [],
-      "opaqueImports": [],
-      "nodeBuiltins": {
-        "workspace": [
-          "node:crypto",
-          "node:fs",
-          "node:net",
-          "node:path"
-        ],
-        "thirdParty": []
-      },
-      "codegen": []
-    }
-  },
-  "bin:byok-agent-team-mcp": {
-    "kind": "bin",
-    "policy": {
-      "purpose": "Agent team MCP helper",
-      "budgetBytes": 53588,
-      "zod": false,
-      "codegen": false,
-      "nodeBuiltins": {
-        "workspace": true,
-        "thirdParty": true
-      },
-      "thirdParty": []
-    },
-    "facts": {
-      "target": "packages/client/dist/bin/byok-agent-team-mcp.js",
       "conditions": [],
       "types": [],
       "bareImports": [

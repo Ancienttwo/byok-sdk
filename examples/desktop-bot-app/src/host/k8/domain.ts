@@ -78,7 +78,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   });
   // ADR-059 D14: the connection is device-wide; the Bots that may use it are the store's switches.
   const watchOptions = watches?.k8Options(() => store.connectorBots('cloudflare'));
-  // ADR-0077: a Bot's new reply may call another Bot into a topic; the scan starts once the posts left over are given again.
+  // ADR-0080: a Bot's new reply may call another Bot into a topic; the scan starts once the posts left over are given again.
   const topics = new TopicService({ store, conversation: () => conversation, changed: context.changed });
   let topicsLive = false;
   const changed = () => {

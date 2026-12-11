@@ -4,12 +4,14 @@ title: 本地桌面端原生 UI 采用 NSH Mixed + UI 无关 Rust 宿主底座�
 decidedAt: 2026-11-24
 appliesTo:
   - capability.sdk.sdk-root
-  - module.sdk.ui-runtime
+  - capability.desktop.desktop-bot-app
 ---
 
 # ADR-052：本地桌面端原生 UI 采用 NSH Mixed + `byok-shell` 底座
 
 > **被 [ADR-0073](./ADR-0073-desktop-in-app-browser.md) 修订**：D2 对 `webview` 的永久禁止收窄为只给 Host 本机查看页（`hosts: []` + `runtimeOrigin`），见文末「修订（2026-12-11，#3054 内置浏览器）」。
+
+> **被 [#3071](https://github.com/aimpact-inc/byok-sdk/issues/3071) 修订**：`@byok-sdk/ui-runtime` 已并入 `@byok-sdk/cloud` 并删包，D3 与 §3 中的时间线/审批折叠改由 `@byok-sdk/cloud` 提供、`@byok-sdk/server` 直接返回折叠快照（`tasks.timeline` / `tasks.approvals`），见文末「修订（2026-12-11，#3071 合并 `ui-runtime` 至 `cloud`）」。
 
 > **被 [ADR-068](./ADR-0068-gen-ui-a2ui.md) 修订**：§4 归属规则的后半条（无 UI schema 有多个消费者时进 `@byok-sdk/protocol` 子路径）按 ADR-068 O3 修订，前半条（UI 与渲染代码不进 `packages/*`）不变。
 
@@ -242,3 +244,10 @@ appliesTo:
 - 保护的不变量不变：Shell 进程不渲染、不解析外部网页内容。外部网页只以 Chrome 编码的 JPEG 帧出现，并在 WebView 自己的网页进程里解码（ADR-0073 D2）。
 - `process`、`fs`、`network`、`host` 仍永久禁止；signed package 与 release 隔离验收不变。
 - 外部链接：`openUrl` 仍只在 `nsh-app/src/links.ts` 调用。新增一个入口 `openShownPageInDefaultBrowser`，只给地址栏「用默认浏览器打开」用：人对正在看的网页按下，只放 `https:`，不查 `brand.externalOrigins`。模型写的链接照旧经 `openAllowedExternalUrl` 过白名单。
+
+## 修订（2026-12-11，[#3071](https://github.com/aimpact-inc/byok-sdk/issues/3071) 合并 `ui-runtime` 至 `cloud`）
+
+依据：Owner 2026-12-11 决定（[#3071](https://github.com/aimpact-inc/byok-sdk/issues/3071)，方案「并进 cloud，删包」）。
+
+- D3、§3：独立的 `@byok-sdk/ui-runtime` 包已删除，其时间线与审批折叠（`replayTimeline`、`replayApprovalTimeline`、`todoProgress` 及对应类型）并入 `@byok-sdk/cloud`。`@byok-sdk/server` 的 `tasks.timeline(taskId)` / `tasks.approvals(taskId)` 直接返回折叠快照并重导出快照与条目类型，Node Host 无需直接依赖 `@byok-sdk/cloud`。
+- 保护的不变量不变：QuickJS 侧仍禁止运行时 import `@byok-sdk/cloud` / `@byok-sdk/server`（不把云端与 Hono 运行时拉入 QuickJS），UI 仅消费 Host 经 Bridge 投影后的纯 JSON `ActivityCard` 及纯 TypeScript 类型。

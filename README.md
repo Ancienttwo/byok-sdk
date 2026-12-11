@@ -40,12 +40,12 @@ import { createByokServer } from '@byok-sdk/server';
 
 ### Hosted / Cloudflare
 
-Use it for a hosted service: `cloud` for the device routes, `cloud-dataplane`
+Use it for a hosted service: `cloud` for the device routes and activity/approval timeline folds, and `cloud-dataplane`
 for the Postgres + R2 data plane (`@byok-sdk/cloud-dataplane/runtime` on
-Workers through Hyperdrive), and `ui-runtime` for the Live Activity Timeline.
+Workers through Hyperdrive).
 
 ```sh
-npm install @byok-sdk/cloud@0.52.0 @byok-sdk/cloud-dataplane@0.52.0 @byok-sdk/ui-runtime@0.52.0
+npm install @byok-sdk/cloud@0.52.0 @byok-sdk/cloud-dataplane@0.52.0
 ```
 
 Also installed: `@byok-sdk/core`, `@byok-sdk/protocol`.
@@ -82,11 +82,11 @@ All ten public packages ship at **0.52.0**.
 | --- | --- |
 | [`@byok-sdk/client`](packages/client/README.md) | Device daemon, `byok-agent` CLI, and runtime adapters |
 | [`@byok-sdk/server`](packages/server/README.md) | Self-hosted Hono façade and Host execution APIs |
-| [`@byok-sdk/cloud`](packages/cloud/README.md) | Hosted device HTTP handlers and shared coordination kernel |
+| [`@byok-sdk/cloud`](packages/cloud/README.md) | Hosted device HTTP handlers, shared coordination kernel, and timeline folds |
 | [`@byok-sdk/cloud-dataplane`](packages/cloud-dataplane/README.md) | Postgres stores, R2/S3 blob storage, and database migrations |
+| [`@byok-sdk/market-data`](packages/market-data/README.md) | Device-local read-only market data tools and finance snapshots |
 | [`@byok-sdk/bot-collaboration`](packages/bot-collaboration/README.md) | K8 Bot threads, delegation, routines, and watch coordination |
 | [`@byok-sdk/watch-worker`](packages/watch-worker/README.md) | Scheduled numeric watches and a hit inbox in the user's Cloudflare account |
-| [`@byok-sdk/ui-runtime`](packages/ui-runtime/README.md) | React-free Live Activity Timeline view model |
 | [`@byok-sdk/keys`](packages/keys/README.md) | Device-local provider profiles and credential custody |
 | [`@byok-sdk/core`](packages/core/README.md) | Tenant and device types, store interfaces, and shared primitives |
 | [`@byok-sdk/protocol`](packages/protocol/README.md) | Wire schemas, codecs, and version negotiation |
@@ -100,7 +100,6 @@ See the retirement notes for [`byok-sdk`](docs/releases/v0.21.0.md#packages-no-l
 | Self-hosted or embedded desktop | Embed `@byok-sdk/server` and use `@byok-sdk/client` on the device. In an embedded desktop app (Topology L), both run on the device. Use SQLite for durable state and authenticated HTTP long polling for device traffic. [Desktop reference app](examples/desktop-bot-app/README.md) |
 | Hosted multi-tenant (Topology H) | On a Node.js VPS, pair `@byok-sdk/cloud` with `@byok-sdk/cloud-dataplane` for Postgres and R2. On Cloudflare Workers, use `@byok-sdk/cloud-dataplane/runtime` with Hyperdrive and query caching disabled. The Host owns authentication and operations. [Deployment guide](packages/cloud-dataplane/README.md#deployment-compositions) |
 | Bot orchestration (K8) | Use a coordinator's `main` thread for the conversation and delegate parallel work to executor Bots on their own threads. A Topology L Host can also receive watch hits from the user's Cloudflare Worker. [Bot collaboration](packages/bot-collaboration/README.md) |
-| Live Activity Timeline | Fold a typed activity feed into a view model with `@byok-sdk/ui-runtime`. The Host owns authorization, redaction, transport, and rendering. [Timeline example](examples/live-activity-host/README.md) |
 | Device-local credential custody | Use `@byok-sdk/keys` in a local launcher or connector process to manage provider profiles and resolve secrets from device storage. [Keys guide](packages/keys/README.md) |
 
 ## Supported runtimes
@@ -138,7 +137,6 @@ To embed your own runtime, implement the `RuntimeAdapter` interface and pass the
 | [Host execution core](examples/host-execution-core/README.md) | Compose K4 Host execution with SQLite and a real daemon |
 | [Hosted Bot collaboration](examples/hosted-bot-collaboration/README.md) | Run the hosted K8 reference on Node.js and Postgres |
 | [Hosted Bot collaboration on Workers](examples/hosted-bot-collaboration-worker/README.md) | Run the Worker composition locally with Wrangler |
-| [Live Activity Host](examples/live-activity-host/README.md) | Authorize and redact activity before rendering it in a browser |
 | [External Bot MCP](examples/byok-mcp-server/README.md) | Compose Host-side authorization and task, routine, and memory tools |
 | [Codex interaction Host](examples/codex-interaction-host/README.md) | Exercise native interactions with an offline app-server fixture |
 | [Packaging](examples/packaging/README.md) | Bundle a daemon and verify the external Pi sidecar boundary |
@@ -241,8 +239,6 @@ Third-party dependencies and code-generation evidence follow static dependency e
 | `@byok-sdk/server/execution-core/canonical` | Worker-safe canonical JSON hash | — | forbidden | 632 B |
 | `@byok-sdk/server/package.json` | Package metadata | — | forbidden | 2138 B |
 | `@byok-sdk/server#byok-embedded-blob-storage` | Private embedded blob store composition | `@cfworker/json-schema`, `zod` | allowed | 313357 B |
-| `@byok-sdk/ui-runtime` | UI folds; current cloud/Hono/Zod closure | `@cfworker/json-schema`, `hono`, `zod` | allowed | 649803 B |
-| `@byok-sdk/ui-runtime/package.json` | Package metadata | — | forbidden | 1348 B |
 | `@byok-sdk/watch-worker` | Watch Worker template for workerd: createWatchWorker, WatchHub, pull channels and signed vendor ingress | — | forbidden | 81553 B |
 | `@byok-sdk/watch-worker/custody` | Watch Worker admin-route operations for the custody role process | — | forbidden | 44867 B |
 | `@byok-sdk/watch-worker/inbox` | Host outbound watch-inbox.v1 reader | — | forbidden | 48714 B |
@@ -251,7 +247,6 @@ Third-party dependencies and code-generation evidence follow static dependency e
 | `bin:byok-agent-memory-mcp` | Agent memory MCP helper | — | forbidden | 53621 B |
 | `bin:byok-agent-message-mcp` | Agent message MCP helper | — | forbidden | 53625 B |
 | `bin:byok-agent-result-mcp` | Task-bound structured outcome MCP helper | — | forbidden | 53621 B |
-| `bin:byok-agent-team-mcp` | Agent team MCP helper | — | forbidden | 53588 B |
 | `bin:byok-mcp-hub` | Task-bound MCP discovery and dispatch helper | `@modelcontextprotocol/client`, `@modelcontextprotocol/core`, `eventsource`, `eventsource-parser`, `pkce-challenge`, `zod` | allowed | 78474 B |
 | `bin:byok-pi-durable` | Pi durable launcher; host loads lazily | — | forbidden | 446 B |
 | `bin:byok-pi-prepared` | Pi prepared launcher; host loads lazily | — | forbidden | 517 B |

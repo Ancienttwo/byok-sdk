@@ -15,7 +15,7 @@ function setup(targets = ['b']) {
   for (const id of ['a', 'b', 'c']) addMainThread(state, id, 0);
   const root = addTurn(state, { id: 'root', root: 'root', source: 'user', request: 'Ask b', botId: 'a', threadId: mainThreadId('a'), hop: 0, authority: 'owner' });
   const events: string[] = [], emit = (id: string) => { events.push(id); };
-  applyDelegate(state, root, 'task', { delegate: targets.map(to => ({ to, title: 'Task', request: 'Check' })) }, false, 0, emit, (_kind, work) => work(), auto);
+  applyDelegate(state, root, 'task', { delegate: targets.map(to => ({ to, title: 'Task', request: 'Check' })) }, 0, emit, (_kind, work) => work(), auto);
   const d = state.delegations[hash(['task', 'delegate', 0])]!;
   const intents: Record<string, IntentFact & { started?: boolean; declineCode?: string }> = {};
   const facts: IntentFacts = {

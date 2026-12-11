@@ -15,7 +15,7 @@ import { botLedgerOptions } from './compaction';
 import { mainThreadId, addMainThread } from './rules/threads';
 
 const POLICY: CoalescePolicy = { ...COALESCE_DEFAULTS };
-const BOUNDARIES: Turn['source'][] = ['answer', 'action_result', 'routine', 'room_slot', 'bot_request', 'bot_reply', 'continuation'];
+const BOUNDARIES: Turn['source'][] = ['answer', 'action_result', 'routine', 'bot_request', 'bot_reply', 'continuation'];
 const idOf = (key: string, botId = 'main') => hash(['user', mainThreadId(botId), key]);
 const owner = (key: string, request: string, botId = 'main') => ({ id: idOf(key, botId), key, botId, threadId: mainThreadId(botId), request, sender: 'owner',
   authority: 'owner' as const });
@@ -25,8 +25,6 @@ function team(...bots: string[]): CollaborationState {
     archived: false, revision: '1', readyRevision: '1', execution: template('device', id) }; addMainThread(state, id, 0); }
   return state;
 }
-/** A room seat has no thread (ADR-057 D1); any other Turn joins its Bot's main thread. */
-const thread = (source: Turn['source'], botId: string) => source === 'room_slot' ? {} : { threadId: mainThreadId(botId) };
 /** A Turn without a conclusion keeps the Bot busy. */
 function occupy(state: CollaborationState, botId = 'main'): Turn {
   return addTurn(state, { id: `running-${botId}`, root: `running-${botId}`, source: 'user', request: 'running', botId, threadId: mainThreadId(botId), hop: 0, authority: 'owner' });
@@ -249,10 +247,10 @@ it('seals the open batch before any other new Turn of its Bot, so the queue keep
     const state = team('other'); occupy(state);
     const a = idOf('a');
     admitUserInput(state, owner('a', 'first'), POLICY, 1000);
-    addTurn(state, { id: `${source}-other`, root: 'r', source, request: 'x', botId: 'other', ...thread(source, 'other'), hop: 0, authority: 'bot' });
+    addTurn(state, { id: `${source}-other`, root: 'r', source, request: 'x', botId: 'other', threadId: mainThreadId('other'), hop: 0, authority: 'bot' });
     occupy(state);
     expect(state.inputBatches![a]!.state).toBe('open');
-    addTurn(state, { id: source, root: 'r', source, request: 'x', botId: 'main', ...thread(source, 'main'), hop: 0, authority: 'bot' });
+    addTurn(state, { id: source, root: 'r', source, request: 'x', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'bot' });
     expect(state.inputBatches![a]).toMatchObject({ state: 'sealed', sealReason: 'boundary' });
     expect(Object.keys(state.turns)).toEqual(['running-main', `${source}-other`, a, source]);
   }
@@ -340,7 +338,7 @@ it('keeps every input in one batch, arrival order, frozen intents and the byte c
       } else if (roll < 0.6) {
         const id = `boundary-${serial++}`;
         const source = pick(BOUNDARIES);
-        addTurn(state, { id, root: id, source, request: 'boundary', botId, ...thread(source, botId), hop: 0, authority: 'bot' });
+        addTurn(state, { id, root: id, source, request: 'boundary', botId, threadId: mainThreadId(botId), hop: 0, authority: 'bot' });
         arrivals[botId]!.push(id);
       } else if (roll < 0.75) {
         const open = Object.values(state.turns).filter(turn => turn.botId === botId && !turn.conclusion && turn.status !== 'blocked');

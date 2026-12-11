@@ -848,13 +848,14 @@ published and read back as `latest` on 2026-10-09 from the `v0.25.0` tag
 authority on what has shipped — read it back with `npm view @byok-sdk/core version`
 and `npm view @byok-sdk/keys version`.
 
-The public package set is exactly nine packages: the eight aligned train
+The public package set is exactly ten packages: the nine aligned train
 packages `@byok-sdk/core`, `@byok-sdk/protocol`, `@byok-sdk/client`,
 `@byok-sdk/server`, `@byok-sdk/cloud`, `@byok-sdk/cloud-dataplane`,
-`@byok-sdk/ui-runtime` and `@byok-sdk/bot-collaboration`, plus `@byok-sdk/keys`.
-From 0.28.2 all of them carry the same version. `@byok-sdk/bot-collaboration`
-(K8, #1845, #1910) was first published in 0.42.0; through 0.41.0 the set was
-the other nine.
+`@byok-sdk/market-data`, `@byok-sdk/bot-collaboration` and
+`@byok-sdk/watch-worker`, plus `@byok-sdk/keys`. From 0.28.2 all of them
+carry the same version. `@byok-sdk/bot-collaboration` (K8, #1845, #1910)
+was first published in 0.42.0; the standalone timeline-fold package was
+folded into `@byok-sdk/cloud` and retired in #3071.
 `@byok-sdk/implementation-identity` is retired: the SDK no longer attests
 executables, and no later train publishes it. Every other workspace package is
 private. Starting with 0.21.0 the unscoped `byok-sdk` namespace umbrella is
@@ -955,7 +956,7 @@ supported, and a v4 deployment starts from a new store (owner decision,
 
 `@byok-sdk/protocol` publishes the `bot-turn-outcome.v4` action fragments. Each
 fragment is a schema inside the result-document subset. The Host composes the
-final schema for one execution, fills every id `enum` (roster, slots, rooms,
+final schema for one execution, fills every id `enum` (roster, slots,
 routines, threads, providers, time zones) and freezes it in the offer as
 `terminalProjection: { mode: 'result-document', contract: 'bot-turn-outcome.v4', schema }`.
 The daemon validates the outcome against that frozen schema, as for every
@@ -989,11 +990,9 @@ over non-`routine`/`watch` overview threads, `retitle_thread`,
 `retarget_thread`, `status_note`), omits `open_thread` and `retarget_thread`
 when the available `providers` enum is empty (capped at `PROVIDER_ENUM_MAX = 16`,
 thread targets capped at `BOT_TURN_OUTCOME_LIMITS.threadTargetsMaxItems = 16`),
-and omits self-delegation continuation and `confirmable_action`;
-a Main Bot `main` Turn with owner authority outside room seats additionally
-receives room and team-note management actions (`create_room`, `update_room`,
-`team_note`, and team-wide `cancel_delegation`; the main Bot is read-only for
-the Bot roster and never directly creates, edits or deletes Bots, #3021).
+and omits self-delegation continuation and `confirmable_action`. A Main Bot on
+an owner-authority `main` Turn additionally receives `team_note` and team-wide
+`cancel_delegation`.
 A worker-thread Turn (`owner`, `bot`, `delegation`, `routine`, `watch`) receives
 self-delegation continuation (`delegate` enum listing only this Bot),
 `ask_user`, `confirmable_action`, `resolve_thread` (only its own `threadId`,
@@ -1002,16 +1001,14 @@ open delegations initiated by this thread), `react`, and `status_note`, and
 omits cross-Bot `delegate`, `message_thread`, `forward_to_thread`,
 `retitle_thread`, and `retarget_thread`. A `watch` hit Turn receives only
 `ask_user`, optional `open_thread` (when `providers` is non-empty),
-`status_note`, and reply (ADR-059 D7). Only a
-room-turn schema contains `speech` and `room_call`, and it requires `speech`.
+`status_note`, and reply (ADR-059 D7).
 The subset has no `pattern`, `uniqueItems` or `minProperties`, so the contract
 rules cover what the schema cannot say. They refuse model text that is blank
 after `trim()` (outside a confirmable-action draft); a repeated `ask_user`
-option id, `delegate` target (this Bot included), `open_thread` localId,
-`cancel_routine` or `cancel_delegation` id, or member within `room_call`,
-`create_room` or `update_room`; an `ask_user` `single_choice` item whose
-required `recommended` does not match one of `options[].id`; a `create_room`
-admin outside its members; an update that changes no field; and a schedule that
+option id, `delegate` target (this Bot included), `open_thread` localId, or
+`cancel_routine` or `cancel_delegation` id. They refuse an `ask_user`
+`single_choice` whose `recommended` is absent from `options[].id`,
+an update that changes no field, and a schedule that
 `checkRoutineSchedule` refuses. Each issue names the rule and a JSON Pointer to
 the later repeat or the faulty item. The Host checks the rest, for example
 permissions, budgets, provider availability, archived Bots and occupied slots,
@@ -1057,10 +1054,10 @@ Host-filled enum of open delegations (at most 24 newest entries). The array has
 1 to 2 items; `BOT_TURN_OUTCOME_LIMITS.cancelDelegationMaxItems` is 2. Omit the
 field for no cancel action. Each item is a closed object.
 `CancelDelegationAction` and `BotTurnOutcome.cancel_delegation` expose this
-shape in the public types. Any Bot in a non-room Turn receives this fragment
+shape in the public types. A Bot receives this fragment
 whenever its current thread has open delegations initiated by that Bot (applying
 with reason `initiator_cancelled` after verifying `fromBotId` and thread
-ownership); a Main Bot in a non-room `main` Turn with owner authority
+ownership); a Main Bot in a `main` Turn with owner authority
 additionally sees open delegations of other Bots in the team (reason
 `main_bot_cancelled`). The Host applies cancellations after management actions
 and before routine actions using the same durable cancellation arbitration as
@@ -1374,7 +1371,7 @@ connection `unsupported` is refused with `watch_topology_unsupported`.
   `watch_resume` and `watch_remove` confirmable branches are K8's own. A Host
   offer that names one is refused at construction. Those watch branches and
   Cloudflare-dependent Host branches are offered only while the connection is
-  `connected`, never on a watch or room Turn, and the watch draft schemas come
+  `connected`, never on a watch Turn, and the watch draft schemas come
   from `watchDraftSchemas`; non-watch Host confirmable branches (such as the
   desktop Host's `create_bot`, #3021) remain offered on thread Turns regardless
   of watch connectivity. When a Turn proposes one, K8 runs
@@ -1426,7 +1423,7 @@ connection `unsupported` is refused with `watch_topology_unsupported`.
   and `status_note`; it omits `delegate`, `confirmable_action`, routine actions
   and `forward_to_thread`. Any external write action in the spawned thread is
   still gated by the per-tool `ask` confirmation card (ADR-058 D1, ADR-059 D7).
-- **ContextPack.** A Turn other than a room seat gets a `watches` section:
+- **ContextPack.** A Bot Turn gets a `watches` section:
   the connection, the catalog sources (label, unit, tz, channel, params and
   secret states) and the Bot's watches with their config (pull watches include
   `every` and `window`; push watches omit both) and,
@@ -2868,20 +2865,22 @@ maps to BYOK `turn_end`. The SDK does not carry parallel 0.74.x semantics.
 
 ## Live activity timeline product boundary
 
-The SDK product boundary includes the `@byok-sdk/ui-runtime` package for a
-host-facing **Live Activity Timeline**. V1 is a bounded, lossy, read-only
-projection of task activity. It is not a conversation transcript, a durable
-event log, a browser application, or a message-composition runtime. The package
-is React-free and deterministic: it folds typed activity events into a BYOK-owned
-view model and owns no network, authentication, persistence, or presentation.
+The SDK product boundary includes React-free deterministic **Live Activity
+Timeline** folds in `@byok-sdk/cloud` (`replayTimeline`,
+`replayApprovalTimeline`, `todoProgress` and their snapshot/item types). V1 is a
+bounded, lossy, read-only projection of task activity. It is not a conversation
+transcript, a durable event log, a browser application, or a message-composition
+runtime. The folds are React-free and deterministic: they turn typed activity
+and approval tails into BYOK-owned snapshots and own no network, authentication,
+persistence, or presentation.
 
 The staged implementation has three authorities. Protocol events carry
 observations, the typed activity tail is the one bounded read model, and the
-host BFF is the browser security boundary. Protocol tool correlation, the
-typed activity projection, and the React-free UI fold are implemented; host
-integration is demonstrated by the private `examples/live-activity-host`
-reference BFF described below. It is composition guidance, not a public SDK
-auth or transport contract.
+host BFF is the browser security boundary. Multi-tenant hosts read raw tails via
+`ByokCloud.readActivity` / `readApprovalTimeline`, apply redaction, and fold
+with `@byok-sdk/cloud`. Single-tenant embedded hosts read folded snapshots
+directly via `ByokServer.tasks.timeline` / `tasks.approvals`, with snapshot/item
+types and `todoProgress` re-exported from `@byok-sdk/server`.
 
 ### Tool observation contract
 
@@ -2945,8 +2944,8 @@ pairs by FIFO, tool name, payload content, or time proximity.
 Approval does not reuse tool-call identity. The existing `approvalId` on
 `task.await_approval` and `task.approval_resolved` remains the sole approval
 authority. Cloud retains both lifecycle messages in a separate bounded
-`ApprovalTimelineTail`; the UI runtime projects that stream separately from
-activity as described below.
+`ApprovalTimelineTail`; the timeline folds in `@byok-sdk/cloud` project that
+stream separately from activity as described below.
 
 ### Bounded approval lifecycle authority
 
@@ -3026,19 +3025,18 @@ control-plane read port, applies content and secret redaction, then serves its
 own browser API or stream. Raw tool input and output never gain browser authority
 from possession of a device credential.
 
-The private reference host composes that path as a Fetch handler. Browser input
-names only a task; injected host authentication and authorization resolve the
-tenant, `readActivity()` and `readApprovalTimeline()` read inside that binding,
-mandatory per-stream redaction runs before either UI fold, and a host
-presentation callback receives separate sanitized `activity` and `approvals`
-snapshots. Approval summary content may be redacted, but native approval
-identity, revision, decision, resolver, and resolution time may not change. A
-missing approval tail projects an empty approval snapshot; it does not create an
-approval or retention claim. The combined ETag covers both independent cursors
-and retention metadata without asserting a cross-stream order. Authentication,
-authorization, and both tenant-scoped reads happen before a 304 response. The
-reference remains GET-only and does not define an approval action, SaaS identity
-provider, public browser route, SSE lifecycle, or `ThreadMessageLike` contract.
+In a multi-tenant host BFF, browser input names only a task; host authentication
+and authorization resolve the tenant, `readActivity()` and
+`readApprovalTimeline()` read inside that binding, mandatory per-stream
+redaction runs before either fold (`replayTimeline` / `replayApprovalTimeline`
+from `@byok-sdk/cloud`), and the host serves separate sanitized `activity` and
+`approvals` snapshots. Approval summary content may be redacted, but native
+approval identity, revision, decision, resolver, and resolution time may not
+change. A missing approval tail does not create an approval or retention claim.
+Authentication, authorization, and both tenant-scoped reads happen before a 304
+response. The SDK does not define an approval action browser route, SaaS
+identity provider, public browser route, SSE lifecycle, or `ThreadMessageLike`
+contract.
 
 The embedded server's `tasks.events` reads this same activity log, so it is
 not a second projection authority: its Agent progress and artifacts are the
@@ -3203,58 +3201,6 @@ into a directory the host names. Projection copies bytes rather than linking
 them, and re-verifies each file against the lock on the way out; the SDK never
 writes into `~/.claude/skills` or any equivalent directory on a host's behalf.
 
-## Local TeamWorkspace
-
-The client daemon may own a local-only TeamWorkspace independent of cloud task
-and TaskRunner authority. A workspace has an immutable id, CAS revision,
-explicit member set, bounded retention limits, ordered broadcast messages, and
-per-member monotonic delivered/acknowledged receipts. An accepted post is
-durable before its receipt is returned. Short-lived member leases bind sender
-and workspace identity outside model-controlled MCP arguments.
-
-The SDK-reserved `byokagentteam` stdio MCP server exposes only
-`post_team_message`, `read_team_messages`, and `ack_team_messages`. It reaches
-the daemon through the authenticated local control socket. tmux is an optional
-native view dependency selected by an explicit absolute executable path; it
-must not carry message bodies, inject prompts with `send-keys`, or infer
-delivery from `capture-pane`. This contract adds no cloud protocol, cross-device
-room, or task-manifest fallback.
-
-The foreground `byok-agent team relay` binds exactly two explicitly registered,
-existing operator-owned Codex sessions in one workspace. Each private binding
-names its member context, native thread UUID, explicit loopback WebSocket or
-Unix endpoint, and starting notification sequence. The operator must configure
-each native session with that same member's Team MCP grant; the relay does not
-infer or establish that mapping. The relay reads the Codex version and warns
-when it is below the minimum `codex-cli 0.175.0`; it does not refuse, and the
-receipt parser still fails closed on a changed receipt shape. This remains
-warn-only and is not affected by a Host-configured version block, because the
-relay is not TaskRunner admission. This is a client CLI binding,
-not a TaskRunner, native-session lifecycle owner, or new package boundary.
-
-Authenticated `team_notifications.snapshot` accepts the existing member-context
-and optional `afterSeq` read contract. It validates the grant and returns only
-workspace/member/revision/expiry, acknowledged sequence and latest peer sequence
-after max(ack, afterSeq). It neither returns message bodies nor changes delivery,
-acknowledgements, revision or persistent state. Self posts do not notify self.
-A fixed notification invokes native `codex queue --remote ... --thread ...`;
-models retain the existing read/post/ack authority and approval rules.
-
-A room lock allows one foreground relay per store. Both grants are checked before
-queueing; lease/control errors halt. Notification watermarks advance only on an
-exact-thread queue receipt. Attempts, including failures, consume a required
-1–100 budget. Timeout, nonzero exit or unknown receipt halts without retry.
-Queue acceptance is not model completion. Watermarks and budget are process-local;
-a restart is an explicit operator epoch and may duplicate notifications depending
-on its chosen `afterSeq`. No guaranteed at-least-once service, exactly-once delivery,
-automatic recovery or lease renewal is provided. Stdin pause/resume/status/stop
-and SIGINT/SIGTERM control the relay; pause cannot recall already queued work.
-Credentials remain in owner-only binding files and authenticated control requests,
-never argv or status. A stop during enqueue may retain `queue_delivery_unknown`
-because native acceptance cannot be recalled or ruled out by aborting the CLI.
-Loopback Codex endpoints retain the native local-process trust boundary; the
-relay adds no authentication to them. The Pi RPC binding is specified below; Claude notification remains deferred.
-
 ## Task-scoped skills
 
 A SaaS task may require one or more host-configured skills without putting
@@ -3399,12 +3345,11 @@ parallel as `memory-reader` workers:
     lock likewise serializes writers only. Each Bot manages only its own
     threads; cross-Bot work uses `delegate` (opening a `delegation` worker
     thread on Bot B and returning `bot_reply` to Bot A's initiating thread).
-    Room chat stays outside threads.
 - **Host base instruction (#2922).** Every frozen Bot Turn instruction is the
   role prompt, then the `instruction` of the Bot's execution template (the
   Host's base instruction, such as how its product presents answers), then
   `Request:` and `ContextPack:`. It applies to `main`, worker threads, watch
-  hits and room seats on every runtime. The Host admits only text there, and
+  hits on every runtime. The Host admits only text there, and
   construction and `setModels` refuse a template whose instruction would leave a
   Cross-Bot Turn over `instructionMaxBytes`. `host-kit` `botTurnInstruction`
   takes the same `hostInstruction`.
@@ -3413,7 +3358,7 @@ parallel as `memory-reader` workers:
   with non-blank `title` (≤ 80 code points), `origin` one of `main`, `owner`,
   `bot`, `delegation`, `routine` and `watch`, `state` `open` or `closed`, and
   `ThreadSession { provider, runtimeId, profileRevision, sessionRef }`. Every
-  non-room Turn gets an immutable `threadId` and a 1-based `ordinal` at insert.
+  Turn gets an immutable `threadId` and a 1-based `ordinal` at insert.
   The thread's `lastTurnOrdinal` keeps increasing through retention. Every
   terminal path writes ledger commit sequence `endSeq` and Host clock timestamp
   `endedAt`. New roots start on `user`, `answer`, `routine`, `watch`,
@@ -3640,32 +3585,29 @@ parallel as `memory-reader` workers:
     delegations run directly, while external write effects follow per-tool
     permissions and confirmation cards (ADR-058). `observe` remains an
     owner-selectable conservative mode where autonomous Bot-initiated actions
-    (autonomous `open_thread`, cross-Bot `delegate`, `create_routine`,
-    `room_call`) are recorded as Suggested (would-do) rows while
+    (autonomous `open_thread`, cross-Bot `delegate`, and `create_routine`) are
+    recorded as Suggested (would-do) rows while
     owner-input-triggered `open_thread` still runs directly.
   - Decision cards (`ask_user.single_choice`) require `recommended` matching an
     option `id` and support optional per-option `consequence` (≤ 200 code
     points).
-  - IM channels carry only `main` conversation and questions. No per-Turn thread
+  - IM channels carry `main` conversation and questions. Group messages are
+    unsupported and audited as `group_unsupported`. No per-Turn thread
     notifications are sent; worker progress and conclusions reach IM naturally
     via `main`'s replies to reports. Only when a worker thread enters `needs_you`
     does IM send a single notification with the thread's title, reason and
     in-app link; answers and approvals happen in-app.
   - Main Bot (`mainBot`, `setMainBot`, `set_main_bot`, `requireMain`) retains
-    its team-management semantics (no separate "default Bot" field): each Bot
-    has its own persona, role and threads, and Main Bot only adds room and
-    team-note management actions (`create_room`, `update_room`, `team_note`) and
-    team-wide delegation cancellation in non-room owner-authority `main` Turns;
-    it never directly creates, edits or deletes Bots (#3021). On first run, the
-    Host creates one initial Bot named **Captain**, which is the Main Bot (with
-    a general coordinator persona; renameable by the user), and the user defines
-    any additional Bots.
+    `team_note` and team-wide delegation cancellation on owner-authority
+    `main` Turns.
+    On first run, the Host creates **Captain**, the initial Main Bot with a
+    general coordinator persona. The user can rename it and define more Bots.
 - **Format and versions.** Outcome contract `bot-turn-outcome.v4`. Removing
   direct Main Bot management actions (`create_bot`, `update_bot`, `delete_bot`,
   #3021) sets the K8 ledger to format 11, the hosted example store to version
-  10, and the owner switch export to version 6. Older formats fail closed
-  without migrators. Desktop store schema is 14 and the shell/Host bridge is
-  version 29. See [K8 model profiles and provider selection](#k8-model-profiles-and-provider-selection-adr-064)
+  10, and the owner switch export to version 6. The same release removes SDK
+  group-chat execution and starts fresh stores without migration. See
+  [K8 model profiles and provider selection](#k8-model-profiles-and-provider-selection-adr-064)
   for provider selection and quota rules.
 
 ## Runtime accounts (ADR-066)
@@ -5084,46 +5026,6 @@ declines every offer before admission, workspace, claim or start. The
 the removed `DaemonConfig.gitWorkspace` and `DaemonConfig.workspaceRoot`, is an
 unknown field that fails validation.
 
-
-### Owned Pi RPC team member and GUI interaction
-
-The official CLI owns the private `__byok_pi_team_operator` dispatch token. It is
-operator-only and **not attested**: it preserves the CLI ambient environment,
-explicit extension paths and GUI capabilities. It is absent from daemon runtime
-kinds and SDK reserved-helper dispatch. Packaged Node uses the shipped
-`byok-agent.js`; an interpreted bundle can re-enter this token only when it
-contains that official CLI. A product `sdkHelperHost` does not establish this
-operator entry and is rejected as unsupported. No Salesko runtime capability is
-inferred from its MCP/helper host configuration.
-
-`byok-agent team pi-relay` binds one exact existing Codex thread and one newly
-owned RPC session on the pinned official Pi runtime (see the Core pi runtime
-contract). The private version-1 binding document has `codex`
-(context, threadId, endpoint, afterSeq) and `pi` (context, afterSeq, absolute cwd,
-fresh absolute sessionDir, provider, model, systemPrompt, extensionPaths) fields.
-Both grants belong to distinct members of the same workspace. The CLI creates
-Pi's three-tool Team MCP config from its member grant, disables ambient resource
-loading and installs the SDK interaction guard first. Native TUI adoption and GUI
-application construction are outside this contract.
-
-GUI stdin uses JSONL `pause`, `resume`, `status`, `stop`, `input` and `respond`
-commands. Input identifies the exact sessionId and message. Respond identifies
-sessionId, requestId and exactly one method-matching value, confirmation or cancel.
-Output includes native dialog requests, gate/session metadata, delivery receipts
-and agent_settled. No automatic approval or dismissal occurs in this host.
-
-Native ui_prompt_start/end spans govern input/provider admission in the Pi
-process. Public setStatus RPC frames project the guard's session and monotonic
-revision. The host additionally defers notifications while busy, compacting or
-holding GUI IDs. Timeout does not infer a per-ID dismissal: GUI response is
-explicit, and its receipt means sent, not native acceptance. Native rejection,
-unknown delivery, malformed authority or session replacement stops the epoch.
-
-The existing finite attempt/watermark/room-lock contract applies. Budget exhaustion
-allows accepted Pi work up to 120 seconds to settle; stop, signals and stdin EOF
-terminate the owned child. Pending prompt RPC has a 30-second deadline. Already
-admitted work is not recalled by a later dialog. GUI requests/concurrent commands
-are capped at 32. The TaskRunner unattended cancellation policy is unchanged.
 
 ## Cloud maintenance contract
 

@@ -87,8 +87,8 @@ schema. The SDK tables stay under the SDK migrations. This example never writes 
 |---|---|
 | `scope` | scope: the store version, the frame (the state without its rows), the due time, and its owner switch export mark or import record (#975) |
 | `dream_state` | scope: K8's dream marks, last results and open occurrences, outside the bounded frame |
-| `entity` | map entry of the state (Turn, card, Bot, room, delivery, ...), keyed by its id |
-| `entry` | element of a list (audit, rejected, team note, home operation, room message), keyed by position |
+| `entity` | map entry of the state (Turn, card, Bot, delivery, ...), keyed by its id |
+| `entry` | element of a list (audit, rejected, team note, home operation), keyed by position |
 | `command` | command record: the dedup evidence, the first result and the retention root (nullable) |
 | `outbox` | work for the sender: a projection's value and send state, a delivery's scan index (owner §54a, signed), a confirmed card's start index, an Agent home operation's scan index, or a Host job's claim (#793 §6, signed) |
 | `intent` | Turn intent or Host intent (with its handler name, #955): the frozen SDK input, the generation and its task id, the K4 retry policy, the FIFO order, the submit state, the SDK result read back, K4's preparation error and memory block |
@@ -108,15 +108,14 @@ keeps the insertion order of each kind.
 - A commit loads every row of its scope, except the command records: it loads only the one record that
   it can replay. Retention, after #798, bounds the scope rows.
 - When a list gets shorter, the positions of its later elements are renumbered. Retention shortens the
-  `rejected`, `audit` and `homeOperations` lists and the room message lists, so their positions change; their
+  `rejected`, `audit` and `homeOperations` lists, so their positions change; their
   content and order stay.
 - The `kind` CHECK lists come from the layout at the first `migrate()`. `CREATE TABLE IF NOT EXISTS`
   keeps the old CHECK, so a new kind needs an explicit `ALTER` in a later migration.
 - H has no migrations while it is unreleased. After a DDL change, recreate the H schema. `migrate()` on a schema
   from an older revision fails in its one transaction and changes nothing.
 - The H reconciler reads an open intent's SDK attempt again after `pollMs` (30 s by default), and L's after 100 ms
-  (`reconcileMs`). The room step reads `started` from the claim that it records, so a Bot that claims its seat Turn
-  less than one poll before the seat deadline can still be marked `busy` and have its work cancelled. The room rule is
+  (`reconcileMs`).
   unchanged; a shorter `pollMs` narrows the window.
 - One commit must not delete a map key and add it back. The store keeps the old ordinal, but a JavaScript
   object moves the key to the end. K8 never deletes a map entry today.
@@ -233,16 +232,6 @@ error. A confirmed or rejected card then adds its `action_result` Turn, so the r
 card starts no Turn. The due scheduler syncs a scope when a card's `expiresAt` is reached. A confirmed card gets its result
 or error from the outbox sender's card call (see Outbox sender); the sync after it reports the card.
 
-### Room step
-
-Each sync round runs the K8 room step (`advanceRoomSeats`, through `./rules/commands`) after the batch seal and the card
-expiry and before the Turn steps, as L's sync runs it (#793 S6). Its seat facts come from the intent row of each seat Turn: `admitted` when the row exists,
-`started` from the reconciliation's claim fact, and the row's conclusion. A seat Turn that the step queues freezes in the
-same round. The step cancels a seat's admitted work through `cancelIntent`, as a delegation cancel does: an untried row
-concludes `cancelled` in that sync, and a tried row keeps its cancel reason for the reconciliation. A seat Turn with no
-intent fails with the seat's conclusion. The step writes the K8 `room-seat:` and `room-root:` projections of the seats that
-became terminal with the sync's other projections (#1393). The due scheduler syncs a scope when a seat's deadline is reached.
-
 ### Reply checks
 
 A chain end that succeeded with no Host reply record leaves its delegation `reply_pending`, with a check time
@@ -317,19 +306,18 @@ a TypeScript API; the deployment mounts it on its own HTTP framework. It takes:
   entry's `failStuckIntent` refuses.
 
 Each method checks the principal as L's R2 checks do, commits under L's command id (`hash(['input', botId, key])`,
-`['room_input', roomId, key]`, `['answer', id]`, `['decide', id]`, a new id for each keyless command), then runs `sync`, as
+`['answer', id]`, `['decide', id]`, a new id for each keyless command), then runs `sync`, as
 L runs its pass, and returns L's value. A refusal writes its audit line first (`Action refused not_owner: …`,
-`Action refused unverified_sender: …`) and throws `EntryRefusedError`. `roomInput` takes any verified principal and drops a
-bot principal's mentions (R5); every other method needs the scope's owner. L trusts the caller of `setMainBot`,
-`updateRoom`, `retryPersona` and its routine API; here every call comes from a request, so they need the owner too.
-`setBotAutonomy(credential, botId, 'observe' | 'auto')` is the owner's switch for a Bot's autonomy (#1229): a Bot in `observe` records `create_routine`, a cross-Bot `delegate` and `room_call` as `would_do` entities with a `would-do:<id>` projection, and applies none of them. A new Bot starts in `observe`.
+`Action refused unverified_sender: …`) and throws `EntryRefusedError`. The methods require the scope's owner. L trusts the caller of `setMainBot`,
+`retryPersona` and its routine API; here every call comes from a request, so they need the owner too.
+`setBotAutonomy(credential, botId, 'observe' | 'auto')` is the owner's switch for a Bot's autonomy (#1229): a Bot in `observe` records `create_routine` and cross-Bot `delegate` as `would_do` entities with a `would-do:<id>` projection, and applies none of them. A new Bot starts in `observe`.
 `decide` throws a refusal or another decision for a decided card after the sync, as L. The Host's own calls
 (`personaReady` through `persona_ready`, a team snapshot, retention, compaction, device binding) stay store calls.
 
 The entry commits with `requireBinding`: under the scope lock, after the K8 rule, each Bot of the work that the commit
-added (a Turn that is not concluded, a room seat, a new input batch or an input added to an open one) must run on a
+added (a Turn that is not concluded, a new input batch or an input added to an open one) must run on a
 device with an active H binding, or the commit throws `DeviceBindingError` and rolls back. A cancel commits on a revoked
-device: the Turn that it seals from an open batch is concluded. It reads what the rule produced, so H keeps no copy of the mention and seat selection.
+device: the Turn that it seals from an open batch is concluded.
 This check comes after the admission that every owner command gets, as L's (see Topology switch), and a device frozen
 for an owner switch passes it: only the admission refuses the freeze, so H and L refuse the same commands. Work that a
 command the admission does not name adds on a frozen device, such as the reply Turn of an abandoned delegation, is held
@@ -499,8 +487,8 @@ During the freeze:
   slot stays due and fires after an abort;
 - every owner command, from the command entry, the store's `commit` or the inbound channel entry, refuses with the same
   error while a Bot that K8 `commandBots` names runs on the device, as L's `admitCommand` (#975): the Bot of `input` and of
-  owner input, every Bot member of the room for room input, and the Bot of the question's or card's Turn for `answer` and
-  `decide`. A decision and a room input that mentions no Bot of the device refuse too, though their work starts later in
+  owner input and the Bot of the question's or card's Turn for `answer` and
+  `decide`. A decision can refuse here even though its work starts later in
   the sync. The check runs after the replay lookup, so an exact replay returns its first result. Through the store's
   `commit` and the inbound channel entry, input for an unbound or revoked device is still taken and held (#956); the
   command entry refuses it (`requireBinding`);
@@ -635,8 +623,6 @@ root ids are retired in `retired_identity`, and every moved command record answe
 - An accepted Agent message stays accepted for an exact replay after retention. The consumer checks the task's reply
   in the state or in `archived_row`, where retention keeps it with no expiry, as K4 keeps its receipt. A refused message
   replays from its moved record until the record expires, as in L.
-- The room messages that K8 moves (the messages of archived roots outside each room's last `contextTurnLimit`)
-  go to `archived_row` in namespace `roomMessages`, with no expiry.
 - Retention keeps every intent row, settled or not. Only an operator compaction removes one (see Intent compaction).
 - The namespace and id of each archived row, and of each row read (a moved command record or a tombstone), are checked
   against the K4 limits (128 and 1024 characters), as K4 checks every row read in L.
@@ -649,7 +635,7 @@ root ids are retired in `retired_identity`, and every moved command record answe
 scope lock does all of it, and a refusal or a throw writes nothing.
 
 - The K8 rule `compactVeto` checks each acknowledged Turn with an intent row, the rule that L's `botCompactVeto` runs:
-  the Turn is concluded and reported, no unresolved delegation references it, its room seat is released, its reply
+  the Turn is concluded and reported, no unresolved delegation references it, its reply
   receipt is settled, and the key is not the intent of an open dream. A refusal throws K4's `CompactVetoError`.
 - The store refuses a row with no conclusion, and a Turn id with neither a row nor an intent tombstone.
 - Each removed row leaves a permanent intent tombstone in `retired_identity`, kind `intent` with K4's intent id
@@ -761,7 +747,7 @@ interval every slot would fire as `catch_up`, and its occurrence key would diffe
 
 Each store transaction that loads a scope's state writes `scope.due_at` from the state that it commits: the earliest time
 that the K8 rule `collaborationDue` gives, or NULL for none (#793 S4). The rule is L's timer list: each open input batch's
-seal, each pending card's expiry, each unreleased seat's deadline, and the delegation times (the reply checks, the cancel
+seal, each pending card's expiry, and the delegation times (the reply checks, the cancel
 grace and the uncertain timer). Routine slots are not in it: `routine_due` holds them. The write is skipped when the time
 did not change, so a step that keeps it does not rewrite the scope row. A sync returns the time that it wrote
 (`{ dueAt }`).
@@ -836,11 +822,10 @@ shorten the lease of a newer claim. If the wait cannot be written, `run()` rejec
   - an `echo` settles the one delivery it names, by `deliveryId` or by platform message id (K8 `echoCandidates` and
     `acceptDeliveryEcho`), under the scope lock, or writes an `unmatched_echo` audit line; the reply tokens are cleaned in
     the same transaction. An echo never creates input;
-  - `owner_input` and `room_input` run the K8 `receive` command under the command id `hash(['receive', inboundKey])`, so
+  - `owner_input` runs the K8 `receive` command under the command id `hash(['receive', inboundKey])`, so
     a redelivered event replays. With `{ channel: true }`, the store keeps the inbound and its reply route (K8
     `rememberInbound`);
-  - `bot_background` runs the K8 `room_input` command of a bot with no mention, as L `roomInput` does for a bot;
-  - any other kind writes only an audit line, one for each delivery, as L.
+  - `group_unsupported` and other filtered kinds write only an audit line, one for each delivery, as L.
   The store owns the `remember` port: `commit()` refuses the `receive` command with `InboundCommandError`.
 - An unsettled delivery row whose entity is not in the state fails as drift (`Delivery outbox row unsettled for an
   archived entity`) and waits `backoffMs`, as a row with no entity anywhere does (`Delivery not found`). Nothing is
@@ -1029,8 +1014,7 @@ three and runs these suites.
   that survives another transaction, and a `team_snapshot` that archives the Bot of a held Turn.
 - The topology switch tests (`switch.test.ts`, #957) cover each step's revision checks and refusals, a revoke during a
   switch, the typed refusal of each entry during the freeze and after a commit to L, the refusal of each command that
-  K8 `commandBots` says reaches the frozen device (an answer, a decision and room input that mentions only another
-  device's Bot), the replay of an answer accepted before the freeze, a Turn held during the freeze and frozen after an
+  K8 `commandBots` says reaches the frozen device (an answer or a decision), the replay of an answer accepted before the freeze, a Turn held during the freeze and frozen after an
   abort, a submit claimed before the freeze, the drain and cancel with a tried intent that holds the commit until it
   concludes, the cancel of a Host intent with no Turn, a routine fire during the freeze and after an abort, a new store that reads the freeze, and home flushes during the switch. Each commit away
   exports the scope first and passes the export's digest.
@@ -1060,7 +1044,7 @@ three and runs these suites.
   a hung readback, the clock read after the scope lock, the readback lease, a readback wait fenced by that lease, a failed
   readback fenced by its attempt, a wait that never moves `next_at` earlier, the option checks, and a wait that cannot be
   written.
-- The inbound tests cover owner input with and without a channel and its replay, room input and bot background, the
+- The inbound tests cover owner input with and without a channel and its replay, audit-only group input, the
   audit kinds, an echo that names one delivery, none or two, and the refusal of `receive` in `commit()`.
 - The scheduler tests cover on-time and late fires, the supersede in the fire, the device fence and its paging, two
   racing fires, a fire that throws and its backoff, the interval guard, and the start and pass upkeep.
@@ -1073,10 +1057,6 @@ three and runs these suites.
   input admission that a caller cannot replace, and an idle seal in a later round of one sync.
 - The K8 card vectors (`cardVectors`) run on the store, as on L: the expiry before a freeze, the decision projection once,
   the `action_result` Turn of a rejected card, and a confirmed card that waits for its result.
-- The K8 room vectors (`roomVectors`) run on the store, as on L: the first seat queued and frozen, the deadline cancel of
-  an unclaimed seat, a claimed seat released late, a concluded seat, and a Bot that left the room with and without an
-  intent. H tests add the conclusion of an untried cancelled seat intent, a tried one kept open, a second room step in
-  the same sync after a Turn step blocks a seat, and a rollback.
 - The settlement tests build each delegation through the product path (an outcome `delegate`, then a sync), and cover
   each verdict, the units, `target_archived`, the timers, the late terminal audit, the Main Bot cancel in the terminal
   transaction, a rollback, the settlement facts (with the earlier generation of an imported intent), a verdict at the
@@ -1129,7 +1109,7 @@ three and runs these suites.
   backoff, the batch in due order, the version filter, and a reply check in the deployment's `sync` that clears its
   check time.
 - The command entry tests cover L's command ids and a replay, a sync after each commit, a missing session and a session
-  check that throws, the R2 refusals with their audit lines, room input from a human and from a bot, the binding refusal
+  check that throws, the R2 refusals with their audit lines, the binding refusal
   (unbound and revoked) that rolls back, a decision conflict after the sync, and keyless commands.
 - The sync test freezes the same Turns in an L ledger with K4 `enqueue`. Each H input is byte-equal to the K4
   execution input, and the H state bytes equal the L state bytes.

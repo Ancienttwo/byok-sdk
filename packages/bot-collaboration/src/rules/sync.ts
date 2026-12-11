@@ -7,7 +7,6 @@ import { CurrentRequestTooLargeError } from './history.js';
 import { outcomeSchema, promptActions, type ContextBot, type ContextRoutine, type ContextState, type CheckedOffer, type DraftChoices, type ProviderSummary } from './schema.js';
 import { botTurnInstruction, type BotHistoryState, type ContextTurn, type InstructionLimits } from './context.js';
 import { inactive } from './team.js';
-import { publishSettled, seatSettled, type RoomMessage, type Seat } from './rooms.js';
 import { isAutonomous } from './priority.js';
 import { botWatchContext, type WatchContext } from './watches.js';
 import { isMainThread, type SessionResetReason, type ThreadOverviewMeta } from './threads.js';
@@ -51,18 +50,12 @@ export interface SealedRoutineTemplate {
 /** A sealed routine Turn that cannot freeze ends `failed` with one of these reasons (#953). */
 export const SEALED_ROUTINE_TEMPLATE_MISSING = 'sealed_routine_template_missing';
 export const SEALED_ROUTINE_AGENT_CHANGED = 'sealed_routine_agent_changed';
-/**
- * The memory mode that a room Turn freezes with (#1446). Other users' and Bots' text reaches a room Turn, so it never gets
- * `memory_save`; a mode only goes down, and an absent mode stays subject to the daemon's admission.
- */
-const ROOM_AGENT_MEMORY: Readonly<Record<AgentMemorySelection, AgentMemorySelection>> = { none: 'none', read: 'read',
-  'read-if-admitted': 'read-if-admitted', 'read-write': 'read', 'read-write-if-admitted': 'read-if-admitted' };
 export interface SyncBot<E extends FreezeExecution> extends ContextBot { readonly revision: string; readonly model: string; readonly execution: E }
 /** The rows that the sync step reads and changes. */
 export interface SyncState<E extends FreezeExecution> extends ContextState, BotHistoryState {
   readonly turns: Readonly<Record<string, Turn>>;
   team: Omit<ContextState['team'], 'bots' | 'homeOperations'> & {
-    bots: Readonly<Record<string, SyncBot<E>>>; seats: Record<string, Seat>;
+    bots: Readonly<Record<string, SyncBot<E>>>;
     homeOperations: ReadonlyArray<{ readonly sequence: number; readonly botId: string; readonly status: string; readonly error?: string;
       readonly request: { readonly payload: { readonly agentRef: { readonly profileRevision: string } } } }>;
   };
@@ -148,13 +141,6 @@ export interface SyncOptions<R extends ContextRoutine> {
    * (ADR-057 D4, `backgroundThread`). `digest` covers both. Absent: skipped, in history mode the Turn does not freeze in this sync.
    */
   history?: { readonly rows: readonly ContextTurn[]; readonly background?: readonly ContextTurn[]; readonly digest: string };
-  /**
-   * Mode: room history mode (#883). A seat Turn freezes only with its room messages from the external authority, read
-   * before this transaction. Absent: off.
-   */
-  roomHistoryMode?: boolean;
-  /** Capability: the room messages of this seat Turn, in room history mode. Absent: skipped, in room history mode the seat Turn does not freeze in this sync. */
-  roomHistory?: { readonly rows: readonly RoomMessage[]; readonly digest: string };
   routines: readonly R[];
   /** Policy: the Host's outcome offer (#881), checked by `outcomeOffer`. Absent: default, every action, the default time zones and `send_message`. */
   offer?: CheckedOffer;
@@ -192,20 +178,14 @@ export type SyncStep<E> =
 /** Why a Turn is blocked: the class of its reason. */
 type BlockedCode = 'unavailable_model' | 'schema_over_budget' | 'current_request_too_large';
 /**
- * Blocks a Turn that cannot freeze. A blocked seat is released and terminal, so it is published (#1393).
+ * Blocks a Turn that cannot freeze.
  * The reason carries details that change while the Turn stays blocked, such as a schema size or a model name, so each
  * reason has its own projection id from a fingerprint of the code and the reason (#2245). A projection id never changes
  * value, and a reason that comes back republishes the same row.
  */
-function blockTurn(state: Pick<SyncState<FreezeExecution>, 'team'>, turn: Turn, code: BlockedCode, reason: string, publish: Publish): void {
+function blockTurn(turn: Turn, code: BlockedCode, reason: string, publish: Publish): void {
   if (turn.blockedReason !== reason) {
     publish(`blocked:${turn.id}:${code}:${hash({ code, reason }).slice(0, 12)}`, { owner: turn.botId, turnId: turn.id, code, reason });
-  }
-  const seat = state.team.seats[turn.id];
-  if (seat) {
-    const settled = seatSettled(seat);
-    seat.status = 'blocked'; seat.released = true; seat.reason = reason;
-    if (!settled) publishSettled(state.team, [seat.id], publish);
   }
   turn.status = 'blocked'; turn.blockedReason = reason;
 }
@@ -235,7 +215,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
       for (const rejection of state.rejected) if (rejection.consumedBy === turn.id) delete rejection.consumedBy;
     }
     if (intent.conclusion === 'declined' && facts.declineCode?.(turn.id) === 'coordinator_unsupported') {
-      blockTurn(state, turn, 'unavailable_model', 'Unavailable coordinator runtime', publish);
+      blockTurn(turn, 'unavailable_model', 'Unavailable coordinator runtime', publish);
     } else {
       turn.status = intent.conclusion === 'succeeded' ? 'succeeded' : 'failed';
     }
@@ -284,13 +264,6 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
     turn.status = 'failed'; turn.conclusion = 'failed';
     stampTurnEnded(state, turn, options.now);
     if (state.budgets) releaseRootBudget(state as { budgets: Record<string, Budget> }, turn.root, turn.id);
-    // The seat facts no longer see the intent, so end the seat here, as for a failed conclusion. Its round moves on.
-    // A late seat is released but not terminal, so it ends here too.
-    const seat = state.team.seats[turn.id];
-    if (seat && !seatSettled(seat)) {
-      seat.status = 'failed'; seat.released = true; seat.reason = retired;
-      publishSettled(state.team, [seat.id], publish);
-    }
     state.audit.push(`Turn ${retired === 'result_retired' ? 'result retired before sync' : 'identity retired'}: ${turn.id}`);
     publish(`bot-turn:${turn.id}`, json({ owner: turn.botId, ...turn, reason: retired }));
     turn.reported = true;
@@ -303,7 +276,6 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
     if (state.budgets) releaseRootBudget(state as { budgets: Record<string, Budget> }, turn.root, turn.id);
   }
   if (turn.conclusion) return { kind: 'ended' };
-  if (turn.source === 'room_slot' && state.team.seats[turn.id]?.status === 'blocked') return undefined;
   // #956: a Turn whose Bot's device is refused waits, before the profile check, since a refused device may never apply a
   // profile. Each hold code has its own projection id with a fixed body, so a projection id never changes value (#957: a
   // switch hold is `held-switching:<turnId>`). It is published when the code changes. The reason is audited.
@@ -332,13 +304,13 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   delete turn.profileFailure;
   const selected = resolveExecution?.(turn);
   if (selected && 'reason' in selected) {
-    blockTurn(state, turn, 'unavailable_model', selected.reason, publish);
+    blockTurn(turn, 'unavailable_model', selected.reason, publish);
     return undefined;
   }
   // #1357: the Host has no template of the Bot's model, for example after a device key was removed. Every Turn of the Bot,
   // a sealed routine Turn too, waits here and freezes once the Host provides the template.
   if (!selected && !options.models.includes(bot.model)) {
-    blockTurn(state, turn, 'unavailable_model', `Unavailable model: ${bot.model}`, publish);
+    blockTurn(turn, 'unavailable_model', `Unavailable model: ${bot.model}`, publish);
     return undefined;
   }
   const selectedExecution = selected?.execution ?? bot.execution;
@@ -348,10 +320,8 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   const routineThread = turn.source === 'routine' || (turn.threadId !== undefined && state.threads[turn.threadId]?.origin === 'routine');
   const session = routineThread ? { mode: 'fresh' as const } : selected?.session;
   // Phase 2 of a history-mode sync: a Bot Turn freezes only with the history read before this transaction.
-  const history = options.historyMode && turn.source !== 'room_slot' ? options.history : undefined;
-  if (options.historyMode && turn.source !== 'room_slot' && !history) return undefined;
-  const room = options.roomHistoryMode && turn.source === 'room_slot' ? options.roomHistory : undefined;
-  if (options.roomHistoryMode && turn.source === 'room_slot' && !room) return undefined;
+  const history = options.historyMode ? options.history : undefined;
+  if (options.historyMode && !history) return undefined;
   const historyTurnIds = history ? new Set(history.rows.map(row => row.id)) : undefined;
   const providers = options.providers ?? [];
   const coordinator = options.providerSummaries || options.threadOverviewMeta
@@ -360,13 +330,13 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   let schema: ResultSchema, frozen: ReturnType<typeof botTurnInstruction>;
   try {
     schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, options.draftChoices?.(turn.botId), historyTurnIds, providers, options.threadOverviewMeta);
-    frozen = botTurnInstruction(state, turn, options.limits, options.routines, history?.rows, room?.rows, promptActions(schema, options.offer, turn),
+    frozen = botTurnInstruction(state, turn, options.limits, options.routines, history?.rows, promptActions(schema, options.offer, turn),
       history?.background, botWatchContext(options.watch, turn.botId, turn), undefined, coordinator, session?.mode,
       hostInstructionOf(executionBot.execution));
   } catch (error) {
     if (error instanceof BotTurnOutcomeSchemaError && error.code === 'schema-over-budget') {
-      blockTurn(state, turn, 'schema_over_budget', `Outcome schema over budget: ${error.message}`, publish);
-    } else if (error instanceof CurrentRequestTooLargeError) blockTurn(state, turn, 'current_request_too_large', error.message, publish);
+      blockTurn(turn, 'schema_over_budget', `Outcome schema over budget: ${error.message}`, publish);
+    } else if (error instanceof CurrentRequestTooLargeError) blockTurn(turn, 'current_request_too_large', error.message, publish);
     else throw error;
     return undefined;
   }
@@ -378,26 +348,21 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   if (!routineThread && selected?.sessionReset !== undefined) turn.sessionReset = selected.sessionReset;
   const base = executionBot.execution;
   const { coordinator: _templateCoordinator, ...payload } = base.payload;
-  const { messageEgress: egress, ...roomPayload } = payload;
+  const egress = payload.messageEgress;
   // A delegated reply is capped at BOT_REPLY_MAX_BYTES, and its cursor is B's Turn.
   const chain = turn.delegationId && egress ? {
     agentMessageContext: { ...base.agentMessageContext!, freshnessCursor: turn.id },
     payload: { ...payload, messageEgress: { ...egress, maxBytes: Math.min(egress.maxBytes, BOT_REPLY_MAX_BYTES) } },
   } : undefined;
-  const execution = turn.source === 'room_slot' ? { ...base, agentMessageContext: undefined,
-    payload: roomPayload } : { ...base, payload, ...chain };
-  const scopedPayload = turn.source === 'room_slot'
-    ? { ...execution.payload, agentMemory: ROOM_AGENT_MEMORY[execution.payload.agentMemory ?? 'read-if-admitted'] }
-    : execution.payload;
+  const execution = { ...base, payload, ...chain };
   // SAFETY: The offer preserves the full template E and adds only protocol payload fields for this Turn.
-  const offer = { ...execution, payload: { ...scopedPayload, instruction: frozen.instruction,
+  const offer = { ...execution, payload: { ...execution.payload, instruction: frozen.instruction,
     ...(isMainThread(state, turn.botId, turn.threadId) && payload.preparation === undefined ? { coordinator: true as const } : {}),
     ...(session === undefined ? {} : { session }),
     ...(turn.source === 'user' && turn.images !== undefined ? { images: turn.images } : {}),
     terminalProjection: { mode: 'result-document' as const, contract: BOT_TURN_OUTCOME_CONTRACT, schema } } } as unknown as E;
   for (const rejection of frozen.context.rejectedActions) rejection.consumedBy = turn.id;
-  const read = history ?? room;
-  if (read) turn.historyDigest = read.digest;
+  if (history) turn.historyDigest = history.digest;
   delete turn.blockedReason;
   turn.status = 'processing';
   if (turn.source === 'routine') return { kind: 'routine', execution: offer };
@@ -438,7 +403,7 @@ function freezeSealed<E extends FreezeExecution, R extends ContextRoutine>(state
   try { schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, options.draftChoices?.(turn.botId), undefined, options.providers ?? [], options.threadOverviewMeta); }
   catch (error) {
     if (!(error instanceof BotTurnOutcomeSchemaError) || error.code !== 'schema-over-budget') throw error;
-    blockTurn(state, turn, 'schema_over_budget', `Outcome schema over budget: ${error.message}`, publish);
+    blockTurn(turn, 'schema_over_budget', `Outcome schema over budget: ${error.message}`, publish);
     return undefined;
   }
   state.schemas[turn.id] = schema;

@@ -743,14 +743,14 @@ test('no routine selection ever includes the complete test suite', () => {
 
 test('shared protocol changes propagate through multiple dependency levels', () => {
   const impact = selectImpact(['packages/protocol/src/task.ts']);
-  for (const dir of ['packages/server', 'packages/client', 'packages/cloud-dataplane', 'packages/ui-runtime', 'packages/bot-collaboration']) assert.ok(impact.dirs.includes(dir), dir);
+  for (const dir of ['packages/server', 'packages/client', 'packages/cloud-dataplane', 'packages/bot-collaboration']) assert.ok(impact.dirs.includes(dir), dir);
   assert.ok(impact.families.includes('dataplane'));
   assert.ok(!impact.dirs.includes('packages/keys'));
 });
 
 test('isolated example changes do not select unrelated native families', () => {
-  assert.deepEqual(selectImpact(['examples/live-activity-host/src/index.ts']).dirs, ['examples/live-activity-host']);
-  assert.deepEqual(selectImpact(['examples/live-activity-host/src/index.ts']).families, []);
+  assert.deepEqual(selectImpact(['examples/salesko-connector-broker/src/index.ts']).dirs, ['examples/salesko-connector-broker']);
+  assert.deepEqual(selectImpact(['examples/salesko-connector-broker/src/index.ts']).families, []);
 });
 
 test('schema, native memory and SEA changes retain relevant qualification', () => {
@@ -1110,7 +1110,7 @@ test('the todo build config selects the client build that runs it', () => {
 });
 
 test('reviewed M package build configs keep owner consumers and packed artifacts, not adjacent unknown configs', () => {
-  for (const owner of ['cloud-dataplane', 'cloud', 'protocol', 'server', 'testkit', 'ui-runtime', 'watch-worker']) {
+  for (const owner of ['cloud-dataplane', 'cloud', 'protocol', 'server', 'testkit', 'watch-worker']) {
     const path = `packages/${owner}/tsup.config.ts`;
     const plan = selectImpact([path]);
     const ownerScope = selectImpact([`packages/${owner}/tsconfig.json`]);

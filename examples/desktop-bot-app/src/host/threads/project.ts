@@ -12,7 +12,7 @@ import {
 } from '@byok-sdk/bot-collaboration/rules';
 import type { LedgerState } from '@byok-sdk/server/execution-core';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
-import type { TodoProgress } from '@byok-sdk/ui-runtime';
+import type { TodoProgress } from '@byok-sdk/server';
 import type { BotRow, TurnRecord } from '../store/types.ts';
 import type { CardActivity } from '../conversation/card-types.ts';
 import type { InlineApproval, Undoability } from '../task-links.ts';

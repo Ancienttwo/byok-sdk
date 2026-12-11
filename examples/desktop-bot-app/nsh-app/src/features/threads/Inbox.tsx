@@ -15,7 +15,7 @@ import {
 } from "../../ui/index.ts";
 
 /** The most items each tab draws; the rest are one line away in the right panel. */
-const INBOX_LIMIT = 8;
+export const INBOX_LIMIT = 8;
 
 /**
  * One thing the owner is asked to decide (DESIGN.md §30): a thread's question, its confirmation card, one pending tool
@@ -80,6 +80,14 @@ export function suggestion(entry: InboxEntry): (() => Promise<void>) | undefined
   return undefined;
 }
 
+/** The asks currently drawn in the inbox; batch actions only ever consider this visible slice. */
+export const visibleAskEntries = (entries: readonly InboxEntry[]): readonly InboxEntry[] =>
+  entries.slice(0, INBOX_LIMIT);
+
+/** Visible asks eligible for "handle as suggested"; rows hidden below {@link INBOX_LIMIT} stay out of the batch. */
+export const batchableAskEntries = (entries: readonly InboxEntry[]): readonly InboxEntry[] =>
+  visibleAskEntries(entries).filter((entry) => suggestion(entry) !== undefined);
+
 /** An entry that cannot be undone once done: marked, and kept out of the batch. */
 const highRisk = (entry: InboxEntry): boolean => entry.kind === "card" && entry.undoability === "not-undoable";
 
@@ -128,17 +136,20 @@ export function Inbox(props: { threads: readonly ThreadSummary[]; unloaded: numb
 }
 
 function AskList(props: { entries: readonly InboxEntry[]; snoozed: readonly InboxEntry[]; unloaded: number }) {
+  const visible = () => visibleAskEntries(props.entries);
   /** Asks past the drawn ones, plus the threads the Host counted but did not send (#3031). */
-  const more = () => Math.max(0, props.entries.length - INBOX_LIMIT) + props.unloaded;
-  const batchable = () => props.entries.filter((entry) => suggestion(entry) !== undefined);
+  const more = () => props.entries.length - visible().length + props.unloaded;
+  const batchable = () => batchableAskEntries(props.entries);
   const ticked = () => batchable().filter((entry) => !untickedSignal().has(entry.key));
   const runBatch = async () => {
     if (batchRunningSignal()) return;
+    const selected = ticked();
+    if (selected.length === 0) return;
     batchRunningSignal.set(true);
     batchErrorSignal.set(null);
     try {
-      for (const entry of ticked()) await suggestion(entry)?.();
-      const failed = ticked().find((entry) => itemActionDraft(entry.key)?.error);
+      for (const entry of selected) await suggestion(entry)?.();
+      const failed = selected.find((entry) => itemActionDraft(entry.key)?.error);
       if (failed !== undefined) batchErrorSignal.set(errorText(itemActionDraft(failed.key)!.error!));
     } catch (error) {
       batchErrorSignal.set(errorText((error as { code?: string }).code ?? "internal"));
@@ -156,7 +167,14 @@ function AskList(props: { entries: readonly InboxEntry[]; snoozed: readonly Inbo
             checked={ticked().length === batchable().length}
             indeterminate={ticked().length > 0 && ticked().length < batchable().length}
             accessibilityLabel={t("inbox.batch.all")}
-            onChange={(on) => untickedSignal.set(on ? new Set() : new Set(batchable().map((entry) => entry.key)))}
+            onChange={(on) => untickedSignal.update((current) => {
+              const next = new Set(current);
+              for (const entry of batchable()) {
+                if (on) next.delete(entry.key);
+                else next.add(entry.key);
+              }
+              return next;
+            })}
           />
           <Text class="flex-1 min-w-0 text-sm text-foreground">{tCount("inbox.batch.ticked", ticked().length)}</Text>
           <Button
@@ -176,7 +194,7 @@ function AskList(props: { entries: readonly InboxEntry[]; snoozed: readonly Inbo
       <If when={props.entries.length === 0 && props.unloaded === 0}>
         <Text testID="inbox-asks-empty" class="text-sm text-muted-foreground px-1">{t("inbox.asksEmpty")}</Text>
       </If>
-      <Each of={props.entries.slice(0, INBOX_LIMIT)} key={(entry) => entry.key}>
+      <Each of={visible()} key={(entry) => entry.key}>
         {(entry) => <AskCard entry={entry()} />}
       </Each>
       <If when={more() > 0}>

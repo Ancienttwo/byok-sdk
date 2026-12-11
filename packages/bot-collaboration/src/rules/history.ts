@@ -3,16 +3,14 @@ import type { Card, Question } from './turn.js';
 export const HISTORY_MAX_BYTES = 32 * 1024;
 export const HISTORY_MAX_ITEMS = 100;
 export interface HistoryWindow {
-  turnLimit: number; maxBytes: number; omittedMessages: number;
-  /** Room seats only. A Bot Turn counts its omitted turns in `history.omittedTurns`. */
-  omittedTurns?: number;
+  turnLimit: number; maxBytes: number;
   omittedCards: number; omittedQuestions: number; omittedPendingCards: number; omittedPendingQuestions: number;
   omittedRejections: number; currentRequestBytes: number; metadataOverBudget: boolean; notice: string | null;
-  /** Cross-Bot Turns only: omitted team notes, rooms and routines. */
+  /** Cross-Bot Turns only: omitted team notes and routines. */
   omittedBackground?: number;
 }
-export function historyWindow(kind: 'messages' | 'turns', omitted = 0, turnLimit = HISTORY_MAX_ITEMS, maxBytes = HISTORY_MAX_BYTES): HistoryWindow {
-  return { turnLimit, maxBytes, omittedMessages: omitted, ...(kind === 'messages' ? { omittedTurns: 0 } : {}), omittedCards: 0, omittedQuestions: 0,
+export function historyWindow(turnLimit = HISTORY_MAX_ITEMS, maxBytes = HISTORY_MAX_BYTES): HistoryWindow {
+  return { turnLimit, maxBytes, omittedCards: 0, omittedQuestions: 0,
     omittedPendingCards: 0, omittedPendingQuestions: 0,
     omittedRejections: 0, currentRequestBytes: 0, metadataOverBudget: false, notice: null };
 }
@@ -26,7 +24,7 @@ export const HISTORY_OMITTED_NOTICE = 'Earlier history was omitted.';
  * `background` arrays (copies) are trimmed oldest first after history. Both count in `omittedBackground`.
  */
 export function fitHistory<T extends { historyWindow: HistoryWindow; rejectedActions: unknown[]; cards?: Card[]; questions?: Question[] }>(
-  context: T, history: unknown[], request: string, background: unknown[][] = [], reserved = 0, leading: unknown[][] = [],
+  context: T, request: string, background: unknown[][] = [], reserved = 0, leading: unknown[][] = [],
   trimFirst: readonly (() => boolean)[] = [],
 ): T {
   const window = context.historyWindow;
@@ -36,7 +34,7 @@ export function fitHistory<T extends { historyWindow: HistoryWindow; rejectedAct
   }
   window.currentRequestBytes = requestBytes;
   const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value) ?? 'null', 'utf8');
-  type Counter = 'omittedRejections' | 'omittedCards' | 'omittedQuestions' | 'omittedBackground' | 'omittedMessages';
+  type Counter = 'omittedRejections' | 'omittedCards' | 'omittedQuestions' | 'omittedBackground';
   const pool = (values: unknown[], counter: Counter, pending = (_value: unknown) => false,
     pendingCounter?: 'omittedPendingCards' | 'omittedPendingQuestions') => {
     const sizes = values.map(bytes);
@@ -45,17 +43,16 @@ export function fitHistory<T extends { historyWindow: HistoryWindow; rejectedAct
   const refusals = pool(context.rejectedActions, 'omittedRejections');
   const cards = pool(context.cards ?? [], 'omittedCards', row => (row as Card).state === 'pending', 'omittedPendingCards');
   const questions = pool(context.questions ?? [], 'omittedQuestions', row => (row as Question).answer === undefined && !(row as Question).closed, 'omittedPendingQuestions');
-  const messages = pool(history, 'omittedMessages');
   const extras = background.map(values => pool(values, 'omittedBackground'));
   const first = leading.map(values => pool(values, 'omittedBackground'));
   if (background.length || leading.length) window.omittedBackground = 0;
-  const pools = [...first, refusals, cards, questions, messages, ...extras];
+  const pools = [...first, refusals, cards, questions, ...extras];
   // Measure required metadata once (recomputed only when a `trimFirst` summary is stripped). Each optional row is encoded once.
   const computeBase = () => requestBytes + reserved + Buffer.byteLength(JSON.stringify(context, (_key, value) =>
     pools.some(row => value === row.values) ? [] : value === window ? {} : value), 'utf8');
   let base = computeBase();
   const notice = () => {
-    window.notice = window.omittedMessages + window.omittedRejections + window.omittedCards + window.omittedQuestions
+    window.notice = window.omittedRejections + window.omittedCards + window.omittedQuestions
       + (window.omittedBackground ?? 0) > 0
       ? HISTORY_OMITTED_NOTICE : null;
   };
@@ -77,11 +74,10 @@ export function fitHistory<T extends { historyWindow: HistoryWindow; rejectedAct
     }
   }
   for (const row of first) while (row.values.length && overBudget()) remove(row);
-  // Keep pending work after settled items and older messages have been removed.
+  // Keep pending work after settled items have been removed.
   for (const row of [refusals, cards, questions]) {
     while (row.values.length && !row.pending(row.values[0]) && overBudget()) remove(row);
   }
-  while (messages.values.length && overBudget()) remove(messages);
   for (const row of extras) while (row.values.length && overBudget()) remove(row);
   for (const row of [cards, questions]) while (row.values.length && overBudget()) remove(row);
   if (overBudget()) {

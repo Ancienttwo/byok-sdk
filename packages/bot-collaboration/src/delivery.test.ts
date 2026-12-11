@@ -214,10 +214,10 @@ it('recovers only sending rows as unknown and makes restart recovery idempotent'
 
 it('classifies echoes only for verified bot principals configured on that channel', () => {
   const inbound: InboundMessage = { channel: 'fake', platformMessageId: 'platform-1', conversation: { kind: 'direct', id: 'main' },
-    sender: { id: 'self', kind: 'bot' }, text: 'Final reply', mentions: [], deliveryId: 'delivery-1' };
+    sender: { id: 'self', kind: 'bot' }, text: 'Final reply', deliveryId: 'delivery-1' };
   const self = { fake: ['self'], other: ['other-self'] };
   expect(classifyInbound(inbound, 'owner', self)).toBe('echo');
-  expect(classifyInbound({ ...inbound, conversation: { kind: 'group', id: 'room' } }, 'owner', self)).toBe('echo');
+  expect(classifyInbound({ ...inbound, conversation: { kind: 'group', id: 'group-1' } }, 'owner', self)).toBe('group_unsupported');
   expect(classifyInbound(inbound, 'owner')).toBe('bot_audit');
   expect(classifyInbound({ ...inbound, channel: 'other' }, 'owner', self)).toBe('bot_audit');
   expect(classifyInbound({ ...inbound, channel: '__proto__' }, 'owner', self)).toBe('bot_audit');

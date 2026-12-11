@@ -395,7 +395,6 @@
 //   ResultSchema -> dist/result-schema.d.ts
 //   RetargetThreadAction -> dist/bot-turn-outcome.d.ts
 //   RetitleThreadAction -> dist/bot-turn-outcome.d.ts
-//   RoomFields -> dist/bot-turn-outcome.d.ts
 //   RoutineDayOfWeek -> dist/routine-schedule.d.ts
 //   RoutineSchedule -> dist/routine-schedule.d.ts
 //   RoutineScheduleFields -> dist/bot-turn-outcome.d.ts
@@ -2113,13 +2112,6 @@ export declare const BOT_TURN_OUTCOME_LIMITS: Readonly<{
     updateRoutineMaxItems: 1;
     cancelRoutineMaxItems: 2;
     routinePromptMaxLength: 500;
-    postTextMaxLength: 2730;
-    roomCallMembersMaxItems: 4;
-    createRoomMaxItems: 1;
-    updateRoomMaxItems: 1;
-    roomNameMaxLength: 40;
-    roomMembersMaxItems: 12;
-    roomAnnouncementMaxLength: 300;
     teamNoteMaxLength: 300;
 }>;
 export type NonEmptyIds = readonly [string, ...string[]];
@@ -2183,22 +2175,10 @@ export declare const botTurnOutcomeFragments: {
     cancelRoutine(o: {
         routineIds: NonEmptyIds;
     }): ResultSchema;
-    speech(): ResultSchema;
-    roomCall(o: {
-        members: NonEmptyIds;
-    }): ResultSchema;
-    createRoom(o: {
-        localIds: NonEmptyIds;
-        members: NonEmptyIds;
-    }): ResultSchema;
-    updateRoom(o: {
-        roomIds: NonEmptyIds;
-        members: NonEmptyIds;
-    }): ResultSchema;
     teamNote(): ResultSchema;
 };
 // support
-export type BotTurnOutcomeKind = 'delegate' | 'cancel_delegation' | 'ask_user' | 'confirmable_action' | 'create_routine' | 'update_routine' | 'cancel_routine' | 'speech' | 'room_call' | 'create_room' | 'update_room' | 'team_note' | 'open_thread' | 'message_thread' | 'forward_to_thread' | 'resolve_thread' | 'retitle_thread' | 'retarget_thread' | 'react' | 'status_note';
+export type BotTurnOutcomeKind = 'delegate' | 'cancel_delegation' | 'ask_user' | 'confirmable_action' | 'create_routine' | 'update_routine' | 'cancel_routine' | 'team_note' | 'open_thread' | 'message_thread' | 'forward_to_thread' | 'resolve_thread' | 'retitle_thread' | 'retarget_thread' | 'react' | 'status_note';
 export declare function composeBotTurnOutcomeSchema(fragments: BotTurnOutcomeFragments, required?: readonly BotTurnOutcomeKind[]): ResultSchema;
 export type BotTurnOutcomeFragments = Partial<Readonly<Record<BotTurnOutcomeKind, ResultSchema>>>;
 export interface DelegateAction {
@@ -2293,32 +2273,6 @@ export interface CancelRoutineAction {
     readonly routineId: string;
 }
 // support
-export type RoomSpeech = {
-    readonly kind: 'post';
-    readonly text: string;
-} | {
-    readonly kind: 'pass';
-};
-// support
-export interface RoomCallAction {
-    readonly members: readonly string[];
-}
-export interface RoomFields {
-    readonly name: string;
-    readonly members: readonly string[];
-    readonly admin?: string;
-    readonly mode?: 'mention';
-    readonly announcement?: string;
-}
-// support
-export interface CreateRoomAction extends RoomFields {
-    readonly localId: string;
-}
-// support
-export interface UpdateRoomAction extends Partial<RoomFields> {
-    readonly roomId: string;
-}
-// support
 export interface TeamNoteAction {
     readonly text: string;
 }
@@ -2330,10 +2284,6 @@ export interface BotTurnOutcome {
     readonly create_routine?: readonly CreateRoutineAction[];
     readonly update_routine?: readonly UpdateRoutineAction[];
     readonly cancel_routine?: readonly CancelRoutineAction[];
-    readonly speech?: RoomSpeech;
-    readonly room_call?: RoomCallAction;
-    readonly create_room?: readonly CreateRoomAction[];
-    readonly update_room?: readonly UpdateRoomAction[];
     readonly team_note?: TeamNoteAction;
     readonly open_thread?: readonly OpenThreadAction[];
     readonly message_thread?: readonly MessageThreadAction[];
@@ -3908,7 +3858,7 @@ export { PreparedAgentMemoryModeSchema, type PreparedAgentMemoryMode } from './i
 export { E2EE_MEMBER_CHAIN_APPEND_MAX_ENTRIES, E2EE_MEMBER_CHAIN_APPEND_OPERATION, E2EE_MEMBER_CHAIN_ENTRY_MAX_BYTES, E2EE_MEMBER_CHAIN_OPS, E2EE_MEMBER_CHAIN_READ_MAX_ENTRIES, E2EE_MEMBER_KEY_REGISTER_OPERATION, E2EE_SCOPE_ID_MAX_LENGTH, E2EE_SCOPE_KEY_PACKAGE_PAGE_MAX, E2EE_SCOPE_KEY_PACKAGE_PUT_MAX, E2EE_SCOPE_KEY_PACKAGE_PUT_OPERATION, E2eeClientPairingMacSchema, E2eeMemberChainEntrySchema, E2eeMemberKeyBundleSchema, E2eeMemberKeyRegisterRequestSchema, E2eeKeyPackageAvailablePayloadSchema, E2eeScopeKeyPackageSchema, } from './e2ee-member.js';
 export type { E2eeClientPairingMac, E2eeKeyPackageAvailablePayload, E2eeMemberChainEntry, E2eeMemberKeyBundle, E2eeScopeKeyPackage, } from './e2ee-member.js';
 export { BOT_TURN_OUTCOME_CONTRACT, BOT_TURN_OUTCOME_LIMITS, PROVIDER_ENUM_MAX, BotTurnOutcomeSchemaError, botTurnOutcomeFragments, composeBotTurnOutcomeSchema, unknownSdkResultContract, } from './bot-turn-outcome.js';
-export type { NonEmptyIds, BotTurnOutcomeFragments, AskUserOption, AskUserAction, ConfirmableAction, RoutineScheduleFields, CreateRoutineAction, UpdateRoutineAction, RoomFields, BotTurnOutcome, DelegateAction, OpenThreadAction, MessageThreadAction, ForwardToThreadAction, ResolveThreadAction, RetitleThreadAction, RetargetThreadAction, ReactAction, } from './bot-turn-outcome.js';
+export type { NonEmptyIds, BotTurnOutcomeFragments, AskUserOption, AskUserAction, ConfirmableAction, RoutineScheduleFields, CreateRoutineAction, UpdateRoutineAction, BotTurnOutcome, DelegateAction, OpenThreadAction, MessageThreadAction, ForwardToThreadAction, ResolveThreadAction, RetitleThreadAction, RetargetThreadAction, ReactAction, } from './bot-turn-outcome.js';
 export { MODEL_FAMILIES, QUOTA_ACCOUNTS, MODEL_TIERS, MODEL_CAPABILITIES, MODEL_RELATIVE_SPEEDS, MODEL_RELATIVE_COSTS, LOGICAL_MODEL_IDS, MODEL_PROFILES, isLogicalModelId, mergeModelProfile, } from './model-profiles.js';
 export type { ModelFamily, QuotaAccount, ModelTier, ModelCapability, ModelRelativeSpeed, ModelRelativeCost, LogicalModelId, ModelRoute, ModelProfile, ProfileFieldSource, SourcedValue, ModelClassification, ModelProfileOverlay, ClassifiedModelProfile, UnclassifiedModelProfile, EffectiveModelProfile, } from './model-profiles.js';
 export { REACTION_EMOJI_MAX_BYTES, isReactionEmoji, } from './reaction-emoji.js';

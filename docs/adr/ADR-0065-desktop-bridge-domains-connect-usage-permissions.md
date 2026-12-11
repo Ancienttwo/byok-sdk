@@ -4,11 +4,13 @@ title: Desktop Host Bridge Domains for Connect Apps, Usage, and Origin-Scoped Pe
 decidedAt: 2026-12-07
 appliesTo:
   - capability.sdk.sdk-root
-  - module.sdk.ui-runtime
+  - capability.desktop.desktop-bot-app
   - module.sdk.protocol
 ---
 
 # ADR-065: Desktop Host Bridge Domains — Connect Apps, Usage, and Permission Rules
+
+群聊引擎的下线及后续 Host 群组模型见 [ADR-0080](./ADR-0080-remove-rooms.md)。
 
 > **Origin & Tracking**: [#2692](https://github.com/Ancienttwo/byok-sdk/issues/2692) (deferred bridge domains from [#2551](https://github.com/Ancienttwo/byok-sdk/issues/2551), including the 2026-12-07 AiphaBee requirements comment); follows [#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707).
 > **Builds on**: [ADR-040](./ADR-0040-byok-mcp-server-external-bot-beta.md) (Streamable HTTP MCP server & external caller keys), [ADR-043](./ADR-0043-explicit-file-scope.md) (superseded by ADR-057 resource folders; internal Pi reader guard retained), [ADR-045](./ADR-0045-hosted-wire-e2ee.md) (hosted wire E2EE), [ADR-052](./ADR-0052-desktop-native-ui-nsh-mixed.md) (NSH Mixed, S2 `bridge-contract.json`, `capabilities`, Scheme A credential lifecycle, https `openUrl`), [ADR-055](./ADR-0055-nsh-badge-and-clipboard-capabilities.md) (`clipboard` & `notifications` capabilities), [ADR-056](./ADR-0056-desktop-dynamic-reports.md) (Host extension points & public-app neutrality), [ADR-057](./ADR-0057-bot-threads.md) (K8 threads, resource folders & zero-migrator rule), [ADR-058](./ADR-0058-external-effect-tools.md) (external-effect tools, single per-tool `allow`/`ask`/`deny` layer, custody argv roles), [ADR-059](./ADR-0059-watch-triggers.md) (optional Host capabilities & `watch.view`), and [ADR-060](./ADR-0060-runtime-minimum-versions.md) (runtime minimum versions).
@@ -25,7 +27,7 @@ appliesTo:
 An inventory of `origin/main@a610506d3` shows that the SDK already ships most of the underlying primitives, leaving targeted protocol/Host gaps rather than a need for parallel stacks:
 
 1. **Bridge & Host composition (`examples/desktop-bot-app`)**:
-   - The private shell-to-Host NDJSON bridge (`BRIDGE_VERSION = 22`, `examples/desktop-bot-app/src/bridge/protocol.ts:28`) composes eleven `BridgeDomain` modules (`board`, `bot`, `thread`, `routine`, `room`, `activity`, `settings`, `keys`, `shell`, `effects`, `watch`, `:72`) into a generated fail-closed allowlist `bridge-contract.json` (`schemaVersion: 3`, `:101-136`, `scripts/generate-bridge-contract.mjs`). `byok-shell` embeds that contract at compile time (ADR-052 D3).
+   - The private shell-to-Host NDJSON bridge (`BRIDGE_VERSION = 22`, `examples/desktop-bot-app/src/bridge/protocol.ts:28`) composes `BridgeDomain` modules (`board`, `bot`, `thread`, `routine`, `activity`, `settings`, `keys`, `shell`, `effects`, `watch`, `:72`) into a generated fail-closed allowlist `bridge-contract.json` (`schemaVersion: 3`, `:101-136`, `scripts/generate-bridge-contract.mjs`). `byok-shell` embeds that contract at compile time (ADR-052 D3).
    - Host composition (`composeHost`, `src/host/compose.ts:267-422`; `composeDomains`, `src/host/domains.ts:96-120`) already injects optional capabilities (`watches` at `compose.ts:60`, where `watch.view` returns `null` when absent — `src/bridge/domains/watch.ts:15`) and Host extension factories (`reportExtensions` at `compose.ts:66`, `src/host/reports/extensions.ts:109-117`).
    - NSH sandbox capabilities (`nsh-app/nsh.json:7-16`, `nsh-app/capabilities.expected.json`, ADR-052 D2 + ADR-055 D1) grant only `application`, `openUrl: { schemes: ["https"] }`, `notifications`, and `clipboard`; `network`, `fs`, `process`, `webview`, and `host` are permanently denied. External URLs pass through the single TSX gate `openAllowedExternalUrl` / `parseAllowedExternalUrl` (`nsh-app/src/links.ts:10-38`) checking `https:` + exact `brand.externalOrigins` (`brand.config.ts:10`).
    - `HostStore` is at `SCHEMA_VERSION = 12` (`src/host/store/store.ts:25`), and K8 local ledgers are at `K8_FORMAT = 8` (`packages/bot-collaboration/src/compaction.ts:30`); both refuse older formats without migrators (ADR-057 D9).

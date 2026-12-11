@@ -72,7 +72,7 @@ async function openApp(modules: ReturnType<typeof groupShell>) {
   return app;
 }
 
-describe("Groups (ADR-0077)", () => {
+describe("Groups (ADR-0080)", () => {
   test("a group lists what needs you first, filters by tag, and folds archived topics away", async () => {
     const calls: Call[] = [];
     const app = await openApp(groupShell(calls, [GROUP]));

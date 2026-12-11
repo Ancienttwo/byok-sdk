@@ -7,7 +7,7 @@ import { CommitConflict, type CommitRequest, type CommitResult } from './rules/c
 import type { Command } from './rules/commands.js';
 import { CARD_CANCELLED_BEFORE_START, CONNECTOR_OUTCOME_UNKNOWN, type CardSettle, type CardSettleResult } from './rules/cards.js';
 import type { CardStart } from './commit.js';
-import { TeamModeError, type TeamSnapshotBot, type TeamSnapshotRoom } from './rules/team.js';
+import { TeamModeError, type TeamSnapshotBot } from './rules/team.js';
 import { BOT_TURN_OUTCOME_CONTRACT } from '@byok-sdk/protocol';
 import { OFFER_WAIT_MS, syncTurn, type SyncFacts, type SyncOptions, type SyncStep } from './rules/sync.js';
 import type { Conclusion, DelegationTimers, ReplyReadback } from './rules/delegation.js';
@@ -15,11 +15,9 @@ import { addTurn } from './rules/turn.js';
 import type { Json } from './rules/turn.js';
 import { wouldDoRows } from './rules/autonomy.js';
 import type { CoalescePolicy } from './rules/coalesce.js';
-import { ROOM_GRACE_MS, roomFields, roomInput, type Seat } from './rules/rooms.js';
 import { projectionRequestId, type HomeReadback } from './team.js';
 import type { HomeOperation } from './team-model.js';
 import { mainThreadId, addMainThread } from './rules/threads.js';
-/** These cases do not read the room projections. */
 const noPublish = (): void => {};
 
 /**
@@ -38,9 +36,9 @@ export interface CommitSubject {
 export const VECTOR_NOW = 1000;
 /**
  * One active Main Bot `main`, its processing Turn `t1` with a frozen schema, an open question `q1` and an expired card `c1`.
- * `external`: the team authority owns the Bots, and its team revision 1 holds `main`. `rooms`: it also owns the rooms (#1321).
+ * `external`: the team authority owns the Bots, and its team revision 1 holds `main`.
  */
-export type SeedTeam = 'local' | 'external' | 'rooms';
+export type SeedTeam = 'local' | 'external';
 export function seedCollaboration(state: CollaborationState, team: SeedTeam = 'local'): void {
   state.team.bots.main = { id: 'main', name: 'Main', role: 'Team owner', persona: '', model: 'default', mainBot: true, archived: false,
     revision: '1', readyRevision: '1', execution: template('device', 'main'),
@@ -51,7 +49,6 @@ export function seedCollaboration(state: CollaborationState, team: SeedTeam = 'l
   state.questions.q1 = { id: 'q1', turnId: 't1', value: { question: 'Go?', answerKind: 'text' } };
   state.cards.c1 = { id: 'c1', turnId: 't1', action: { action: 'send_message', summary: 'Send', draft: { text: 'hi' } }, state: 'pending', expiresAt: 0 };
   if (team === 'external') state.team.external = { revision: 1 };
-  if (team === 'rooms') state.team.external = { revision: 1, rooms: true };
 }
 const input = (key: string, request = 'Hello'): Extract<Command, { kind: 'input' }> => ({ kind: 'input', threadId: mainThreadId('main'), key, request, sender: 'owner' });
 
@@ -155,8 +152,6 @@ export function commitVectors({ describe, it, expect }: VectorTestApi, name: str
     type Snapshot = Extract<Command, { kind: 'team_snapshot' }>;
     const team = (revision: number, ...bots: Array<Partial<TeamSnapshotBot> & { id: string }>): [string, Snapshot] => [hash(['team', revision]),
       { kind: 'team_snapshot', snapshot: { revision, bots: bots.map(bot => ({ name: bot.id, role: 'Helper', persona: '', model: 'default', mainBot: false, ...bot })) } }];
-    const withRooms = ([id, command]: [string, Snapshot], rooms: TeamSnapshotRoom[]): [string, Command] =>
-      [id, { ...command, snapshot: { ...command.snapshot, rooms } }];
 
     it('applies a newer team snapshot: archives a missing Bot, adds a new one and queues a projection for a changed one (#739 Q4c)', async () => {
       const subject = await open('external');
@@ -221,56 +216,6 @@ export function commitVectors({ describe, it, expect }: VectorTestApi, name: str
       const subject = await open(), before = await subject.stored();
       await expect(settle(() => subject.commit(request(subject, ...team(1, main))))).rejects.toThrow('Team snapshots need the external team mode');
       expect(await subject.stored()).toBe(before);
-    });
-
-    it('creates an owner room with the Host room id: a replay returns the first result, other fields conflict (#1321)', async () => {
-      const subject = await open(), fields = { name: 'Macro', members: ['main'] };
-      const create = (roomId: string, commandId = hash(['create_room', roomId])): CommitRequest<Command> =>
-        request(subject, commandId, { kind: 'create_room', roomId, fields });
-      const first = await subject.commit(create('macro'));
-      expect(first).toEqual({ revision: 1, disposition: { outcome: 'accepted' }, outbox: [] });
-      const stored = await subject.stored();
-      expect(await subject.commit(create('macro'))).toEqual(first);
-      expect(await subject.stored()).toBe(stored);
-      await conflict(subject, { ...create('macro'), command: { kind: 'create_room', roomId: 'macro', fields: { ...fields, name: 'Other' } } },
-        'identity_conflict', 'Room identity conflict');
-      expect((await subject.state()).team.rooms.macro).toEqual({ id: 'macro', name: 'Macro', members: ['main'], mode: 'mention', announcement: '',
-        visibleFrom: { main: 0 }, messages: [] });
-      const round = await subject.commit(request(subject, 'r1', { kind: 'room_input', key: 'm1', roomId: 'macro', text: 'Hello', mentions: ['main'] }));
-      expect((await subject.state()).team.rounds[(round.disposition as { value: string }).value]).toMatchObject({ roomId: 'macro' });
-      // A room that has the id, also one that a Main Bot outcome created, has no record under another command id.
-      await expect(settle(() => subject.commit(create('macro', 'other')))).rejects.toThrow('Room already exists');
-      for (const id of ['a:b', 'constructor']) await expect(settle(() => subject.commit(create(id)))).rejects.toThrow('Invalid room id');
-    });
-
-    it('writes the rooms of a team snapshot in the external rooms mode as a whole (#1321)', async () => {
-      const subject = await open('rooms'), bots = [main, { id: 'b2' }, { id: 'b3' }];
-      await subject.commit(request(subject, ...withRooms(team(2, ...bots),
-        [{ id: 'r', name: 'R', members: ['main', 'b2'], admin: 'b2', announcement: 'Hi', memberMentions: 'ignore' }])));
-      expect((await subject.state()).team.rooms.r).toEqual({ id: 'r', name: 'R', members: ['main', 'b2'], admin: 'b2', mode: 'mention',
-        announcement: 'Hi', memberMentions: 'ignore', visibleFrom: { main: 0, b2: 0 }, messages: [] });
-      await subject.commit(request(subject, 'r1', { kind: 'room_input', key: 'm1', roomId: 'r', text: 'Hello', mentions: [] }));
-      // A member that stays keeps its offset, a new one starts at the end. An omitted admin, announcement or memberMentions is cleared.
-      await subject.commit(request(subject, ...withRooms(team(3, ...bots), [{ id: 'r', name: 'R', members: ['main', 'b3'] }])));
-      expect((await subject.state()).team.rooms.r).toEqual({ id: 'r', name: 'R', members: ['main', 'b3'], mode: 'mention', announcement: '',
-        visibleFrom: { main: 0, b3: 1 }, messages: [expect.objectContaining({ text: 'Hello' })] });
-    });
-
-    it('refuses local room management and a snapshot whose rooms do not match the mode, and changes nothing (#1321)', async () => {
-      const subject = await open('rooms'), before = await subject.stored();
-      const commands: Command[] = [{ kind: 'create_room', roomId: 'r', fields: { name: 'R', members: ['main'] } },
-        { kind: 'update_room', roomId: 'r', update: { name: 'S' } }, { kind: 'set_room_member_mentions', roomId: 'r', memberMentions: 'ignore' }];
-      for (const command of commands) expect(await teamError(() => subject.commit(request(subject, command.kind, command)))).toBe('external_rooms');
-      await expect(settle(() => subject.commit(request(subject, ...team(2, main))))).rejects.toThrow('A team snapshot needs rooms in the external rooms mode');
-      // Only an omitted mode or `mention`, and an admin that names a Bot, pass the snapshot boundary.
-      for (const field of [{ mode: null }, { mode: '' }, { mode: 0 }, { mode: false }, { mode: 'admin' }, { admin: '' }]) {
-        await expect(settle(() => subject.commit(request(subject, ...withRooms(team(2, main), [{ id: 'r', name: 'R', members: ['main'], ...field } as never])))))
-          .rejects.toThrow(/^Invalid team snapshot room$/);
-      }
-      expect(await subject.stored()).toBe(before);
-      const local = await open('external'), stored = await local.stored();
-      await expect(settle(() => local.commit(request(local, ...withRooms(team(2, main), []))))).rejects.toThrow('Snapshot rooms need the external rooms mode');
-      expect(await local.stored()).toBe(stored);
     });
 
     it('records an observing Bot\'s create_routine once as a would-do row and creates no routine (#1229)', async () => {
@@ -527,7 +472,6 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
         state.team.bots.b!.autonomy = 'auto';
         state.turns.qb = { id: 'qb', root: 'qb', botId: 'b', threadId: mainThreadId('b'), ordinal: ++state.threads[mainThreadId('b')]!.lastTurnOrdinal, source: 'user', request: 'Later', hop: 0, status: 'queued', authority: 'owner' };
         state.questions.qb = { id: 'qb', turnId: id, value: { question: 'Go?', answerKind: 'text' } };
-        state.team.rooms.r = { id: 'r', ...roomFields(state.team, { name: 'Room', members: ['main', 'b'] }), messages: [] };
       });
       const before = (await subject.state()).team.bots.b!;
       await commit(subject, snapshot(2, { participation: 'suspended' }));
@@ -543,25 +487,8 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
       }
       expect(await subject.stored()).toBe(stored);
       const own = await commit(subject, input('main', 'k2')) as string;
-      const round = await commit(subject, { kind: 'room_input', key: 'm1', roomId: 'r', text: 'Hello', mentions: 'all' }) as string;
       await settled(subject);
       expect(await targets(own)).toBeUndefined();
-      const team = (await subject.state()).team, seat = team.rounds[round]!.seats[0]!;
-      expect(team.rounds[round]!.seats.map(id => team.seats[id]!.botId)).toEqual(['main']);
-      // A room_call that names the suspended Bot from a closed round (a late seat) is refused, and opens no round. The seat
-      // Turn's schema froze before the suspension, so it still offers b.
-      await subject.change(state => {
-        state.team.rounds[round]!.closed = true; state.team.bots.main!.autonomy = 'auto';
-        const turn = state.turns[seat] = { id: seat, root: round, source: 'room_slot', botId: 'main', request: 'Hello', hop: 0,
-          status: 'succeeded', conclusion: 'succeeded', reported: true, authority: 'bot' };
-        const { participation: _, ...b } = state.team.bots.b!;
-        state.schemas[seat] = outcomeSchema('main', { ...state, team: { ...state.team, bots: { ...state.team.bots, b } } }, turn);
-      });
-      await commit(subject, { kind: 'outcome', turnId: seat, taskId: taskId(seat, 0),
-        document: { speech: { kind: 'post', text: 'Over to b' }, room_call: { members: ['b'] } } });
-      const called = await subject.state();
-      expect(called.rejected).toContainEqual(expect.objectContaining({ action: 'room_call', reason: 'bot_suspended: Bot b is not participating' }));
-      expect(Object.keys(called.team.rounds)).toEqual(Object.keys(team.rounds));
       await commit(subject, snapshot(3, {}));
       const after = (await subject.state()).team.bots.b!;
       expect(after.participation).toBeUndefined();
@@ -570,40 +497,6 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
       await settled(subject);
       expect(await subject.intent(restored)).toMatchObject({ key: restored });
       expect(await targets(next)).toEqual(['b']);
-    });
-
-    it('archives a room that a rooms-mode snapshot no longer lists: its seats are removed, a started seat\'s speech is audit only (#1321)', async () => {
-      const subject = await open();
-      const bots = [{ id: 'main', name: 'Main', role: 'Team owner', persona: '', model: 'default', mainBot: true },
-        { id: 'b', name: 'B', role: 'Reviewer', persona: '', model: 'default', mainBot: false }];
-      const snapshot = (revision: number, rooms: TeamSnapshotRoom[]): Command => ({ kind: 'team_snapshot', snapshot: { revision, bots, rooms } });
-      const room = { id: 'r', name: 'Room', members: ['main', 'b'] };
-      await subject.change(state => {
-        state.team.external = { revision: 1, rooms: true };
-        Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
-        state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') }; addMainThread(state, 'b', 0);
-      });
-      await commit(subject, snapshot(2, [room]));
-      const round = await commit(subject, { kind: 'room_input', key: 'm1', roomId: 'r', text: 'Hello', mentions: ['b', 'main'] }) as string;
-      await settled(subject);
-      const [started, waiting] = (await subject.state()).team.rounds[round]!.seats as [string, string];
-      await subject.claim(started);
-      await settled(subject);
-      await commit(subject, snapshot(3, []));
-      await settled(subject);
-      const team = (await subject.state()).team;
-      expect(team.rooms.r).toMatchObject({ archived: true, members: [], visibleFrom: {} });
-      expect([team.seats[started], team.seats[waiting]]).toMatchObject([{ botId: 'b', status: 'removed', released: true },
-        { botId: 'main', status: 'removed', released: true }]);
-      expect(team.rounds[round]!.closed).toBe(true);
-      await commit(subject, { kind: 'outcome', turnId: started, taskId: taskId(started, 0), document: { speech: { kind: 'post', text: 'Late' } } });
-      const after = await subject.state();
-      expect(after.audit).toContain(`Outcome audit only: ${taskId(started, 0)}`);
-      expect(after.team.rooms.r!.messages.map(message => message.id)).toEqual([round]);
-      await expect(commit(subject, { kind: 'room_input', key: 'm2', roomId: 'r', text: 'Again', mentions: [] })).rejects.toThrow('Room is archived');
-      const stored = await subject.stored();
-      await expect(commit(subject, snapshot(4, [room]))).rejects.toThrow('An archived room cannot return');
-      expect(await subject.stored()).toBe(stored);
     });
 
     it('shows a cancel with no conclusion as uncertain once the cancel grace passed', async () => {
@@ -930,128 +823,6 @@ export function cardVectors({ describe, it, expect }: VectorTestApi, name: strin
   });
 }
 
-/**
- * #793 S6: the room step of the Host sync. `sync(now)` is one Host sync at `now`, in L's order: the room step (K8
- * `advanceRoomSeats` on the seat facts of the K4 intents), then the Turn steps of the sync contract. When a Turn step releases
- * a seat, the sync runs the room step and the Turn steps again. A store may run more rounds in one sync. `claim` is a test edit: a device claimed the first attempt of the Turn's intent (K4 `Execution.started`).
- * `cancelReason` reads the K4 cancel reason of the Turn's intent.
- */
-export interface RoomSubject extends Omit<SyncSubject, 'sync'> {
-  sync(now: number): void | Promise<void>;
-  claim(turnId: string): void | Promise<void>;
-  cancelReason(turnId: string): string | undefined | Promise<string | undefined>;
-}
-export { ROOM_GRACE_MS };
-/**
- * The room vectors' seed edit: `t1` concluded, the card `c1` kept pending, Bot `b` beside `main` on the same device, and room
- * `r` with both. An owner message mentions `b`, then `main`, so its round has `b`'s seat first.
- */
-export function seedRoom(state: CollaborationState): void {
-  Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
-  state.cards.c1!.expiresAt = Number.MAX_SAFE_INTEGER;
-  state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') }; addMainThread(state, 'b', 0);
-  state.team.rooms.r = { id: 'r', ...roomFields(state.team, { name: 'Room', members: ['main', 'b'] }), messages: [] };
-  roomInput(state.team, 'm1', 'r', 'Hello', ['b', 'main'], noPublish);
-}
-export function roomVectors({ describe, it, expect }: VectorTestApi, name: string, open: () => RoomSubject | Promise<RoomSubject>): void {
-  describe(`room contract: ${name}`, () => {
-    const opened = async () => {
-      const subject = await open();
-      await subject.change(seedRoom);
-      const round = Object.values((await subject.state()).team.rounds)[0]!;
-      const seats = async (): Promise<Seat[]> => { const team = (await subject.state()).team; return round.seats.map(id => team.seats[id]!); };
-      return { subject, round, first: round.seats[0]!, second: round.seats[1]!, seats };
-    };
-
-    it('queues the first seat as a room_slot Turn with Bot authority, and freezes it in the same sync', async () => {
-      const { subject, round, first, second, seats } = await opened();
-      await subject.sync(VECTOR_NOW);
-      expect(await seats()).toMatchObject([{ botId: 'b', status: 'queued', released: false, deadline: VECTOR_NOW + ROOM_GRACE_MS },
-        { botId: 'main', status: 'waiting', released: false }]);
-      const state = await subject.state();
-      expect(state.turns[first]).toMatchObject({ id: first, root: first, source: 'room_slot', botId: 'b', hop: 0, authority: 'bot',
-        request: JSON.stringify({ roomId: 'r', roundId: round.id, request: 'Hello', requestFrom: 'user' }) });
-      expect(await subject.intent(first)).toMatchObject({ key: first, source: 'bot' });
-      expect(state.turns[second]).toBeUndefined();
-      const before = await subject.stored();
-      await subject.sync(VECTOR_NOW);
-      expect(await subject.stored()).toBe(before);
-    });
-
-    it('cancels an unclaimed seat at its deadline as busy, and queues the next seat', async () => {
-      const { subject, round, first, second, seats } = await opened(), deadline = VECTOR_NOW + ROOM_GRACE_MS;
-      await subject.sync(VECTOR_NOW);
-      await subject.sync(deadline - 1);
-      expect((await seats())[0]).toMatchObject({ status: 'queued', released: false });
-      expect(await subject.cancelReason(first)).toBeUndefined();
-      await subject.sync(deadline);
-      expect(await seats()).toMatchObject([{ status: 'busy', released: true }, { status: 'queued', released: false, deadline: deadline + ROOM_GRACE_MS }]);
-      expect(await subject.cancelReason(first)).toBe('cancelled');
-      // #1393: the busy seat is published; the root still has a seat that is not terminal.
-      expect(await subject.projection(`room-seat:r:${first}`)).toEqual([{ roomId: 'r', root: round.id, roundId: round.id, seatId: first, botId: 'b',
-        status: 'busy', late: false }]);
-      expect(await subject.projection(`room-root:r:${round.id}`)).toEqual([]);
-      expect((await subject.state()).turns[second]).toMatchObject({ source: 'room_slot', botId: 'main', authority: 'bot' });
-      expect(await subject.intent(second)).toMatchObject({ key: second, source: 'bot' });
-    });
-
-    it('releases a claimed seat as late at its running deadline, with no cancel, and queues the next seat', async () => {
-      const { subject, first, seats } = await opened(), started = VECTOR_NOW + 5;
-      await subject.sync(VECTOR_NOW);
-      await subject.claim(first);
-      await subject.sync(started);
-      expect((await seats())[0]).toMatchObject({ status: 'running', released: false, startedAt: started, deadline: started + ROOM_GRACE_MS });
-      await subject.sync(started + ROOM_GRACE_MS);
-      expect(await seats()).toMatchObject([{ status: 'late', late: true, released: true }, { status: 'queued', released: false }]);
-      expect(await subject.cancelReason(first)).toBeUndefined();
-    });
-
-    it('releases a seat whose Turn concluded with no speech as failed, and queues the next seat', async () => {
-      const { subject, first, seats } = await opened();
-      await subject.sync(VECTOR_NOW);
-      await subject.concludeIntent(first, 'failed');
-      await subject.sync(VECTOR_NOW + 1);
-      expect(await seats()).toMatchObject([{ status: 'failed', released: true, reason: 'failed' }, { status: 'queued', released: false }]);
-    });
-
-    it('removes the admitted seat of a Bot that left the room, cancels its work, and queues the next seat', async () => {
-      const { subject, first, second, seats } = await opened();
-      await subject.sync(VECTOR_NOW);
-      await subject.change(state => { state.team.rooms.r!.members = ['main']; });
-      await subject.sync(VECTOR_NOW + 1);
-      expect(await seats()).toMatchObject([{ status: 'removed', released: true }, { status: 'queued', released: false }]);
-      expect(await subject.cancelReason(first)).toBe('cancelled');
-      expect((await subject.state()).turns[second]).toMatchObject({ source: 'room_slot', botId: 'main' });
-    });
-
-    it('runs the room step again when a Turn step releases a seat, so the next seat gets its Turn in the same sync', async () => {
-      const { subject, round, seats } = await opened();
-      // A room request over the current-request limit blocks each seat Turn in its Turn step, which releases the seat.
-      await subject.change(state => { state.team.rooms.r!.messages[0]!.text = 'x'.repeat(70_000); });
-      await subject.sync(VECTOR_NOW);
-      expect(await seats()).toMatchObject([{ status: 'blocked', released: true }, { status: 'blocked', released: true }]);
-      expect((await subject.state()).team.rounds[round.id]).toMatchObject({ closed: true });
-      // #1393: each blocked seat is published, and the root once its last seat is blocked.
-      for (const [seatId, botId] of [[round.seats[0]!, 'b'], [round.seats[1]!, 'main']] as const) {
-        expect(await subject.projection(`room-seat:r:${seatId}`)).toEqual([expect.objectContaining({ root: round.id, seatId, botId, status: 'blocked' })]);
-      }
-      expect(await subject.projection(`room-root:r:${round.id}`)).toEqual([{ roomId: 'r', root: round.id, seats: round.seats }]);
-    });
-
-    it('fails the unadmitted seat Turn of a Bot that left the room with cancelled', async () => {
-      const { subject, second, seats } = await opened();
-      // The second seat Turn exists without an intent: the room step has not queued it, so nothing froze it.
-      await subject.change(state => {
-        state.turns[second] = { id: second, root: second, source: 'room_slot', request: '{}', botId: 'main', hop: 0, authority: 'bot', status: 'queued' };
-        state.team.rooms.r!.members = ['b'];
-      });
-      await subject.sync(VECTOR_NOW);
-      expect((await seats())[1]).toMatchObject({ status: 'removed', released: true });
-      expect((await subject.state()).turns[second]).toMatchObject({ status: 'failed', conclusion: 'cancelled' });
-      expect(await subject.intent(second)).toBeUndefined();
-    });
-  });
-}
 
 /**
  * #793 S11 device observation. `observeDevices(devices)` is the Host's device step, as L's `refreshDevices` runs it after its

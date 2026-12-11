@@ -1,37 +1,10 @@
-import { json, type CollaborationState, type Turn } from './model.js';
+import { json, type CollaborationState } from './model.js';
 import type { Json } from './rules/turn.js';
-import type { Round } from './team-model.js';
-import { inboundDisposition, inboundDispositions, type InboundDisposition, type InboundState, type InboundTurn } from './rules/inbound.js';
+import { inboundDispositions, type InboundDisposition } from './rules/inbound.js';
 
-/**
- * The K8 adapter for the inbound disposition projection (#1229 item 3). The pure rule reads Turn and batch rows; this
- * adapter adds one synthetic row per round root, because a round input stores its round id as the inbound root and its
- * seat Turns have their own roots.
- */
-/** A successful seat answers the input; seat cancellation is failure, never cancellation of the round root. */
-function roundTurn(state: CollaborationState, round: Round): InboundTurn {
-  const turns = round.seats.map(id => state.turns[id]).filter((turn): turn is Turn => turn !== undefined);
-  const conclusions = turns.map(turn => turn.conclusion).filter((value): value is string => value !== undefined);
-  if (turns.some(turn => turn.status === 'succeeded' || turn.conclusion === 'succeeded' || turn.conclusion === 'delivered')) {
-    return { id: round.id, root: round.root, status: 'succeeded', conclusion: 'succeeded' };
-  }
-  const failed = new Set(['failed', 'expired', 'declined', 'superseded', 'abandoned', 'cancelled']);
-  if (conclusions.some(conclusion => failed.has(conclusion)) || turns.some(turn => turn.status === 'failed')) {
-    return { id: round.id, root: round.root, status: 'failed', conclusion: 'failed' };
-  }
-  return { id: round.id, root: round.root, status: 'queued' };
-}
-/** The rows that the pure rule reads. A round with no seat Turn is still the round root that answers its input. */
-export function inboundState(state: CollaborationState): InboundState {
-  const turns: Record<string, InboundTurn> = { ...state.turns };
-  for (const round of Object.values(state.team.rounds)) if (round.root === round.id) turns[round.id] ??= roundTurn(state, round);
-  return { channel: state.channel, turns, inputBatches: state.inputBatches };
-}
 /** The Host UI read (#1229): every recorded inbound human message and its current destination, oldest first. */
 export function inboundDispositionsOf(state: CollaborationState): InboundDisposition[] {
-  // Most Hosts never receive IM input. Skip building round rows when there is no inbound row at all.
-  if (Object.keys(state.channel?.inbounds ?? {}).length === 0) return [];
-  return inboundDispositions(inboundState(state));
+  return inboundDispositions(state);
 }
 /**
  * One projection id per destination transition. The id names the destination, so a projection value never changes and

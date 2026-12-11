@@ -9,7 +9,7 @@ import { admitDocumentationScripts } from './documentation-checks.mjs';
 // The published manifests. A contract test keeps this list equal to the
 // non-private packages/*/package.json files.
 export const publicManifests = Object.freeze([
-  'bot-collaboration', 'client', 'cloud', 'cloud-dataplane', 'core', 'keys', 'market-data', 'protocol', 'server', 'ui-runtime', 'watch-worker',
+  'bot-collaboration', 'client', 'cloud', 'cloud-dataplane', 'core', 'keys', 'market-data', 'protocol', 'server', 'watch-worker',
 ].map(name => `packages/${name}/package.json`));
 
 const version = value => typeof value === 'string' && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(value);
@@ -597,6 +597,13 @@ export function verifyReviewedContent(path, { base, cwd = process.cwd(), workspa
       if (before.bin === undefined && Object.keys(after.bin).length === 0) delete after.bin;
       qualify.push('packages/client');
     }
+    // Admit the exact local Team MCP bin removal while the previous manifest is the comparison base.
+    if (path === 'packages/client/package.json'
+      && before.bin?.['byok-agent-team-mcp'] === './dist/bin/byok-agent-team-mcp.js'
+      && !Object.hasOwn(after.bin ?? {}, 'byok-agent-team-mcp')) {
+      delete before.bin['byok-agent-team-mcp'];
+      qualify.push('packages/client');
+    }
     // #2286: core gains exactly its sqlite-node entry, from none or from part A's node-only shape. One-time: remove
     // this admission in the release that ships #2286, once that release's core manifest is the base (as #2218 did).
     const sqliteNode = { types: './dist/sqlite-node.d.ts', default: './dist/sqlite-node.js' };
@@ -659,7 +666,18 @@ export function changedApiOwners({ base, cwd = process.cwd() } = {}) {
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (isDeepStrictEqual(before[key], after[key])) continue;
     const bin = /^bin:([a-z0-9-]+)$/.exec(key);
-    if (bin) { owners.add(binOwner(bin[1], cwd)); continue; }
+    if (bin) {
+      // The removed Team MCP bin's owner is the manifest that declared it on the base.
+      if (key === 'bin:byok-agent-team-mcp' && !Object.hasOwn(after, key)) {
+        const manifest = JSON.parse(execFileSync('git', ['show', `${base}:packages/client/package.json`], { cwd, encoding: 'utf8' }));
+        if (manifest.bin?.[bin[1]] === './dist/bin/byok-agent-team-mcp.js') {
+          owners.add('packages/client');
+          continue;
+        }
+      }
+      owners.add(binOwner(bin[1], cwd));
+      continue;
+    }
     const match = /^@byok-sdk\/([a-z-]+)(?:[/#]|$)/.exec(key);
     if (!match) throw new Error(`Reviewed CI mapping required: unmapped API entry ${key}`);
     owners.add(`packages/${match[1]}`);

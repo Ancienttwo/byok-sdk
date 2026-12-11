@@ -3,7 +3,7 @@ import {
   projectTimelineEvents,
   type ActivityTail,
   type TimelineEvent,
-} from '@byok-sdk/cloud';
+} from '../activity.js';
 import { isKnownAgentEvent, type AgentEvent } from '@byok-sdk/protocol';
 import { canonicalTimestamp, structurallyEqual, validTaskId } from './timeline-rules.js';
 import {

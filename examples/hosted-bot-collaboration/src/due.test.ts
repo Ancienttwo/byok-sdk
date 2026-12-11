@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DeviceTerminal, TaskAttempt } from '@byok-sdk/cloud';
 import { hash, taskId, type Json } from '@byok-sdk/server/execution-core';
 import { template } from '@byok-sdk/example-host-execution-core/test-support';
-import { type CollaborationState, type Command, ROOM_GRACE_MS } from '@byok-sdk/bot-collaboration/host-kit';
+import { type CollaborationState, type Command } from '@byok-sdk/bot-collaboration/host-kit';
 import { collaborationDue, type DelegationTimers } from '@byok-sdk/bot-collaboration/rules';
-import { seedCollaboration, seedRoom, SYNC_OPTIONS, VECTOR_NOW } from '@byok-sdk/bot-collaboration/testing';
+import { seedCollaboration, SYNC_OPTIONS, VECTOR_NOW } from '@byok-sdk/bot-collaboration/testing';
 import { HostedDueScheduler, type DueSchedulerOptions } from './due';
 import { storedKey } from './layout';
 import { TEST_HOST, vectorClock } from './memory-subject.test-support';
@@ -299,20 +299,6 @@ describe.skipIf(POSTGRES_URL === undefined)('H scope due time and due scheduler 
       expect(await h.delegation()).toMatchObject({ status: 'reply_held' });
       expect(await dueAt(h.scope)).toBe(String(LATER));
       expect(await pass.run()).toEqual({ synced: 0, stalled: [], failed: [] });
-    });
-
-    it('advances a room at a seat deadline in one scheduled sync, and the time moves to the next seat (#793 S6)', async () => {
-      const scope = `tenant:${randomUUID()}`, deadline = VECTOR_NOW + ROOM_GRACE_MS;
-      await store().seed(scope, state => { seedCollaboration(state); seedRoom(state); });
-      await store().bindDevice(scope, 'device');
-      await store().sync(scope, { ...SYNC_OPTIONS, history: undefined });
-      expect(await dueAt(scope)).toBe(String(deadline));
-      clock = deadline;
-      expect(await scheduler().run()).toEqual({ synced: 1, stalled: [], failed: [] });
-      const team = (await store().read(scope)).team, round = Object.values(team.rounds)[0]!;
-      expect(round.seats.map(id => team.seats[id]!.status)).toEqual(['busy', 'queued']);
-      expect(await dueAt(scope)).toBe(String(deadline + ROOM_GRACE_MS));
-      expect(await scheduler().run()).toEqual({ synced: 0, stalled: [], failed: [] });
     });
 
     it('expires a due card in one scheduled sync, which clears the time (#793 S5)', async () => {

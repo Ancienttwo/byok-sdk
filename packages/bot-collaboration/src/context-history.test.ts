@@ -43,22 +43,6 @@ it('host-kit computes the instruction frozen by sync', () => {
   expect(expected).not.toContain('The Host connector performs confirmed actions');
 });
 
-it('host-kit uses external room history in the instruction frozen by sync', () => {
-  const state = stateOf({}); seedCollaboration(state);
-  const turn = state.turns.seat = { id: 'seat', root: 'root', botId: 'main', source: 'room_slot', request: 'Hello', hop: 0, status: 'queued' };
-  state.team.rooms.room = { id: 'room', name: 'Room', members: ['main'], mode: 'mention', announcement: '', visibleFrom: {}, messages: [] };
-  state.team.rounds.round = { id: 'round', root: 'root', roomId: 'room', input: '', seats: ['seat'], limit: 1, counts: {}, closed: false };
-  state.team.seats.seat = { id: 'seat', roundId: 'round', botId: 'main', status: 'queued', released: false, late: false };
-  const room = [{ id: 'message', from: 'owner', text: 'room-marker', late: false }];
-  const options = { ...SYNC_OPTIONS, roomHistoryMode: true, roomHistory: { rows: room, digest: 'digest' } };
-  const expected = botTurnInstruction({ state, turn, limits: options.limits, models: options.models, room,
-    hostInstruction: state.team.bots.main!.execution.payload.instruction as string }).instruction;
-  const step = syncTurn(state, turn, { intent: () => undefined, executionStarted: () => false, retired: () => undefined }, options, () => {});
-  if (step?.kind !== 'freeze') throw new Error('Expected frozen room intent');
-  expect(step.input.execution.payload.instruction).toBe(expected);
-  expect(expected).toContain('room-marker');
-});
-
 it('#1446: the history of a frozen Turn is byte for byte the handoff pack of its rows', () => {
   const vectors = JSON.parse(readFileSync(new URL('../../../packages/protocol/src/__tests__/golden/handoff-pack.vectors.json', import.meta.url), 'utf8')) as
     Array<{ turns: HandoffTurn[]; budgets: HandoffPackBudgets }>;
