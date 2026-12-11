@@ -31,7 +31,7 @@ import {
 import { bridge, submitChange } from "../../bridge.ts";
 import { boardView, shellStart, startShell } from "../../store.ts";
 import { Section } from "../settings/SettingsLayout.tsx";
-import { Badge, Button, Card, Checkbox, Collapsible, CollapsibleTrigger, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Field, FieldError, FieldLabel, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, Select, Spinner, Textarea, type ToastNotify } from "../../ui/index.ts";
+import { Badge, Button, Card, Checkbox, Collapsible, CollapsibleTrigger, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Field, FieldError, FieldLabel, Input, Item, ItemContent, ItemDescription, ItemTitle, Icon, Select, Spinner, Textarea, Tooltip, type ToastNotify } from "../../ui/index.ts";
 
 const CHOICE_KEYS: Readonly<Record<string, string>> = {
   "custom": "keys.choice.custom",
@@ -685,26 +685,24 @@ export function KeysScreen(props: KeysScreenProps) {
                               : status().secret_configured
                                 ? t("keys.keyStoredShort")
                                 : t("keys.noKeyStored");
-                          // The unfinished-change badge sits under its row: beside the title it would leave the
-                          // narrow providers column no room for the name.
+                          // Its badges sit under the name: beside it they would leave the narrow providers column
+                          // (840 pt windows, #3020) no room for the name.
                           return (
-                            <View class="gap-1">
-                              <Item
-                                size="sm"
-                                testID={`keys-stored-${status().profile_ref}`}
-                                selected={isSelected()}
-                                disabled={busy()}
-                                accessibilityLabel={`${status().display_name} (${status().profile_ref}), ${keyLabel()}`}
-                                onPress={() => resetFormToStored(status(), true)}
-                                class="px-3 py-2"
-                              >
-                                <ItemContent class="gap-0.5">
-                                  <ItemTitle>{`${status().display_name} (${status().profile_ref})`}</ItemTitle>
-                                  <If when={`${status().provider_kind} • ${status().model}`}>
-                                    <ItemDescription>{`${status().provider_kind} • ${status().model}`}</ItemDescription>
-                                  </If>
-                                </ItemContent>
-                                <ItemActions>
+                            <Item
+                              size="sm"
+                              testID={`keys-stored-${status().profile_ref}`}
+                              selected={isSelected()}
+                              disabled={busy()}
+                              accessibilityLabel={`${status().display_name} (${status().profile_ref}), ${keyLabel()}`}
+                              onPress={() => resetFormToStored(status(), true)}
+                              class="px-3 py-2"
+                            >
+                              <ItemContent class="gap-0.5">
+                                <ItemTitle>{`${status().display_name} (${status().profile_ref})`}</ItemTitle>
+                                <If when={`${status().provider_kind} • ${status().model}`}>
+                                  <ItemDescription>{`${status().provider_kind} • ${status().model}`}</ItemDescription>
+                                </If>
+                                <View class="flex-row flex-wrap gap-1 pt-1">
                                   <Badge
                                     variant={status().secret_configured || status().auth_mode === "none" ? "ghost" : "warning"}
                                     accessibilityLabel={keyLabel()}
@@ -712,14 +710,12 @@ export function KeysScreen(props: KeysScreenProps) {
                                     {status().secret_configured ? "✓" : status().auth_mode === "none" ? "–" : "▲"}
                                     {keyLabel()}
                                   </Badge>
-                                </ItemActions>
-                              </Item>
-                              <If when={status().configuration_pending}>
-                                <View class="flex-row px-3 pb-1">
-                                  <Badge variant="warning" accessibilityLabel={t("keys.pendingKey")}>!{t("keys.pendingKey")}</Badge>
+                                  <If when={status().configuration_pending}>
+                                    <Badge variant="warning" accessibilityLabel={t("keys.pendingKey")}>!{t("keys.pendingKey")}</Badge>
+                                  </If>
                                 </View>
-                              </If>
-                            </View>
+                              </ItemContent>
+                            </Item>
                           );
                         }}
                       </Each>
@@ -736,15 +732,19 @@ export function KeysScreen(props: KeysScreenProps) {
               <Text role="header" accessibilityLevel={2} class="text-xs flex-1 min-w-0 font-semibold text-muted-foreground">
                 {t("keys.models")}
               </Text>
-              <Button
-                testID="keys-models-refresh-btn"
-                variant="ghost"
-                size="sm"
-                loading={boardView.loading()}
-                onPress={() => boardView.refetch()}
-              >
-                {t("keys.refreshModels")}
-              </Button>
+              {/* An icon button, so the heading keeps one line in the narrow column (840 pt windows, #3020). */}
+              <Tooltip content={t("keys.refreshModels")} placement="bottom">
+                <Button
+                  testID="keys-models-refresh-btn"
+                  variant="ghost"
+                  size="icon-sm"
+                  accessibilityLabel={t("keys.refreshModels")}
+                  loading={boardView.loading()}
+                  onPress={() => boardView.refetch()}
+                >
+                  <Icon name="refresh-cw" />
+                </Button>
+              </Tooltip>
             </View>
             <Card size="xs" class="gap-0.5">
               <If when={boardView.loading() && boardView() === undefined}>

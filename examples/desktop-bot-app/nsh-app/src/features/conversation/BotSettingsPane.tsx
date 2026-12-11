@@ -323,8 +323,10 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
             </Field>
             <Field>
               <FieldLabel>{t("profile.agent")}</FieldLabel>
+              {/* Check again moves under the picker once the panel is too narrow for both (360 pt at 1200 pt, #3020),
+                  so the picker keeps room for its "AI › model · status" line. */}
               <View class="flex-row flex-wrap items-center gap-2">
-                <View class="flex-1 min-w-0">
+                <View class="flex-1 min-w-64">
                   <Select
                     testID="bot-settings-model"
                     accessibilityLabel={t("profile.agent")}
