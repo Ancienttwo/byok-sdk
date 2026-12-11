@@ -67,8 +67,6 @@ export function suggestionText(row: SuggestionView): string {
       return t("autonomy.createRoutine", { prompt: row.prompt.split("\n")[0]!, schedule: scheduleText(row.schedule) });
     case "delegate":
       return t("autonomy.delegate", { bot: nameOf(row.to), title: row.title });
-    case "room_call":
-      return t("autonomy.roomCall", { bots: row.members.map(nameOf).join(", ") });
     case "open_thread":
       return t("autonomy.openThread", { title: row.title });
   }

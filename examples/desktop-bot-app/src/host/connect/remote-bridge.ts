@@ -9,7 +9,7 @@ export const REMOTE_BRIDGE_METHODS = Object.freeze([
   'thread.markViewed', 'thread.forward', 'thread.cancel', 'thread.decideCard', 'thread.cancelCard',
   'thread.act', 'thread.report', 'thread.retryReportBlock',
   'routine.list', 'routine.setLifecycle',
-  'room.list', 'room.view', 'room.save', 'room.archive', 'room.send',
+  'group.list', 'group.view', 'group.save', 'group.archive', 'group.topic', 'group.post', 'group.pinTopic', 'group.archiveTopic',
   'activity.cards', 'activity.card', 'activity.approve', 'activity.reject',
   'watch.view', 'watch.setState', 'usage.view',
 ] as const satisfies readonly (keyof HostMethods & RendererMethod)[]);

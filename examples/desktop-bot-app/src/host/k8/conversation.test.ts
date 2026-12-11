@@ -28,7 +28,8 @@ import { HostStore, StoreConflictError, StoreFormatError, WidgetActionInputError
 import type { WidgetActionSubmission } from '../store/types.ts';
 import type { PendingApprovals } from '../task-links.ts';
 import { mainThreadId, reactionMessageKey } from '@byok-sdk/bot-collaboration/rules';
-import { roomPost, roomProfile, roomSummaries, roomView } from '../rooms/view.ts';
+import { TopicService } from '../groups/service.ts';
+import { groupProfile, hashtags, topicTitle } from '../groups/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
 import { autonomyOf, retainInLedger, stateOf, watchThreadId, wouldDoRows, type ConfirmableSpec, type Watch, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
@@ -166,10 +167,10 @@ async function running(fx: Fixture, turnId: string) {
     return session;
   }, { timeout: 10_000 });
 }
-async function ended(fx: Fixture, turnId: string) {
+async function ended(fx: Fixture, turnId: string, botId = WRITER.id) {
   return vi.waitFor(async () => {
     await fx.conversation.bot.drain();
-    const turn = fx.store.turns(WRITER.id).find(row => row.turnId === turnId);
+    const turn = fx.store.turns(botId).find(row => row.turnId === turnId);
     if (turn?.projection.conclusion === undefined) throw new Error(`Turn ${turnId} has not ended in the store`);
     return turn;
   }, { timeout: 10_000 });
@@ -914,7 +915,13 @@ it.each([
     old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 13 WHERE key = 'schema';`);
     old.close();
   }],
-  ['a v15 store, the previous desktop store schema without pages metadata', async (file: string) => {
+  ['a v14 store, the last one without bots.preset', async (file: string) => {
+    HostStore.open(file).close();
+    const old = new DatabaseSync(file);
+    old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 14 WHERE key = 'schema';`);
+    old.close();
+  }],
+  ['a v15 store, the previous desktop store schema with rooms and without pages', async (file: string) => {
     HostStore.open(file).close();
     const old = new DatabaseSync(file);
     old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 15 WHERE key = 'schema';`);
@@ -1609,64 +1616,102 @@ it('shows an observing Bot\'s routine as a suggestion until the owner turns on a
 }, 30_000);
 
 const READER = { id: 'reader', name: 'Reader', role: 'Reads sources', persona: 'Cites sources.', model: 'default' };
-const seatsOf = (fx: Fixture, roomId: string) => {
-  const { rounds, seats } = fx.conversation.bot.snapshot().team;
-  return Object.values(seats).filter(seat => rounds[seat.roundId]?.roomId === roomId);
+/** The latest Bot call forwarded into `botId`'s `main`: its Turn and its request. */
+const lastCall = (fx: Fixture, botId: string) => {
+  const turn = Object.values(fx.conversation.bot.snapshot().turns).filter(row => row.botId === botId && row.forwardedFrom !== undefined).at(-1);
+  if (turn === undefined) throw new Error(`No call forwarded to ${botId}`);
+  return { turnId: turn.id, text: turn.request, authority: turn.authority };
+};
+const lastInput = (fx: Fixture, botId: string) => {
+  const input = fx.store.transcript(mainThreadId(botId)).filter(entry => entry.kind === 'input').at(-1);
+  if (input?.kind !== 'input' || input.turnId === undefined) throw new Error(`No bound input on ${botId}`);
+  return { turnId: input.turnId, text: input.text };
 };
 
-it('keeps rooms and their messages in the store, and seats read the posts their Bot can see (#2713)', async () => {
+it('works a group topic from the called Bots\' main, and a Bot calls another by name in its reply (ADR-0077)', async () => {
   const fx = await open();
   await fx.conversation.saveBot(WRITER);
   await fx.conversation.saveBot(READER);
-  await fx.conversation.saveRoom({ id: 'desk', name: 'News desk', members: [WRITER.id, READER.id], announcement: 'Be brief.' });
-  expect(fx.store.roster().rooms).toEqual([{ id: 'desk', name: 'News desk', members: [WRITER.id, READER.id], announcement: 'Be brief.' }]);
-  expect(fx.conversation.bot.snapshot().team.rooms.desk).toMatchObject({ name: 'News desk', members: [WRITER.id, READER.id] });
-  expect(() => roomProfile({ id: 'desk', name: 'Empty', members: [] })).toThrow(BridgeError);
+  const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+  expect(topics.mainBotId()).toBe(WRITER.id);
+  expect(() => groupProfile({ id: 'desk', name: ' ' })).toThrow(BridgeError);
+  topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: 'Be brief.' }));
+  expect(hashtags('Markets #港股 and #Macro, not a#tag')).toEqual(['港股', 'macro']);
+  expect(topicTitle('\n  First line  \nsecond')).toBe('First line');
 
-  const roundId = await fx.conversation.postToRoom('p1', 'desk', 'What happened today?', [WRITER.id]);
-  expect(await fx.conversation.postToRoom('p1', 'desk', 'What happened today?', [WRITER.id])).toBe(roundId);
-  await expect(fx.conversation.postToRoom('p1', 'desk', 'Something else', [WRITER.id])).rejects.toBeInstanceOf(StoreConflictError);
-  const [seat] = seatsOf(fx, 'desk');
-  expect(seat).toMatchObject({ botId: WRITER.id });
-  const session = await running(fx, seat!.id);
-  expect(String(fx.conversation.bot.core.intent(seat!.id)!.execution.payload.instruction)).toContain('What happened today?');
-  expect(roomView(fx.store.rooms()[0]!, fx.store.roomMessages('desk'), fx.conversation.bot.snapshot().team).replying).toEqual([WRITER.id]);
-  await session.finish({ speech: { kind: 'post', text: 'Markets were calm.' } });
-  await vi.waitFor(async () => {
-    await fx.conversation.bot.drain();
-    expect(fx.store.roomMessages('desk').map(message => [message.from, message.text])).toEqual([['user', 'What happened today?'], [WRITER.id, 'Markets were calm.']]);
-  }, { timeout: 10_000 });
-  const view = roomView(fx.store.rooms()[0]!, fx.store.roomMessages('desk'), fx.conversation.bot.snapshot().team);
-  expect(view).toMatchObject({ earlier: 0, replying: [], room: { name: 'News desk', announcement: 'Be brief.' } });
+  const chat = await fx.conversation.send('c1', WRITER.id, mainThreadId(WRITER.id), 'Plain chat before the topic');
+  await (await running(fx, chat)).finish({}, true, 'Plain reply');
+  await ended(fx, chat);
 
-  // A Bot that joins later sees the room from then on; an archived Bot leaves every room in the same revision.
-  const LATE = { id: 'late', name: 'Late', role: 'Joins later', persona: 'Late.', model: 'default' };
-  await fx.conversation.saveBot(LATE);
-  await fx.conversation.saveRoom({ id: 'desk', name: 'News desk', members: [WRITER.id, READER.id, LATE.id] });
-  expect(fx.store.roomHistory('desk', LATE.id, 10)).toEqual([]);
-  expect(fx.store.roomHistory('desk', READER.id, 10).map(message => message.text)).toEqual(['What happened today?', 'Markets were calm.']);
-  await fx.conversation.archiveBot(READER.id);
-  expect(fx.store.roster().rooms[0]!.members).toEqual([WRITER.id, LATE.id]);
-  expect(fx.conversation.bot.snapshot().team.rooms.desk!.members).toEqual([WRITER.id, LATE.id]);
+  // A post that calls nobody goes to the Main Bot's main, with the group and the post.
+  const topicId = await topics.post({ actionId: 'p1', groupId: 'desk', text: 'What happened today? #markets', mentions: [] });
+  expect(await topics.post({ actionId: 'p1', groupId: 'desk', text: 'What happened today? #markets', mentions: [] })).toBe(topicId);
+  await expect(topics.post({ actionId: 'p1', groupId: 'desk', text: 'Something else', mentions: [] })).rejects.toBeInstanceOf(StoreConflictError);
+  const first = lastInput(fx, WRITER.id);
+  expect(first.text).toContain('Group "News desk", topic "What happened today? #markets"');
+  expect(first.text).toContain('Group announcement: Be brief.');
+  expect(first.text).toContain('as the Main Bot');
+  expect(fx.store.transcript(mainThreadId(READER.id))).toEqual([]);
 
-  // A post that names nobody is background: it is kept and every member can read it, and no seat opens.
-  const seats = seatsOf(fx, 'desk').length;
-  const post = roomPost({ actionId: 'pb', roomId: 'desk', text: 'FYI: the index closed flat.', mentions: [] });
-  await fx.conversation.postToRoom(post.actionId, post.roomId, post.text, post.mentions);
-  expect(seatsOf(fx, 'desk')).toHaveLength(seats);
-  expect(fx.store.roomHistory('desk', WRITER.id, 10).at(-1)).toMatchObject({ from: 'user', text: 'FYI: the index closed flat.' });
+  // Its reply is the topic's reply; naming another Bot calls that Bot's main with the topic so far.
+  await (await running(fx, first.turnId)).finish({}, true, 'Markets were calm. @Reader please check the sources.');
+  await ended(fx, first.turnId);
+  await topics.recover();
+  // The call forwards the reply with bot authority: a Bot never speaks as the owner.
+  const called = lastCall(fx, READER.id);
+  expect(called.authority).toBe('bot');
+  expect(called.text).toContain('Writer called you by name in its reply.');
+  expect(called.text).toContain('- Owner: What happened today? #markets');
+  expect(called.text).toContain('Markets were calm. @Reader please check the sources.');
+  expect(fx.store.transcript(mainThreadId(READER.id)).filter(entry => entry.kind === 'input')).toEqual([]);
+  const view = topics.topic(topicId);
+  expect(view.items.map(item => item.kind)).toEqual(['post', 'reply', 'call']);
+  expect(view.workers.map(worker => [worker.botId, worker.calledBy])).toEqual([[WRITER.id, 'user'], [READER.id, WRITER.id]]);
+  expect(topics.view('desk').topics[0]).toMatchObject({ id: topicId, tags: ['markets'], toMain: true, replies: 1, unread: false, bots: [WRITER.id, READER.id] });
 
-  // A post the store holds but K8 never saw is given to K8 at the next open.
-  fx.store.recordRoomInput('p2', 'desk', 'Anything else?', 'all');
-  await reopen(fx);
-  expect(fx.store.unboundRoomInputs()).toEqual([]);
-  expect(seatsOf(fx, 'desk').map(entry => entry.botId).sort()).toEqual([LATE.id, WRITER.id].sort());
+  // Bot calls are capped per owner post: the second one goes through, a third waits for the owner.
+  await (await running(fx, called.turnId)).finish({}, true, 'Sources check out. @Writer');
+  await ended(fx, called.turnId, READER.id);
+  await topics.recover();
+  const back = lastCall(fx, WRITER.id);
+  expect(back.text).toContain('Reader called you by name');
+  expect(back.text).not.toContain('- Owner:');
+  // On main, a topic Turn reads only the topic's earlier Turns; plain chat reads none of them.
+  const seen = JSON.stringify(historyOf(fx, back.turnId));
+  expect(seen).toContain('Markets were calm.');
+  expect(seen).not.toContain('Plain');
+  await (await running(fx, back.turnId)).finish({}, true, 'Thanks @Reader');
+  await ended(fx, back.turnId);
+  await topics.recover();
+  expect(lastCall(fx, READER.id).turnId).toBe(called.turnId);
+  expect(topics.view('desk').topics[0]!.unread).toBe(true);
 
-  await fx.conversation.archiveRoom('desk');
-  expect(fx.conversation.bot.snapshot().team.rooms.desk!.archived).toBe(true);
-  expect(roomSummaries(fx.store.rooms(), fx.store.roomTimes())).toEqual([]);
-  await expect(fx.conversation.postToRoom('p3', 'desk', 'Hello?', 'all')).rejects.toBeInstanceOf(StoreConflictError);
-}, 60_000);
+  const later = await fx.conversation.send('c2', WRITER.id, mainThreadId(WRITER.id), 'Plain chat after');
+  const plain = JSON.stringify(historyOf(fx, later));
+  expect(plain).toContain('Plain reply');
+  expect(plain).not.toContain('Markets were calm.');
+  await (await running(fx, later)).finish({}, true, 'Plain again');
+  await ended(fx, later);
+
+  // A follow-up that calls nobody goes to the Bots working the topic.
+  await topics.post({ actionId: 'p2', topicId, text: 'Summarise for me.', mentions: [] });
+  expect(lastInput(fx, READER.id).text).toContain('New post from the owner:\nSummarise for me.');
+  expect(lastInput(fx, WRITER.id).text).toContain('Summarise for me.');
+
+  // A post the store holds but no Bot took is given again at the next start.
+  fx.store.recordTopicPost({ actionId: 'p3', author: 'user', topicId, text: 'Anything else?', mentions: [READER.id], targets: [READER.id], tags: [] });
+  await topics.recover();
+  expect(fx.store.undeliveredTopicPosts()).toEqual([]);
+  expect(lastInput(fx, READER.id).text).toContain('Anything else?');
+
+  topics.pin(topicId, true);
+  expect(topics.view('desk').topics[0]!.pinned).toBe(true);
+  await topics.archiveTopic(topicId);
+  expect(topics.view('desk').topics[0]).toMatchObject({ archived: true, pinned: false, status: 'resolved' });
+  await expect(topics.post({ actionId: 'p4', topicId, text: 'Hello?', mentions: [] })).rejects.toBeInstanceOf(StoreConflictError);
+  await topics.archiveGroup('desk');
+  expect(topics.list()).toEqual([]);
+}, 90_000);
 
 describe('hostOffer', () => {
   const cfSecretBranch: ConfirmableSpec = {
