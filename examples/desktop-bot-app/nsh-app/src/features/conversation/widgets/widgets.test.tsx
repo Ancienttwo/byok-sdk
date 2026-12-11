@@ -600,6 +600,7 @@ describe("the detail panel in the app's inspector (#2702 D11)", () => {
         }
         if (method === "activity.cards") return [];
         if (method === "bot.library") return { botId: params?.botId, threads: [] };
+        if (method === "routine.list") return [];
         if (method === "bot.memory") {
           return { resident: { byteCount: 100, limitBytes: 8192, overLimit: false, modifiedAt: "2026-12-07T10:00:00.000Z", text: "" }, notes: null, lastDream: null, nextDream: null };
         }

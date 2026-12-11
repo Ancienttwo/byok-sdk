@@ -50,6 +50,7 @@ function shell(calls: Call[], host: Host) {
         if (method === "keys.list") return [];
         if (method === "board.view") return board(host, params);
         if (method === "bot.library") return { botId: params?.botId, threads: [] };
+        if (method === "routine.list") return [];
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         if (method === "activity.cards") return [];
         if (method === "effects.settings") return host.effects;
@@ -199,7 +200,7 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     expect(sent(calls, "effects.closeSession")).toEqual([{ botId: "w" }]);
   });
 
-  test("Settings › Browser and computer: two switches, the programs' state with Try again, and the macOS permission list", async () => {
+  test("Settings › What Bots can do: two switches, the programs' state with Try again, and the macOS permission list", async () => {
     const calls: Call[] = [];
     let access = { accessibility: false, screenRecording: false };
     const host: Host = {
@@ -228,8 +229,8 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     };
     const app = await openBot(calls, host);
     await app.keyboard.press("mod+,");
-    await app.waitFor("id:settings-nav-effects");
-    await app.press("id:settings-nav-effects");
+    await app.waitFor("id:settings-nav-abilities");
+    await app.press("id:settings-nav-abilities");
     await app.waitFor("id:settings-effects-browser");
     expect(app.shows("text:Let Bots use a browser")).toBe(true);
     expect(app.shows("text:Let Bots use apps on this computer")).toBe(true);

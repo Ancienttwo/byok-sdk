@@ -1,23 +1,23 @@
 import { cleanup, effect, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
-import type { ArtifactItem, LibraryThread, ThreadView } from "../../../../src/host/conversation/view.ts";
+import type { ArtifactItem, BotLibrary, LibraryThread, ThreadView } from "../../../../src/host/conversation/view.ts";
 import { formatNumber, t } from "../../i18n.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import {
   botLibrary,
   claimArtifactFocus,
   openArtifact,
-  reloadBotLibrary,
+  overviewLibraries,
   showInspectorTab,
   type ArtifactPlace,
   type DetailItem,
 } from "../../store.ts";
 import { reportCard } from "../conversation/reports/model.ts";
 import { componentName, frameOf, panelTabs, type PanelTab } from "../conversation/widgets/catalog.ts";
-import { threadName } from "./copy.ts";
+import { threadBotName, threadName } from "./copy.ts";
 import { Button, Card, Icon, Input, Spinner, cn, focusRing, motion } from "../../ui/index.ts";
 
 /** What a tile shows of an artifact, and the detail panel's tab that opens it. */
-interface Tile {
+export interface Tile {
   readonly title: string;
   readonly kind: string;
   readonly tab: PanelTab;
@@ -25,7 +25,7 @@ interface Tile {
   readonly disabled: boolean;
 }
 
-function tileOf(item: ArtifactItem | DetailItem): Tile {
+export function artifactTile(item: ArtifactItem | DetailItem): Tile {
   if (item.kind === "report") {
     const card = reportCard(item);
     return { title: card.title, kind: t("artifacts.report"), tab: "report", disabled: card.state === "unavailable" };
@@ -34,14 +34,14 @@ function tileOf(item: ArtifactItem | DetailItem): Tile {
 }
 
 /** A document's name, as its tile and its right-panel tab say it. */
-export const artifactTitle = (item: ArtifactItem | DetailItem): string => tileOf(item).title;
+export const artifactTitle = (item: ArtifactItem | DetailItem): string => artifactTile(item).title;
 
 /**
  * One artifact (DESIGN.md §29): a pressable tile of fixed size with the kind glyph, the title on up to two lines and the
  * kind. Pressing it opens the artifact's detail panel; the tile takes the focus back when that panel closes.
  */
 function ArtifactTile(props: { item: ArtifactItem | DetailItem; botId: string; threadId: string; place: ArtifactPlace }) {
-  const tile = () => tileOf(props.item);
+  const tile = () => artifactTile(props.item);
   let node: ViewRef | undefined;
   cleanup(() => {
     node = undefined;
@@ -126,19 +126,40 @@ export function ArtifactCarousel(props: { thread: ThreadView }) {
   );
 }
 
-type LibraryRead =
+/** One thread of a Library, with the Bot it belongs to (the overview's Library lists every Bot's). */
+export interface LibraryEntry extends LibraryThread {
+  readonly botId: string;
+}
+
+export type LibraryRead =
   | { readonly state: "loading" }
   | { readonly state: "failed"; readonly message: string }
-  | { readonly state: "ready"; readonly threads: readonly LibraryThread[] };
+  | { readonly state: "ready"; readonly threads: readonly LibraryEntry[] };
+
+const entries = (library: BotLibrary): LibraryEntry[] => library.threads.map((thread) => ({ ...thread, botId: library.botId }));
 
 /** The store's `bot.library` read as seen by `botId`: another Bot's last value still loads for this one. */
-function libraryRead(botId: string): LibraryRead {
+export function botLibraryRead(botId: string): LibraryRead {
   const value = botLibrary();
-  const ready: LibraryRead | undefined = value !== undefined && value.botId === botId ? { state: "ready", threads: value.library.threads } : undefined;
+  const ready: LibraryRead | undefined = value !== undefined && value.botId === botId ? { state: "ready", threads: entries(value.library) } : undefined;
   if (botLibrary.loading()) return ready ?? { state: "loading" };
   const error = botLibrary.error();
   if (error !== undefined) return { state: "failed", message: bridgeErrorText(error) };
   return ready ?? { state: "loading" };
+}
+
+/**
+ * The overview's Library (DESIGN.md §23): every listed Bot's threads with artifacts, or one Bot's while the panel's Bot
+ * chip picks it, in the rail's Bot order.
+ */
+export function overviewLibraryRead(botId: string | null): LibraryRead {
+  const value = overviewLibraries();
+  if (value === undefined) {
+    const error = overviewLibraries.error();
+    return error === undefined ? { state: "loading" } : { state: "failed", message: bridgeErrorText(error) };
+  }
+  const threads = value.filter((library) => botId === null || library.botId === botId).flatMap(entries);
+  return { state: "ready", threads };
 }
 
 /** The Library's filter chips: every artifact, or only reports, or only widgets. */
@@ -151,18 +172,23 @@ const LIBRARY_FILTERS: readonly LibraryFilter[] = ["all", "report", "widget"];
  * The search matches an artifact's title or kind and its thread's name. Pressing an artifact of another thread opens
  * that thread, then the artifact.
  */
-export function LibrarySection(props: { botId: string }) {
-  const read = () => libraryRead(props.botId);
+export function LibrarySection(props: {
+  read: () => LibraryRead;
+  /** The overview's Library names each thread's Bot; a Bot's own does not. */
+  withBot: boolean;
+  onRetry: () => void;
+}) {
+  const read = () => props.read();
   const query = signal("");
   const filter = signal<LibraryFilter>("all");
-  const shown = (threads: readonly LibraryThread[]) => {
+  const shown = (threads: readonly LibraryEntry[]) => {
     const words = query().trim().toLocaleLowerCase();
     return threads.flatMap((thread) => {
-      const name = threadName(thread).toLocaleLowerCase();
+      const name = threadHeading(thread, props.withBot).toLocaleLowerCase();
       const artifacts = thread.artifacts.filter((item) => {
         if (filter() !== "all" && item.kind !== filter()) return false;
         if (words === "" || name.includes(words)) return true;
-        const tile = tileOf(item);
+        const tile = artifactTile(item);
         return tile.title.toLocaleLowerCase().includes(words) || tile.kind.toLocaleLowerCase().includes(words);
       });
       return artifacts.length === 0 ? [] : [{ ...thread, artifacts }];
@@ -201,7 +227,7 @@ export function LibrarySection(props: { botId: string }) {
         {(failed) => (
           <View class="gap-1.5 items-start">
             <Text class="text-xs text-muted-foreground">{failed().message}</Text>
-            <Button testID="inspector-library-retry" variant="outline" size="sm" onPress={reloadBotLibrary}>
+            <Button testID="inspector-library-retry" variant="outline" size="sm" onPress={props.onRetry}>
               {t("common.retry")}
             </Button>
           </View>
@@ -218,15 +244,15 @@ export function LibrarySection(props: { botId: string }) {
               else={<Text testID="inspector-library-no-match" class="text-xs text-muted-foreground">{t("artifacts.noMatch")}</Text>}
             >
               <View class="gap-3">
-                <Each of={shown(threads())} key={(thread) => thread.threadId}>
+                <Each of={shown(threads())} key={(thread) => `${thread.botId}:${thread.threadId}`}>
                   {(thread) => (
                     <View testID={`library-thread-${thread().threadId}`} class="gap-1.5">
                       <Text role="header" accessibilityLevel={4} class="px-1 text-xs font-medium text-muted-foreground truncate">
-                        {threadName(thread())}
+                        {threadHeading(thread(), props.withBot)}
                       </Text>
                       <Card size="xs" class="p-1 gap-0">
                         <Each of={thread().artifacts} key={(item) => item.key}>
-                          {(item) => <LibraryRow item={item()} botId={props.botId} threadId={thread().threadId} />}
+                          {(item) => <LibraryRow item={item()} botId={thread().botId} threadId={thread().threadId} />}
                         </Each>
                       </Card>
                     </View>
@@ -241,12 +267,16 @@ export function LibrarySection(props: { botId: string }) {
   );
 }
 
+/** A Library thread's heading: its name, after its Bot's on the overview. */
+const threadHeading = (thread: LibraryEntry, withBot: boolean): string =>
+  withBot ? `${threadBotName(thread.botId)} · ${threadName(thread)}` : threadName(thread);
+
 /**
  * One artifact of the Library (DESIGN.md §29): a pressable row with the kind glyph, the title and the kind. Pressing it
  * opens the artifact's detail panel; the row takes the focus back when that panel closes.
  */
 function LibraryRow(props: { item: ArtifactItem; botId: string; threadId: string }) {
-  const tile = () => tileOf(props.item);
+  const tile = () => artifactTile(props.item);
   let node: ViewRef | undefined;
   cleanup(() => {
     node = undefined;

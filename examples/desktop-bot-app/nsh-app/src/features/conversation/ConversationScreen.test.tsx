@@ -99,6 +99,7 @@ function conversationShell(
         if (method === "keys.list") return [];
         if (method === "board.view") return view(params);
         if (method === "bot.library") return { botId: params?.botId, threads: [] };
+        if (method === "routine.list") return [];
         if (method === "bot.memory") return memory(params);
         if (method === "settings.device") return readDevice(params);
         if (method === "activity.cards") return [];

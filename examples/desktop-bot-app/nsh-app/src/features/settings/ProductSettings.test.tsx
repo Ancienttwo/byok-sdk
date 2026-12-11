@@ -72,6 +72,14 @@ function permissions(overrides: Partial<PermissionRulesView> = {}): PermissionRu
   };
 }
 
+const EFFECTS = {
+  settings: { browser: true, desktop: true },
+  tools: { browser: "ready", desktop: "ready" },
+  browserSessions: {},
+  desktopSession: null,
+  threadPreviews: {},
+};
+
 interface State {
   connect: () => ConnectView;
   usage?: () => UsageView;
@@ -89,11 +97,14 @@ function shell(calls: Call[], state: State) {
         if (method === "board.view") return { bots: [BOT], roles: [], models: [], groups: [], needsYou: 0, busy: false };
         if (method === "activity.cards") return [];
         if (method === "bot.library") return { botId: params?.botId, threads: [] };
+        if (method === "routine.list") return [];
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         if (method === "connect.view") return state.connect();
         if (method === "connect.mcpCallLog") return [];
         if (method === "usage.view") return (state.usage ?? usage)();
         if (method === "permissions.view") return (state.permissions ?? permissions)();
+        if (method === "effects.settings") return EFFECTS;
+        if (method === "shell.computerAccess") return { accessibility: true, screenRecording: true };
         return state.answer?.(method, params) ?? null;
       },
     },
@@ -125,10 +136,10 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     await app.waitUntil(() => calls.some((call) => call.method === "connect.view"));
     await app.press("id:settings-nav-connectors");
     await app.waitFor("id:settings-page-connectors");
-    expect(app.shows("id:connections-account")).toBe(false);
+    expect(app.shows("id:connect-account")).toBe(false);
     expect(app.shows("id:settings-nav-apps")).toBe(false);
-    await app.press("id:settings-nav-permissions");
-    await app.waitFor("id:permissions-local");
+    await app.press("id:settings-nav-abilities");
+    await app.waitFor("id:abilities-always");
     expect(app.shows("id:permissions-product")).toBe(false);
   });
 
@@ -214,10 +225,13 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     );
     await app.waitFor("id:connect-account-connected");
     expect(app.shows("id:connect-account-relay >> text:Reconnecting")).toBe(true);
+    expect(app.shows("text:/^me@acme · Connected since /")).toBe(true);
     app.onDialog(() => "Cancel");
+    await app.press("id:connect-account-more");
     await app.press("id:connect-account-sign-out");
     expect(sent(calls, "connect.")).toEqual([]);
     app.onDialog(() => "Sign out");
+    await app.press("id:connect-account-more");
     await app.press("id:connect-account-sign-out");
     await app.waitUntil(() => sent(calls, "connect.").length === 1);
     expect(sent(calls, "connect.")).toEqual([{ method: "connect.accountUnpair", params: null }]);
@@ -355,7 +369,7 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     await app.waitUntil(() => calls.some((call) => call.method === "usage.view"));
     const reads = () => calls.filter((call) => call.method === "usage.view").length;
     const before = reads();
-    for (const page of ["connectors", "permissions", "general"]) {
+    for (const page of ["connectors", "abilities", "general"]) {
       await app.press(`id:settings-nav-${page}`);
       await app.waitFor(`id:settings-nav-${page}`);
     }
@@ -421,11 +435,11 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
           }],
         }),
       }),
-      "permissions",
+      "abilities",
     );
     await app.waitFor("id:permissions-product-acme-market");
     expect(app.shows("id:permissions-product-acme-market >> text:Locked")).toBe(true);
-    expect(app.shows("id:permissions-local")).toBe(true);
+    expect(app.shows("id:abilities-always")).toBe(true);
     expect(app.shows("text:From the Acme website")).toBe(false);
     expect(sent(calls, "permissions.")).toEqual([]);
   });
@@ -448,21 +462,24 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
           return null;
         },
       }),
-      "permissions",
+      "abilities",
     );
-    await app.waitFor("id:permissions-tools");
-    expect(app.shows("text:Open a web page")).toBe(true);
-    expect(app.shows("text:Changes things")).toBe(true);
-    expect(app.shows("text:Only looks · Default: Allow")).toBe(true);
-    expect(app.shows("text:Risky")).toBe(true);
+    // One choice per kind of action: the browser's "Changes things" (open) and "Only looks" (snapshot), the computer's "Risky".
+    await app.waitFor("id:permissions-tools-browser-write");
+    expect(app.shows("id:permissions-tools-browser-write >> text:Open a web page")).toBe(true);
+    expect(app.shows("id:permissions-tools-desktop-high-risk >> text:Risky")).toBe(true);
     expect(app.shows("text:agent_browser_open")).toBe(false);
+    expect(app.accessibility("id:permissions-tools-browser-read-deny")?.selected).toBe(true);
 
-    await app.press("id:permissions-tool-agent-browser-agent_browser_open-decision");
-    await app.press("text:Ask me each time");
+    // A group's choice writes each of its tools that differs.
+    await app.press("id:permissions-tools-browser-write-ask");
     await app.waitUntil(() => sent(calls, "permissions.").length === 1);
-    await app.waitFor("text:Changes things · Default: Allow");
+    await app.waitUntil(() => app.accessibility("id:permissions-tools-browser-write-ask")?.selected === true);
+    // Set one by one shows each tool with its default when changed; picking the default clears the override.
+    await app.press("id:permissions-tools-browser-read-each");
+    await app.waitFor("text:Default: Allow");
     await app.press("id:permissions-tool-agent-browser-agent_browser_snapshot-decision");
-    await app.press("text:Allow >> nth=1");
+    await app.press("role:option[Allow]");
     await app.waitUntil(() => sent(calls, "permissions.").length === 2);
     expect(sent(calls, "permissions.")).toEqual([
       { method: "permissions.setToolDecision", params: { expectedRevision: 0, server: "agent-browser", tool: "agent_browser_open", decision: "ask" } },

@@ -25,7 +25,7 @@ import {
   openSettings,
   previewHostState,
   route,
-  selectedBotId,
+  centreBotId,
   setBotQuery,
   SETTINGS_NAV,
   type SettingsPage,
@@ -196,7 +196,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
           onPress={openBoard}
           class="px-3 py-1.5"
         >
-          <ItemMedia><Icon name="layout-grid" class="size-4 text-muted-foreground" /></ItemMedia>
+          <ItemMedia><Icon name="layout-dashboard" class="size-4 text-muted-foreground" /></ItemMedia>
           <ItemContent class="gap-0.5">
             <ItemTitle>{t("shell.all")}</ItemTitle>
           </ItemContent>
@@ -232,7 +232,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
           <Item
             size="sm"
             testID={`conv-bot-${bot().id}`}
-            selected={bot().id === selectedBotId()}
+            selected={bot().id === centreBotId()}
             accessibilityLabel={rowLabel(bot())}
             onPress={() => chooseBot(bot().id)}
             class="px-3 py-2"
@@ -357,8 +357,7 @@ const PAGE_TEST_IDS: Readonly<Record<SettingsPage, string>> = {
   "agents/pi": "settings-nav-agents",
   skills: "settings-nav-skills",
   connectors: "settings-nav-connectors",
-  effects: "settings-nav-effects",
-  permissions: "settings-nav-permissions",
+  abilities: "settings-nav-abilities",
   updates: "settings-nav-updates",
   device: "settings-nav-device",
   mcp: "settings-nav-mcp",
@@ -372,8 +371,7 @@ const PAGE_ICONS: Readonly<Record<SettingsPage, IconName>> = {
   "agents/pi": "sparkles",
   skills: "blocks",
   connectors: "plug",
-  effects: "globe",
-  permissions: "shield",
+  abilities: "shield",
   updates: "circle-arrow-up",
   device: "activity",
   mcp: "wrench",

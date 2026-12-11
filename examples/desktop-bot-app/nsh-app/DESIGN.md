@@ -340,8 +340,8 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   `inspector()` then reads `document`. The All entry, threads, the activity pill and thread cards are §23.
 - **Settings mode** (plain-app redesign, owner 2026-12-07, after the Claude app's settings): the sidebar becomes the
   settings navigation: Back to Bots, a search field that filters the pages by name, then icon rows in groups split by
-  a hairline (`SETTINGS_NAV`): General · AI accounts | Skills · Connections · Browser and computer ·
-  Permissions | Updates | **Advanced**: Device and diagnostics · Custom tools · Use from other apps (only when the
+  a hairline (`SETTINGS_NAV`): General · AI accounts | Skills · Connections · What Bots can do |
+  Updates | **Advanced**: Device and diagnostics · Custom tools · Use from other apps (only when the
   build serves an MCP server to other apps), and the Host status. Connections holds the connectors and the product
   account. Each page follows its Settings board (§21). AI accounts links to
   `agents/pi` (the API keys screen).
@@ -648,8 +648,10 @@ the app's name comes from `brand.productName` (`%{product}`).
   the button as it was. No Toast: the confirmation stays next to the control that caused it.
 - **Pi API keys**: breadcrumb Agents › Pi › API keys with Reload and Add key; the providers list on the left, the
   provider form on the right; the secret rules of ADR-052 D2 option A are unchanged.
-- **Skills**: Library (each skill with its kind, who uses it, status, Remove; hashes and check codes in Technical details)
-  above "Which agents can use them". Statuses: Found / Verified quiet `✓`; Folder missing danger `▲`; Can't be used
+- **Skills** (Tools library): the catalog (search and category chips, no status filter; each card a small category
+  tile, title, publisher, two lines of description and its one action), then Added (each skill with its kind, who uses
+  it, status, Remove; hashes and check codes in Technical details), then one quiet line naming only the AIs that can't
+  use Bot skills yet (none when every AI can). Statuses: Found / Verified quiet `✓`; Folder missing danger `▲`; Can't be used
   danger `✕` (a broken skill blocks the Bots that use it, so it is coloured). There is no Locate action: the library has
   no call to repoint a folder, so a missing folder is removed and added again.
 - **MCP**: master/detail. Toolsets list with status, then the selected toolset's exposure, preapproved tools,
@@ -661,8 +663,11 @@ the app's name comes from `brand.productName` (`%{product}`).
   tools; more: each server's tools under its name), with how many and when (`observedTools`, #2704). It says what the
   servers listed, not whether the toolset is ready, so it never changes the status. Before a task uses the toolset, and
   after its definition changes, it says the list appears once a task uses it.
-- **Connectors** (ADR-059 D14, owner 2026-12-05): a service is connected once for the device here, never per Bot. One section per connector; Cloudflare holds the usage disclaimer under its title, then the connect card (or
-  the connected Worker with the Editor token, Refresh, Rotate inbox key and Disconnect), Data keys, Cloudflare usage and
+- **Connectors** (ADR-059 D14, owner 2026-12-05): a service is connected once for the device here, never per Bot. The connectors stand one under the other with no list
+  beside a detail pane (settings review 2026-12-10): each is one flat row (mark, name, state line, status badge, the one
+  action that fits now) with what it needs indented below. Cloudflare's row is titled "Cloudflare price alerts"; once
+  connected, Check the connection, Change the alert key and Disconnect sit in its ⋯ menu, and Disconnect asks once more
+  inline (with Open Workers). Below the row: Data keys, Cloudflare usage and
   Events and watches: every Bot's watches, each naming its Bot, with Pause/Resume and a two-step Remove. The page reads
   `watch.view` on entry and on each Host state hint only. The per-Bot switch lives in the Bot's settings (§14a):
   its Tools section's Connectors (`BotConnectorsPanel.tsx`, first section) reads `bot.connectors` when Tools opens and
@@ -671,10 +676,11 @@ the app's name comes from `brand.productName` (`%{product}`).
   the Bot exists first). A connector that is not connected shows "Not connected" and "Connect in Settings" instead of
   a switch, and a switch that is off over existing watches says
   they keep reporting until paused or removed here.
-- **Product account and Use from other apps** (ADR-065 D2, #2692): the account is a row on Connections when the build
-  has one; the MCP server other apps use is Advanced › Use from other apps, listed only when the build has it
-  (`connect.view` is read while Settings shows, and on each Host state hint; a first read that fails shows its error and
-  Retry on Connections). The account card follows the adapter's
+- **Product account and Use from other apps** (ADR-065 D2, #2692): the account is a flat row on Connections, like
+  Cloudflare's, when the build has one (connected: account and since when in its state line, Check again and Sign out in
+  its ⋯ menu); the MCP server other apps use is Advanced › Use from other apps, listed only when the build has it
+  (`connect.view` is read while Settings shows, and on each Host state hint; a read that fails shows its error and Retry
+  on Connections). The account card follows the adapter's
   state: Sign in; while authorizing, the code (large, selectable, Copy), the https link the Host checked (selectable,
   Copy, Open in browser) and the same link as a `QrCode` (kit, black on white in both themes) for a phone, with when the
   code expires and Cancel (owner 2026-12-07: device approval, never a stored token); connected shows the account, the
@@ -687,13 +693,16 @@ the app's name comes from `brand.productName` (`%{product}`).
 - **Plan** (ADR-065 D3, on AI accounts): the product's plan when the build has a meter (rows as `Progress` with "used
   of limit", pending and reset; uncapped rows as a value), Manage plan opens the https billing page in the browser.
   There is no separate Usage page: each AI's quota sits in its own row on AI accounts.
-- **Permissions** (ADR-065 D4): Built-in tools (the product's toolsets, each with a lock `Badge`, which Bots get it,
-  where requests may use it, its preapproved tools), On this computer (read-only summary: requests made in the app
-  follow each Bot's settings), and, only when the build has a product account, From the web: the user's MCP toolsets as
-  checkboxes (only toolsets a Bot uses can be ticked), Files read only or no access, and the locked rows (external
-  operations, confirmation cards, routine changes, memory) with a lock badge and no control. Each change sends
-  `permissions.updateOrigin` with the view's revision; a conflict rereads. Per-tool allow / ask / deny (#2856) joins this
-  page as its own section; there is no second permissions page.
+- **What Bots can do** (`abilities`; settings review 2026-12-10: Browser and computer and Permissions as one page;
+  ADR-065 D4, #2856, ADR-058 D7): an intro that the rules hold for every Bot, from the app or a paired website. Going
+  online, then Using your computer: each its switch row (§26), then, while on, one row per kind of action (Only looks,
+  Changes things, Risky) naming its tools, with an Allow / Ask me each time / Don't allow segmented choice for the whole
+  group (Mixed selects nothing) and Set one by one opening each tool's `Select` (Default: … when changed). The Host
+  stores one decision per tool, so a group's choice sends `permissions.setToolDecision` for each tool that differs, each
+  on the revision the last write returned; picking a tool's default clears its override; a conflict rereads. Each
+  product toolset follows under its name (lock `Badge`, which Bots get it, its own tools' groups). The page ends with
+  Always: the fixed rules as three plain sentences (each Bot's own tools and folder; a confirmation card before acting
+  outside; its own routines and memory).
 - **Updates**: a one-line intro, then one group: a row with this version, its update status and the action that fits
   (Check for updates, Download, Restart and update), and the Update automatically switch. Then "If an update goes
   wrong": Go back to the previous version, with the copy saved before the last update (its version and date) or that
@@ -834,16 +843,37 @@ threads, and the owner writing into any open thread.
   `loader-circle` turning, `status-working`; Ready for review `circle-dot` `status-review`; Waiting `circle-pause`
   `status-idle`; Idle `circle-dashed` `status-idle`; Resolved `circle-check` `status-review`. The icon is never read
   alone: every row's accessible label says the status and its reason in words. A group is not drawn while empty.
-- **Selection** (`store.ts`): `selectedBotId()`, or the board (`boardShown()`). The centre always shows the selected
-  Bot's `main` (owner 2026-12-08: "the user can talk to the Bot, or directly to a thread"); `panelThreadId()` is the
+- **Selection** (`store.ts`): `selectedBotId()`, or the overview (`boardShown()`). With a Bot selected the centre
+  shows its `main` (owner 2026-12-08: "the user can talk to the Bot, or directly to a thread"); `panelThreadId()` is the
   thread the right panel's Threads tab shows (null: its list). Choosing a Bot opens its `main`; a thread row, card or
-  the activity pill selects its Bot and opens that thread in the right panel's Threads tab. Another Bot, All or a room
-  takes the panel's thread and the documents away.
-- **Left pane** (`w-60`, §16's frame): the `…` and `+` row, the search field, then **All** (`Item` with the
-  `board` icon; trailing `warning` `Badge` `! n` while threads need the owner, its label "n need you"), then the
+  the activity pill selects its Bot and opens that thread in the right panel's Threads tab. Over the overview (owner
+  2026-12-10) a thread of any Bot opens in the right panel and the centre stays on the overview: `selectedBotId()` is
+  then that thread's Bot, `centreBotId()` stays null (the sidebar and the Bots menu mark no Bot), and ‹ Back returns the
+  panel to every Bot's list; a `main` row opens its Bot. Another Bot, the overview or a room takes the panel's thread
+  and the documents away.
+- **Left pane** (`w-60`, §16's frame): the `…` and `+` row, the search field, then **Summaries** (概览; `Item` with the
+  `layout-dashboard` icon; trailing `warning` `Badge` `! n` while threads need the owner, its label "n need you"), then the
   **Bots** header and the plain Bot list (§16, §17; no pinned avatar grid). The footer is unchanged.
-- **Centre, All**: header "All" (`role="header"`), then the board's groups (`ThreadList`, as the right panel's Threads
-  tab draws them, below). Pressing a row opens that thread.
+- **Centre, the overview** (owner 2026-12-10: "All 应该是 summaries", design board A in
+  `/mnt/project-files/overview-design/`; `BoardScreen.tsx`): header "Summaries", then one column (`max-w-3xl`) that is
+  never empty while a Bot is listed (no Bot: `NoBotsHero`):
+  - a serif greeting for the hour (morning, afternoon, evening, night) and one muted sentence on where things stand from
+    the Host's group totals ("3 Bots at work: 2 in progress, 1 needs you, 1 result to look at"; nothing running, waiting
+    on the owner or ready: "Nothing needs you right now.");
+  - **Needs you · n** (only with any): one `Card` per thread that needs the owner (at most 5, then "and N more"): the
+    Bot's avatar, "Bot · thread" and how long ago, the Host's reason in words (the question itself, an approval, a card)
+    and one button, **Answer** for a question, else **Take a look**, that opens the thread in the right panel;
+  - **Your Bots**: one pressable row per listed Bot (opens it): avatar, name, AI badge and when it last spoke; what it
+    does now with its status icon (its `activity`: "Working on X · 2/5", "Needs you: X", "Waiting: X"; else a thread
+    ready for review: "Done: X, ready for you to look at"; else Idle); its latest words (its last reply, or "You: …" for
+    the owner's last message) in the reading serif, two lines at most; then its facts on one muted line: threads in
+    progress, needing the owner, to look at, done today (resolved since local midnight), and its next routine today;
+  - **Recent results** (only with any): up to four artifact tiles, each Bot's newest taken in turn (`bot.library` of
+    every listed Bot, read while the overview shows), with the Bot's avatar and name; a tile opens the artifact beside the
+    overview (an artifact of `main` opens its Bot);
+  - **Coming up today**: every listed Bot's active routines due before midnight (`routine.list` of each, read while
+    the overview shows), soonest first, at most 5: clock time, title, Bot; a row opens the routine's thread. None: one
+    muted line.
 - **Thread groups and rows** (`ThreadList.tsx`, the Claude app's Projects list): each group is a `Collapsible` whose
   heading (`CollapsibleTrigger look="heading"`: "Working · 2" in small muted words, a chevron after) opens and closes
   it; every group starts open but Resolved, and `store.ts` keeps the owner's choice per list. Each row is an `Item`:
@@ -891,6 +921,12 @@ threads, and the owner writing into any open thread.
     (`w-14`); past that, as many as fit beside a `⌄ n` overflow menu that lists every closable tab (checked: the shown
     one), keeping the selected tab in view. Widen gives the titles room again. The panel opens from the conversation or board header's panel button, which
   hides while the panel shows; Close returns the focus to it. The Bot's name heads the Library tab.
+  - **Over the overview** (owner 2026-12-10): the same two pinned tabs for every Bot, never "Select a Bot". With more
+    than one Bot, a row of chips (**All Bots**, then one per Bot) shows only that Bot's threads and artifacts. Threads:
+    the overview's groups (the Host leaves out idle threads and archived Bots), each row naming its Bot as `ThreadList`
+    `withBot` draws it; none: a quiet "No threads are running." A row opens its thread here under ‹ Back while the
+    centre stays. Library: every listed Bot's artifacts by thread (each thread heading "Bot · thread"), with the same
+    search and kind chips. The Threads tab's count is every Bot's threads that need the owner or wait for a look.
   - **Threads**: everything the Bot does, as task status only (owner 2026-12-05, 2026-12-06): a `destructive` alert
     line while its MEMORY.md is over its limit (tasks fail before they start), **Routines** (as the Grok app lists a
     Bot's routines), **Suggested** while it observes (one `Card` of rows, what it would have done, newest first; not
@@ -1050,7 +1086,7 @@ through the thread shown (often `main`, the coordinator).
 
 ## 26. External operations — confirmation cards, Preview and Settings › Browser and computer (#2714, #2882, ADR-058)
 
-Written before the page code (`ConfirmCard.tsx`, `EffectPreview.tsx`, `EffectShot.tsx`, `ExternalOperationsPage.tsx`,
+Written before the page code (`ConfirmCard.tsx`, `EffectPreview.tsx`, `EffectShot.tsx`, `EffectsRows.tsx`,
 `copy.ts`, `store.ts`). A Bot never holds a browser, desktop or Cloudflare tool: it proposes a confirmation card (K8's
 `confirmable_action`), the owner confirms it, and a separate process runs it (ADR-058 D1). The card is the one place the
 owner says yes, so it shows everything that will run, in words, and nothing the model wrote is shown as the Host's.
@@ -1108,9 +1144,9 @@ owner says yes, so it shows everything that will run, in words, and nothing the 
   yet (`needs_permission`) says so on the card in `text-warning` words, with **Open System Settings** (`outline`), which
   lists the app in the Accessibility pane and opens it (`shell.requestComputerAccess`). In Preview, a computer step
   without a screenshot while Screen Recording is off says why, with **Open Settings** for that pane.
-- **Settings › Browser and computer** (§21's page frame, the `effects` page; design canvas board P-Effects, page
-  普通人版 · 12-07): written for ordinary people, so no program names, paths or commands. The intro line, then one rows
-  section with two rows, each a bold title, one plain line and a trailing `Switch` (both on by default):
+- **Settings › What Bots can do, browser and computer rows** (§21's page frame, the `abilities` page; design canvas board P-Effects, page
+  普通人版 · 12-07): written for ordinary people, so no program names, paths or commands. Two rows, each heading its
+  section (Going online, Using your computer), each a bold title, one plain line and a trailing `Switch` (both on by default):
   **Let Bots use a browser** (each Bot's own blank browser, never the owner's) and **Let Bots use apps on this
   computer** (acts as you, asks before every action). Under a switched-on row its programs' state: Ready (`text-success`
   check), Getting ready (`Spinner`, the first time downloads), Couldn't get ready with **Try again**
