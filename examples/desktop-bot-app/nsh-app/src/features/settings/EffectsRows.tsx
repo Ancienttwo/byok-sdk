@@ -1,58 +1,23 @@
-import { cleanup, signal, Text, View } from "nsh";
+/**
+ * Settings › What Bots can do, browser and computer parts (DESIGN.md §26, ADR-058 D7): one switch for browser use and one
+ * for computer use, both on by default. The Host sets up the programs itself, so a row shows only whether its kind is
+ * ready, with Try again after a failed download. On macOS the computer row lists the two privacy permissions; Open
+ * Settings opens the pane with this app already listed, and the list follows what the owner flips there.
+ */
+import { signal, Text, View } from "nsh";
 import { t } from "../../i18n.ts";
 import type { ComputerAccess } from "../../../../src/bridge/domains/shell.ts";
 import type { EffectsBackend, EffectsView, ToolState } from "../../../../src/host/effects/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import {
-  boardView, closeEffectsSession, computerAccess, effectsView, holdComputerAccessPoll, hostReady, readComputerAccess, requestComputerAccess,
-  retryEffectsInstall, setEffectsEnabled,
+  boardView, closeEffectsSession, computerAccess, hostReady, readComputerAccess, requestComputerAccess, retryEffectsInstall, setEffectsEnabled,
 } from "../../store.ts";
 import { SessionRow } from "../effects/EffectPreview.tsx";
-import { PageIntro, Row, Section, SettingsGroup } from "./SettingsLayout.tsx";
+import { Row, Section } from "./SettingsLayout.tsx";
 import { Badge, Button, Icon, Spinner, Switch } from "../../ui/index.ts";
 
-/**
- * Settings › Browser and computer (DESIGN.md §26, ADR-058 D7): one switch for browser use and one for computer use,
- * both on by default. The Host sets up the programs itself, so the page shows only whether each is ready, with Try
- * again after a failed download. On macOS the computer row lists the two privacy permissions; Open Settings opens the
- * pane with this app already listed, and the list follows what the owner flips there.
- */
-export function ExternalOperationsPage() {
-  cleanup(holdComputerAccessPoll());
-  const failure = () => {
-    const error = effectsView.error();
-    return error === undefined ? null : bridgeErrorText(error);
-  };
-  return (
-    <View testID="settings-effects" class="gap-6">
-      <PageIntro text={hostReady() ? t("effects.settings.intro") : t("settings.wait")} />
-      <If when={failure()}>
-        {(message) => (
-          <View testID="settings-effects-error" role="alert" class="flex-row flex-wrap items-center gap-2">
-            <Text class="text-xs flex-1 min-w-48 text-destructive">{t("effects.settings.loadError", { error: message() })}</Text>
-            <Button testID="settings-effects-reload" variant="outline" size="sm" onPress={() => effectsView.refetch()}>
-              {t("effects.settings.retry")}
-            </Button>
-          </View>
-        )}
-      </If>
-      <If when={effectsView()} else={<If when={hostReady() && failure() === null}><Spinner label={t("effects.settings.loading")} /></If>}>
-        {(view) => (
-          <View class="gap-6">
-            <SettingsGroup testID="settings-effects-switches">
-              <KindRow kind="browser" view={view()} />
-              <KindRow kind="desktop" view={view()} />
-            </SettingsGroup>
-            <Sessions view={view()} />
-          </View>
-        )}
-      </If>
-    </View>
-  );
-}
-
 /** One kind: its title and one plain line, its programs' state, and its switch; the computer row adds the macOS list. */
-function KindRow(props: { kind: EffectsBackend; view: EffectsView }) {
+export function KindRow(props: { kind: EffectsBackend; view: EffectsView }) {
   const testID = `settings-effects-${props.kind}`;
   const busy = signal<"switch" | "retry" | null>(null);
   const error = signal<string | null>(null);
@@ -219,13 +184,13 @@ function AccessList(props: { access: ComputerAccess }) {
 }
 
 /** What is in use now: each Bot's browser and the computer, with Close. Shown only while something is open. */
-function Sessions(props: { view: EffectsView }) {
+export function Sessions(props: { view: EffectsView }) {
   const name = (botId: string) => boardView()?.bots.find((bot) => bot.id === botId)?.name ?? botId;
   const browsers = () => Object.entries(props.view.browserSessions);
   return (
     <If when={browsers().length > 0 || props.view.desktopSession !== null}>
-      <Section testID="settings-effects-sessions" title={t("effects.settings.sessions")} kind="card">
-        <View class="p-4 gap-3">
+      <Section testID="settings-effects-sessions" title={t("effects.settings.sessions")} kind="bare">
+        <View class="gap-3">
           <Each of={browsers()} key={(entry) => entry[0]}>
             {(entry) => (
               <SessionRow

@@ -340,8 +340,8 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   `inspector()` then reads `document`. The All entry, threads, the activity pill and thread cards are §23.
 - **Settings mode** (plain-app redesign, owner 2026-12-07, after the Claude app's settings): the sidebar becomes the
   settings navigation: Back to Bots, a search field that filters the pages by name, then icon rows in groups split by
-  a hairline (`SETTINGS_NAV`): General · AI accounts | Skills · Connections · Browser and computer ·
-  Permissions | Updates | **Advanced**: Device and diagnostics · Custom tools · Use from other apps (only when the
+  a hairline (`SETTINGS_NAV`): General · AI accounts | Skills · Connections · What Bots can do |
+  Updates | **Advanced**: Device and diagnostics · Custom tools · Use from other apps (only when the
   build serves an MCP server to other apps), and the Host status. Connections holds the connectors and the product
   account. Each page follows its Settings board (§21). AI accounts links to
   `agents/pi` (the API keys screen).
@@ -693,13 +693,16 @@ the app's name comes from `brand.productName` (`%{product}`).
 - **Plan** (ADR-065 D3, on AI accounts): the product's plan when the build has a meter (rows as `Progress` with "used
   of limit", pending and reset; uncapped rows as a value), Manage plan opens the https billing page in the browser.
   There is no separate Usage page: each AI's quota sits in its own row on AI accounts.
-- **Permissions** (ADR-065 D4): Built-in tools (the product's toolsets, each with a lock `Badge`, which Bots get it,
-  where requests may use it, its preapproved tools), On this computer (read-only summary: requests made in the app
-  follow each Bot's settings), and, only when the build has a product account, From the web: the user's MCP toolsets as
-  checkboxes (only toolsets a Bot uses can be ticked), Files read only or no access, and the locked rows (external
-  operations, confirmation cards, routine changes, memory) with a lock badge and no control. Each change sends
-  `permissions.updateOrigin` with the view's revision; a conflict rereads. Per-tool allow / ask / deny (#2856) joins this
-  page as its own section; there is no second permissions page.
+- **What Bots can do** (`abilities`; settings review 2026-12-10: Browser and computer and Permissions as one page;
+  ADR-065 D4, #2856, ADR-058 D7): an intro that the rules hold for every Bot, from the app or a paired website. Going
+  online, then Using your computer: each its switch row (§26), then, while on, one row per kind of action (Only looks,
+  Changes things, Risky) naming its tools, with an Allow / Ask me each time / Don't allow segmented choice for the whole
+  group (Mixed selects nothing) and Set one by one opening each tool's `Select` (Default: … when changed). The Host
+  stores one decision per tool, so a group's choice sends `permissions.setToolDecision` for each tool that differs, each
+  on the revision the last write returned; picking a tool's default clears its override; a conflict rereads. Each
+  product toolset follows under its name (lock `Badge`, which Bots get it, its own tools' groups). The page ends with
+  Always: the fixed rules as three plain sentences (each Bot's own tools and folder; a confirmation card before acting
+  outside; its own routines and memory).
 - **Updates**: a one-line intro, then one group: a row with this version, its update status and the action that fits
   (Check for updates, Download, Restart and update), and the Update automatically switch. Then "If an update goes
   wrong": Go back to the previous version, with the copy saved before the last update (its version and date) or that
@@ -1083,7 +1086,7 @@ through the thread shown (often `main`, the coordinator).
 
 ## 26. External operations — confirmation cards, Preview and Settings › Browser and computer (#2714, #2882, ADR-058)
 
-Written before the page code (`ConfirmCard.tsx`, `EffectPreview.tsx`, `EffectShot.tsx`, `ExternalOperationsPage.tsx`,
+Written before the page code (`ConfirmCard.tsx`, `EffectPreview.tsx`, `EffectShot.tsx`, `EffectsRows.tsx`,
 `copy.ts`, `store.ts`). A Bot never holds a browser, desktop or Cloudflare tool: it proposes a confirmation card (K8's
 `confirmable_action`), the owner confirms it, and a separate process runs it (ADR-058 D1). The card is the one place the
 owner says yes, so it shows everything that will run, in words, and nothing the model wrote is shown as the Host's.
@@ -1141,9 +1144,9 @@ owner says yes, so it shows everything that will run, in words, and nothing the 
   yet (`needs_permission`) says so on the card in `text-warning` words, with **Open System Settings** (`outline`), which
   lists the app in the Accessibility pane and opens it (`shell.requestComputerAccess`). In Preview, a computer step
   without a screenshot while Screen Recording is off says why, with **Open Settings** for that pane.
-- **Settings › Browser and computer** (§21's page frame, the `effects` page; design canvas board P-Effects, page
-  普通人版 · 12-07): written for ordinary people, so no program names, paths or commands. The intro line, then one rows
-  section with two rows, each a bold title, one plain line and a trailing `Switch` (both on by default):
+- **Settings › What Bots can do, browser and computer rows** (§21's page frame, the `abilities` page; design canvas board P-Effects, page
+  普通人版 · 12-07): written for ordinary people, so no program names, paths or commands. Two rows, each heading its
+  section (Going online, Using your computer), each a bold title, one plain line and a trailing `Switch` (both on by default):
   **Let Bots use a browser** (each Bot's own blank browser, never the owner's) and **Let Bots use apps on this
   computer** (acts as you, asks before every action). Under a switched-on row its programs' state: Ready (`text-success`
   check), Getting ready (`Spinner`, the first time downloads), Couldn't get ready with **Try again**

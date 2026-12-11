@@ -25,14 +25,13 @@ import { ConnectionsPage } from "./ConnectionsPage.tsx";
 import { BotComponentsSection } from "./BotComponentsSection.tsx";
 import { DevicePanel } from "./DevicePanel.tsx";
 import { DreamingForm } from "./DreamingForm.tsx";
-import { ExternalOperationsPage } from "./ExternalOperationsPage.tsx";
+import { AbilitiesPage } from "./AbilitiesPage.tsx";
 import { LanguageSetting } from "./LanguageSetting.tsx";
 import { McpPanel } from "./McpPanel.tsx";
 import { PriceConventionSetting } from "./PriceConventionSetting.tsx";
 import { StartOverSection, UpdateSnapshot } from "./RecoverySections.tsx";
 import { ProvidersSection } from "./ProvidersSection.tsx";
 import { PageIntro, Row, Section } from "./SettingsLayout.tsx";
-import { PermissionsPage } from "./PermissionsPage.tsx";
 import { loadSkillsTranslations } from "./skillsLabels.ts";
 import { SkillsSettings } from "./SkillsSettings.tsx";
 import { UpdateSettings } from "./UpdateSettings.tsx";
@@ -284,15 +283,9 @@ export function SettingsScreen(props: SettingsScreenProps) {
         </View>
       </If>
 
-      <If when={props.page === "permissions"}>
-        <View testID="settings-page-permissions" class="gap-6">
-          <PermissionsPage />
-        </View>
-      </If>
-
-      <If when={props.page === "effects"}>
-        <View testID="settings-page-effects" class="gap-6">
-          <ExternalOperationsPage />
+      <If when={props.page === "abilities"}>
+        <View testID="settings-page-abilities" class="gap-6">
+          <AbilitiesPage />
         </View>
       </If>
 
