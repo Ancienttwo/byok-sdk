@@ -75,7 +75,7 @@ describe("Web page artifacts in the app (ADR-0070, DESIGN.md §34)", () => {
     expect(app.shows("id:page-g7 >> role:header[Mortgage calculator]")).toBe(true);
     expect(app.shows("id:page-g7 >> text:Web page · Version 3 · 1h")).toBe(true);
     expect(app.shows("id:page-g7-notice >> text:Made by AI. Its data is not checked.")).toBe(true);
-    expect(app.accessibility("id:page-g7-open")?.label).toBe("Open Mortgage calculator in browser");
+    expect(app.accessibility("id:page-g7-open")?.label).toBe("Open Mortgage calculator in your default browser");
 
     await app.press("id:page-g7-open");
     await app.press("id:page-g7-save");

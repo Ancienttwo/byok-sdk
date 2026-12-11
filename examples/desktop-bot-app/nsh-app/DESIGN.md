@@ -1388,12 +1388,15 @@ the default browser, where it runs in a sandbox, and the app shows only its titl
   (muted), or why the last open or save failed (destructive, polite live region) until the next try; a `Separator`,
   then Versions (`ghost` `Button` with `history`, opening a `DropdownMenu` of every version, newest first, each with
   its note and age, pressing one opens that version), Save as file… (`ghost`; the native save dialog) and Open in
-  browser (`secondary` with `external-link`).
+  default browser (`secondary` with `external-link`).
 - **Carousel and Library** (§29): a page is an artifact like the others, with the `globe` glyph and the kind "Web page ·
   Version n". The Library gains a fourth chip, Pages. Pressing a page's tile or row opens its newest version in the
   browser at once; it never opens the detail panel and leaves no document tab. A failed open shows its reason in place
   of the row's kind.
-- **Words**: "Web page" / 网页 / 網頁 everywhere, never "artifact" or "HTML".
+- **Words**: "Web page" / 网页 / 網頁 everywhere, never "artifact" or "HTML". The open button names where the page
+  opens: "Open in default browser" / 用默认浏览器打开 (the system's default, which may not be Chrome), never a bare "in
+  browser", because the right panel will gain its own browser tab (thread "在右侧面板内置浏览器"). When that tab can show
+  pages, the card's primary action becomes Open (in the panel) and Open in default browser stays as the second action.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
