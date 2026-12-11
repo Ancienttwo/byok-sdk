@@ -942,16 +942,16 @@ supported, and a v4 deployment starts from a new store (owner decision,
 
 ### Bot turn outcome fragments and routine time points
 
-`@byok-sdk/protocol` publishes the `bot-turn-outcome.v3` action fragments. Each
+`@byok-sdk/protocol` publishes the `bot-turn-outcome.v4` action fragments. Each
 fragment is a schema inside the result-document subset. The Host composes the
 final schema for one execution, fills every id `enum` (roster, slots, rooms,
 routines, threads, providers, time zones) and freezes it in the offer as
-`terminalProjection: { mode: 'result-document', contract: 'bot-turn-outcome.v3', schema }`.
+`terminalProjection: { mode: 'result-document', contract: 'bot-turn-outcome.v4', schema }`.
 The daemon validates the outcome against that frozen schema, as for every
-result document, and then runs the stateless rules of the `bot-turn-outcome.v3`
-contract (#1374, #1375, #2856): a violation refuses `submit_result`, so the model
+result document, and then runs the stateless rules of the `bot-turn-outcome.v4`
+contract (#1374, #1375, #2856, #3021): a violation refuses `submit_result`, so the model
 corrects it in the same Turn. Checks that read Host state, and application,
-stay with the Host. Only v3 exists (ADR-057, #2856). A contract
+stay with the Host. Only v4 exists (ADR-057, #2856, #3021). A contract
 id that starts with `bot-turn-outcome.` and that this build does not implement
 (`unknownSdkResultContract`) fails closed: the daemon declines the offer with
 `result_contract_unknown` before claim, and `validateResultOutcome` returns
@@ -980,8 +980,9 @@ when the available `providers` enum is empty (capped at `PROVIDER_ENUM_MAX = 16`
 thread targets capped at `BOT_TURN_OUTCOME_LIMITS.threadTargetsMaxItems = 16`),
 and omits self-delegation continuation and `confirmable_action`;
 a Main Bot `main` Turn with owner authority outside room seats additionally
-receives team management actions (`create_bot`, `update_bot`, `delete_bot`,
-`create_room`, `update_room`, `team_note`, and team-wide `cancel_delegation`).
+receives room and team-note management actions (`create_room`, `update_room`,
+`team_note`, and team-wide `cancel_delegation`; the main Bot is read-only for
+the Bot roster and never directly creates, edits or deletes Bots, #3021).
 A worker-thread Turn (`owner`, `bot`, `delegation`, `routine`, `watch`) receives
 self-delegation continuation (`delegate` enum listing only this Bot),
 `ask_user`, `confirmable_action`, `resolve_thread` (only its own `threadId`,
@@ -995,7 +996,7 @@ room-turn schema contains `speech` and `room_call`, and it requires `speech`.
 The subset has no `pattern`, `uniqueItems` or `minProperties`, so the contract
 rules cover what the schema cannot say. They refuse model text that is blank
 after `trim()` (outside a confirmable-action draft); a repeated `ask_user`
-option id, `delegate` target (this Bot included), `create_bot` localId,
+option id, `delegate` target (this Bot included), `open_thread` localId,
 `cancel_routine` or `cancel_delegation` id, or member within `room_call`,
 `create_room` or `update_room`; an `ask_user` `single_choice` item whose
 required `recommended` does not match one of `options[].id`; a `create_room`
@@ -1005,7 +1006,8 @@ the later repeat or the faulty item. The Host checks the rest, for example
 permissions, budgets, provider availability, archived Bots and occupied slots,
 when it applies an outcome, and reports a refused action in the next ContextPack.
 
-v3 defines the coordinator and thread actions of
+v4 removes direct Bot management (`create_bot`, `update_bot`, `delete_bot`,
+#3021) and keeps the coordinator and thread actions of
 [K8 Bot threads](#k8-bot-threads-2712) (ADR-057 D5, ADR-064 D4):
 `open_thread` carries 1 to 4 closed items
 `{ localId, title, request, provider, reason }` (`localId` from Host slots
@@ -3637,16 +3639,19 @@ parallel as `memory-reader` workers:
     in-app link; answers and approvals happen in-app.
   - Main Bot (`mainBot`, `setMainBot`, `set_main_bot`, `requireMain`) retains
     its team-management semantics (no separate "default Bot" field): each Bot
-    has its own persona, role and threads, and Main Bot only adds team
-    management actions and team-wide delegation cancellation in non-room
-    owner-authority `main` Turns. On first run, the Host creates one initial Bot
-    named **Captain**, which is the Main Bot (with a general coordinator
-    persona; renameable by the user), and the user defines any additional Bots.
-- **Format and versions.** Outcome contract `bot-turn-outcome.v3`. Removing
-  request origin (#2938) sets the K8 ledger to format 10, the hosted example
-  store to version 9, and the owner switch export to version 5. Older formats
-  fail closed without migrators. Desktop store schema is 14 and the shell/Host
-  bridge is version 29. See [K8 model profiles and provider selection](#k8-model-profiles-and-provider-selection-adr-064)
+    has its own persona, role and threads, and Main Bot only adds room and
+    team-note management actions (`create_room`, `update_room`, `team_note`) and
+    team-wide delegation cancellation in non-room owner-authority `main` Turns;
+    it never directly creates, edits or deletes Bots (#3021). On first run, the
+    Host creates one initial Bot named **Captain**, which is the Main Bot (with
+    a general coordinator persona; renameable by the user), and the user defines
+    any additional Bots.
+- **Format and versions.** Outcome contract `bot-turn-outcome.v4`. Removing
+  direct Main Bot management actions (`create_bot`, `update_bot`, `delete_bot`,
+  #3021) sets the K8 ledger to format 11, the hosted example store to version
+  10, and the owner switch export to version 6. Older formats fail closed
+  without migrators. Desktop store schema is 14 and the shell/Host bridge is
+  version 29. See [K8 model profiles and provider selection](#k8-model-profiles-and-provider-selection-adr-064)
   for provider selection and quota rules.
 
 ## Runtime accounts (ADR-066)
@@ -6453,8 +6458,8 @@ never holds the K8 pass ([ADR-058](adr/ADR-0058-external-effect-tools.md) D2, #2
 - A card starts at most once; no exactly-once external effect is claimed. The
   synchronous `connector(id, action, draft, signal)` contract and
   `connectorTimeoutMs` are removed in the local Host and the hosted example.
-- Card run records persist under the current K8 ledger format (`K8_FORMAT = 10`)
-  and hosted example store (`STORE_VERSION = 9`); earlier formats fail closed at
+- Card run records persist under the current K8 ledger format (`K8_FORMAT = 11`)
+  and hosted example store (`STORE_VERSION = 10`); earlier formats fail closed at
   open with no migrator.
 - The local Host replaces its outcome offer at run time with
   `setOffer(offer)` (#2714), for example when the owner connects or disconnects

@@ -118,7 +118,7 @@ it('runs submit_result -> self delegation -> confirmation -> connector -> action
   expect(card.state).toBe('pending');
   expect(run).not.toHaveBeenCalled();
   const offer = await fixture.server.tasks.offer(bot.core.intent(child.id)!.taskId);
-  expect(offer?.payload).toMatchObject({ terminalProjection: { contract: 'bot-turn-outcome.v3' } });
+  expect(offer?.payload).toMatchObject({ terminalProjection: { contract: 'bot-turn-outcome.v4' } });
   if (!offer || !('instruction' in offer.payload)) throw new Error('Expected an instruction offer');
   expect(String(offer?.payload.instruction)).toContain('ContextPack:');
   expect(String(offer?.payload.instruction)).toContain('four continuations');

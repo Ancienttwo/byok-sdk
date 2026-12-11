@@ -318,7 +318,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       ["settings-nav-mcp", "settings-mcp-card"],
       ["settings-nav-effects", "settings-effects"],
       ["settings-nav-updates", "update-card"],
-      ["settings-nav-recovery", "settings-recovery"],
+      ["settings-nav-device", "settings-recovery"],
     ];
     for (const [nav, page] of pages) {
       await app.press(`id:${nav}`);
@@ -1326,7 +1326,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
     await app.keyboard.press("mod+,");
     await app.waitFor("id:login-item-unsupported");
-    expect(app.shows("text:Not available on this platform.")).toBe(true);
+    expect(app.shows("text:Not available on this computer.")).toBe(true);
     expect(app.shows("id:login-item-switch")).toBe(false);
   });
 

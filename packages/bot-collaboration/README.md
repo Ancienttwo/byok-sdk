@@ -377,7 +377,7 @@ example when the daemon stops before its outcome commits.
 
 ## Ledger compatibility
 
-The K8 ledger is format 10 (`K8_FORMAT`). #2938 removes request origin from persisted inputs, Turns and thread reports. Every Bot has its `main` thread and
+The K8 ledger is format 11 (`K8_FORMAT`). #3021 removes Main Bot's direct `create_bot`, `update_bot` and `delete_bot` outcome actions (`bot-turn-outcome.v4`). Every Bot has its `main` thread and
 every Turn its `threadId` (#2712), collaboration state holds Bot message
 reactions (#2751, ADR-057 §7) and may hold pull or signed-push numeric watches
 (ADR-059, ADR-063), and a confirmed card holds its connector run (ADR-058 D4). A ledger of an earlier format is refused at open with
@@ -424,8 +424,8 @@ A Bot in `observe` records `create_routine`, a cross-Bot `delegate` and
 `BotOptions.outcome` narrows that offer (#881). `actions.turn` lists the
 actions of a Bot Turn outside a room, from `delegate`, `ask_user`,
 `confirmable_action` and the three routine actions. `actions.main` lists the
-extra actions of an owner Main Bot Turn, from the Bot and room management
-actions, `team_note` and `cancel_delegation`. A list only removes actions, and
+extra actions of an owner Main Bot Turn, from the room management
+actions (`create_room`, `update_room`), `team_note` and `cancel_delegation`. A list only removes actions, and
 an empty list removes all of that kind. `timeZones` holds 1 to 8 IANA zones for
 `create_routine` and `update_routine`, checked by the `@byok-sdk/protocol` routine
 calendar. The default is `UTC` and `America/New_York`. `confirmable` holds 0 to
@@ -476,8 +476,8 @@ gets. An offer without `actions.turn` keeps
 Questions support text and single choice. An answer creates an `answer` turn.
 It is a new user input with its own stable budget root. Replaying the same
 answer does not reset that budget. The rules that read only the outcome are
-`bot-turn-outcome.v2` contract rules (#1374, #1375): blank model text after
-`trim()`, a repeated option id, delegate target, `create_bot` or `open_thread`
+`bot-turn-outcome.v4` contract rules (#1374, #1375, #3021): blank model text after
+`trim()`, a repeated option id, delegate target, `open_thread`
 localId, `forward_to_thread` item, `react` item or invalid emoji,
 cancel id, room member or weekday, a `create_room` admin outside its members,
 an update that changes nothing, and an invalid schedule. The device refuses
@@ -673,7 +673,7 @@ which actions the Bot may take.
   `sealedRoutine: { routineId, definitionVersion }`. The sync freezes it from
   the Host's `sealedTemplate` lookup: the Bot's execution template with
   `sealing`, the template byte for byte as `sealed`, and `routineRef`, with no
-  `instruction`, no history and the plaintext `bot-turn-outcome.v2` contract.
+  `instruction`, no history and the plaintext `bot-turn-outcome.v4` contract.
   K4 then promotes it as a sealed occurrence intent.
 - A Turn whose template is missing (`sealed_routine_template_missing`), or
   whose Bot Agent revision differs from the one the template is sealed for
@@ -930,7 +930,7 @@ let the accepted occurrence finish. Pause and resume retry the calendar.
 ## Boundaries
 
 The ledger's `k8` row of `host_store_format` is the format of the collaboration
-state, 3 in this build. `HostLedger` refuses an existing ledger whose `k8` row
+state, 11 in this build. `HostLedger` refuses an existing ledger whose `k8` row
 differs or is missing with `HostStoreFormatError` before any write, and it does
 not reset or migrate that state. Keep that file and open a new ledger.
 
@@ -1168,10 +1168,9 @@ template.
 - The team revision is the authority's revision. It is not the collaboration
   commit revision. It must be a safe integer of 1 or more, and each new
   snapshot must have a higher revision.
-- A newer snapshot archives each Bot that it does not list, as `delete_bot`
-  does. A new Bot gets its first persona projection. A changed name, role,
-  persona or model queues the same projection as `update_bot`. A change of the
-  Main Bot flag only sets the flag.
+- A newer snapshot archives each Bot that it does not list. A new Bot gets its
+  first persona projection. A changed name, role, persona or model queues a
+  persona projection. A change of the Main Bot flag only sets the flag.
 - An archived Bot cannot come back. A snapshot that lists one is refused, and
   nothing changes.
 - The command id is the team revision. The same revision with the same Bots
@@ -1181,9 +1180,8 @@ template.
 - A revision that is not newer and was not applied before refuses with
   `stale_team`. The refusal is a commit, so it adds 1 to the collaboration
   revision.
-- The snapshot covers the Bots only. `setMainBot`, `create_bot`, `update_bot`
-  and `delete_bot` refuse with `external_team`, and the Main Bot schema does
-  not offer those three actions. Team notes and persona retries stay local.
+- The snapshot covers the Bots only. `setMainBot` refuses with `external_team`.
+  Team notes and persona retries stay local.
   Rooms stay local too, unless the external rooms mode below is on.
 - The ledger stores the mode. A ledger with a local team cannot open in
   external mode, and an external ledger cannot open without the option.
@@ -1289,11 +1287,12 @@ AgentRef, request id, and digest. New execution input then uses that revision.
 Already frozen executions keep their old input. A pending projection does not
 permit dispatch. All management actions participate in the K4 outcome commit.
 
-Main Bot schemas offer six actions: `create_bot`, `update_bot`, `delete_bot`,
-`create_room`, `update_room`, and `team_note`. The Host checks the current role
-again when applying each action. Creation offers three local Bot slots and one
-local room slot. A room can use those Bot slots in the same outcome. Model ids
-come from `BotOptions.models`. The default model id is `default`. Each model
+Main Bot schemas offer room and team-note actions: `create_room`, `update_room`,
+`team_note`, and team-wide `cancel_delegation` (direct Bot creation, update and
+deletion actions were removed in #3021). The Host checks the current role again
+when applying each action. Room creation offers one local room slot, and room
+members are existing active Bot ids. Model ids come from `BotOptions.models`.
+The default model id is `default`. Each model
 has a Host-owned execution template. A Bot update cannot move its device.
 The Host can replace the templates at run time with `setModels(models)`, for
 example after a device key changed (#1357). Construction and `setModels` apply
@@ -1307,14 +1306,14 @@ and each of its Turns, a sealed routine Turn too, blocks with
 `Unavailable model: <name>` before it freezes (a `blocked:` projection with
 code `unavailable_model`). It freezes
 once a later `setModels` or restart provides the template. No write entry
-refuses a missing template of an existing Bot: a snapshot or `update_bot` that
-names such a model stores the profile and keeps the stored template. A new Bot
-still needs a template, since its device comes from it. A sealed routine's
-template is the sealed copy and is not re-projected.
+refuses a missing template of an existing Bot: a snapshot or Host `updateBot`
+call that names such a model stores the profile and keeps the stored template.
+A new Bot still needs a template, since its device comes from it. A sealed
+routine's template is the sealed copy and is not re-projected.
 Profiles cap the active team at 24 Bots. Team notes cap at 20 entries of 300
 characters. Every team Bot receives these notes. Other Bots' private turns and
 persona text do not enter its ContextPack. No cross-home memory read occurs.
-`delete_bot` archives the profile and cancels unstarted work. Running results
+Archiving a Bot archives its profile and cancels unstarted work. Running results
 become audit only. Delegated work for the archived Bot is also cancelled when
 it runs (see Cross-Bot delegation). It does not delete the Agent home.
 
@@ -1997,7 +1996,8 @@ const models = {
 };
 ```
 
-A `create_bot` action selects `model: 'remote'`. The Host copies that
+A new Bot selects `model: 'remote'` (for example via an external team snapshot
+or Host profile write). The Host copies that
 execution template's device into the Bot profile. A model update keeps the
 Bot's device. This is creation placement, not home migration. A changed
 `remote` template, passed to `setModels` or at a restart, is re-projected onto

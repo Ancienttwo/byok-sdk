@@ -6,7 +6,8 @@ store, workspace, and Agent homes. Device B runs the SDK runtime and persona
 projection consumer. It runs no `BotCollaboration` or `HostLedger` instance.
 
 The Host supplies `BotOptions.models` with execution templates for both
-devices. A `create_bot` action selects a template by its model id. The Host
+devices. A new Bot selects a template by its model id (for example via an
+external team snapshot or Host profile write). The Host
 copies its `deviceId` into the new Bot profile. A later model update keeps
 that device. This example does not move existing homes between devices.
 

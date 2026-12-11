@@ -206,10 +206,10 @@ Written before `src/features/activity/` and `src/features/settings/` implementat
 | Approve / Reject confirmation | Native `confirmAlert` (`AlertDialog`, the OS alert dialog): the platform presents it, moves focus in and back, and Escape cancels it (`closeOnEscape`) | The OS alert follows the system's reduced-motion setting |
 | Approve / Reject running and its result | `Button loading` while the decision runs (both buttons disabled); a Host refusal (a stale approval included) shows `role="alert"` text in flow and the cards reload to the decided state | Spinner stops under `motion-reduce:`; busy and disabled states stay explicit |
 | `activity.cards` failure | A `role="alert"` banner with Retry replaces the list; no stale cards stay on screen | Instant appearance |
-| Settings load and Refresh (`settings.device`, `settings.get`) | Loads only when the section shows or Refresh is pressed; `Button loading` on Refresh; device facts, runtimes, and doctor checks swap in at once when the read lands | Spinner stops under `motion-reduce:`; content appears at once |
+| Settings load and Refresh (`settings.device`, `settings.get`) | Loads only when the section shows, or on Device's Refresh; `Button loading` on Refresh; device facts, runtimes, and doctor checks swap in at once when the read lands | Spinner stops under `motion-reduce:`; content appears at once |
 | Runtime and health check status | See §21: `runtimeStatus.ts` glyph + label, `quiet` unless the status waits on the user | Instant swap; symbol and label always shown |
-| Dreaming switch and model choice | `Switch` thumb `motion.thumb` (`duration-200 ease-in-out`); `Checkbox` state wash `duration-150`; the `#1` / `#2` order label swaps in the row label | `motion-reduce:transition-none`: thumb and tick jump to the end state; order stays explicit in text |
-| Dreaming save | `Button loading` while `settings.setDreaming` runs; Refresh shows `Button loading` and stays disabled until the save settles, also after a section switch remounts Settings (its read waits for the save); Save in turn disables while a settings read runs; the result shows in a polite live region, a failure as `role="alert"` text | Spinner stops under `motion-reduce:`; result text appears at once |
+| Dreaming switch and AI choice | `Switch` thumb `motion.thumb` (`duration-200 ease-in-out`); the AI `Select` (Each Bot's own AI, then the models under their agent) shows only while the switch is on | `motion-reduce:transition-none`: the thumb jumps to the end state |
+| Dreaming save | Each change saves at once through `settings.setDreaming` (no Save button); both controls disable until it settles, and a section switch remounts Settings with a read that waits for the save; the status line (polite live region) reads Saving…, then Saved, else that changes apply at the next start; a refused save puts the control back and shows `role="alert"` text | Status text appears at once |
 | Diagnostics export while the Host is not running | The button disables and a muted note explains why, in flow without layout shift | Identical |
 | Drag / swipe / throw | None in these workspaces | N/A |
 
@@ -329,7 +329,7 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   signals, so settings and back keep them.
 - **Bots mode**: left `BotList` sidebar (`w-60`): New Bot (`+`, `mod+n`: the Bot sheet, §14), Search field (`mod+f`; filters by Bot
   name, role and agent), the Bot rows (name on one line; then at most two lines, ending in an ellipsis, of the Host's preview of the latest row — `You: …`, the reply, Context
-  cleared, Turn ended — with its time, or the Agent/model label while there is none, #2698 D1; its status glyph and pending-approvals badge, §17), a usage line above the footer (`UsageButton`, P-Usage board: the two fullest AIs with their share, the warning colour from 80% and the words too; it opens a compact popover listing each AI's fullest window, when it resets and its share, a signed-out AI leading to AI accounts, and Usage details / Manage accounts at its foot; hidden when no AI reports; `usage.view` is read once the Host runs, hourly and on entering Settings › Usage), and a footer row with the live Host status (`HostStatus`: the state's symbol in its tone, then its words in muted text, "Running" alone while no work runs; aligned with the Rooms heading) and the Settings gear (`mod+,`). On Windows and
+  cleared, Turn ended — with its time, or the Agent/model label while there is none, #2698 D1; its status glyph and pending-approvals badge, §17), a usage line above the footer (`UsageButton`, P-Usage board: the two fullest AIs with their share, the warning colour from 80% and the words too; it opens a compact popover listing each AI's fullest window, when it resets and its share, each AI leading to AI accounts, and Add another account / Manage accounts at its foot; hidden when no AI reports; `usage.view` is read once the Host runs, hourly and on entering Settings › AI accounts), and a footer row with the live Host status (`HostStatus`: the state's symbol in its tone, then its words in muted text, "Running" alone while no work runs; aligned with the Rooms heading) and the Settings gear (`mod+,`). On Windows and
   Linux, which show no global menu bar, a `…` button at the top of the sidebar opens the same application menu, each
   top-level menu (the app's, File, Bot, View, Debug) as a submenu as a menu bar's (`appMenuSections`), so it stays a
   handful of rows at any window height and display scale (150% on 1920×1080 cut a flat list off, win2 run #2516). Centre: the conversation header (Bot name, Agent pill, More menu, inspector toggle) over the
@@ -340,9 +340,10 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   `inspector()` then reads `document`. The All entry, threads, the activity pill and thread cards are §23.
 - **Settings mode** (plain-app redesign, owner 2026-12-07, after the Claude app's settings): the sidebar becomes the
   settings navigation: Back to Bots, a search field that filters the pages by name, then icon rows in groups split by
-  a hairline (`SETTINGS_NAV`): General · AI accounts · Usage | Skills · Connections · Browser and computer ·
-  Permissions | Updates | **Advanced**: Device status · Custom tools · Restore data, and the Host status. Connections
-  holds Connectors and Connect apps on one page. Each page follows its Settings board (§21). AI accounts links to
+  a hairline (`SETTINGS_NAV`): General · AI accounts | Skills · Connections · Browser and computer ·
+  Permissions | Updates | **Advanced**: Device and diagnostics · Custom tools · Use from other apps (only when the
+  build serves an MCP server to other apps), and the Host status. Connections holds the connectors and the product
+  account. Each page follows its Settings board (§21). AI accounts links to
   `agents/pi` (the API keys screen).
 - **Menus** (`desktop.ts`, Shortcuts board, D15; `mod` is Command on macOS and Ctrl elsewhere, `alt` is Option):
   app menu Settings… `mod+,`, Check for Updates…, Restart Host `mod+shift+r`, Quit; File New Bot… `mod+n`, New
@@ -599,31 +600,46 @@ and Linux (§2, `src/ui/README.md`). What stays platform-specific is the window 
 Written before the P5 settings pages (`src/features/settings/*`, `src/features/keys/KeysScreen.tsx`,
 `src/features/shell/LoginItemControl.tsx`). It replaces the Settings rows of §10, §13 and §15 for layout; their
 command rules (reads on entry and on an explicit press only, Save waits for a read and the other way round, every
-updater call on a press) stay. Every page composes the same pieces from `SettingsLayout.tsx`: a page intro line with
-the page's actions (the window header above it shows the title), sections in the settings look (`settingsLook`,
+updater call on a press) stay. Every page composes the same pieces from `SettingsLayout.tsx`: the page's serif title
+(`SettingsTitle`) at the top of its column, a page intro line with the page's actions, sections in the settings look (`settingsLook`,
 owner 2026-12-07: no boxes; a section is its title, then rows divided by hairlines with a hairline under the last,
 each row a title, one plain line and its control on the trailing side), help text under the section, `Alert` for every callout and
 "needs attention" item, and a `Technical details` `Collapsible` that holds every fact a person does not act on (ids,
 paths, revisions, hashes, version checks, clock skew). Copy never says Host, daemon, OAR, BYOK, precheck, verdict or sha256 outside Technical details;
 the app's name comes from `brand.productName` (`%{product}`).
 
+- **Page column** (settings review 2026-12-10): every page starts on the same left edge, 64 pt right of the
+  navigation, so switching pages never moves the content sideways; `pageWidth()` caps a column of rows at
+  `max-w-3xl` and a card grid at `max-w-6xl`. The title bar above the page is empty (window drag only). No boxed
+  frames inside a page: Technical details is a disclosure above a hairline, not a card.
+
 - **Status glyphs** (StatusGlyphs board, `runtimeStatus.ts`): ✓ signed in, ▲ signed out, ? not checked, ◐ check timed
   out, ! untested version, ⊘ version blocked, ■ not installed, ✕ can't run, ▲ rejected during a turn. Only the statuses
   that wait on the user take a tint (`warning`: signed out, untested version; `danger`: version blocked, can't run,
   rejected); the others use the `quiet` `Badge` (no fill, secondary text). Grok's "Sign-in held" is not shown until the
   Host projects it (#2694 D5).
-- **General**: Appearance (Language `Select`, Theme `Tabs`) · Startup (open at login `Switch`) · Dreaming (switch,
-  preferred models in order, Save; Refresh in the section header) · Market colors (`Select`, always shown, #2694 D14).
+- **General**: Appearance (Language `Select`, Theme `Tabs`, market colors `Select`, #2694 D14) · Startup (open at
+  login `Switch` with one line on what it does) · Tidy memory at night (switch and which AI, each saved as it changes;
+  the status line says changes apply at the next start). No section carries help text or a Refresh: every row says what
+  it does in its own description.
 - **Device**: two columns that wrap to one under the minimum width: Needs attention (first, only when an agent's status
   waits on the user or a health check fails; each item links to Settings › Agents with that agent selected) · This
   device (status, tasks running, Technical details) · Agents on this device (glyph + label, Manage link) · Health checks
-  ("N of M checks passed", then each check that did not pass) · Diagnostics (export). Check again re-reads the device.
-- **Agents**: master/detail. "Uses your sign-in" lists the CLIs, "Uses your API key" holds Pi, which opens Pi API keys.
-  The detail pane shows the selected agent's status, a notice for a status that waits on the user, Version and Sign-in
-  rows, Technical details, and the sign-in action: a known login command (Claude Code, Codex) shows as selectable text
-  with "run it in Terminal, then Check again", and a `CopyButton` (`src/components/copy-button.tsx`, ADR-055 D3) beside it
-  that writes the command to the clipboard on press; other CLIs get Check again only. Check again in the intro and in
-  the pane run the same `checkAuth` read.
+  ("N of M checks passed", then each check that did not pass) · Diagnostics (export) · Start over: what the startup
+  screen's Start over does, then the folders earlier restores and start-overs put aside, each set under when it was
+  put aside with its paths selectable (`ShellView.aside`, #2704; only this advanced page shows paths), with no action.
+  Check again re-reads the device.
+- **AI accounts** (settings review 2026-12-10): one row per AI: avatar, name with its plan `Badge` ("Max"), the line
+  of what the person can do now, its quota (one compact line per window: its name in the app's language, an `sm`
+  `Progress` in the warning tone from 80%, when it resets; "5-hour limit", "Weekly limit" from `durationMs`, else the
+  known Claude Code ids, the AI's own label only when the length is unknown; nothing for an AI whose quota was not read),
+  then one button only where it is needed (Sign in, or Check again for an AI the app cannot run) and otherwise a ⋯ menu
+  with Switch account and Check again (`checkAuth` read plus `usage.refresh`). A status `Badge` shows only when it is not
+  signed in. Then Add other models with an API key (opens `agents/pi`), Technical details, the plan section when the
+  build has a meter (below), and Who does the work: How work is handed out (`Tabs`: Automatic drops every rank, so K8
+  keeps its own order and the Bot picks by task and quota, ADR-064 D4; I'll order them ranks the AIs 1..n as they show,
+  with ↑ ↓ per row), the AI you talk with (`Select`), and the AIs that do the work, each with a ⋯ menu (best for hard or
+  quick tasks, Write a note…) and its on/off `Switch`.
 - **Copy** (`CopyButton`, the app's only clipboard write; it never reads the clipboard): an `outline` `sm` `Button`
   labelled "Copy", whose accessible label names what it copies ("Copy sign-in command"). The command stays selectable
   next to it. NSH reports a write as `written`, `failed` or `requested` (the platform does not say: Linux) and never
@@ -639,7 +655,8 @@ the app's name comes from `brand.productName` (`%{product}`).
 - **MCP**: master/detail. Toolsets list with status, then the selected toolset's exposure, preapproved tools,
   availability to Bots, users, Edit and Remove; servers, commands and revisions in Technical details. Add and Edit
   replace the detail pane with the editor. Statuses: Ready quiet `●`; Not checked yet quiet `?`; Starting quiet `◐`;
-  Needs sign-in warning `▲`; Partly working warning `!`; Stopped working danger `✕`; Can't run here danger `⊘`.
+  Needs sign-in warning `▲`; Partly working warning `!`; Stopped working danger `✕`; Can't run here danger `⊘`. Under
+  the list, one muted line says Claude Code, Codex and Antigravity also use the tools added in their own apps.
   "Tools found" lists what the servers answered to `tools/list` the last time a task used the toolset (one server: its
   tools; more: each server's tools under its name), with how many and when (`observedTools`, #2704). It says what the
   servers listed, not whether the toolset is ready, so it never changes the status. Before a task uses the toolset, and
@@ -654,8 +671,10 @@ the app's name comes from `brand.productName` (`%{product}`).
   the Bot exists first). A connector that is not connected shows "Not connected" and "Connect in Settings" instead of
   a switch, and a switch that is off over existing watches says
   they keep reporting until paused or removed here.
-- **Connect apps** (ADR-065 D2, #2692): listed only when the build has a product account or inbound MCP
-  (`connect.view` is read while Settings shows, and on each Host state hint). The account card follows the adapter's
+- **Product account and Use from other apps** (ADR-065 D2, #2692): the account is a row on Connections when the build
+  has one; the MCP server other apps use is Advanced › Use from other apps, listed only when the build has it
+  (`connect.view` is read while Settings shows, and on each Host state hint; a first read that fails shows its error and
+  Retry on Connections). The account card follows the adapter's
   state: Sign in; while authorizing, the code (large, selectable, Copy), the https link the Host checked (selectable,
   Copy, Open in browser) and the same link as a `QrCode` (kit, black on white in both themes) for a phone, with when the
   code expires and Cancel (owner 2026-12-07: device approval, never a stored token); connected shows the account, the
@@ -665,12 +684,9 @@ the app's name comes from `brand.productName` (`%{product}`).
   first; revoked keys stay listed, muted). New key is a `Dialog` (name, scope checkboxes with the provider's defaults
   ticked); the key shows once in it, selectable with Copy, until Done. Recent calls: metadata only (tool or method, key,
   HTTP or command, time, duration, outcome `Badge`), 20 a page with Show older.
-- **Usage** (ADR-065 D3): the product's plan first when the build has a meter (rows as `Progress` with "used of limit",
-  pending and reset; uncapped rows as a value), Manage plan opens the https billing page in the browser. Agent
-  subscriptions: one row per agent with its plan or "Limit reached" badge and one `Progress` per window (model windows
-  name the model), "Sign in" for a signed-out agent opens Settings › Agents on it (its own CLI login), and an agent that
-  reports no quota says why (own API keys, needs an update). Refresh in the intro calls `usage.refresh`; nothing else
-  rereads (the Host caches 60 s).
+- **Plan** (ADR-065 D3, on AI accounts): the product's plan when the build has a meter (rows as `Progress` with "used
+  of limit", pending and reset; uncapped rows as a value), Manage plan opens the https billing page in the browser.
+  There is no separate Usage page: each AI's quota sits in its own row on AI accounts.
 - **Permissions** (ADR-065 D4): Built-in tools (the product's toolsets, each with a lock `Badge`, which Bots get it,
   where requests may use it, its preapproved tools), On this computer (read-only summary: requests made in the app
   follow each Bot's settings), and, only when the build has a product account, From the web: the user's MCP toolsets as
@@ -678,13 +694,11 @@ the app's name comes from `brand.productName` (`%{product}`).
   operations, confirmation cards, routine changes, memory) with a lock badge and no control. Each change sends
   `permissions.updateOrigin` with the view's revision; a conflict rereads. Per-tool allow / ask / deny (#2856) joins this
   page as its own section; there is no second permissions page.
-- **Updates**: one section, This version (version, update status and its actions, Update automatically, Check for
-  updates), with the snapshot note under it.
-- **Recovery**: informational. Settings is only reachable while the app runs, and Restore and Start fresh act only while
-  it cannot start, on the Host state screen (§18). So the page shows the snapshot it would restore (the date it was
-  kept and its version), what Start fresh does, and the folders earlier restores and start freshes moved aside, each set
-  under when it was moved with its paths selectable (`ShellView.aside`, #2704), with no actions and no update content
-  (#2694 D7).
+- **Updates**: a one-line intro, then one group: a row with this version, its update status and the action that fits
+  (Check for updates, Download, Restart and update), and the Update automatically switch. Then "If an update goes
+  wrong": Go back to the previous version, with the copy saved before the last update (its version and date) or that
+  one is saved before the next. Settings is only reachable while the app runs, and going back acts only while it cannot
+  start, on the Host state screen (§18), so this section has no action.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |

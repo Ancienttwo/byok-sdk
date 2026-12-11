@@ -1,6 +1,6 @@
 import { expect, vi } from 'vitest';
 import { hash, type Json } from '@byok-sdk/server/execution-core';
-import { autoBots, openTeam, type TestTeam } from './team.test-support.js';
+import { autoBots, openTeam, seedBots, type TestTeam } from './team.test-support.js';
 import { addTurn, stateOf, type Delegation } from '../model.js';
 
 /** Fill the reader's device slot after K8 freezes the reader and before K4 dispatches it (ADR-057 D3). */
@@ -44,10 +44,13 @@ export function crossBot(fixture: () => TestTeam) {
     await vi.waitFor(async () => { await host().drain(); expect(host().snapshot().turns[id]?.status).toBe('succeeded'); }, { timeout: 5000 });
   }
   async function createBots(count: number) {
-    const id = await host().input('create-bots', 'Create the team', { threadId: host().mainThreadId() });
-    await finish(id, { create_bot: Array.from({ length: count }, (_, i) => ({ localId: `new_bot_${i + 1}`, name: `Bot ${i + 1}`,
-      role: 'Reviewer', persona: `Persona ${i + 1}`, model: 'default' })) });
-    const bots = Object.values(host().snapshot().team.bots).filter(b => b.id !== 'main').map(b => b.id);
+    const bots = seedBots(fixture(), Array.from({ length: count }, (_, i) => ({
+      id: `bot-${i + 1}`,
+      name: `Bot ${i + 1}`,
+      role: 'Reviewer',
+      persona: `Persona ${i + 1}`,
+      model: 'default',
+    })));
     await vi.waitFor(async () => {
       await host().drain();
       for (const bot of bots) expect(host().snapshot().team.bots[bot]!.readyRevision).toBe(host().snapshot().team.bots[bot]!.revision);

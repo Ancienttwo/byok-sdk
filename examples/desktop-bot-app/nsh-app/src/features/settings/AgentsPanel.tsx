@@ -4,7 +4,8 @@ import { effect, signal, Text, View } from "nsh";
 import { AGENT_SIGN_IN_ORIGINS, type AgentAccountView, type AgentRuntimeAccounts, type SignInView } from "../../../../src/bridge/domains/agents.ts";
 import type { RuntimeView } from "../../../../src/host/settings/types.ts";
 import { openAllowedExternalUrl } from "../../links.ts";
-import { agentsView, changeAgentAccount, openSettings, signInAgent } from "../../store.ts";
+import { agentsView, changeAgentAccount, openSettings, refreshUsage, signInAgent } from "../../store.ts";
+import { AgentUsage, planOf } from "./UsagePlan.tsx";
 import {
   runtimeDisplayName,
   runtimeOutcomeText,
@@ -207,13 +208,19 @@ function AgentRow(props: { runtime: RuntimeView } & Pick<AgentsPanelProps, "onCh
     if (phase === "signedIn" && lastPhase !== null && lastPhase !== "signedIn") props.onCheckAgain();
     lastPhase = phase;
   });
-  // The one action the row offers: sign in (or switch account) where the app can, else check again.
+  // The one button the row shows: sign in where the app can, else check again; a signed-in AI shows none, and its
+  // switch account and check again sit in its ⋯ menu.
   const action = () => {
     if (active() !== null) return null;
     if (props.runtime.outcome === "available" && canSignIn(id())) {
-      return props.runtime.authPresent === true ? "switch" : "signIn";
+      return props.runtime.authPresent === true ? null : "signIn";
     }
     return "check";
+  };
+  const canSwitch = () => active() === null && props.runtime.outcome === "available" && canSignIn(id()) && props.runtime.authPresent === true;
+  const checkAgain = () => {
+    props.onCheckAgain();
+    void refreshUsage().catch(() => undefined);
   };
   return (
     <View testID={`settings-agent-${id()}`} class="border-t border-border first:border-t-0">
@@ -221,25 +228,28 @@ function AgentRow(props: { runtime: RuntimeView } & Pick<AgentsPanelProps, "onCh
         <View class="flex-1 min-w-48 flex-row items-center gap-3">
           <Avatar name={agent()} />
           <View class="flex-1 min-w-0 gap-0.5">
-            <Text class="text-sm font-medium text-foreground">{agent()}</Text>
+            <View class="flex-row items-center gap-2">
+              <Text class="text-sm font-medium text-foreground">{agent()}</Text>
+              <If when={planOf(id())}>
+                {(plan) => <Badge testID={`settings-agent-${id()}-plan`} variant="secondary" accessibilityLabel={plan()}>{plan()}</Badge>}
+              </If>
+            </View>
             <View testID={`settings-agent-${id()}-line`}>
               <Text class="text-xs text-muted-foreground">{statusLine(props.runtime, status(), signIn())}</Text>
             </View>
           </View>
         </View>
+        <AgentUsage runtimeId={id()} />
         <View class="flex-row items-center gap-2">
-          <Badge testID={`settings-agent-${id()}-status`} variant={status().variant} accessibilityLabel={status().label}>
-            {status().symbol}
-            {status().label}
-          </Badge>
+          <If when={status().key !== "signed-in"}>
+            <Badge testID={`settings-agent-${id()}-status`} variant={status().variant} accessibilityLabel={status().label}>
+              {status().symbol}
+              {status().label}
+            </Badge>
+          </If>
           <If when={action() === "signIn"}>
             <Button testID={`settings-agent-${id()}-sign-in`} size="sm" loading={starting()} onPress={() => void start()}>
               {t("agents.signInButton")}
-            </Button>
-          </If>
-          <If when={action() === "switch"}>
-            <Button testID={`settings-agent-${id()}-sign-in`} size="sm" variant="outline" loading={starting()} onPress={() => void start()}>
-              {t("agents.switchAccount")}
             </Button>
           </If>
           <If when={action() === "check"}>
@@ -253,6 +263,26 @@ function AgentRow(props: { runtime: RuntimeView } & Pick<AgentsPanelProps, "onCh
             >
               {t("common.checkAgain")}
             </Button>
+          </If>
+          <If when={action() !== "check"}>
+            <DropdownMenu
+              testID={`settings-agent-${id()}-menu`}
+              align="end"
+              trigger={
+                <Button variant="ghost" testID={`settings-agent-${id()}-more`} size="icon-sm" accessibilityLabel={t("agents.moreFor", { agent: agent() })}>
+                  <Icon name="ellipsis" />
+                </Button>
+              }
+            >
+              <If when={canSwitch()}>
+                <DropdownMenuItem testID={`settings-agent-${id()}-sign-in`} icon="user-round" onSelect={() => void start()}>
+                  {t("agents.switchAccount")}
+                </DropdownMenuItem>
+              </If>
+              <DropdownMenuItem testID={`settings-agent-${id()}-check-again`} icon="refresh-cw" disabled={props.checkDisabled} onSelect={checkAgain}>
+                {t("common.checkAgain")}
+              </DropdownMenuItem>
+            </DropdownMenu>
           </If>
         </View>
       </Row>

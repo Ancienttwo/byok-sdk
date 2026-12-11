@@ -112,7 +112,7 @@ test('reviewed vendor and registry paths map explicitly, siblings still refuse',
   assert.ok(selectImpact(['packages/client/vendor/oar/3a62375/runtimes/grok/session.ts']).dirs.includes('packages/client'));
   assert.deepEqual(selectImpact(['scripts/release/registry-contract.test.mjs', 'scripts/release/registry-expectations.json']).dirs, []);
   assert.throws(() => selectImpact(['packages/client/vendor/oar/3a62375/unreviewed.ts']));
-  assert.throws(() => selectImpact(['scripts/release/registry-contract.mjs']));
+  assert.throws(() => selectImpact(['scripts/release/registry-unreviewed.mjs']));
 });
 test('CLI and aggregate revalidate content against the same trusted comparison base', t => {
   const f = fixture(t); f.write('packages/client/package.json', { ...f.manifest, version: '0.28.1' });
@@ -312,7 +312,7 @@ test('the package graph check maps to the npm release pack job that runs it; sib
     assert.ok((families.length > 0 || tests.length > 0) && families.every(id => knownFamilies.includes(id) && id !== 'build-test'), script);
   }
   for (const sibling of ['scripts/release/check-package-graph.test.mjs', 'scripts/release/nested/check-package-graph.mjs',
-    'scripts/release/check-package-graph.mjs.orig', 'scripts/release/registry-contract.mjs']) {
+    'scripts/release/check-package-graph.mjs.orig', 'scripts/release/registry-unreviewed.mjs']) {
     assert.throws(() => selectImpact([sibling]), /reviewed CI mapping required/i, sibling);
   }
 });

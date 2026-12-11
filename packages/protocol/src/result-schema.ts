@@ -108,7 +108,7 @@ export interface ResultSchema {
  * keyword at fault, or a document-level code: `not-serializable`,
  * `not-plain-json`, `over-cap`, `too-deep` (JSON nesting), `schema` (a
  * subschema that is not an object) or `depth` (subschema nesting). A contract
- * rule issue (reason `contract-mismatch`) uses its bot-turn-outcome.v3
+ * rule issue (reason `contract-mismatch`) uses its bot-turn-outcome.v4
  * rule code, for example `blank-text`, `duplicate-target` or `empty-update`.
  */
 export interface ResultIssue {

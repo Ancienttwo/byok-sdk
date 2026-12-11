@@ -26,7 +26,7 @@ export function PriceConventionSetting(props: { loadFailed: boolean }) {
 
   return (
     <View>
-      <Row label={t("priceConvention.label")}>
+      <Row label={t("priceConvention.label")} description={t("priceConvention.description")}>
         <Select
           testID="settings-price-convention"
           accessibilityLabel={t("priceConvention.label")}

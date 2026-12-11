@@ -47,7 +47,7 @@ function usage(overrides: Partial<UsageView> = {}): UsageView {
           kind: "available",
           plan: "Max",
           rateLimited: false,
-          windows: [{ id: "five_hour", label: "5-hour window", usedRatio: 0.42, resetsAt: new Date(Date.now() + 2 * 3_600_000).toISOString() }],
+          windows: [{ id: "five_hour", label: "5-hour window", usedRatio: 0.42, resetsAt: new Date(Date.now() + 2 * 3_600_000 - 60_000).toISOString() }],
         },
       },
       { runtimeId: "codex", label: "Codex", fetchedAt: NOW, usage: { kind: "reauth_required", reason: "not_authenticated" } },
@@ -105,11 +105,13 @@ async function openSettingsPage(modules: ReturnType<typeof shell>, page?: string
   const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules });
   await app.waitFor(`id:conv-bot-${BOT.id}`);
   await app.keyboard.press("mod+,");
-  await app.waitFor("id:settings-nav-usage");
+  await app.waitFor("id:settings-nav-agents");
   if (page !== undefined) {
-    // Connect apps lives on the Connections page.
-    await app.press(`id:settings-nav-${page === "connect" ? "connectors" : page}`);
-    await app.waitFor(`id:${page}-page`);
+    // The product account lives on the Connections page, the MCP server for other apps in Advanced › Use from other apps.
+    const nav = page === "connect" ? "connectors" : page;
+    await app.waitFor(`id:settings-nav-${nav}`);
+    await app.press(`id:settings-nav-${nav}`);
+    await app.waitFor(page === "agents" ? "id:settings-page-agents" : `id:${page === "apps" ? "connect" : page}-page`);
   }
   return app;
 }
@@ -125,7 +127,7 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     await app.press("id:settings-nav-connectors");
     await app.waitFor("id:settings-page-connectors");
     expect(app.shows("id:connections-account")).toBe(false);
-    expect(app.shows("id:connections-apps")).toBe(false);
+    expect(app.shows("id:settings-nav-apps")).toBe(false);
     await app.press("id:settings-nav-permissions");
     await app.waitFor("id:permissions-local");
     expect(app.shows("id:permissions-product")).toBe(false);
@@ -144,8 +146,11 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     );
     await app.press("id:settings-nav-connectors");
     await app.waitFor("id:connect-retry");
+    expect(app.shows("id:settings-nav-apps")).toBe(false);
     fail = false;
     await app.press("id:connect-retry");
+    await app.waitFor("id:settings-nav-apps");
+    await app.press("id:settings-nav-apps");
     await app.waitFor("id:connect-mcp");
   });
 
@@ -238,7 +243,7 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
           return null;
         },
       }),
-      "connect",
+      "apps",
     );
     await app.waitFor("id:connect-mcp");
     expect(app.shows("id:connect-account")).toBe(false);
@@ -267,27 +272,31 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     ]);
   });
 
-  test("usage shows quota bars, sends a signed-out agent to its sign-in, and says why an agent has no quota", async () => {
+  test("AI accounts shows each AI's plan and quota in its own row, named in the app's language", async () => {
     const calls: Call[] = [];
+    const runtimes = [
+      { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: true },
+      { id: "codex", present: true, outcome: "available", version: "0.140.0", verdict: "allow", authPresent: false },
+    ];
     const app = await openSettingsPage(
       shell(calls, {
         connect: () => PUBLIC_CONNECT,
-        answer: (method) => (method === "usage.refresh" ? usage() : method === "settings.device" ? { runtimes: [] } : null),
+        answer: (method) => (method === "settings.device" ? { runtimes } : null),
       }),
-      "usage",
+      "agents",
     );
     await app.waitFor("id:usage-runtime-claude");
-    expect(app.shows("id:usage-window-claude-five_hour >> text:/^42% used · resets in /")).toBe(true);
-    expect(app.shows("id:usage-runtime-pi >> text:Uses your own API keys, so there's no subscription quota.")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-plan")).toBe(true);
+    expect(app.shows("text:Max")).toBe(true);
+    // The window is named by its length in the app's language, never the AI's own English label.
+    expect(app.shows("id:usage-window-claude-five_hour >> text:5-hour limit")).toBe(true);
+    expect(app.shows("id:usage-window-claude-five_hour >> text:/^resets in 1h \\d+m$/")).toBe(true);
+    // A signed-out AI shows no quota, only what to do.
+    expect(app.shows("id:usage-runtime-codex")).toBe(false);
     expect(app.shows("id:usage-product")).toBe(false);
-    await app.press("id:usage-refresh");
-    await app.waitUntil(() => calls.some((call) => call.method === "usage.refresh"));
-    expect(calls.find((call) => call.method === "usage.refresh")?.params).toEqual({ target: "all" });
-    await app.press("id:usage-runtime-codex-sign-in");
-    await app.waitFor("id:settings-page-agents");
   });
 
-  test("the sidebar's usage line names the fullest AIs and opens a compact list that leads to Usage and AI accounts", async () => {
+  test("the sidebar's usage line names the fullest AIs and opens a compact list that leads to AI accounts", async () => {
     const calls: Call[] = [];
     const fresh = usage({
       runtimes: [
@@ -331,13 +340,9 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     await app.waitUntil(() => calls.some((call) => call.method === "usage.refresh"));
     expect(calls.find((call) => call.method === "usage.refresh")?.params).toEqual({ target: "all" });
 
-    // A signed-out AI leads to its sign-in; the list's foot leads to Usage.
+    // Each AI leads to AI accounts, where its quota and sign-in are.
     await app.press("id:usage-popover-codex");
     await app.waitFor("id:settings-page-agents");
-    await app.press("id:settings-back");
-    await app.press("id:usage-chip");
-    await app.press("id:usage-popover-details");
-    await app.waitFor("id:usage-page");
     // Adding an account starts on AI accounts, where the person picks which AI.
     await app.press("id:settings-back");
     await app.press("id:usage-chip");
@@ -345,19 +350,19 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     await app.waitFor("id:settings-page-agents");
   });
 
-  test("moving between other pages reads no quota; entering Usage reads it once", async () => {
+  test("moving between other pages reads no quota; entering AI accounts reads it once", async () => {
     const calls: Call[] = [];
     const app = await openSettingsPage(shell(calls, { connect: () => PUBLIC_CONNECT }));
     await app.waitUntil(() => calls.some((call) => call.method === "usage.view"));
     const reads = () => calls.filter((call) => call.method === "usage.view").length;
     const before = reads();
-    for (const page of ["connectors", "permissions", "agents", "general"]) {
+    for (const page of ["connectors", "permissions", "general"]) {
       await app.press(`id:settings-nav-${page}`);
       await app.waitFor(`id:settings-nav-${page}`);
     }
     await app.wait(50);
     expect(reads()).toBe(before);
-    await app.press("id:settings-nav-usage");
+    await app.press("id:settings-nav-agents");
     await app.waitUntil(() => reads() === before + 1);
     await app.press("id:settings-nav-general");
     await app.wait(50);
@@ -396,7 +401,7 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
           billingUrl: "https://acme.example/billing",
         }),
       }),
-      "usage",
+      "agents",
     );
     await app.waitFor("id:usage-product");
     expect(app.shows("text:Acme plan")).toBe(true);
@@ -450,7 +455,7 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     expect(app.shows("text:Open a web page")).toBe(true);
     expect(app.shows("text:Changes things")).toBe(true);
     expect(app.shows("text:Only looks · Default: Allow")).toBe(true);
-    expect(app.shows("text:Risky: it always asks you first")).toBe(true);
+    expect(app.shows("text:Risky")).toBe(true);
     expect(app.shows("text:agent_browser_open")).toBe(false);
 
     await app.press("id:permissions-tool-agent-browser-agent_browser_open-decision");

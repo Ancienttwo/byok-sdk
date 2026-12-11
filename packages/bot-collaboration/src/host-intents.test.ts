@@ -738,7 +738,7 @@ it.each(['succeeded', 'failed'] as const)('settles the same Turn once when the f
   expect(bot.snapshot().turns[next]).toMatchObject({ status: conclusion, conclusion, sessionReset: 'resume_failed' });
   expect(bot.core.intent(resume.key)).toMatchObject({ conclusion: 'declined', generation: 0 });
   expect(bot.core.intent(fresh.key)).toMatchObject({ conclusion, generation: 0 });
-  expect([...submitted.values()].filter(row => row.payload.terminalProjection.contract === 'bot-turn-outcome.v3')).toHaveLength(3);
+  expect([...submitted.values()].filter(row => row.payload.terminalProjection.contract === 'bot-turn-outcome.v4')).toHaveLength(3);
 });
 
 it('cancels the fresh replacement through the original Turn id', async () => {

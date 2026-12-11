@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { hash } from '@byok-sdk/server/execution-core';
-import { openTeam, type TestTeam } from './__tests__/team.test-support';
+import { openTeam, seedBots, type TestTeam } from './__tests__/team.test-support';
 import { crossBot } from './__tests__/cross-bot.test-support';
 import { mainThreadId } from './rules/threads';
 
@@ -11,10 +11,12 @@ const idOf = (key: string, botId = 'main') => hash(['user', mainThreadId(botId),
 it('keeps delegation input isolated, seals the origin batch for bot_reply and seals Bot batches at the room boundary (S5)', async () => {
   fixture = await openTeam({ routeMessages: true });
   const t = crossBot(() => fixture), host = () => fixture.host, seq = (id: string) => host().core.intent(id)!.sequence;
-  const created = await host().input('create', 'Create a Bot and a room', { threadId: host().mainThreadId() });
-  await t.finish(created, { create_bot: [{ localId: 'new_bot_1', name: 'Bot 1', role: 'Reviewer', persona: 'Persona 1', model: 'default' }],
-    create_room: [{ localId: 'new_room_1', name: 'Room', members: ['new_bot_1'] }] });
-  const other = Object.keys(host().snapshot().team.bots).find(id => id !== 'main')!, room = Object.values(host().snapshot().team.rooms)[0]!;
+  const [other] = seedBots(fixture, [{ id: 'bot-1', name: 'Bot 1', role: 'Reviewer', persona: 'Persona 1', model: 'default' }]) as [string];
+  const created = await host().input('create', 'Create a room', { threadId: host().mainThreadId() });
+  await t.finish(created, {
+    create_room: [{ localId: 'new_room_1', name: 'Room', members: [other] }],
+  });
+  const room = Object.values(host().snapshot().team.rooms)[0]!;
   await vi.waitFor(async () => { await host().drain(); expect(host().snapshot().team.bots[other]!.readyRevision).toBe('1'); }, { timeout: 5000 });
   // The Host restarts with input coalescing on. The window outlasts the test, so only a boundary seals a batch here.
   fixture.botOptions.coalesce = { windowMs: 60_000 };

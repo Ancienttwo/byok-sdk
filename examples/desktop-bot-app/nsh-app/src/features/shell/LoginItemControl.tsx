@@ -54,7 +54,7 @@ export function LoginItemControl() {
 
   return (
     <View>
-      <Row label={label()}>
+      <Row label={label()} description={t("loginItem.description")}>
         <If when={loaded.loading() && view() === null}>
           <Spinner label={t("loginItem.loading")} />
         </If>
