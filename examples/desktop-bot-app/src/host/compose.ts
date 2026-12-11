@@ -622,7 +622,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         ...EFFECTS_READER_TOOLSET_IDS,
         ...productToolsets.requiredIds,
       ],
-      productToolsets.selectableIds, productToolsets.names);
+      productToolsets.rows.filter(row => row.attachment === 'selectable'), productToolsets.names, productToolsets.defaults);
     const skills = new SkillsController(started, skillStore, library, changed);
     const runtime = hostRuntimeAccess(started, adapters, shutdown.signal);
     await started.pairEmbedded(server);

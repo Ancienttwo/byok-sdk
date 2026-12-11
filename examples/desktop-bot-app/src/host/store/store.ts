@@ -640,6 +640,24 @@ export class HostStore {
     });
   }
 
+  /** Materialize a new default in the roster once. Later edits use the ordinary Bot selection. */
+  initializeDefaultToolset(id: string): void {
+    this.transaction(() => {
+      const insert = this.db.prepare('INSERT OR IGNORE INTO meta (key, value) VALUES (?, 1)').run(`default_toolset:${id}`);
+      if (insert.changes === 0) return;
+      const bots = this.db.prepare('SELECT * FROM bots WHERE archived = 0').all() as BotRecord[];
+      const update = this.db.prepare('UPDATE bots SET toolsets = ? WHERE id = ?');
+      let changed = false;
+      for (const bot of bots) {
+        const current = decodeIds(bot, 'toolsets') ?? [];
+        if (current.includes(id) || current.length === USER_BOT_TOOLSETS_MAX) continue;
+        update.run(JSON.stringify(canonicalIds([...current, id])), bot.id);
+        changed = true;
+      }
+      if (changed) this.bumpRevision();
+    });
+  }
+
   /** Archives a Bot for good and bumps the team revision. Its transcript stays. */
   archiveBot(id: string): Roster {
     return this.transaction(() => {

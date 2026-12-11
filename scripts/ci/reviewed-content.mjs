@@ -6,10 +6,10 @@ import { parseBunLock } from '../release/pi-runtime-identity.mjs';
 import { dependencyLockImpact, normalizeDependencyVersions } from './dependency-impact.mjs';
 import { admitDocumentationScripts } from './documentation-checks.mjs';
 
-// The ten published manifests. A contract test keeps this list equal to the
+// The published manifests. A contract test keeps this list equal to the
 // non-private packages/*/package.json files.
 export const publicManifests = Object.freeze([
-  'bot-collaboration', 'client', 'cloud', 'cloud-dataplane', 'core', 'keys', 'protocol', 'server', 'ui-runtime', 'watch-worker',
+  'bot-collaboration', 'client', 'cloud', 'cloud-dataplane', 'core', 'keys', 'market-data', 'protocol', 'server', 'ui-runtime', 'watch-worker',
 ].map(name => `packages/${name}/package.json`));
 
 const version = value => typeof value === 'string' && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(value);
@@ -130,17 +130,43 @@ function verifyNewWatchWorkerManifest(manifest, workspaceGraph) {
   }
   return manifest;
 }
-/** Admits the new watch-worker lock rows when they match its reviewed manifest; returns the record whose specs declare its rows. */
-function admitNewWatchWorkerLock(before, after, cwd, workspaceGraph) {
-  const manifest = verifyNewWatchWorkerManifest(JSON.parse(readFileSync(resolve(cwd, WATCH_WORKER.dir, 'package.json'), 'utf8')), workspaceGraph);
-  const record = after.workspaces[WATCH_WORKER.dir];
+const MARKET_DATA = Object.freeze({ dir: 'packages/market-data', name: '@byok-sdk/market-data' });
+
+function verifyNewMarketDataManifest(manifest, workspaceGraph) {
+  const { version: release, description, ...shape } = plain(manifest) ? manifest : {};
+  const expected = {
+    name: MARKET_DATA.name, type: 'module', license: 'Apache-2.0', ...repositoryMetadata(MARKET_DATA.dir),
+    engines: { node: '>=24.22.3' }, sideEffects: false,
+    main: './dist/index.js', module: './dist/index.js', types: './dist/index.d.ts',
+    exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' }, './package.json': './package.json' },
+    files: ['dist', 'README.md', 'LICENSE'], publishConfig: { access: 'public' },
+    scripts: { ...K8_SCRIPTS, dev: 'tsup --watch', 'test:watch': 'vitest', 'smoke:live': 'bun scripts/smoke-live.ts' },
+    dependencies: {
+      '@aimpact-inc/fin-ui-spec': '0.2.1',
+      // ISC with zero runtime dependencies. Desktop packaging inventories the installed LICENSE.
+      'stock-sdk': '2.5.0',
+      zod: '^4.6.6',
+    },
+  };
+  const graph = workspaceGraph?.[MARKET_DATA.dir];
+  if (!version(release) || typeof description !== 'string' || !isDeepStrictEqual(shape, expected)
+    || graph?.name !== MARKET_DATA.name || graph.dependencies.length !== 0) {
+    throw new Error('Reviewed CI mapping required: the new market data manifest has an unreviewed shape or edge');
+  }
+  return manifest;
+}
+
+/** Admits the new public workspace lock rows when they match its reviewed manifest; returns the record whose specs declare its rows. */
+function admitNewPublicLock(before, after, cwd, workspaceGraph, workspace, verify) {
+  const manifest = verify(JSON.parse(readFileSync(resolve(cwd, workspace.dir, 'package.json'), 'utf8')), workspaceGraph);
+  const record = after.workspaces[workspace.dir];
   const expected = { name: manifest.name, version: manifest.version };
   for (const field of DEPENDENCY_FIELDS) if (manifest[field] !== undefined) expected[field] = manifest[field];
   if (!isDeepStrictEqual(record, expected) || before.packages?.[manifest.name] !== undefined
-    || !isDeepStrictEqual(after.packages?.[manifest.name], [`${manifest.name}@workspace:${WATCH_WORKER.dir}`])) {
-    throw new Error('Reviewed CI mapping required: the new watch-worker lock rows differ from its manifest');
+    || !isDeepStrictEqual(after.packages?.[manifest.name], [`${manifest.name}@workspace:${workspace.dir}`])) {
+    throw new Error(`Reviewed CI mapping required: ${workspace.name} lock rows differ from its manifest`);
   }
-  delete after.workspaces[WATCH_WORKER.dir]; delete after.packages[manifest.name];
+  delete after.workspaces[workspace.dir]; delete after.packages[manifest.name];
   return record;
 }
 
@@ -220,6 +246,7 @@ const REGISTERED_PRIVATE_ADDITIONS = Object.freeze({
       'jpeg-js': '0.4.4',
       // #2896: the pure-JS, BSD-3-Clause TOML parser Settings › Tools reads Codex's config.toml with.
       'smol-toml': '1.9.1',
+      [MARKET_DATA.name]: 'workspace:*',
     }),
     devDependencies: Object.freeze({
       // #2704: the ISC Lucide SVGs the app's icons are copied from (NSH ships only files inside the app); never bundled.
@@ -258,7 +285,7 @@ function verifyDeclaredSpecs(manifest, fields, { base, cwd }, additions) {
     if (manifest[field] !== undefined && !plain(manifest[field])) throw new Error('Invalid new workspace dependencies');
     for (const [name, spec] of Object.entries(manifest[field] ?? {})) {
       const valid = name.startsWith('@byok-sdk/')
-        ? spec === 'workspace:*' && declarations.some(other => other.name === name)
+        ? spec === 'workspace:*' && (declarations.some(other => other.name === name) || additions?.[field]?.[name] === spec)
         : declarations.some(other => DEPENDENCY_FIELDS.some(key => other[key]?.[name] === spec)) || additions?.[field]?.[name] === spec;
       if (!valid) throw new Error(`New workspace must reuse a base dependency spec (${name})`);
     }
@@ -411,6 +438,10 @@ export function verifyReviewedContent(path, { base, cwd = process.cwd(), workspa
     verifyK8Manifest(after, { base, cwd, workspaceGraph, before });
     return { dirs: [K8.dir] };
   }
+  if (path === `${MARKET_DATA.dir}/package.json` && !existed) {
+    verifyNewMarketDataManifest(JSON.parse(readFileSync(resolve(cwd, path), 'utf8')), workspaceGraph);
+    return { dirs: [MARKET_DATA.dir] };
+  }
   if (path === `${WATCH_WORKER.dir}/package.json` && !existed) {
     verifyNewWatchWorkerManifest(JSON.parse(readFileSync(resolve(cwd, path), 'utf8')), workspaceGraph);
     return { dirs: [WATCH_WORKER.dir] };
@@ -467,15 +498,13 @@ export function verifyReviewedContent(path, { base, cwd = process.cwd(), workspa
     for (const example of PRIVATE_HOSTED) {
       if (!before.workspaces?.[example.dir] && after.workspaces?.[example.dir]) admitHostedLock(before, after, cwd, example);
     }
-    if (!before.workspaces?.[WATCH_WORKER.dir] && after.workspaces?.[WATCH_WORKER.dir]) {
-      const record = admitNewWatchWorkerLock(before, after, cwd, workspaceGraph);
-      const { added, records } = admitRegisteredPrivateLock(before, after, { base, cwd, workspaceGraph });
-      const impact = dependencyLockImpact(before, after, { cwd, admitted: [...records, record] });
-      return { ...impact, dirs: [...new Set([WATCH_WORKER.dir, ...added, ...impact.dirs])] };
-    }
+    const newPublic = [[WATCH_WORKER, verifyNewWatchWorkerManifest], [MARKET_DATA, verifyNewMarketDataManifest]]
+      .filter(([workspace]) => !before.workspaces?.[workspace.dir] && after.workspaces?.[workspace.dir]);
+    const publicRecords = newPublic.map(([workspace, verify]) =>
+      admitNewPublicLock(before, after, cwd, workspaceGraph, workspace, verify));
     const { added, records } = admitRegisteredPrivateLock(before, after, { base, cwd, workspaceGraph });
-    const impact = dependencyLockImpact(before, after, { cwd, admitted: records });
-    return { ...impact, dirs: [...new Set([...added, ...impact.dirs])] };
+    const impact = dependencyLockImpact(before, after, { cwd, admitted: [...records, ...publicRecords] });
+    return { ...impact, dirs: [...new Set([...newPublic.map(([workspace]) => workspace.dir), ...added, ...impact.dirs])] };
   } else if (path === 'examples/byok-mcp-server/package.json') {
     if (before.private !== true || after.private !== true) throw new Error('The MCP server example must stay private');
   } else if (path === 'examples/packaging/package.json') {

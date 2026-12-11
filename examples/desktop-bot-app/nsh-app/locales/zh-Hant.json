@@ -652,6 +652,8 @@
   "profile.edit": "編輯 %{name}",
   "profile.keep": "保留 Bot",
   "profile.keySet": "已設定 key",
+  "profile.marketData": "行情資料",
+  "profile.marketDataDescription": "查詢股票和基金的價格、歷史走勢以及市場指數。",
   "profile.manageMcp": "管理工具",
   "profile.memory": "記憶",
   "profile.name": "名稱",

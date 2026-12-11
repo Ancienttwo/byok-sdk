@@ -87,6 +87,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   };
   try {
     catalog = catalogOf(await context.profiles.load());
+    for (const id of toolsets.defaultToolsetIds) store.initializeDefaultToolset(id);
     // The dreaming setting applies from this start on; a damaged settings file stops the Host here.
     const settings = await settingsStore(settingsFile(context.hostStorageRoot)).read();
     conversation = opened = await Conversation.open({
@@ -106,6 +107,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         store,
         models: () => catalog.choices,
         toolsets,
+        defaultToolsets: toolsets.defaultToolsetIds,
         skills,
         hasResources: botId => resources.has(botId),
         changed: context.changed,
@@ -157,6 +159,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   const service = new ConversationService({
     conversation, store, server: context.server, brand, models: () => catalog.choices, changed: context.changed,
     onDraft: context.onDraft,
+    defaultToolsets: toolsets.defaultToolsetIds,
     agentHomes: agentHomesDir(context), checkToolsets: (ids, revision) => toolsets.checkBotToolsets(ids, revision),
     pendingApprovals: () => context.tasks.approvals(), archived: botId => effects.botArchived(botId),
     desktopQueueReason: threadId => effects.desktopQueueReason({ threadId }),

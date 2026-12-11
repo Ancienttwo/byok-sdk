@@ -652,6 +652,8 @@
   "profile.edit": "Edit %{name}",
   "profile.keep": "Keep Bot",
   "profile.keySet": "key set",
+  "profile.marketData": "Market data",
+  "profile.marketDataDescription": "Look up stock and fund prices, price history, and market indexes.",
   "profile.manageMcp": "Manage tools",
   "profile.memory": "Memory",
   "profile.name": "Name",

@@ -1,4 +1,5 @@
 import { Text, View } from "nsh";
+import { MARKET_DATA_TOOLSET_ID } from "../../../../src/host/market-data/identity.ts";
 import type { ToolsetRegistryView, ToolsetView } from "../../../../src/bridge/domains/settings.ts";
 import { t } from "../../i18n.ts";
 import { SheetSection } from "./SheetSection.tsx";
@@ -26,6 +27,8 @@ export function BotToolsPanel(props: {
   onRetry: () => void;
   onManage: () => void;
 }) {
+  const products = () => props.registry?.productToolsets ?? [];
+  const hasTools = () => products().length > 0 || (props.registry?.toolsets.length ?? 0) > 0;
   return (
     <SheetSection
       testID="conv-profile-tools"
@@ -56,11 +59,27 @@ export function BotToolsPanel(props: {
               </View>
             )}
           </If>
-          <If when={props.registry?.toolsets.length === 0 && !props.loading}>
+          <If when={props.registry && !hasTools() && !props.loading}>
             <Text class="px-1 text-sm text-muted-foreground">{t("mcp.empty")}</Text>
           </If>
-          <If when={(props.registry?.toolsets.length ?? 0) > 0}>
+          <If when={hasTools()}>
             <Card size="xs">
+              <Each of={products()} key={(toolset) => toolset.id}>
+                {(toolset) => (
+                  <View class="min-h-11 px-3 py-1.5 gap-0.5">
+                    <Checkbox
+                      testID={`conv-toolset-${toolset().id}`}
+                      label={toolset().id === MARKET_DATA_TOOLSET_ID ? t("profile.marketData") : toolset().label}
+                      checked={props.selected.includes(toolset().id)}
+                      disabled={props.disabled || props.loading}
+                      onChange={(checked) => props.onToggle(toolset().id, checked)}
+                    />
+                    <Text class="text-xs pl-6 text-muted-foreground">
+                      {toolset().id === MARKET_DATA_TOOLSET_ID ? t("profile.marketDataDescription") : toolset().description}
+                    </Text>
+                  </View>
+                )}
+              </Each>
               <Each of={props.registry?.toolsets ?? []} key={(toolset) => toolset.id}>
                 {(toolset) => {
                   const attention = () => ATTENTION[toolset().lifecycle];

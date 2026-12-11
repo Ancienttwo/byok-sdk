@@ -1,0 +1,52 @@
+{
+  "name": "@byok-sdk/market-data",
+  "version": "0.52.0",
+  "description": "Device-local market data tools and validated fin-ui snapshots",
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aimpact-inc/byok-sdk.git",
+    "directory": "packages/market-data"
+  },
+  "bugs": {
+    "url": "https://github.com/aimpact-inc/byok-sdk/issues"
+  },
+  "homepage": "https://github.com/aimpact-inc/byok-sdk#readme",
+  "engines": {
+    "node": ">=24.22.3"
+  },
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsup && tsc -p tsconfig.build.json",
+    "dev": "tsup --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "clean": "rm -rf dist",
+    "smoke:live": "bun scripts/smoke-live.ts"
+  },
+  "dependencies": {
+    "@aimpact-inc/fin-ui-spec": "0.2.1",
+    "stock-sdk": "2.5.0",
+    "zod": "^4.6.6"
+  }
+}

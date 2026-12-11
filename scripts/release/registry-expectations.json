@@ -7,6 +7,7 @@
     "@byok-sdk/cloud": { "priorPublication": "existing", "previousLatest": "0.51.0" },
     "@byok-sdk/client": { "priorPublication": "existing", "previousLatest": "0.51.0" },
     "@byok-sdk/cloud-dataplane": { "priorPublication": "existing", "previousLatest": "0.51.0" },
+    "@byok-sdk/market-data": { "priorPublication": "none", "previousLatest": null },
     "@byok-sdk/ui-runtime": { "priorPublication": "existing", "previousLatest": "0.51.0" },
     "@byok-sdk/bot-collaboration": { "priorPublication": "existing", "previousLatest": "0.51.0" },
     "@byok-sdk/watch-worker": { "priorPublication": "existing", "previousLatest": "0.51.0" },

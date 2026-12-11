@@ -93,6 +93,7 @@ export interface BotSaveDeps {
   readonly models: () => readonly ModelChoice[];
   readonly checkToolsets: (ids: readonly string[], revision?: string) => BotToolsetRefusal | undefined;
   readonly checkSkills: CheckBotSkills;
+  readonly defaultToolsets?: readonly string[];
   readonly hasResources: (botId: string) => boolean;
   readonly changed: () => void;
 }
@@ -120,7 +121,8 @@ export async function saveBotRecord(deps: BotSaveDeps, input: BotSaveInput): Pro
     throw new BridgeError('invalid_params', 'autonomy is required when creating a Bot (auto or observe)');
   }
   const model = deps.models().find(choice => choice.id === profile.model);
-  const effectiveToolsets = input.toolsets ?? prior?.toolsets ?? [];
+  const selected = input.toolsets ?? (existing === undefined && deps.defaultToolsets?.length ? deps.defaultToolsets : undefined);
+  const effectiveToolsets = selected ?? prior?.toolsets ?? [];
   if (effectiveToolsets.length > 0 && model?.mcpToolsets !== true) {
     return { ok: false, code: 'mcp_toolset_model_unsupported', message: `Model ${profile.model} does not support MCP toolsets` };
   }
@@ -142,7 +144,7 @@ export async function saveBotRecord(deps: BotSaveDeps, input: BotSaveInput): Pro
   const dreaming = input.dreaming ?? prior?.dreaming;
   await deps.conversation.saveBot({
     ...profile,
-    ...(input.toolsets === undefined ? {} : { toolsets: input.toolsets }),
+    ...(selected === undefined ? {} : { toolsets: selected }),
     ...(input.skills === undefined ? {} : { skills: input.skills }),
     ...(dreaming === false ? { dreaming: false as const } : {}),
   });
@@ -157,6 +159,7 @@ export interface CreateBotConnectorDeps {
   readonly store: HostStore;
   readonly models: () => readonly ModelChoice[];
   readonly toolsets: Pick<McpToolsetsController, 'exclusive' | 'checkBotToolsets'>;
+  readonly defaultToolsets?: readonly string[];
   readonly skills: Pick<SkillsController, 'exclusive'>;
   readonly hasResources: (botId: string) => boolean;
   readonly changed: () => void;
@@ -205,7 +208,7 @@ export function createBotConnector(
           changed: deps.changed,
         }, {
           profile: { id: botId, name: draft.name, role: draft.role, persona: draft.persona, model: draft.model },
-          toolsets: tools,
+          toolsets: [...new Set([...tools, ...(deps.defaultToolsets ?? [])])].slice(0, USER_BOT_TOOLSETS_MAX),
           skills,
           autonomy: draft.autonomy,
         });
