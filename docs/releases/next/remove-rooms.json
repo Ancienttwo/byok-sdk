@@ -2,7 +2,7 @@
   {
     "id": "remove-rooms-execution",
     "impact": "breaking",
-    "summary": "Remove group-chat execution from bot-turn-outcome.v4, K8 format 11, hosted store 10, and switch export 6. Start a fresh ledger and hosted PostgreSQL schema. IM groups are audit-only.",
+    "summary": "Remove group-chat execution from bot-turn-outcome.v4, K8 format 11, hosted store 10, and switch export 6. Start a fresh ledger and hosted PostgreSQL schema. IM groups are audit-only. BotCollaboration also adds askFromTask(task, reason): a Host-controlled tool asks the person a question in its authenticated, still-active thread Turn, and gets false once that Turn, thread or task is no longer active (#3054).",
     "migration": "docs/releases/next/remove-rooms.md#remove-sdk-group-chat-execution-and-local-team-relay",
     "items": [
       "export:@byok-sdk/bot-collaboration#BotCollaboration",
