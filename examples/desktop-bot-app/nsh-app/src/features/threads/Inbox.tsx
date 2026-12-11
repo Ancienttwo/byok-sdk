@@ -96,14 +96,14 @@ const cardBusySignal = signal<ReadonlyMap<string, string | null>>(new Map());
  * one "handle as suggested" press, and what cannot be undone never does. Each item can come back later. **FYI** holds
  * results waiting for a look, with Mark all as read. Nothing here: the section is not drawn.
  */
-export function Inbox(props: { threads: readonly ThreadSummary[] }) {
+export function Inbox(props: { threads: readonly ThreadSummary[]; unloaded: number }) {
   const all = () => inboxEntries(props.threads);
   const asks = () => all().filter((entry) => snoozedUntil(entry.key) === undefined);
   const snoozed = () => all().filter((entry) => snoozedUntil(entry.key) !== undefined);
   const fyi = () => props.threads.filter((thread) => thread.status === "ready_for_review");
   const tab = () => tabSignal() ?? (asks().length > 0 || fyi().length === 0 ? "asks" : "fyi");
   return (
-    <If when={all().length > 0 || fyi().length > 0}>
+    <If when={all().length > 0 || fyi().length > 0 || props.unloaded > 0}>
       <View testID="overview-inbox" role="region" accessibilityLabel={t("inbox.title")} class="gap-2.5">
         <View class="flex-row items-center gap-1.5">
           <Icon name="inbox" class="size-3.5 text-status-attention" />
@@ -111,7 +111,7 @@ export function Inbox(props: { threads: readonly ThreadSummary[] }) {
           <Tabs value={tab()} onValueChange={(value) => tabSignal.set(value as "asks" | "fyi")} class="gap-0">
             <TabsList accessibilityLabel={t("inbox.title")} testID="inbox-tabs" class="h-8">
               <TabsTrigger value="asks" testID="inbox-tab-asks" class="h-[26px] px-2.5">
-                <Text>{t("inbox.asks", { count: formatNumber(asks().length) })}</Text>
+                <Text>{t("inbox.asks", { count: formatNumber(asks().length + props.unloaded) })}</Text>
               </TabsTrigger>
               <TabsTrigger value="fyi" testID="inbox-tab-fyi" class="h-[26px] px-2.5">
                 <Text>{t("inbox.fyi", { count: formatNumber(fyi().length) })}</Text>
@@ -120,14 +120,16 @@ export function Inbox(props: { threads: readonly ThreadSummary[] }) {
           </Tabs>
         </View>
         <If when={tab() === "asks"} else={<FyiList threads={fyi()} />}>
-          <AskList entries={asks()} snoozed={snoozed()} />
+          <AskList entries={asks()} snoozed={snoozed()} unloaded={props.unloaded} />
         </If>
       </View>
     </If>
   );
 }
 
-function AskList(props: { entries: readonly InboxEntry[]; snoozed: readonly InboxEntry[] }) {
+function AskList(props: { entries: readonly InboxEntry[]; snoozed: readonly InboxEntry[]; unloaded: number }) {
+  /** Asks past the drawn ones, plus the threads the Host counted but did not send (#3031). */
+  const more = () => Math.max(0, props.entries.length - INBOX_LIMIT) + props.unloaded;
   const batchable = () => props.entries.filter((entry) => suggestion(entry) !== undefined);
   const ticked = () => batchable().filter((entry) => !untickedSignal().has(entry.key));
   const runBatch = async () => {
@@ -174,14 +176,14 @@ function AskList(props: { entries: readonly InboxEntry[]; snoozed: readonly Inbo
           <View role="alert" testID="inbox-batch-error"><Text class="text-xs text-destructive">{batchErrorSignal()}</Text></View>
         </If>
       </If>
-      <If when={props.entries.length === 0}>
+      <If when={props.entries.length === 0 && props.unloaded === 0}>
         <Text testID="inbox-asks-empty" class="text-sm text-muted-foreground px-1">{t("inbox.asksEmpty")}</Text>
       </If>
       <Each of={props.entries.slice(0, INBOX_LIMIT)} key={(entry) => entry.key}>
         {(entry) => <AskCard entry={entry()} />}
       </Each>
-      <If when={props.entries.length > INBOX_LIMIT}>
-        <Text class="text-xs text-muted-foreground px-1">{t("threads.more", { count: formatNumber(props.entries.length - INBOX_LIMIT) })}</Text>
+      <If when={more() > 0}>
+        <Text testID="inbox-more" class="text-xs text-muted-foreground px-1">{t("threads.more", { count: formatNumber(more()) })}</Text>
       </If>
       <If when={props.snoozed.length > 0}>
         <View class="flex-row items-center gap-1.5 px-1">

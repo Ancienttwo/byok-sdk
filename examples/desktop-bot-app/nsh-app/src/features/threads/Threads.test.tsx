@@ -164,6 +164,39 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     expect(app.accessibility("id:conv-bot-r")?.selected).toBe(true);
   });
 
+  test("the inbox's count and remaining line come from the Host total, not the capped sample (#3031, §30)", async () => {
+    const asking = (n: number): ThreadSummary => ({
+      ...ASKING, id: `delegation:q${n}`, title: `Question ${n}`, at: 100 - n,
+      reason: { kind: "question", questionId: `q${n}`, question: `Question ${n}?` },
+    });
+    const withAsks = (total: number, sample: number) => {
+      const calls: Call[] = [];
+      const modules = shell(calls);
+      const answer = modules["byok-nsh-adapter"]["ByokShell.call"];
+      modules["byok-nsh-adapter"]["ByokShell.call"] = (method: string, params: any) => {
+        if (method !== "board.view" || params?.botId != null) return answer(method, params);
+        const base = view(params);
+        const threads = Array.from({ length: sample }, (_, n) => asking(n));
+        return { ...base, groups: [{ status: "needs_you", threads, total }, ...base.groups.filter((group) => group.status !== "needs_you")] };
+      };
+      return modules;
+    };
+
+    // The Host caps a group at 50 threads but reports all 51: eight asks drawn, then 42 loaded and 1 unsent more.
+    const capped = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: withAsks(51, 50) });
+    await capped.waitFor("id:overview-inbox");
+    expect(capped.shows("id:inbox-tab-asks >> text:To handle · 53")).toBe(true);
+    expect(capped.shows("id:inbox-item-qq7")).toBe(true);
+    expect(capped.shows("id:inbox-item-qq8")).toBe(false);
+    expect(capped.shows("id:inbox-more")).toBe(true);
+    expect(capped.texts()).toContain("and 45 more");
+
+    // Exactly what fits, all sent: no remaining line.
+    const five = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: withAsks(5, 5) });
+    await five.waitFor("id:inbox-item-qq4");
+    expect(five.shows("id:inbox-more")).toBe(false);
+  });
+
   test("over the overview a thread opens in the right panel and the centre stays; Back lists every Bot's threads again", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);

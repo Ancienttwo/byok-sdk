@@ -122,13 +122,15 @@ function summary(): string {
 }
 
 function Overview() {
+  /** needs_you threads the Host counted but left out of its capped group (#3031): the inbox counts them as more. */
+  const unloadedAsks = () => statusTotal("needs_you") - boardThreads().filter((thread) => thread.status === "needs_you").length;
   return (
     <View testID="overview" class="gap-7">
       <View class="gap-1.5">
         <Text role="header" accessibilityLevel={2} class={`${SERIF} text-3xl font-semibold text-foreground`}>{greeting()}</Text>
         <Text testID="overview-summary" class="text-sm text-muted-foreground">{summary()}</Text>
       </View>
-      <Inbox threads={boardThreads()} />
+      <Inbox threads={boardThreads()} unloaded={unloadedAsks()} />
       <Section testID="overview-bots" title={t("overview.botsTitle")}>
         <View role="list" accessibilityLabel={t("overview.botsTitle")} class="gap-0.5">
           <Each of={overviewBots()} key={(bot) => bot.id}>

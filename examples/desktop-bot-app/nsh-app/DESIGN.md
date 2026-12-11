@@ -1271,7 +1271,9 @@ answers what the Bots ask without opening each thread, and sees at once what the
   news for 40 min. It may be stuck." (hours from two hours on) with **Take a look**.
 - **For you** (overview, after the greeting; only while any thread needs the owner or has a result): a small muted
   level-3 header and two chips, **To handle · n** and **FYI · n** (`TabsList variant="chips"`); To handle shows first while it has any.
-- **To handle**: one `Card` per entry, at most 8, then "and N more" (the right panel lists the rest):
+- **To handle**: one `Card` per entry, at most 8, then "and N more" (the right panel lists the rest). The tab's count
+  and N also hold the needs-you threads the Host counted but left out of its capped group (`total` minus the threads
+  sent, #3031), so a busy day never reads short:
   - its first line: the Bot's avatar, "Bot · thread" (a link that opens the thread in the right panel, §23) and how
     long ago; a `destructive` Badge **Can't be undone · decide yourself** on a card that cannot be undone;
   - the ask in words (the question, the card's summary, the approval's summary, or the reason);
