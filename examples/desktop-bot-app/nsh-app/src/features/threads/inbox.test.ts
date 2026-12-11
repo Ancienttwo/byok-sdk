@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 import type { ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { inboxEntries, STALL_MS } from "./Inbox.tsx";
 import { starterPage } from "../conversation/Starters.tsx";
-import { inQuietHours } from "../../notifyPrefs.ts";
+import { inQuietHours, noticeOptions, type NotifyPrefs } from "../../notifyPrefs.ts";
 import { askNotices } from "./notices.ts";
 
 const working = (id: string, at: number, extra: Partial<ThreadSummary> = {}): ThreadSummary => ({
@@ -28,11 +28,11 @@ test("starter tasks show three at a time and wrap round", () => {
 
 test("quiet hours hold notifications, across midnight too (ADR-0069 D1)", () => {
   const at = (hour: number) => new Date(2026, 11, 11, hour, 30);
-  const night = { enabled: true, quiet: { from: 22, to: 8 } };
+  const night = { enabled: true, sound: true, insist: false, quiet: { from: 22, to: 8 } };
   expect([21, 22, 3, 7, 8].map((hour) => inQuietHours(night, at(hour)))).toEqual([false, true, true, true, false]);
-  const lunch = { enabled: true, quiet: { from: 12, to: 14 } };
+  const lunch = { enabled: true, sound: true, insist: false, quiet: { from: 12, to: 14 } };
   expect([11, 12, 13, 14].map((hour) => inQuietHours(lunch, at(hour)))).toEqual([false, true, true, false]);
-  expect(inQuietHours({ enabled: true, quiet: null }, at(3))).toBe(false);
+  expect(inQuietHours({ enabled: true, sound: true, insist: false, quiet: null }, at(3))).toBe(false);
 });
 
 test("a notification names the Bot, the thread and the kind of ask, never what the Bot wrote (ADR-0069 D2)", () => {
@@ -42,4 +42,11 @@ test("a notification names the Bot, the thread and the kind of ask, never what t
   };
   const [notice] = askNotices([asking], 2);
   expect(notice).toEqual({ key: "qq9", botId: "w", threadId: "t1", title: "w · Weekly report", body: "Has a question for you" });
+});
+
+test("a notification plays the system's sound unless the owner turned it off, and still carries no Bot text", () => {
+  const prefs: NotifyPrefs = { enabled: true, sound: true, insist: false, quiet: null };
+  const notice = { key: "q:1", botId: "b", threadId: "t", title: "Writer · Launch post", body: "Has a question for you" };
+  expect(noticeOptions(notice, prefs)).toEqual({ id: "q:1", title: "Writer · Launch post", body: "Has a question for you", silent: false });
+  expect(noticeOptions(notice, { ...prefs, sound: false }).silent).toBe(true);
 });
