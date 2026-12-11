@@ -96,6 +96,14 @@ describe('desktop bridge', () => {
     expect(decodeHostMessage(encodeMessage(event).trim())).toEqual(event);
   });
 
+  it('decodes Microsoft auth pushes with the shared OAuth challenge shape', () => {
+    const event: HostBridgeEvent = {
+      event: 'microsoft.auth',
+      auth: { state: 'challenge', verificationUrl: 'https://microsoft.com/devicelogin', userCode: 'MSFT-1234' },
+    };
+    expect(decodeHostMessage(encodeMessage(event).trim())).toEqual(event);
+  });
+
   it('forwards CLI connector auth pushes with their step', () => {
     for (const event of ['feishu.auth', 'dingtalk.auth'] as const) {
       const message: HostBridgeEvent = { event, auth: { state: 'starting', step: 'authorize', mode: 'device-code' } };

@@ -29,7 +29,9 @@ import type { ProviderExhaustionView, ProviderModelView, ProviderQuotaSummary, P
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
 import { CLI_CONNECTORS } from '../../bridge/domains/cli-connectors.ts';
 import type { BotConnectorView } from '../../bridge/domains/bot.ts';
-import { checkConnectorSwitch, connectorsParams, connectorsView, driveConnection, setConnectorParams } from '../connectors/view.ts';
+import {
+  checkConnectorSwitch, connectorsParams, connectorsView, driveConnection, MICROSOFT_CONNECTORS, microsoftConnection, setConnectorParams,
+} from '../connectors/view.ts';
 import { TopicService } from '../groups/service.ts';
 import { groupProfile, idParam, pinParams, topicPost } from '../groups/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
@@ -60,7 +62,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   let conversation: Conversation;
   let closed = false;
   const effects = context.effects;
-  const { watches, google } = context;
+  const { watches, google, microsoft } = context;
   const toolsets = context.mcpToolsets;
   const skills = context.skills;
   // ADR-043 revised: Bot resource folders stay in the Host store and reach executor reader Turns through K8 `resolveOfferOptions`.
@@ -317,6 +319,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     return [
       ...(watches ? [{ id: 'cloudflare' as const, connection: watches.view().connection.state, watches: conversation.bot.liveWatches(botId).length }] : []),
       ...(google ? [{ id: 'google_drive' as const, connection: driveConnection(google.view()), watches: 0 }] : []),
+      ...(microsoft ? MICROSOFT_CONNECTORS.map(id => ({ id, connection: microsoftConnection(microsoft.view(), id), watches: 0 })) : []),
       ...cli,
     ];
   };

@@ -1609,11 +1609,12 @@ rl.on('line', line => {
     process.stdout.write(JSON.stringify({ event: 'watch.auth', auth: { state: 'starting', mode: 'device-code' } }) + '\n');
     process.stdout.write(JSON.stringify({ event: 'watch.auth', auth: { state: 'challenge', mode: 'device-code', verificationUrl: 'https://dash.cloudflare.com/device', userCode: 'ABCD-1234' } }) + '\n');
     process.stdout.write(JSON.stringify({ event: 'google.auth', auth: { state: 'challenge', verificationUrl: 'https://www.google.com/device', userCode: 'GOOG-1234' } }) + '\n');
+    process.stdout.write(JSON.stringify({ event: 'microsoft.auth', auth: { state: 'challenge', verificationUrl: 'https://microsoft.com/devicelogin', userCode: 'MSFT-1234' } }) + '\n');
     process.stdout.write(JSON.stringify({ event: 'feishu.auth', auth: { state: 'starting', step: 'create_app', mode: 'device-code' } }) + '\n');
     process.stdout.write(JSON.stringify({ event: 'dingtalk.auth', auth: { state: 'needs_admin', step: 'authorize' } }) + '\n');
     process.stdout.write(JSON.stringify({ id: msg.id, result: null }) + '\n');
-  } else if (msg.method === 'google.cancel') {
-    process.stdout.write(JSON.stringify({ event: 'google.auth', auth: 'cancelled' }) + '\n');
+  } else if (msg.method === 'microsoft.cancel') {
+    process.stdout.write(JSON.stringify({ event: 'microsoft.auth', auth: 'cancelled' }) + '\n');
   } else if (msg.method === 'shutdown') {
     process.stdout.write(JSON.stringify({ id: msg.id, result: null }) + '\n');
     process.exit(0);
@@ -1639,7 +1640,7 @@ rl.on('line', line => {
     supervisor
         .call_renderer_forwarded("watch.login", Value::Null)
         .expect("watch.login answers");
-    assert!(wait_until(Duration::from_secs(3), || events.lock().unwrap().len() == 5));
+    assert!(wait_until(Duration::from_secs(3), || events.lock().unwrap().len() == 6));
     let seen = events.lock().unwrap().clone();
     assert_eq!(seen[0], json!({ "event": "watch.auth", "auth": { "state": "starting", "mode": "device-code" } }));
     assert_eq!(seen[1]["auth"]["userCode"], json!("ABCD-1234"));
@@ -1650,13 +1651,17 @@ rl.on('line', line => {
     assert_eq!(seen[3], json!({ "event": "feishu.auth", "auth": { "state": "starting", "step": "create_app", "mode": "device-code" } }));
     assert_eq!(seen[4], json!({ "event": "dingtalk.auth", "auth": { "state": "needs_admin", "step": "authorize" } }));
 
+    assert_eq!(seen[3], json!({ "event": "microsoft.auth", "auth": {
+        "state": "challenge", "verificationUrl": "https://microsoft.com/devicelogin", "userCode": "MSFT-1234"
+    } }));
+
     // An event whose `auth` is not an object with a string `state` is a framing failure, like any unknown event.
-    let _ = supervisor.call_renderer_forwarded("google.cancel", Value::Null);
+    let _ = supervisor.call_renderer_forwarded("microsoft.cancel", Value::Null);
     assert!(wait_until(Duration::from_secs(5), || !matches!(
         supervisor.last_state(),
         Some(SupervisedHostState::Running { .. })
     )));
-    assert_eq!(events.lock().unwrap().len(), 5);
+    assert_eq!(events.lock().unwrap().len(), 6);
     let _ = supervisor.stop();
 }
 

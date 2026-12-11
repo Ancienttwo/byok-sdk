@@ -30,6 +30,9 @@ import { DriveArtifacts } from './drive/service.ts';
 import { renderDrivePdf } from './drive/pdf.ts';
 import { GoogleOAuth, type GoogleOAuthClients } from './google/oauth.ts';
 import { GoogleConnection } from './google/service.ts';
+import { MicrosoftOAuth } from './microsoft/oauth.ts';
+import { MicrosoftConnection } from './microsoft/service.ts';
+import { OneDriveArtifacts } from './onedrive/service.ts';
 import { platformSecretStore } from './keys/secret-store.ts';
 import { EffectsTools } from './effects/tools.ts';
 import { k8LedgerTenant } from './k8/conversation.ts';
@@ -96,6 +99,7 @@ export interface HostCompositionOptions {
    */
   readonly watches?: { readonly template: WatchTemplate; readonly custody: CustodyCommand };
   readonly google?: { readonly clients: GoogleOAuthClients; readonly externalOrigins: readonly string[] };
+  readonly microsoft?: { readonly clientId: string; readonly externalOrigins: readonly string[] };
   /** Readiness of the Host-installed Cloudflare CLI and its usage skill (ADR-058 D1, D5). */
   readonly cloudflareCli?: CloudflareCliProvisioning;
   /**
@@ -586,7 +590,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     const runtime = hostRuntimeAccess(started, adapters, shutdown.signal);
     await started.pairEmbedded(server);
     await started.start();
-    const googleConfig = options.google;
+    const { google: googleConfig, microsoft: microsoftConfig } = options;
     domains = await composeDomains({
       daemon: started, daemonConfig, adapters, runtime, offerOptions: { bind: offerOptions.bind },
       shutdownSignal: shutdown.signal, server, storeDir: options.storeDir, hostStorageRoot: options.hostStorageRoot,
@@ -601,19 +605,30 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       changed,
       onEvent: options.onEvent,
       onDraft: draft => remote?.emit({ kind: 'draft', ...draft }),
-    }, googleConfig && (store => {
-      const google = new GoogleConnection({
-        oauth: new GoogleOAuth(googleConfig),
-        secrets: platformSecretStore<string>({ nativeAssetRoot: hosting?.daemon.nativeAssetRoot }),
-        credentialName: `google-oauth-${createHash('sha256').update(options.productId).digest('hex')}`, store, externalOrigins: googleConfig.externalOrigins,
-        shutdownSignal: shutdown.signal, changed,
+    }, store => {
+      if (!googleConfig && !microsoftConfig) return {};
+      const secrets = platformSecretStore<string>({ nativeAssetRoot: hosting?.daemon.nativeAssetRoot });
+      const productHash = createHash('sha256').update(options.productId).digest('hex');
+      const renderPdf = (html: string) => renderDrivePdf(effectsTools, html);
+      const common = { secrets, store, shutdownSignal: shutdown.signal, changed };
+      const google = googleConfig && new GoogleConnection({
+        ...common, oauth: new GoogleOAuth(googleConfig),
+        credentialName: `google-oauth-${productHash}`, externalOrigins: googleConfig.externalOrigins,
         onAuthEvent: auth => options.onEvent?.({ event: 'google.auth', auth }),
       });
-      return { google, drive: new DriveArtifacts({
-        google, store, productName: options.productName, externalOrigins: googleConfig.externalOrigins,
-        renderPdf: html => renderDrivePdf(effectsTools, html),
-      }) };
-    }));
+      const drive = google && googleConfig && new DriveArtifacts({
+        google, store, productName: options.productName, externalOrigins: googleConfig.externalOrigins, renderPdf,
+      });
+      const microsoft = microsoftConfig && new MicrosoftConnection({
+        ...common, oauth: new MicrosoftOAuth(microsoftConfig),
+        credentialName: `microsoft-oauth-${productHash}`, externalOrigins: microsoftConfig.externalOrigins,
+        onAuthEvent: auth => options.onEvent?.({ event: 'microsoft.auth', auth }),
+      });
+      const onedrive = microsoft && microsoftConfig && new OneDriveArtifacts({
+        microsoft, store, externalOrigins: microsoftConfig.externalOrigins, renderPdf, shutdownSignal: shutdown.signal,
+      });
+      return { google, drive, microsoft, onedrive };
+    });
     const account = options.connect?.productAccount;
     const attach = account?.attachRemoteBridge;
     if (attach && !shutdown.signal.aborted) {

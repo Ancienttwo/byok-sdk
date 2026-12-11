@@ -3,7 +3,8 @@ import type { DriveSaved, DriveSaveTarget, DriveView } from '../../bridge/domain
 import { BridgeError } from '../../bridge/protocol.ts';
 import { parseHostExternalUrl } from '../external-url.ts';
 import { googleFailure } from '../google/oauth.ts';
-import { GoogleConsentRequired, type GoogleAccess, type GoogleConnection } from '../google/service.ts';
+import type { GoogleConnection } from '../google/service.ts';
+import { OAuthConsentRequired, type OAuthAccess } from '../oauth/connection.ts';
 import type { HostStore } from '../store/store.ts';
 
 const ROOT = '';
@@ -37,11 +38,11 @@ export class DriveArtifacts {
 
   view(): DriveView {
     const root = this.#options.store.driveFolder(ROOT);
-    return { ...this.#options.store.driveSummary(), folderUrl: root ? `https://drive.google.com/drive/folders/${encoded(root)}` : null };
+    return { ...this.#options.store.artifactSummary('drive'), folderUrl: root ? `https://drive.google.com/drive/folders/${encoded(root)}` : null };
   }
 
   saved(botId: string): DriveSaved[] {
-    return this.#options.store.driveSaved(botId);
+    return this.#options.store.artifactsSaved('drive', botId);
   }
 
   async save(botId: string, target: DriveSaveTarget): Promise<DriveSaved> {
@@ -55,7 +56,7 @@ export class DriveArtifacts {
         const rootName = `${productName} ${access.locale === 'en' ? 'Artifacts' : '作品'}`;
         const root = await this.#folder(access, ROOT, rootName, 'root');
         const parent = await this.#folder(access, botId, bot.name, root);
-        const previous = store.driveFile(botId, target.key, target.kind);
+        const previous = store.artifactFile('drive', botId, target.key, target.kind);
         const name = target.kind === 'report_pdf' ? `${target.title}.pdf` : target.title;
         const uploaded = (previous && await this.#upload(access, {
           id: previous, metadata: { name }, mime, bytes,
@@ -67,19 +68,19 @@ export class DriveArtifacts {
         const url = parseHostExternalUrl(webViewLink, externalOrigins);
         if (!url) throw new Error('Google Drive gave an invalid file link');
         const saved = { key: target.key, kind: target.kind, url, savedAt: (this.#options.now ?? Date.now)() };
-        store.recordDriveSave(botId, { ...saved, id });
+        store.recordArtifactSave('drive', botId, { ...saved, id });
         return saved;
       });
     } catch (error) {
       if (error instanceof BridgeError) throw error;
-      if (error instanceof GoogleConsentRequired) {
+      if (error instanceof OAuthConsentRequired) {
         throw new BridgeError('drive_not_connected', 'Connect Google Drive in Settings › Connectors first.');
       }
       throw new BridgeError('drive_failed', error instanceof Error ? error.message : String(error));
     }
   }
 
-  async #folder(access: GoogleAccess, key: string, name: string, parent: string): Promise<string> {
+  async #folder(access: OAuthAccess, key: string, name: string, parent: string): Promise<string> {
     const id = this.#options.store.driveFolder(key);
     if (id) {
       const response = await access.request(new URL(`/drive/v3/files/${encoded(id)}?fields=id,trashed`, this.#origin));
@@ -102,7 +103,7 @@ export class DriveArtifacts {
     return created;
   }
 
-  async #upload(access: GoogleAccess, options: {
+  async #upload(access: OAuthAccess, options: {
     id?: string; metadata: object; mime: string; bytes: Uint8Array<ArrayBuffer>;
   }): Promise<unknown> {
     const { id, metadata, mime, bytes } = options;
