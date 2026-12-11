@@ -28,11 +28,11 @@ test("starter tasks show three at a time and wrap round", () => {
 
 test("quiet hours hold notifications, across midnight too (ADR-0069 D1)", () => {
   const at = (hour: number) => new Date(2026, 11, 11, hour, 30);
-  const night = { enabled: true, quiet: { from: 22, to: 8 } };
+  const night = { enabled: true, sound: true, insist: false, quiet: { from: 22, to: 8 } };
   expect([21, 22, 3, 7, 8].map((hour) => inQuietHours(night, at(hour)))).toEqual([false, true, true, true, false]);
-  const lunch = { enabled: true, quiet: { from: 12, to: 14 } };
+  const lunch = { enabled: true, sound: true, insist: false, quiet: { from: 12, to: 14 } };
   expect([11, 12, 13, 14].map((hour) => inQuietHours(lunch, at(hour)))).toEqual([false, true, true, false]);
-  expect(inQuietHours({ enabled: true, quiet: null }, at(3))).toBe(false);
+  expect(inQuietHours({ enabled: true, sound: true, insist: false, quiet: null }, at(3))).toBe(false);
 });
 
 test("a notification names the Bot, the thread and the kind of ask, never what the Bot wrote (ADR-0069 D2)", () => {
