@@ -5,7 +5,7 @@ import { appLocale, t } from "../../../i18n.ts";
 import { AI_NARRATIVE_PRINT_CSS } from "../../../components/index.ts";
 import { paperTokensCss } from "../../../ui/index.ts";
 import type { DataCell, DataTableModel } from "../widgets/data.ts";
-import { blockSource, blockTables, blockTitle, blockView, citedTitles, elementIndex } from "./model.ts";
+import { blockAsOf, blockTables, blockTitle, blockView, citedTitles, elementIndex } from "./model.ts";
 import { chartHtml } from "./print-charts.ts";
 
 const ESCAPES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -35,7 +35,7 @@ export const PRINT_SCRIPT_HASH = "sha256-xP95DFigFMw2VNxhwGhNsbPCBegBd1jig1xe76y
  * A report as one self-contained HTML document to print (ADR-056 D18): the Report tab's layout on paper. The filters
  * stand at the reader's values, and the document says which; every panel of a `tabs` node is printed under its label,
  * since paper cannot switch tabs; a grid is one column, as in the inspector. A data block prints its chart as inline
- * SVG (`chartHtml`), its Data tables (the same `blockTables` as the Data tab and CSV) and its source with its own Data
+ * SVG (`chartHtml`), its Data tables (the same `blockTables` as the Data tab and CSV) and its own Data
  * as of. Model text is escaped, Markdown
  * keeps no HTML, images or links (ADR-053 D8), and the policy lets the page load nothing and run only `PRINT_SCRIPT`.
  */
@@ -114,14 +114,14 @@ function filterLine(element: Extract<ReportLayoutElement, { type: "filter_bar" }
   return `<p class="filters"><strong>${escapeHtml(t("report.filters"))}</strong> ${escapeHtml(parts.join(" · "))}</p>`;
 }
 
-/** A data block: its title, its chart, its Data tables and its source line, or why it has none (as the Data tab says it). */
+/** A data block: its title, its chart, its Data tables and its Data as of line, or why it has none (as the Data tab says it). */
 function dataBlock(read: ReportRead, blockId: string): string {
   const view = blockView(read, blockId);
   if (view === null) return "";
   const title = `<h4>${escapeHtml(blockTitle(view))}</h4>`;
   switch (view.state) {
     case "ready":
-      return `<div class="block">${title}${chartHtml(view.item, blockTitle(view))}${blockTables(view.item).map(table).join("")}<p class="muted small">${escapeHtml(blockSource(view))}</p></div>`;
+      return `<div class="block">${title}${chartHtml(view.item, blockTitle(view))}${blockTables(view.item).map(table).join("")}<p class="muted small">${escapeHtml(blockAsOf(view))}</p></div>`;
     case "upgrade":
       return `<div class="block">${title}<p class="muted">${escapeHtml(t("report.upgrade.block", { app: brand.productName }))}</p></div>`;
     case "failed":

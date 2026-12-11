@@ -1,4 +1,5 @@
-import { effect, ErrorBoundary, Scroll, signal, Text, View, type JSX } from "nsh";
+import { effect, ErrorBoundary, Image, Scroll, signal, Text, View, type JSX } from "nsh";
+import driveMark from "../../../../assets/connectors/google-drive.svg";
 import {
   defaultReportFilterSelection,
   visibleReportElements,
@@ -12,6 +13,8 @@ import type { ReportRead } from "../../../../../src/host/store/types.ts";
 import { appLocale, t } from "../../../i18n.ts";
 import { errorText } from "../../../statusCopy.ts";
 import {
+  driveConnected,
+  driveSavedFor,
   openSettings,
   printReport,
   reportBlockRetry,
@@ -20,8 +23,11 @@ import {
   requestReport,
   retryReportBlock,
   saveFile,
+  saveToDrive,
   type ReportReadKey,
 } from "../../../store.ts";
+import { openAllowedExternalUrl } from "../../../links.ts";
+import { DRIVE_LINK_ORIGINS, type DriveSaveTarget } from "../../../../../src/bridge/domains/drive.ts";
 import { FinanceBody } from "../finance/FinanceBody.tsx";
 import { isFinance, type PanelTab } from "../widgets/catalog.ts";
 import { DataView } from "../widgets/DataTable.tsx";
@@ -29,7 +35,7 @@ import { WidgetBody } from "../widgets/WidgetBody.tsx";
 import { reportCsv } from "./csv.ts";
 import { reportPrintHtml, type PrintHeader } from "./print.ts";
 import {
-  blockSource,
+  blockAsOf,
   blockTables,
   blockTitle,
   blockView,
@@ -41,13 +47,12 @@ import {
   REPORT_TABS,
   reportAsOf,
   reportFileName,
-  reportTechnical,
   reportTitle,
   type BlockItem,
   type BlockView,
 } from "./model.ts";
 import {
-  Button, Card, Collapsible, CollapsibleTrigger, Select, Separator, Sheet, Spinner, Tabs, TabsList, TabsTrigger, Toggle, ToggleGroup,
+  Button, Card, Icon, Select, Separator, Sheet, Spinner, Tabs, TabsList, TabsTrigger, Toggle, ToggleGroup, Tooltip,
 } from "../../../ui/index.ts";
 import { AiNarrative, type PriceConvention } from "../../../components/index.ts";
 
@@ -85,13 +90,13 @@ export interface ReportDetailsProps {
   /** One of `REPORT_TABS`. */
   tab: PanelTab;
   onTabChange: (tab: PanelTab) => void;
-  technical: boolean;
-  onTechnicalChange: (open: boolean) => void;
   reportTabs: Readonly<Record<string, string>>;
   onReportTabChange: (tabsId: string, panelId: string) => void;
   reportFilters: Readonly<Record<string, string>>;
   onReportFilterChange: (filterId: string, value: string) => void;
   priceConvention?: PriceConvention;
+  /** The end of the header row: the inspector's Close. */
+  trailing?: JSX.Element;
 }
 
 /** Each filter at the reader's value when it is still one of its options, else at its default. */
@@ -107,9 +112,10 @@ export function filterSelection(spec: ReportLayoutSpec, chosen: Readonly<Record<
 }
 
 /**
- * A report's full view (ADR-056 D8, DESIGN.md §22): its header with the report-level Data as of, the Report and Data
- * tabs, and Technical details. The payload comes from `thread.report`, kept in the store by `(itemKey, rev)`. A payload of
- * an unknown schema version or node type is `upgrade_required`; an unknown block kind is only that block's.
+ * A report's full view (ADR-056 D8, DESIGN.md §22): one header row with the title, its subtitle and Data as of under it,
+ * and the tab's actions as icons (Print or Export CSV, and Google Drive); then the Report and Data tabs. The payload
+ * comes from `thread.report`, kept in the store by `(itemKey, rev)`. A payload of an unknown schema version or node type
+ * is `upgrade_required`; an unknown block kind is only that block's.
  */
 export function ReportDetails(props: ReportDetailsProps) {
   const key = (): ReportReadKey => ({ botId: props.botId, itemKey: props.item.key, rev: props.item.rev });
@@ -128,18 +134,40 @@ export function ReportDetails(props: ReportDetailsProps) {
     return element?.type === "report_root" ? element : undefined;
   };
   const tab = () => (REPORT_TABS.includes(props.tab) ? props.tab : REPORT_TABS[0]!);
+  const header = (): PrintHeader => ({
+    title: root()?.props.title ?? reportTitle(props.item),
+    subtitle: root()?.props.subtitle,
+    asOf: reportAsOf(props.item),
+  });
   return (
     <View testID={props.testID} class="flex-1 gap-3">
-      <View class="gap-0.5">
-        <Text role="header" accessibilityLevel={3} class="text-base font-semibold text-foreground">
-          {root()?.props.title ?? reportTitle(props.item)}
-        </Text>
-        <If when={root()?.props.subtitle}>
-          <Text class="text-xs text-muted-foreground">{root()?.props.subtitle}</Text>
+      <View class="flex-row items-start gap-1">
+        <View class="flex-1 min-w-0 gap-0.5">
+          <Text role="header" accessibilityLevel={3} class="text-base font-semibold text-foreground">
+            {header().title}
+          </Text>
+          <View class="flex-row flex-wrap gap-x-2">
+            <If when={header().subtitle}>
+              <Text class="text-xs text-muted-foreground">{header().subtitle}</Text>
+            </If>
+            <If when={supported() && header().asOf !== ""}>
+              <Text testID="report-as-of" class="text-xs text-muted-foreground">{header().asOf}</Text>
+            </If>
+          </View>
+        </View>
+        <If when={drawn()}>
+          {(current) => (
+            <ReportActions
+              botId={props.botId}
+              itemKey={props.item.key}
+              read={current()}
+              tab={tab()}
+              header={header()}
+              filters={() => filterSelection(current().payload.spec, props.reportFilters)}
+            />
+          )}
         </If>
-        <If when={supported() && reportAsOf(props.item) !== ""}>
-          <Text testID="report-as-of" class="text-xs text-muted-foreground">{reportAsOf(props.item)}</Text>
-        </If>
+        {props.trailing}
       </View>
       <Tabs value={tab()} onValueChange={(value) => props.onTabChange(value as PanelTab)}>
         <TabsList accessibilityLabel={t("report.panel")}>
@@ -169,14 +197,9 @@ export function ReportDetails(props: ReportDetailsProps) {
                     showData: () => props.onTabChange("data"),
                     priceConvention: props.priceConvention,
                   };
-                  const header = (): PrintHeader => ({
-                    title: root()?.props.title ?? reportTitle(props.item),
-                    subtitle: root()?.props.subtitle,
-                    asOf: reportAsOf(props.item),
-                  });
                   return (
-                    <If when={tab() === "report"} else={<DataTab context={context} title={header().title} />}>
-                      <ReportTab context={context} header={header()} ids={root()?.children ?? []} />
+                    <If when={tab() === "report"} else={<DataTab context={context} />}>
+                      <Children context={context} ids={root()?.children ?? []} sections />
                     </If>
                   );
                 }}
@@ -185,18 +208,6 @@ export function ReportDetails(props: ReportDetailsProps) {
           </If>
         </If>
       </Scroll>
-      <Card size="xs">
-        <Collapsible
-          open={props.technical}
-          trigger={<CollapsibleTrigger testID="report-technical" open={props.technical} onOpenChange={props.onTechnicalChange}>{t("widget.technical")}</CollapsibleTrigger>}
-        >
-          <View class="gap-2 border-t border-border pt-2">
-          <Each of={reportTechnical(props.item, read())}>
-            {(line) => <Text class="text-xs font-mono text-muted-foreground">{line()}</Text>}
-          </Each>
-          </View>
-        </Collapsible>
-      </Card>
     </View>
   );
 }
@@ -217,7 +228,7 @@ function Loading() {
   );
 }
 
-/** `upgrade_required` (ADR-056 D10): what to do, and the way to Settings › Updates. Versions are in Technical details. */
+/** `upgrade_required` (ADR-056 D10): what to do, and the way to Settings › Updates. */
 function Upgrade(props: { text: string; testID?: string }) {
   return (
     <Card size="xs" variant="muted" testID={props.testID} class="gap-2 items-start">
@@ -471,7 +482,7 @@ function BlockBody(props: { context: ReportContext; view: BlockView; emphasis: "
             </View>
           </ErrorBoundary>
           <Text testID={`report-block-${view.spec.blockId}-source`} class="text-xs text-muted-foreground">
-            {blockSource(view)}
+            {blockAsOf(view)}
           </Text>
         </View>
       );
@@ -533,41 +544,126 @@ function exporter(run: () => Promise<{ path: string } | null>) {
 }
 
 /**
- * The Report tab: Print, then the report's nodes. Print opens the report as a print document in the default browser
- * (ADR-056 D18), at the filter values the view shows now.
+ * The header's actions for the shown tab, as icons: Print (the Report tab, ADR-056 D18: the print document in the default
+ * browser at the filters shown now) or Export CSV (the Data tab), then Google Drive (ADR-0075). What an action did, or
+ * why it failed, shows under the header row's end.
  */
-function ReportTab(props: { context: ReportContext; header: PrintHeader; ids: readonly string[] }) {
+function ReportActions(props: {
+  botId: string;
+  itemKey: string;
+  read: ReportRead;
+  tab: PanelTab;
+  header: PrintHeader;
+  filters: () => ReportFilterSelection;
+}) {
   const printing = exporter(() =>
-    printReport(reportFileName(props.header.title, "html"), reportPrintHtml(props.header, props.context.read, props.context.filters())),
+    printReport(reportFileName(props.header.title, "html"), reportPrintHtml(props.header, props.read, props.filters())),
   );
+  const exporting = exporter(() => saveFile(reportFileName(props.header.title, "csv"), reportCsv(props.header.title, props.read)));
+  const driveFailed = signal<string | null>(null);
+  const status = (): { testID: string; text: string } | null => {
+    const failed = driveFailed();
+    if (failed !== null) return { testID: "report-drive-error", text: t("drive.saveFailed", { reason: failed }) };
+    const printed = props.tab === "report" ? printing.result() : null;
+    if (printed !== null) return { testID: "report-print-status", text: printText(printed) };
+    const exported = props.tab === "data" ? exporting.result() : null;
+    return exported === null ? null : { testID: "report-export-status", text: exportText(exported) };
+  };
   return (
-    <View class="gap-4">
-      <View class="flex-row items-center gap-2">
-        <Button testID="report-print" variant="outline" size="sm" disabled={printing.running()} onPress={() => void printing.start()}>
-          {t("report.print")}
-        </Button>
-        <If when={printing.result()}>
-          {(result) => <Text testID="report-print-status" class="flex-1 text-xs text-muted-foreground">{printText(result())}</Text>}
+    <View class="items-end gap-1">
+      <View class="flex-row items-center">
+        <If
+          when={props.tab === "report"}
+          else={
+            <Tooltip content={t("report.exportCsv")}>
+              <Button testID="report-export-csv" variant="ghost" size="icon-sm" accessibilityLabel={t("report.exportCsv")} loading={exporting.running()} onPress={() => void exporting.start()}>
+                <Icon name="download" />
+              </Button>
+            </Tooltip>
+          }
+        >
+          <Tooltip content={t("report.print")}>
+            <Button testID="report-print" variant="ghost" size="icon-sm" accessibilityLabel={t("report.print")} loading={printing.running()} onPress={() => void printing.start()}>
+              <Icon name="printer" />
+            </Button>
+          </Tooltip>
         </If>
+        <DriveButton
+          testID={props.tab === "report" ? "report-drive-pdf" : "report-drive-table"}
+          botId={props.botId}
+          itemKey={props.itemKey}
+          rev={props.read.rev}
+          kind={props.tab === "report" ? "report_pdf" : "report_table"}
+          target={() =>
+            props.tab === "report"
+              ? { kind: "report_pdf", key: props.itemKey, rev: props.read.rev, title: props.header.title, html: reportPrintHtml(props.header, props.read, props.filters()) }
+              : { kind: "report_table", key: props.itemKey, rev: props.read.rev, title: props.header.title, csv: reportCsv(props.header.title, props.read) }
+          }
+          onFailed={(reason) => driveFailed.set(reason)}
+        />
       </View>
-      <Children context={props.context} ids={props.ids} sections />
+      <If when={status()}>
+        {(shown) => <Text testID={shown().testID} class="max-w-60 text-right text-xs text-muted-foreground">{shown().text}</Text>}
+      </If>
     </View>
   );
 }
 
-/** The Data tab: Export CSV, then each block's tables in the report's block order, or why it has none. */
-function DataTab(props: { context: ReportContext; title: string }) {
-  const exporting = exporter(() => saveFile(reportFileName(props.title, "csv"), reportCsv(props.title, props.context.read)));
+/**
+ * Google Drive (ADR-0075), shown only while Drive is connected: the Drive mark, with a check once Drive holds this rev.
+ * Without the check a press saves the report (a PDF of the print document, or the Data tab's tables as a Google Sheet),
+ * into the same Drive file when an older rev is there; with it, a press opens the file in Drive.
+ */
+function DriveButton(props: {
+  testID: string;
+  botId: string;
+  itemKey: string;
+  rev: number;
+  kind: DriveSaveTarget["kind"];
+  target: () => DriveSaveTarget;
+  onFailed: (reason: string | null) => void;
+}) {
+  const saving = signal(false);
+  const saved = () => {
+    const file = driveSavedFor(props.botId, props.itemKey, props.kind);
+    return file !== undefined && file.rev >= props.rev ? file : null;
+  };
+  const press = async () => {
+    const file = saved();
+    if (file !== null) return void openAllowedExternalUrl(file.url, DRIVE_LINK_ORIGINS);
+    saving.set(true);
+    props.onFailed(null);
+    try {
+      await saveToDrive(props.botId, props.target());
+    } catch (error) {
+      props.onFailed(error instanceof Error ? error.message : String(error));
+    } finally {
+      saving.set(false);
+    }
+  };
+  const label = () => t(saved() === null ? "drive.save" : "drive.openInDrive");
+  return (
+    <If when={driveConnected()}>
+      <Tooltip content={label()}>
+        <Button testID={saved() === null ? props.testID : `${props.testID}-open`} variant="ghost" size="icon-sm" accessibilityLabel={label()} loading={saving()} onPress={() => void press()}>
+          <View class="size-4 items-center justify-center">
+            <Image src={driveMark} accessibilityElementsHidden class="w-4 h-[14px]" />
+            <If when={saved()}>
+              <View class="absolute -right-1 -bottom-1 size-2.5 items-center justify-center rounded-full bg-success">
+                <Icon name="check" class="size-2 text-white" />
+              </View>
+            </If>
+          </View>
+        </Button>
+      </Tooltip>
+    </If>
+  );
+}
+
+/** The Data tab: each block's tables in the report's block order, or why it has none. */
+function DataTab(props: { context: ReportContext }) {
   return (
     <View class="gap-4">
-      <View class="flex-row items-center gap-2">
-        <Button testID="report-export-csv" variant="outline" size="sm" disabled={exporting.running()} onPress={() => void exporting.start()}>
-          {t("report.exportCsv")}
-        </Button>
-        <If when={exporting.result()}>
-          {(result) => <Text testID="report-export-status" class="flex-1 text-xs text-muted-foreground">{exportText(result())}</Text>}
-        </If>
-      </View>
       <Each of={props.context.read.payload.spec.blocks} key={(block) => block.blockId}>
         {(block) => {
           const view = blockView(props.context.read, block().blockId);

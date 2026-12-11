@@ -104,6 +104,7 @@ function shell(calls: Call[], state: State) {
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         if (method === "connect.view") return state.connect();
         if (method === "connect.mcpCallLog") return [];
+        if (method === "google.view") return { state: "unavailable", email: null, services: { drive: false }, login: null };
         if (method === "usage.view") return (state.usage ?? usage)();
         if (method === "permissions.view") return (state.permissions ?? permissions)();
         if (method === "effects.settings") return EFFECTS;
