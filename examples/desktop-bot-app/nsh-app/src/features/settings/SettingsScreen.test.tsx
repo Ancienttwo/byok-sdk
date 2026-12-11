@@ -1142,10 +1142,13 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
 
     // Check again sends { checkAuth: true } without reading settings.get again (General read it once on the way).
     await app.press("id:settings-agent-opencode-check-again");
-    await app.waitUntil(() => checked && app.accessibility("id:settings-agent-claude-status")?.label === "signed in");
-    expect(app.shows("id:settings-agent-claude-status >> text:✓")).toBe(true);
-    expect(app.shows("id:settings-agent-claude-line >> text:Signed in and ready")).toBe(true);
+    await app.waitUntil(() => checked && app.shows("id:settings-agent-claude-line >> text:Signed in and ready"));
+    // A signed-in AI shows no badge and no button: switch account and check again sit in its ⋯ menu.
+    expect(app.shows("id:settings-agent-claude-status")).toBe(false);
+    expect(app.shows("id:settings-agent-claude-sign-in")).toBe(false);
+    await app.press("id:settings-agent-claude-more");
     expect(app.shows("id:settings-agent-claude-sign-in >> text:Switch account")).toBe(true);
+    await app.keyboard.press("Escape");
     expect(count(calls, "settings.get")).toBe(1);
     const deviceCalls = calls.filter((call) => call.method === "settings.device");
     expect(deviceCalls).toHaveLength(2);
@@ -1288,6 +1291,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.waitFor("id:settings-agent-claude-line >> text:Signed in and ready");
     expect(app.shows("id:settings-agent-claude-signin")).toBe(false);
     expect(calls.filter((call) => call.method === "settings.device").at(-1)?.params).toEqual({ checkAuth: true });
+    await app.press("id:settings-agent-claude-more");
     expect(app.shows("id:settings-agent-claude-sign-in >> text:Switch account")).toBe(true);
   });
 
@@ -1497,7 +1501,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.waitFor("id:settings-agents");
     expect(calls.filter((call) => call.method === "settings.device").map((call) => call.params)).toEqual([null]);
 
-    await app.press("id:settings-agents-check-again");
+    await app.press("id:settings-agent-codex-check-again");
     await app.waitUntil(() => count(calls, "settings.device") === 2);
     expect(calls.filter((call) => call.method === "settings.device")[1]?.params).toEqual({ checkAuth: true });
 

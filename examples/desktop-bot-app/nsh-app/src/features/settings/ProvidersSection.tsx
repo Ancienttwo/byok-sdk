@@ -9,7 +9,9 @@ import type {
   ProviderModelView,
   ProvidersView,
 } from "../../../../src/bridge/domains/settings.ts";
-import { Button, Icon, Input, Select, Switch } from "../../ui/index.ts";
+import {
+  Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuItem, Icon, Input, Select, Switch, Tabs, TabsList, TabsTrigger,
+} from "../../ui/index.ts";
 import { groupByAgent, modelName } from "./modelGroups.ts";
 import { Row, Section } from "./SettingsLayout.tsx";
 
@@ -44,6 +46,29 @@ export function moveWorker(view: ProvidersView, id: string, by: -1 | 1): Provide
   order.forEach((key, index) => {
     overlays[key] = { ...overlays[key], priority: index + 1 };
   });
+  return { ...view.configuration, overlays };
+}
+
+/** Whether the owner set the work order: an AI that does work carries a rank of theirs ("I'll order them"). */
+export function ownerOrdered(view: ProvidersView): boolean {
+  return view.models.some((model) => model.executor && view.configuration.overlays?.[model.id]?.priority !== undefined);
+}
+
+/**
+ * "Automatic" or "I'll order them" (settings review 2026-12-10). Automatic drops every rank, so K8 lists the AIs in
+ * their own order and the Bot picks by task and quota left (ADR-064 D4); ordering ranks them 1..n as they show now.
+ */
+export function withOrdering(view: ProvidersView, ordered: boolean): ProviderConfiguration {
+  const overlays: Record<string, ModelProfileOverlay> = {};
+  for (const [id, overlay] of Object.entries(view.configuration.overlays ?? {})) {
+    const { priority: _rank, ...rest } = overlay;
+    if (Object.keys(rest).length > 0) overlays[id] = rest;
+  }
+  if (ordered) {
+    orderedWorkers(view).forEach((model, index) => {
+      overlays[model.id] = { ...overlays[model.id], priority: index + 1 };
+    });
+  }
   return { ...view.configuration, overlays };
 }
 
@@ -138,7 +163,24 @@ export function ProvidersSection() {
       <If when={providersView()}>
         {(view) => (
           <View class="gap-6">
-            <Section title={t("providers.coordinatorTitle")} testID="providers-coordinator">
+            <Section title={t("providers.workersTitle")} testID="providers-coordinator">
+              <Row
+                testID="providers-order"
+                label={t("providers.orderLabel")}
+                description={ownerOrdered(view()) ? t("providers.orderManualHint") : t("providers.orderAutoHint")}
+              >
+                <Tabs
+                  value={ownerOrdered(view()) ? "manual" : "auto"}
+                  onValueChange={(value) => {
+                    if (!saving() && (value === "manual") !== ownerOrdered(view())) save((current) => withOrdering(current, value === "manual"));
+                  }}
+                >
+                  <TabsList testID="providers-order-tabs" accessibilityLabel={t("providers.orderLabel")}>
+                    <TabsTrigger testID="providers-order-auto" value="auto">{t("providers.orderAuto")}</TabsTrigger>
+                    <TabsTrigger testID="providers-order-manual" value="manual">{t("providers.orderManual")}</TabsTrigger>
+                  </TabsList>
+                </Tabs>
+              </Row>
               <Row
                 label={t("providers.coordinatorLabel")}
                 description={view().configuration.coordinator === undefined ? t("providers.coordinatorUnset") : t("providers.coordinatorHint")}
@@ -154,17 +196,13 @@ export function ProvidersSection() {
                 />
               </Row>
             </Section>
-            <Section
-              title={t("providers.workersTitle")}
-              testID="providers-workers"
-              help={[t("providers.workersHelp")]}
-            >
+            <Section title={t("providers.workersList")} testID="providers-workers">
               <If when={workers().length > 0} else={<Row testID="providers-none" description={t("providers.none")} label={t("providers.noneTitle")} />}>
                 <Each of={workers()} key={(model) => model.id}>
                   {(model, index) => (
                     <Row
                       testID={`provider-${model().id}`}
-                      label={t("providers.rank", { rank: String(index() + 1), name: model().label })}
+                      label={ownerOrdered(view()) ? t("providers.rank", { rank: String(index() + 1), name: model().label }) : model().label}
                       description={workerLine(model())}
                     >
                       <View class="flex-row flex-wrap items-center gap-2">
@@ -179,61 +217,75 @@ export function ProvidersSection() {
                             {t("providers.resumeNow")}
                           </Button>
                         </If>
-                        <Select
-                          testID={`provider-${model().id}-tier`}
-                          items={[
-                            { value: "fast", title: t("providers.tier.fast") },
-                            { value: "deep", title: t("providers.tier.deep") },
-                          ]}
-                          value={tierOf(model())}
-                          placeholder={t("providers.tier.choose")}
-                          disabled={saving()}
-                          onValueChange={(value) =>
-                            value !== null &&
-                            save((current) =>
-                              withOverlay(
-                                current,
-                                model().id,
-                                model().effective.status === "classified"
-                                  ? { tier: value as Tier }
-                                  : { classification: { tier: value as Tier, capabilities: [] } },
-                              ),
-                            )
+                        <If when={ownerOrdered(view())}>
+                          <Button
+                            testID={`provider-${model().id}-up`}
+                            variant="ghost"
+                            size="icon-sm"
+                            accessibilityLabel={t("providers.moveUp", { name: model().label })}
+                            disabled={saving() || index() === 0}
+                            onPress={() => save((current) => moveWorker(current, model().id, -1))}
+                          >
+                            <Icon name="arrow-up" />
+                          </Button>
+                          <Button
+                            testID={`provider-${model().id}-down`}
+                            variant="ghost"
+                            size="icon-sm"
+                            accessibilityLabel={t("providers.moveDown", { name: model().label })}
+                            disabled={saving() || index() === workers().length - 1}
+                            onPress={() => save((current) => moveWorker(current, model().id, 1))}
+                          >
+                            <Icon name="arrow-down" />
+                          </Button>
+                        </If>
+                        <DropdownMenu
+                          testID={`provider-${model().id}-menu`}
+                          align="end"
+                          trigger={
+                            <Button
+                              variant="ghost"
+                              testID={`provider-${model().id}-more`}
+                              size="icon-sm"
+                              disabled={saving()}
+                              accessibilityLabel={t("providers.moreFor", { name: model().label })}
+                            >
+                              <Icon name="ellipsis" />
+                            </Button>
                           }
-                        />
-                        <Button
-                          testID={`provider-${model().id}-note`}
-                          variant="ghost"
-                          size="icon-sm"
-                          accessibilityLabel={t("providers.noteLabel", { name: model().label })}
-                          disabled={saving()}
-                          onPress={() => {
-                            draft.set(model().effective.note?.value ?? "");
-                            editing.set(model().id);
-                          }}
                         >
-                          <Icon name="pencil" />
-                        </Button>
-                        <Button
-                          testID={`provider-${model().id}-up`}
-                          variant="ghost"
-                          size="icon-sm"
-                          accessibilityLabel={t("providers.moveUp", { name: model().label })}
-                          disabled={saving() || index() === 0}
-                          onPress={() => save((current) => moveWorker(current, model().id, -1))}
-                        >
-                          <Icon name="arrow-up" />
-                        </Button>
-                        <Button
-                          testID={`provider-${model().id}-down`}
-                          variant="ghost"
-                          size="icon-sm"
-                          accessibilityLabel={t("providers.moveDown", { name: model().label })}
-                          disabled={saving() || index() === workers().length - 1}
-                          onPress={() => save((current) => moveWorker(current, model().id, 1))}
-                        >
-                          <Icon name="arrow-down" />
-                        </Button>
+                          <Each of={["deep", "fast"] as const} key={(tier) => tier}>
+                            {(tier) => (
+                              <DropdownMenuCheckboxItem
+                                testID={`provider-${model().id}-tier-${tier()}`}
+                                checked={tierOf(model()) === tier()}
+                                onSelect={() =>
+                                  save((current) =>
+                                    withOverlay(
+                                      current,
+                                      model().id,
+                                      model().effective.status === "classified"
+                                        ? { tier: tier() }
+                                        : { classification: { tier: tier(), capabilities: [] } },
+                                    ),
+                                  )
+                                }
+                              >
+                                {t(`providers.tierFor.${tier()}`)}
+                              </DropdownMenuCheckboxItem>
+                            )}
+                          </Each>
+                          <DropdownMenuItem
+                            testID={`provider-${model().id}-note`}
+                            icon="pencil"
+                            onSelect={() => {
+                              draft.set(model().effective.note?.value ?? "");
+                              editing.set(model().id);
+                            }}
+                          >
+                            {t("providers.noteEdit")}
+                          </DropdownMenuItem>
+                        </DropdownMenu>
                         <Switch
                           testID={`provider-${model().id}-enabled`}
                           checked={model().effective.enabled}
