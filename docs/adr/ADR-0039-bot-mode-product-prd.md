@@ -8,6 +8,8 @@ appliesTo:
 ---
 # ADR-039：SDK Bot 模式产品方案（PRD）
 
+群聊引擎的下线及后续 Host 群组模型见 [ADR-0073](./ADR-0073-remove-rooms.md)。
+
 > **来源**：PR [#523](https://github.com/Ancienttwo/byok-sdk/pull/523) 加入本文，PR [#524](https://github.com/Ancienttwo/byok-sdk/pull/524) 写入 v3 裁定，PR [#579](https://github.com/Ancienttwo/byok-sdk/pull/579) 补 K8b 对齐。决定在 §3（M1–M3、A1、R1、L1、G1）、§12 决策表和「PRODUCT RULINGS 2026-10-19」。其余各节是这些决定的背景。
 > **移入**：#1291 把本文从已退役的 plans 目录（`2026-10-18-bot-mode-product-prd.md`）移到这里。正文未改；只把指向已移走或已删除文件的链接改为新位置或合入它的 PR。
 
@@ -85,7 +87,6 @@ Aimpact 问：SDK 除了接 agent 模式的 harness，是否支持 Bot 模式接
 | S3 | 用户在记忆页看、改、删、forget Bot 的记忆 | `agent.memory.projection`、`agent.memory.intent` | SDK 半齐；Host 半未做；只在 Linux 广播 |
 | S4 | Bot 每个交易日 09:00 主动汇报；routine 可以由 Host 定义，也可以由 Bot 自己建 | K2 wake 队列、`executions.submit`、outcome 的 routine 动作 | SDK 时钟齐；routine 动作片段和 Host 执行核心未做 |
 | S5 | Bot A 把任务委派给 Bot B，B 的结论回到 A 的对话 | `submit_result`（`delegate`）、K4 队列 | K8 未做 |
-| S6 | 群里多个 Bot 按点名发言，未被点名不发言 | `submit_result`（`post`/`pass`/`room_call`） | K8 未做 |
 | S7 | Main Bot 按一句话建 Bot、建群、写团队笔记 | `submit_result`（`create_bot` 等）、`enqueueAgentHomeProjection` | K8 未做 |
 | S8 | Bot 起草一封邮件；用户确认后 Host 发出；结果回到对话 | `submit_result`（`confirmable_action`）、Host 连接器 | K8 未做 |
 | S9 | 长任务：Bot 先回一句"收到，正在做"，之后再给最终结果；中间进度看得到但不是消息 | `messageEgress`、`delegate` 给自己、draft lane、typed activity | K8 未做 |
@@ -118,7 +119,6 @@ Aimpact 问：SDK 除了接 agent 模式的 harness，是否支持 Bot 模式接
 - **待确认动作**：发邮件、发消息、删除、付款这类有后果的动作，Bot 只能在 outcome 里起草 `confirmable_action`。用户确认后 Host 用自己的连接器执行。执行结果作为新 Turn 回到 Bot 的对话。
 - **Bot 自管 routine**：Bot 在 outcome 里 `create_routine`/`update_routine`/`cancel_routine`。Host 落账、算时点、调 `wakes.schedule`。设备上没有任何调度工具。
 - **长任务**：一个 task 只有一份不可变正文。长任务的第一次执行只回一句 ack，并在 outcome 里 `delegate` 给自己。续作执行的回复才是最终结果。进度只走 draft lane 和 typed activity，不是消息。
-- **群聊**：未被点名不发言。席位只来自 UI 的 mention 或 outcome 的 `room_call`。
 
 Bot 模式的不变量在平台 PRD §5 的 I1–I12。本文补七条：
 
@@ -128,7 +128,6 @@ Bot 模式的不变量在平台 PRD §5 的 I1–I12。本文补七条：
 - A1：Bot 执行拿不到任何有外部副作用的工具。给 Bot 执行的 Host toolset 只读或只起草。有后果的动作只经 `confirmable_action` 和用户确认后的 Host 执行。
 - R1：Bot 没有调度工具。`wakes.*` 是服务端 API，设备上没有它的工具面。周期规则只在 Host，SDK 只收时间点（平台 PRD I2）。
 - L1：一个 task 最多一份接受的消息。进度不是消息。
-- G1：群聊席位只来自结构化 mention 或 `room_call`。未被点名的成员不执行。
 
 ## 4. 权责
 
@@ -171,7 +170,7 @@ K4 保持每个 routine id 的定义不可变。改定义换新 id。同 id 的�
 
 范围按平台 PRD §9.3–§9.6，加 v2 新增的三类动作和一条默认规则。
 
-**K8-S（Aimpact 已接受）。** `@byok-sdk/protocol` 发布 `bot-turn-outcome.v1` 的动作片段、组合函数和 TS 类型。Host 按角色和执行类型选片段，填花名册、群、模型、routine id 的 `enum`，调用 `composeBotTurnOutcomeSchema`，冻结进 offer。daemon 按冻结 schema 校验，并执行 SDK contract 的规则（`bot-turn-outcome.v1`：`ask_user` 选项 id 不重复，模型写的字符串 `trim()` 后不为空，`confirmable_action` 的 draft 除外），K7 不变（#1374）。其余只看 outcome 文档的规则也由 contract 执行：委派目标、localId、取消 id、群成员不重复，create_room 的 admin 在成员里，更新至少改一个字段，schedule 通过 `checkRoutineSchedule`（#1375）。`@byok-sdk/protocol` 发布纯函数 `nextRoutineOccurrence(schedule, now)` 和 `checkRoutineSchedule`（#1375 前在 `@byok-sdk/core`）。K8-S 改 protocol、core、server 的 wake 上限、spec 和 api-surface。（依据 R3）
+**K8-S（Aimpact 已接受）。** `@byok-sdk/protocol` 发布 `bot-turn-outcome.v1` 的动作片段、组合函数和 TS 类型。Host 按角色和执行类型选片段，填花名册、模型、routine id 的 `enum`，调用 `composeBotTurnOutcomeSchema`，冻结进 offer。daemon 按冻结 schema 校验，并执行 SDK contract 的规则（`bot-turn-outcome.v1`：`ask_user` 选项 id 不重复，模型写的字符串 `trim()` 后不为空，`confirmable_action` 的 draft 除外），K7 不变（#1374）。其余只看 outcome 文档的规则也由 contract 执行：委派目标、localId、取消 id 不重复，更新至少改一个字段，schedule 通过 `checkRoutineSchedule`（#1375）。`@byok-sdk/protocol` 发布纯函数 `nextRoutineOccurrence(schedule, now)` 和 `checkRoutineSchedule`（#1375 前在 `@byok-sdk/core`）。K8-S 改 protocol、core、server 的 wake 上限、spec 和 api-surface。（依据 R3）
 
 K7 子集没有 `pattern`、`format`、`uniqueItems`、`$ref`。schedule 用结构化字段（§5.5）。schedule 只有一种封闭形状，写类型、范围和 enum；字段组合、重复星期和不存在的日期由 contract 调用 `checkRoutineSchedule` 拒收（#1375）。`maxLength` 数码点。canonical JSON 中每码点按最多 6 字节计；`number`、`integer` 的保守上界分别为 25、24 字节。只有整数范围的两端绝对值都小于 1e21 时，才按端点十进制长度收紧。
 
@@ -182,24 +181,22 @@ K7 子集没有 `pattern`、`format`、`uniqueItems`、`$ref`。schedule 用结�
 | 动作 | 字段 | 谁能用 | Host 的处理 |
 |---|---|---|---|
 | `delegate`（最多 2） | `to`（enum，含自己）、`request` ≤ 1 000 码点 | 所有 Bot | 新建委派，key `H(A.taskId, 'delegate', 下标)`。`to` 是自己时是续作（§5.6），用续作预算 |
-| `cancel_delegation`（最多 2，K8b Q12 已定） | `delegationId`（Host 开放委派 enum） | Main Bot，且 Turn 的 `authority = owner`，不在群席位 | 管理动作后运行统一取消仲裁；最新 24 个目标，ContextPack 显示未列出数。已结算则 `already_resolved` |
+| `cancel_delegation`（最多 2，K8b Q12 已定） | `delegationId`（Host 开放委派 enum） | Main Bot，且 Turn 的 `authority = owner` | 管理动作后运行统一取消仲裁；最新 24 个目标，ContextPack 显示未列出数。已结算则 `already_resolved` |
 | `ask_user`（最多 1） | `question` ≤ 400 码点、`answerKind`；单选 `options` 2–6 项，id ≤ 24、label ≤ 80 码点 | 所有 Bot | 建问题卡片。回答作为新一轮 `user` 输入 |
 | `confirmable_action`（最多 1） | `action`（Host enum）、`summary` ≤ 300 码点、`draft`（Host 草稿 schema，有有限上界，最坏 ≤ 16 KiB） | 所有 Bot | 建确认卡（§5.4） |
 | `create_routine`（最多 1） | `localId`（Host 槽位）、`schedule { minute, hour, daysOfWeek? 或 dayOfMonth? 加 month?, tz }`（§5.5）、`prompt` ≤ 500 码点、`target`（默认自己） | 所有 Bot；`target` 指向别人只有 Main Bot | 校验 schedule，落 routine 账本，算下一个时点，`wakes.schedule`（§5.5） |
 | `update_routine` | `routineId`（enum）、要改的字段 | routine 的 owner 或 Main Bot | 推进定义版本，当前 occurrence 完成后切换 |
 | `cancel_routine` | `routineId` | 同上 | lifecycle 改 `completed`，`wakes.cancel` |
-| `speech` / `room_call` | 必填 `speech`：`{ kind: 'post', text ≤ 2 730 码点 }` 或 `{ kind: 'pass' }`；可选 `room_call.members` ≤ 4 项 | 群发言执行 | 写入群对话 / 本席位不发言 / 在预算内追加席位 |
 | `create_bot` / `update_bot` / `delete_bot` | 见平台 PRD §9.3 | Main Bot | 建档案和 AgentRef，persona 落设备并确认后才派发 / 推进 `profileRevision` / 归档 |
-| `create_room` / `update_room` | 名称、成员、admin、模式、公告 | Main Bot | 写群账本 |
 | `team_note`（最多 1） | `text` ≤ 300 码点 | Main Bot | 追加团队笔记 |
 
-其余个数提议值：`update_routine` 1、`cancel_routine` 2、`create_bot` 3、`update_bot` 1、`delete_bot` 1、`create_room` 1、`update_room` 1。`update_routine.prompt` ≤ 500 码点。Bot 的 name/role/persona 分别 ≤ 40/80/300 码点。群的 name/announcement 分别 ≤ 40/300 码点。
+其余个数提议值：`update_routine` 1、`cancel_routine` 2、`create_bot` 3、`update_bot` 1、`delete_bot` 1。`update_routine.prompt` ≤ 500 码点。Bot 的 name/role/persona 分别 ≤ 40/80/300 码点。
 
-只有 Main Bot 的 schema 含管理类动作。只有群发言执行的 schema 含必填的 `speech`（`post` 或 `pass`）和可选的 `room_call`。对话变体的 `{}` 表示没有动作。没交 outcome 的成功执行是 `task.fail`（K7）。Host 预发 localId 槽位，并在同一 outcome 的引用中使用这些槽位。
+只有 Main Bot 的 schema 含管理类动作。对话变体的 `{}` 表示没有动作。没交 outcome 的成功执行是 `task.fail`（K7）。Host 预发 localId 槽位，并在同一 outcome 的引用中使用这些槽位。
 
-动作 key 是 `H(taskId, kind, 数组下标)`。Host 在同一个事务里按固定顺序应用：`create_bot` → `update_bot` → `delete_bot` → `create_room` → `update_room` → `team_note` → `cancel_delegation` → routine 三动作 → `confirmable_action` → `ask_user` → `delegate`。（依据 R3）
+动作 key 是 `H(taskId, kind, 数组下标)`。Host 在同一个事务里按固定顺序应用：`create_bot` → `update_bot` → `delete_bot` → `team_note` → `cancel_delegation` → routine 三动作 → `confirmable_action` → `ask_user` → `delegate`。（依据 R3）
 
-**Turn 来源**加一种：`action_result`，承载待确认动作的执行结果（§5.4）。原有五种是 `user`、`routine`、`bot_request`、`bot_reply`、`room_slot`。
+**Turn 来源**加一种：`action_result`，承载待确认动作的执行结果（§5.4）。原有来源包括 `user`、`routine`、`bot_request`、`bot_reply`。
 
 **委派**：异步。A 交出委派后执行就结束。每个委派只有一个结论：`answered`、`failed`、`cancelled`、`refused`、`expired`、`abandoned`。不确定时不自动重派，用户可以关闭。
 
@@ -207,13 +204,11 @@ K8b Q2 的回报规则：一个接受目标用 `H('bot_reply', delegationId)`；
 
 K8b Q10 的 root 准入：n 个接受目标预留 `n + max(n, 1)` 单位，同时计入其他开放预留。`spent + reserved <= 12`。续作独立上限为 4。Bot 来源 Turn 及其续作、回报不会因 Main Bot 角色取得 owner authority。Main Bot 的 `cancel_delegation` 使用和用户相同的取消仲裁，记录 `main_bot_cancelled`。取消先提交时拒绝首次回复；接受先提交时保留 partial 回复。
 
-**群聊（修订二，Aimpact 已定）**：默认模式是"未被点名不发言"。席位只来自 UI 的结构化 mention 或 outcome 的 `room_call`。平台 PRD §9.5 的 `admin` 模式降为可选。预算默认值不变。成员失败或没交 outcome 显示为失败，不算 PASS。
-
 **Main Bot**：可以有多个。首次建团队时建一个默认 Main Bot。`delete_bot` 归档档案，SDK 不删 home。
 
-交付物：`examples/bot-collaboration`（§12 Q5），建在 K4 之上。按 §12 Q6 拆两步：K8a 是自委派续作、`ask_user`、`confirmable_action`、routine 三动作和长任务规则；`update_routine` 含同 id 的版本管理。K4 保持定义不可变。K8b 是群聊、Main Bot 和跨 Bot 委派。跨 Bot 委派等 #530、#531 合并后实施，按已批准的 K8b X1–X6、X2M 和独立 XS 切片交付。K8-S 可先于 K8a 独立交付，不依赖 K4。参考实现暴露的其他 SDK 缺口另开 issue。（依据 R3、R6）
+交付物：`examples/bot-collaboration`（§12 Q5），建在 K4 之上。按 §12 Q6 拆两步：K8a 是自委派续作、`ask_user`、`confirmable_action`、routine 三动作和长任务规则；`update_routine` 含同 id 的版本管理。K4 保持定义不可变。K8b 是 Main Bot 和跨 Bot 委派。跨 Bot 委派等 #530、#531 合并后实施，按已批准的 K8b X1–X6、X2M 和独立 XS 切片交付。K8-S 可先于 K8a 独立交付，不依赖 K4。参考实现暴露的其他 SDK 缺口另开 issue。（依据 R3、R6）
 
-验收：平台 PRD §14.2 已定行，加 §9 的新行。群聊行已按 mention-only 默认写明。标为「待 Aimpact 裁定」的行不能记为已通过。
+验收：平台 PRD §14.2 已定行，加 §9 的新行。标为「待 Aimpact 裁定」的行不能记为已通过。
 
 ### 5.3 记忆
 
@@ -315,7 +310,7 @@ S1 的"边写边显示"用 #500 的 draft lane。草稿只用于显示。接受�
 
 [#195] 是 Salesko 的 Host ContextPack → 同 home Summary → fresh 回复集成验收。它的 SDK 侧前提已齐（2026-10-17 评论）。Salesko 暂不做，所以 #195 不再是 Bot 模式的上线门槛，保持开放，作为 Salesko 自己的验收。
 
-Bot 模式复用它定下的模式：ContextPack 在派发时冻结、同 home 的 strict fresh Summary 走 result-document 且无 `messageEgress`、消息处置和设备 terminal 分轴。Aiphabee 需要自己的等价链路，列在 §10 P6。群聊的共享对话也需要 ContextPack；v1 不为群对话做 Summary，群记录按条数和字节截断进 ContextPack，超出时显式阻塞。
+Bot 模式复用它定下的模式：ContextPack 在派发时冻结、同 home 的 strict fresh Summary 走 result-document 且无 `messageEgress`、消息处置和设备 terminal 分轴。Aiphabee 需要自己的等价链路，列在 §10 P6。
 
 ## 7. OAR grok ACP：已定不做
 
@@ -328,7 +323,7 @@ Aimpact 已定（§12 Q4）：不做 grok ACP adapter。Grok 走 Pi + xAI profil
 
 ## 8. 非目标
 
-- SDK 里的 Conversation、Room、委派、待确认动作或 routine 账本（ADR-038 决策 8）。
+- SDK 里的 Conversation、委派、待确认动作或 routine 账本（ADR-038 决策 8）。
 - SDK 里的 per-Agent 队列（平台 PRD §9.7）。
 - 运行中往返 Host 的动作通道（K9，推迟）。
 - 记忆审批门（Q2）。
@@ -352,7 +347,7 @@ Aimpact 已定（§12 Q4）：不做 grok ACP adapter。Grok 走 Pi + xAI profil
 | K8-S | api-surface 新增片段、组合函数和纯函数；片段通过 K7 子集校验；字段范围与 `oneOf` 组合有测试；core 覆盖 `schedule_invalid`、`schedule_unreachable`、`schedule_beyond_horizon`、`tz_invalid`，以及 DST gap/overlap、Lord Howe、Samoa、月末、闰年；server 368 天边界测试；workerd 定向样例 | SDK 单测 |
 | K8a | `to` = 自己走续作预算；`confirmable_action` 四态；`create_routine` → wake → 执行 → 结果回 owner；取消后无新 occurrence；普通 Bot 不可用 `target` 指向别人；同 id 的结算后切换、pending 时暂停/恢复、update 与旧 hook 交错；定义并验证在途上限 | SDK 仓库合成 Host |
 | K8a | `submit_result` 成功率在 Pi 上测量并记录 | 真实 runtime，付费调用另行授权 |
-| K8b | 平台 PRD §14.2 的 Cross-Bot 行和已定 mention-only 群聊行；未被点名没有执行。委派覆盖 fan-in、取消仲裁、预算、续作 authority、生命周期和双设备 embedded-server 路径。hosted 和两进程 relay 行保持 OPEN，Q19 不豁免 | SDK 仓库合成 Host；真实设备和下游行另验收 |
+| K8b | 平台 PRD §14.2 的 Cross-Bot 行。委派覆盖 fan-in、取消仲裁、预算、续作 authority、生命周期和双设备 embedded-server 路径。hosted 和两进程 relay 行保持 OPEN，Q19 不豁免 | SDK 仓库合成 Host；真实设备和下游行另验收 |
 | 平台证明 macOS | 配置 helper 后 `agent-memory-intent.v1` 广播；两项证明的定向测试在 `macos-latest` 通过；spec 的平台句子更新 | SDK 单测 + CI |
 | 平台证明 Windows | reparse/junction 矩阵在 `windows-latest` 通过；`memory_recall`/`memory_save` 在 Windows 可用；intent 两项证明通过并广播；NTFS 屏障语义写进 spec | SDK 单测 + CI |
 | 记忆页 | 改 → `applied` → 下一次执行 recall 到新内容；`conflict` 不合并；forget 不删对话和 Summary；`MEMORY.md` 删除被拒；8 KiB 上限阻塞 | SDK 集成测试，三端各跑 |
@@ -405,11 +400,11 @@ Aimpact 已定（§12 Q4）：不做 grok ACP adapter。Grok 走 Pi + xAI profil
 - 验收：§9 的 K8-S 行和两条 K8a 行。
 - 风险：模型不调用 `submit_result` 会让执行 fail closed，比例现在没有数据；K8-S 改 api-surface，要走 `check:api-surface`；续作预算 4 次对多步任务可能不够，先按默认值测。
 
-### P4 K8b：群聊、Main Bot、跨 Bot 委派
+### P4 K8b：Main Bot、跨 Bot 委派
 
-- 目标：群聊、团队管理和同团队跨 Bot 委派在参考实现里跑通。
-- 范围：mention-only 群聊、席位预算、晚到发言、Main Bot 的 `create_bot`/`update_bot`/`delete_bot`/`create_room`/`update_room`/`team_note`。加 K8b X1–X6 和 X2M：单目标及 fan-in 委派、回复接受、取消与 uncertain、生命周期、root 预留和双设备路径。XS 的 `cancel_delegation` 是独立 SDK 切片，其余不改 SDK wire。
-- 依赖：P3。Cross-Bot 先等 K4 #532、K8a #530 和群聊 #531 合并。X2M 另依赖 XS。
+- 目标：团队管理和同团队跨 Bot 委派在参考实现里跑通。
+- 范围：Main Bot 的 `team_note` 和团队级 `cancel_delegation`。加 K8b X1–X6 和 X2M：单目标及 fan-in 委派、回复接受、取消与 uncertain、生命周期、root 预留和双设备路径。XS 的 `cancel_delegation` 是独立 SDK 切片，其余不改 SDK wire。
+- 依赖：P3。Cross-Bot 先等 K4 #532和 K8a #530 合并。X2M 另依赖 XS。
 - 验收：§9 的 K8b 行，映射见 [VALIDATION](https://github.com/Ancienttwo/byok-sdk/pull/578)。hosted `submitAgentExecution`、两进程 Topology L relay、两台物理电脑和真实 Pi 仍需各自的执行证据。
 - 风险：群记录不做 Summary。按已定历史规则截取最近记录并显示 notice；只有当前请求本身超限才阻塞。`create_bot` 后 persona 落设备要等 `readAgentHomeProjection` 确认。双设备合成测试不能替代 hosted、relay 或真实 Pi 证据。
 
@@ -462,7 +457,6 @@ spec 修改：P1 加 README 链接；P2 改平台句子；K8-S 加 outcome 片�
 - Aiphabee 已核验为 ordinary lane；未配置 filesystem helper，用户设备上的 SDK 记忆工具尚未注入。P6 需完成 Q2、M1–M3 迁移及 A1 工具约束，不能把换 lane 当作完整证明。（依据 R4）
 - Aiphabee 对设备端执行收 credits，和 ADR-038 决策 1 冲突（平台 PRD §10.3）。
 - #512、#513 挡着 `xai` profile。Grok 回复要等它们。
-- 群聊不做 Summary，长群会撞 ContextPack 预算。v1 显式阻塞，不静默截断。
 - 热门 Bot 反复被 busy 拒绝，每次消耗一个 `taskId` 代际和一行 mailbox。Host 保持每个 Agent 只有一个 writer 在途。
 - 两个 Bot 写同一个共享仓库没有保护（ADR-031 的 WorkspaceRef 未实现）。
 - Salesko 暂不做。它的 #195 链路留着，不影响 Aiphabee。
@@ -478,7 +472,7 @@ spec 修改：P1 加 README 链接；P2 改平台句子；K8-S 加 outcome 片�
 | Q3 | 记忆页改/删的 apply 边 | 沿用 `agent.memory.intent`；不加 wire `sourceRevision`；完整展示正文的 sha256 是编辑基线，incomplete 文件只读 | 已定（Aimpact，2026-10-18） | 保持 CAS 和 at-most-once；普通编辑不得用 observed 覆盖旧草稿（R1） |
 | Q4 | OAR grok ACP adapter | 不做；Grok 走 Pi + xAI profile | 已定（Aimpact，2026-10-18） | Bot 模式不因此多出能力；vendor 策略不带 ACP |
 | Q5 | K4、K8 的目录名 | `examples/host-execution-core`、`examples/bot-collaboration` | 暂定默认，待 Aimpact 确认 | 和平台 PRD 的 K4/K8 一一对应；不提升为包 |
-| Q6 | K8 是否拆两步 | 拆：K8a 单 Bot 动作，K8b 群聊和 Main Bot | 暂定默认，待 Aimpact 确认 | 委派先把 outcome → apply → 再排队的整条路跑通；群聊的席位和晚到发言更复杂 |
+| Q6 | K8 是否拆两步 | 拆：K8a 单 Bot 动作，K8b 跨 Bot 委派和 Main Bot | 暂定默认，待 Aimpact 确认 | 委派先把 outcome → apply → 再排队的整条路跑通 |
 | Q7 | Salesko 的拓扑 | 删除 | — | Aiphabee 是 Topology L（平台 PRD §6） |
 | Q8 | v1 Bot 执行的 runtime | 只 Pi | 已定（Aimpact，2026-10-18） | `agentMemory` 模式在 prepared Pi 上；`submit_result` 只在 Pi 上量过 |
 | Q9 | outcome 动作片段和 routine 纯函数放哪 | `@byok-sdk/protocol` 片段 + `@byok-sdk/core` 纯函数；Host 填 enum 并冻结 | 已定（Aimpact，2026-10-18） | 协议层在 SDK，周期规则仍在 Host |
@@ -508,7 +502,6 @@ spec 修改：P1 加 README 链接；P2 改平台句子；K8-S 加 outcome 片�
 | R4 | 依据快照、§2.1、§5.3.1、§7、§11、§12 Q1 的事实描述 | [WO-04 摘录](../researches/2026-10-19-bot-mode-prd-v3-source-excerpts.md#r4)；[事实修正原文](../researches/2026-10-19-bot-mode-prd-v3-source-excerpts.md#r0)。不改变 Q1/Q8 |
 | R5 | §5.1 公开 API、到期取消、§12 Q18；平台 §9.2 第 6 条和 §12.4 第 9 条 | WO-05 已推送的 [owner 裁定](https://github.com/Ancienttwo/byok-sdk/blob/e5afad26b42108cb4aa5b14f9f674291bc168b81/examples/host-execution-core/VALIDATION.md#L268-L273)、[cancel → attempt](https://github.com/Ancienttwo/byok-sdk/blob/e5afad26b42108cb4aa5b14f9f674291bc168b81/examples/host-execution-core/README.md#L76-L79)；[返回值不改的裁定原文](../researches/2026-10-19-bot-mode-prd-v3-source-excerpts.md#r0) |
 | R6 | §5.1/§5.8、§9 K4/合成端到端、§10 P1/P3、§12 Q19–Q21；平台 §9.2、§12.3、§13.1 K4、§14.1 边界 | WO-05 已推送的 [下游服务、版本管理和合成边界](https://github.com/Ancienttwo/byok-sdk/blob/e5afad26b42108cb4aa5b14f9f674291bc168b81/examples/host-execution-core/README.md#L120-L130)；[WO-05 v3 裁定原文](../researches/2026-10-19-bot-mode-prd-v3-source-excerpts.md#r0) |
-| R7 | §5.2/§9 的群聊验收引用；平台 §9.1/§9.5/§14.2 的默认 mention-only 和预算矩阵 | [已定默认行为和原预算摘录](../researches/2026-10-19-bot-mode-prd-v3-source-excerpts.md#r7)。按 2026-10-19 只读验收意见写成可测试行；待裁定项不补决定 |
 
 未裁定的产品重签策略、NTFS 故障模型和上限数值仍保持原状态。此次验收列出的长记录策略（§6 与 §11）、未点名消息隐私、后来加入成员的可见范围，以及 Q5/Q6 也保持待 Aimpact 裁定。
 
@@ -526,7 +519,6 @@ Source: Aimpact approval batch. Also mirrored at `_ops/bot-wo/PRODUCT-RULINGS-20
 4. **K4 sequencing** — separate PR first (`codex/bot-k4-host-execution-core`, Draft #532); then restack #529/#530/#531 onto it; remove squashed K4 copy from #529.
 5. **Cross-Bot delegation** — defer until after #530+#531 land; first WO of K8b.
 6. **#525 hold** — `BOT_TURN_OUTCOME_LIMITS` public API freeze pending Aimpact confirm of numeric caps; do not merge #525 until PM confirms.
-
 
 ## K8b Cross-Bot 文档对齐（2026-10-20）
 
