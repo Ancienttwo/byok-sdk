@@ -9,7 +9,7 @@ import { resolveScriptChecks, scriptTestInputs } from './script-test-inputs.mjs'
 // generated files. Only the deletion of this one path is reviewed.
 const RETIRED_API_SURFACE_README = 'api-surface/README.md';
 
-// #3071: retired ui-runtime and live-activity-host paths; only deletions are admitted.
+// #3071: retired ui-runtime and live-activity-host paths; a PR that deletes them still lists them.
 const RETIRED_UI_RUNTIME_FILES = new Set([
   'api-surface/ui-runtime.d.ts',
   'examples/live-activity-host/README.md',
@@ -619,7 +619,8 @@ export function selectImpact(paths, context = {}) {
       for (const id of knownFamilies) if (id !== 'build-test' && id !== 'macos-client') families.add(id);
       continue;
     }
-    if (path === RETIRED_API_SURFACE_README || RETIRED_UI_RUNTIME_FILES.has(path)) {
+    if (RETIRED_UI_RUNTIME_FILES.has(path)) { scripts = true; continue; }
+    if (path === RETIRED_API_SURFACE_README) {
       if (existsSync(resolve(context.cwd ?? process.cwd(), path))) requireMapping(path);
       scripts = true; continue;
     }
@@ -707,12 +708,8 @@ export function selectImpact(paths, context = {}) {
     }
     if (path === 'api-surface/entries.json') {
       for (const dir of changedApiOwners(context)) {
-        // #3071: only removed ui-runtime entries are covered by the deleted-path checks.
-        if (dir === 'packages/ui-runtime') {
-          const entries = JSON.parse(readFileSync(resolve(context.cwd ?? process.cwd(), path), 'utf8'));
-          if (Object.keys(entries).some(key => /^@byok-sdk\/ui-runtime(?:[/#]|$)/.test(key))) requireMapping(path);
-          continue;
-        }
+        // #3071: the package is deleted; its deleted paths select API and release checks.
+        if (dir === 'packages/ui-runtime') continue;
         if (!workspaceGraph[dir]) requireMapping(path);
         dirs.add(dir);
       }

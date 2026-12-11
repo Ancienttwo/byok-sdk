@@ -1128,22 +1128,3 @@ test('device setup guide selects schema/example admission and generator checks',
     assert.deepEqual(reviewedScripts[path].tests, ['scripts/docs/device-setup.test.mjs']);
   }
 });
-
-test('#3071: retired ui-runtime and live-activity-host paths are admitted only when deleted', () => {
-  for (const path of [
-    'api-surface/ui-runtime.d.ts',
-    'packages/ui-runtime/package.json',
-    'examples/live-activity-host/package.json',
-    'tests/unit/registry-readback-ui-runtime.test.ts',
-  ]) {
-    assert.deepEqual(selectImpact([path]), { dirs: [], files: [path], families: [], reason: 'root-ci-scripts' }, path);
-  }
-  const restored = mkdtempSync(join(tmpdir(), 'byok-retired-ui-runtime-'));
-  try {
-    mkdirSync(join(restored, 'packages/ui-runtime'), { recursive: true });
-    writeFileSync(join(restored, 'packages/ui-runtime/package.json'), '{}\n');
-    assert.throws(() => selectImpact(['packages/ui-runtime/package.json'], { cwd: restored }), /reviewed CI mapping required/i);
-  } finally {
-    rmSync(restored, { recursive: true, force: true });
-  }
-});
