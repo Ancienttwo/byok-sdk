@@ -1382,3 +1382,10 @@ Settings › AI accounts, in the group under the AI rows, after "Add other model
 - **First run.** "Choose where your Bots run" lists each AI found on this computer as a checkbox row: name, version or what to do, status badge. Every ready AI starts ticked. One ticked AI carries the `Default` badge; the others offer a quiet `Make default`. Unticking the default hands it to the next ticked AI. Continue names the default ("Continue with Codex"); an unticked AI is switched off for the Bots (its models' overlays `enabled: false`) before the Bots save. Under a rule, "Other ways to start" holds two ghost rows that leave first run for Settings › AI accounts without creating Bots: "Pi with your own key" and "Bring over a setup from cc-switch or Magpie" (§33).
 - **AI accounts quota.** An AI's windows sit side by side in its row, 5-hour beside weekly, more wrapping below. Each tile: the window's name with the share used on the right (warning colour from 80%), a thin bar, then when it resets.
 - **Updates.** With Update automatically on, a downloaded update installs by itself once the app has stayed out of the front for 10 minutes with no task running (ADR-0072); any return or task restarts the wait. The switch's line and the sidebar's ready notice say so in plain words. With the switch off, only `Restart and update` installs.
+
+## 35. Notification sound and keep reminding (owner 2026-12-11, after Mira)
+
+Settings › General › Notifications, under "Notify me when something needs me": two switch rows, both disabled while notifications are off.
+
+- **Play a sound** (on): the system's notification sound; off sends the notification silently. The app ships no sound of its own.
+- **Keep reminding me until I'm back** (off): a new ask also asks for the window's attention until the owner opens the app. Its line names what happens on this computer: "The Dock icon keeps bouncing…" on macOS, "The taskbar button keeps flashing…" elsewhere. Quiet hours and the window being in front hold it like a notification (ADR-0069 D5).

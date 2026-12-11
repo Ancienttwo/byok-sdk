@@ -2438,6 +2438,11 @@ export function showMainWindow(): void {
   win.focus();
 }
 
+/** Asks for the owner's attention until they bring the app forward: the Dock icon bounces, the taskbar button flashes. */
+export function requestMainWindowAttention(): void {
+  mainWindowRef?.requestAttention({ critical: true });
+}
+
 /** Hides the desktop main window to keep reactive UI state and active locks alive in tray. */
 export function hideMainWindow(): void {
   mainWindowRef?.hide();

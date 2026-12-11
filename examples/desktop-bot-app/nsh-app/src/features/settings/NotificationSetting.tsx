@@ -1,4 +1,5 @@
 import { Text, View } from "nsh";
+import { asksWithDock } from "../../desktop.ts";
 import { formattingLocale, t } from "../../i18n.ts";
 import { DEFAULT_QUIET, notifyPrefs, saveNotifyPrefs } from "../../notifyPrefs.ts";
 import { Select, Switch } from "../../ui/index.ts";
@@ -11,8 +12,9 @@ const hours = () => Array.from({ length: 24 }, (_, hour) => ({
 }));
 
 /**
- * Settings › General › Notifications (DESIGN.md §32): one switch for system notifications when something needs the
- * owner, and quiet hours that hold them. A notification names the Bot, the thread and what kind of thing it needs,
+ * Settings › General › Notifications (DESIGN.md §32, §35): one switch for system notifications when something needs the
+ * owner, its sound, one that keeps the Dock icon (taskbar button) asking until the owner comes back, and quiet hours
+ * that hold them all. A notification names the Bot, the thread and what kind of thing it needs,
  * never what the Bot wrote (ADR-0069).
  */
 export function NotificationSetting() {
@@ -26,6 +28,24 @@ export function NotificationSetting() {
           accessibilityLabel={t("notify.label")}
           checked={prefs().enabled}
           onChange={(enabled) => saveNotifyPrefs({ ...prefs(), enabled })}
+        />
+      </Row>
+      <Row label={t("notify.sound")}>
+        <Switch
+          testID="settings-notify-sound"
+          accessibilityLabel={t("notify.sound")}
+          checked={prefs().sound}
+          disabled={!prefs().enabled}
+          onChange={(sound) => saveNotifyPrefs({ ...prefs(), sound })}
+        />
+      </Row>
+      <Row label={t("notify.insist")} description={t(asksWithDock() ? "notify.insistDescriptionMac" : "notify.insistDescription")}>
+        <Switch
+          testID="settings-notify-insist"
+          accessibilityLabel={t("notify.insist")}
+          checked={prefs().insist}
+          disabled={!prefs().enabled}
+          onChange={(insist) => saveNotifyPrefs({ ...prefs(), insist })}
         />
       </Row>
       <Row label={t("notify.quiet")} description={t("notify.quietDescription")}>

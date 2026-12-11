@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 import type { ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { inboxEntries, STALL_MS } from "./Inbox.tsx";
 import { starterPage } from "../conversation/Starters.tsx";
-import { inQuietHours } from "../../notifyPrefs.ts";
+import { inQuietHours, noticeOptions, type NotifyPrefs } from "../../notifyPrefs.ts";
 import { askNotices } from "./notices.ts";
 
 const working = (id: string, at: number, extra: Partial<ThreadSummary> = {}): ThreadSummary => ({
@@ -42,4 +42,11 @@ test("a notification names the Bot, the thread and the kind of ask, never what t
   };
   const [notice] = askNotices([asking], 2);
   expect(notice).toEqual({ key: "qq9", botId: "w", threadId: "t1", title: "w · Weekly report", body: "Has a question for you" });
+});
+
+test("a notification plays the system's sound unless the owner turned it off, and still carries no Bot text", () => {
+  const prefs: NotifyPrefs = { enabled: true, sound: true, insist: false, quiet: null };
+  const notice = { key: "q:1", botId: "b", threadId: "t", title: "Writer · Launch post", body: "Has a question for you" };
+  expect(noticeOptions(notice, prefs)).toEqual({ id: "q:1", title: "Writer · Launch post", body: "Has a question for you", silent: false });
+  expect(noticeOptions(notice, { ...prefs, sound: false }).silent).toBe(true);
 });
