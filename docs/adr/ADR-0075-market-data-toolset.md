@@ -7,7 +7,7 @@ appliesTo:
   - component.desktop.host
 ---
 
-# ADR-074 Device-local market data toolset
+# ADR-075 Device-local market data toolset
 
 The owner approved the first slice in [#3063](https://github.com/aimpact-inc/byok-sdk/issues/3063) on 2026-12-11.
 

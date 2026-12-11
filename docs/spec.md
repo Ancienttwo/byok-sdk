@@ -10,7 +10,7 @@ Desktop Bot offers Market data by default in each Bot's Tools settings. An
 owner can switch it off per Bot. A Bot already using all 16 toolset slots
 keeps its selections and can enable Market data after freeing a slot. The
 Host exposes the nine reads and
-calculations in [ADR-074](adr/ADR-0074-market-data-toolset.md) as a direct
+calculations in [ADR-075](adr/ADR-0075-market-data-toolset.md) as a direct
 stdio toolset. The tools fetch delayed public market data on the device and
 return data dates from the provider. A finance widget reads a validated
 snapshot from the result of a tool called in the same task.
