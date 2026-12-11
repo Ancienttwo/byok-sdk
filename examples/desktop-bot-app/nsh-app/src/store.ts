@@ -45,9 +45,9 @@ export type BotSettingsSection = "profile" | "tools" | "memory" | "files";
 /**
  * What the right panel shows (DESIGN.md §12, §23): one of its tabs, `thread`, a thread's own conversation in its
  * closable tab (owner 2026-12-08: "the right panel holds the thread's chat"), or `document`, an opened widget's or
- * report's detail panel in its own closable tab.
+ * report's detail panel in its own closable tab, or `page`, a web page of the in-app browser (ADR-0073, DESIGN.md §35).
  */
-export type InspectorPane = InspectorTab | "document";
+export type InspectorPane = InspectorTab | "document" | "page";
 export type SettingsPage =
   | "general" | "agents" | "agents/pi" | "skills" | "connectors" | "abilities" | "updates"
   | "device" | "mcp" | "apps";
@@ -90,7 +90,9 @@ const recoveryBusySignal = signal(false);
 const stateHintCountSignal = signal(0);
 const appearanceSignal = signal<AppearanceMode>("system");
 const routeSignal = signal<Route>({ mode: "bots" });
-const inspectorSignal = signal<InspectorTab | null>(null);
+const inspectorSignal = signal<InspectorTab | "page" | null>(null);
+/** The web page the right panel shows while `inspector()` is `page` (ADR-0073 D5): its Host tab id. */
+const pageIdSignal = signal<string | null>(null);
 const sidebarFoldedSignal = signal(false);
 /** Preview is a closable tab: shown once opened (`mod+alt+3`, Show in Preview) until its ✕ closes it. */
 const previewTabOpenSignal = signal(false);
@@ -1878,6 +1880,26 @@ export function closeBotSettings(): void {
   batch(() => {
     botSettingsTabOpenSignal.set(false);
     if (untracked(inspectorSignal) === "settings") inspectorSignal.set("threads");
+  });
+}
+
+/** Shows the web page `tabId` in the right panel (ADR-0073 D5): a page tab pressed, opened by `+`, or by a chat link. */
+export function showPagePane(tabId: string): void {
+  batch(() => {
+    if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
+    leaveWidgetDetailInInspector("hide");
+    pageIdSignal.set(tabId);
+    inspectorSignal.set("page");
+  });
+}
+
+/** The web page the right panel shows, or null while it shows something else. */
+export const shownPageId = (): string | null => (inspector() === "page" ? pageIdSignal() : null);
+
+/** A page tab closed or gone: while it showed, Threads shows. */
+export function leavePagePane(tabId: string): void {
+  batch(() => {
+    if (untracked(inspectorSignal) === "page" && untracked(pageIdSignal) === tabId) inspectorSignal.set("threads");
   });
 }
 

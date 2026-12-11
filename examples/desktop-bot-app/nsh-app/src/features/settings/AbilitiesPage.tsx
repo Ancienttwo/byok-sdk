@@ -5,6 +5,7 @@ import type { PermissionRulesView } from "../../../../src/bridge/domains/permiss
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { effectsView, holdComputerAccessPoll, hostReady, permissionsView, reloadPermissionsView } from "../../store.ts";
 import { Button, Icon, Spinner } from "../../ui/index.ts";
+import { BrowserDataRows } from "./BrowserDataRows.tsx";
 import { KindRow, Sessions } from "./EffectsRows.tsx";
 import { PageIntro, Section } from "./SettingsLayout.tsx";
 import { ProductTools, RulesError, ToolGroups } from "./ToolRules.tsx";
@@ -87,6 +88,9 @@ function KindSection(props: { kind: EffectsBackend; effects: EffectsView; rules:
     <Section testID={`abilities-${props.kind}`} title={t(`abilities.${props.kind}.title`)} kind="bare">
       <View class="gap-2">
         <KindRow kind={props.kind} view={props.effects} />
+        <If when={props.kind === "browser" && props.effects.settings.browser}>
+          <BrowserDataRows />
+        </If>
         <If when={props.effects.settings[props.kind] && rows().length > 0 ? props.rules : undefined}>
           {(rules) => <ToolGroups view={rules()} testID={`permissions-tools-${props.kind}`} rows={rows()} />}
         </If>

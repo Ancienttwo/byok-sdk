@@ -149,29 +149,33 @@ describe("Artifacts: the thread's carousel and the Bot's Library (#2733, DESIGN.
     expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
   });
 
-  test("a crowded strip shows its closable tabs as icons, ✕ on the selected one only, each title in its label", async () => {
+  test("✕ shows on the selected tab only, and a crowded strip shows the others as icons, each title in its label", async () => {
     const app = await openApp([]);
     await app.press("id:artifact-carousel-r1");
     await app.waitFor("id:inspector-doc-r1");
     await app.press("id:inspector-tab-threads");
     await app.press(`id:artifact-carousel-${COMPARE.id}`);
     await app.waitFor(`id:inspector-doc-${COMPARE.id}`);
-    // Two documents fit with their titles.
-    expect(app.shows(`id:inspector-doc-r1 >> text:${TEXT.title}`)).toBe(true);
-    expect(app.shows("id:inspector-doc-r1-close")).toBe(true);
-
-    // Preview makes three: they turn into icon tabs, and only the selected one keeps its ✕.
-    await app.keyboard.press("mod+alt+3");
-    await app.waitFor("id:inspector-tab-preview");
+    // In the 360 pt panel the selected document keeps its title and ✕; the other is an icon tab, its title in its
+    // label (ADR-0073 D5's tiers: 112 pt + 80 pt do not fit beside the pinned tabs).
+    expect(app.shows(`id:inspector-doc-${COMPARE.id} >> text:FY2025 vs FY2024`)).toBe(true);
+    expect(app.shows(`id:inspector-doc-${COMPARE.id}-close`)).toBe(true);
     await app.waitUntil(() => app.layout("id:inspector-doc-r1")!.width <= 40);
     expect(app.shows(`id:inspector-doc-r1 >> text:${TEXT.title}`)).toBe(false);
     expect(app.accessibility("id:inspector-doc-r1")?.label).toBe(TEXT.title);
     expect(app.shows("id:inspector-doc-r1-close")).toBe(false);
-    expect(app.shows("id:inspector-tab-preview-close")).toBe(true);
     expect(app.shows("id:inspector-tabs-more")).toBe(false);
+
+    // Widened, both keep their titles; ✕ still shows on the selected one only.
+    await app.press("id:inspector-widen");
+    await app.waitFor(`id:inspector-doc-r1 >> text:${TEXT.title}`);
+    expect(app.shows("id:inspector-doc-r1-close")).toBe(false);
+    expect(app.shows(`id:inspector-doc-${COMPARE.id}-close`)).toBe(true);
+
+    // Selecting the other moves ✕ to it.
     await app.press("id:inspector-doc-r1");
     await app.waitFor("id:inspector-doc-r1-close");
-    expect(app.shows("id:inspector-tab-preview-close")).toBe(false);
+    expect(app.shows(`id:inspector-doc-${COMPARE.id}-close`)).toBe(false);
   });
 
   test("a folded artifact shows the earlier rows, so its card and its panel stay", async () => {

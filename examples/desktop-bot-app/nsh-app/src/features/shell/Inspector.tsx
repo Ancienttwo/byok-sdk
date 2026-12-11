@@ -1,6 +1,6 @@
 import { formatNumber, t, tCount } from "../../i18n.ts";
 import { QuietEmpty } from "./EmptyStates.tsx";
-import { cleanup, effect, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { cleanup, effect, type JSX, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { shortcutLabel } from "../../desktop.ts";
 import {
   allBotsPanel,
@@ -31,6 +31,9 @@ import {
   type DocTab,
   type InspectorTab,
   showInspectorTab,
+  showPagePane,
+  shownPageId,
+  botById,
   widgetDetail,
   widgetDetailItem,
 } from "../../store.ts";
@@ -43,6 +46,9 @@ import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
 import { EffectPreview } from "../effects/EffectPreview.tsx";
 import { ArtifactCarousel, artifactTitle, botLibraryRead, LibrarySection, overviewLibraryRead } from "../threads/Artifacts.tsx";
 import { RoutinesGroup } from "../threads/Routines.tsx";
+import type { BrowserTabView } from "../../../../src/bridge/domains/browser.ts";
+import { BrowserPane } from "../browser/BrowserPane.tsx";
+import { browserShown, closePage, openPage, pageTabs, pageTitle, pollBrowserView } from "../browser/state.ts";
 import { SuggestedGroup } from "../threads/Suggested.tsx";
 import { ThreadList } from "../threads/ThreadList.tsx";
 import { ColumnHeader } from "./ColumnHeader.tsx";
@@ -77,6 +83,9 @@ import { BotAvatar } from "../../components/index.ts";
 export function Inspector() {
   // A Library artifact of another thread opens once that thread shows (DESIGN.md §29).
   effect(settlePendingArtifact);
+  // A shown web page's title, address and driver change without the renderer asking (ADR-0073).
+  effect(() => pollBrowserView(inspector() === "page"));
+  cleanup(() => pollBrowserView(false));
   return (
     <View
       testID="inspector"
@@ -97,6 +106,20 @@ export function Inspector() {
             </TabsList>
           </Tabs>
         </View>
+        <If when={browserShown()}>
+          <Tooltip content={t("browser.newTab")} placement="bottom">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              testID="inspector-new-page"
+              accessibilityLabel={t("browser.newTab")}
+              class="shrink-0"
+              onPress={() => void openPage()}
+            >
+              <Icon name="plus" />
+            </Button>
+          </Tooltip>
+        </If>
         <If when={hiddenClosables().length > 0}>
           <DropdownMenu
             testID="inspector-tabs-more-menu"
@@ -152,6 +175,9 @@ export function Inspector() {
       <If when={inspector() === "preview"}>
         <EffectPreview emptyText={t("preview.empty")} />
       </If>
+      <If when={inspector() === "page"}>
+        <BrowserPane />
+      </If>
       <If when={inspector() === "settings"}>
         <If when={settingsBot()} else={<QuietEmpty icon="panel-right" title={t("shell.noBot")} />}>
           {(bot) => (
@@ -198,6 +224,8 @@ interface ClosableTabEntry {
   readonly value: string;
   readonly testID: string;
   readonly doc: DocTab | null;
+  /** A web page of the in-app browser (ADR-0073 D5). */
+  readonly page: BrowserTabView | null;
 }
 
 /** The Bot whose settings the settings tab shows: the selected one, unless it is archived or the overview shows. */
@@ -208,18 +236,22 @@ const settingsBot = (): BotView | undefined => {
 };
 
 /**
- * Every closable tab in the strip's order: the Bot's settings and memory once opened, the documents as opened, then
- * Preview.
+ * Every closable tab in the strip's order: the Bot's settings and memory once opened, the documents as opened,
+ * Preview, then the web pages, oldest first (ADR-0073 D5).
  */
 function closables(): ClosableTabEntry[] {
-  const docs = docTabs().map((doc) => ({ value: docValue(doc), testID: `inspector-doc-${doc.itemKey}`, doc }));
+  const docs = docTabs().map((doc) => ({ value: docValue(doc), testID: `inspector-doc-${doc.itemKey}`, doc, page: null }));
   const settings = botSettingsTabOpen() && settingsBot() !== undefined
-    ? [{ value: "settings", testID: "inspector-tab-settings", doc: null }] : [];
+    ? [{ value: "settings", testID: "inspector-tab-settings", doc: null, page: null }] : [];
   const memory = memoryTab() !== null && settingsBot() !== undefined
-    ? [{ value: "memory", testID: "inspector-tab-memory", doc: null }] : [];
-  const preview = previewTabOpen() ? [{ value: "preview", testID: "inspector-tab-preview", doc: null }] : [];
-  return [...settings, ...memory, ...docs, ...preview];
+    ? [{ value: "memory", testID: "inspector-tab-memory", doc: null, page: null }] : [];
+  const preview = previewTabOpen() ? [{ value: "preview", testID: "inspector-tab-preview", doc: null, page: null }] : [];
+  const pages = pageTabs().map((page) => ({ value: pageValue(page.id), testID: `inspector-page-${page.id}`, doc: null, page }));
+  return [...settings, ...memory, ...docs, ...preview, ...pages];
 }
+
+/** A web page's value in the strip. */
+const pageValue = (id: string) => `page:${id}`;
 
 /** The closable tabs as the strip's width lets them show (DESIGN.md §23). */
 function stripFit(): { shown: ClosableTabEntry[]; compact: boolean } {
@@ -229,6 +261,7 @@ function stripFit(): { shown: ClosableTabEntry[]; compact: boolean } {
     count: all.length,
     selected: all.findIndex((tab) => tab.value === stripValue()),
     pinnedCount: threadsWaiting() > 0,
+    plus: browserShown(),
   });
   return { shown: all.slice(fit.from, fit.to), compact: fit.compact };
 }
@@ -240,8 +273,9 @@ function hiddenClosables(): ClosableTabEntry[] {
   return closables().filter((tab) => !shown.has(tab.value));
 }
 
-/** A closable tab's name: the Bot's settings, the document's title (as its tile says it), or Preview. */
+/** A closable tab's name: the Bot's settings, the document's title (as its tile says it), Preview, or the page's title. */
 function closableTitle(tab: ClosableTabEntry): string {
+  if (tab.page !== null) return tab.page.clean ? t("browser.cleanTitle", { title: pageTitle(tab.page, t("browser.newTab")) }) : pageTitle(tab.page, t("browser.newTab"));
   if (tab.value === "settings") return t("botSettings.tab", { name: settingsBot()?.name ?? "" });
   if (tab.value === "memory") return memoryTabTitle(memoryTab());
   if (tab.doc === null) return t("shell.tab.preview");
@@ -251,7 +285,9 @@ function closableTitle(tab: ClosableTabEntry): string {
 
 function ClosableStripTab(props: { tab: ClosableTabEntry; compact: boolean }) {
   const doc = () => props.tab.doc;
+  const page = () => props.tab.page;
   const icon = (): IconName => {
+    if (page() !== null) return "globe";
     if (props.tab.value === "settings" || props.tab.value === "memory") return PINNED_ICONS[props.tab.value];
     if (doc() === null) return PINNED_ICONS.preview;
     return docItem(doc()!)?.kind === "report" ? "file-text" : "layout-dashboard";
@@ -261,17 +297,30 @@ function ClosableStripTab(props: { tab: ClosableTabEntry; compact: boolean }) {
       value={props.tab.value}
       testID={props.tab.testID}
       icon={icon()}
+      lead={page() === null ? undefined : <PageLead page={page()!} />}
       title={closableTitle(props.tab)}
       compact={props.compact}
       accessibilityLabel={props.tab.value === "preview" ? `${t("shell.tab.preview")} (${shortcutLabel("mod+alt+3")})` : closableTitle(props.tab)}
       onClose={() => {
         const current = doc();
-        if (props.tab.value === "settings") closeBotSettings();
+        const shownPage = page();
+        if (shownPage !== null) void closePage(shownPage.id);
+        else if (props.tab.value === "settings") closeBotSettings();
         else if (props.tab.value === "memory") closeMemoryTab();
         else if (current === null) closePreviewTab();
         else closeDocTab(current.botId, current.itemKey);
       }}
     />
+  );
+}
+
+/** A web page tab's lead: the avatar of the Bot that opened it, else a globe (the person opened it). */
+function PageLead(props: { page: BrowserTabView }) {
+  const bot = () => (props.page.opener.kind === "bot" ? botById(props.page.opener.botId) : undefined);
+  return (
+    <If when={bot()} else={<Icon name="globe" class="size-3.5 shrink-0" />}>
+      {(each) => <BotAvatar bot={each()} size="xs" class="size-4 shrink-0" />}
+    </If>
   );
 }
 
@@ -281,6 +330,10 @@ const docValue = (doc: Pick<DocTab, "itemKey">) => `doc:${doc.itemKey}`;
 /** The strip's selected tab: the shown document's, else the tab under it. */
 function stripValue(): string | undefined {
   const pane = inspector();
+  if (pane === "page") {
+    const id = shownPageId();
+    return id === null ? undefined : pageValue(id);
+  }
   if (pane !== "document") return pane ?? undefined;
   const detail = widgetDetail();
   return detail === null ? undefined : docValue(detail);
@@ -288,37 +341,47 @@ function stripValue(): string | undefined {
 
 function chooseStripTab(value: string): void {
   const doc = docTabs().find((each) => docValue(each) === value);
-  if (doc !== undefined) showDocTab(doc.botId, doc.itemKey);
+  if (value.startsWith("page:")) showPagePane(value.slice("page:".length));
+  else if (doc !== undefined) showDocTab(doc.botId, doc.itemKey);
   else showInspectorTab(value as InspectorTab);
 }
 
 /**
  * A closable tab, as a browser's: the tab, then its ✕ over its trailing end (a button of its own, so a press on it never
- * selects the tab). Screen readers hear the tab and "Close …" as two elements.
+ * selects the tab). ✕ shows on the selected tab and under the pointer only, so the others keep the room (ADR-0073 D5).
+ * Widths follow `stripFit.ts`. Screen readers hear the tab and "Close …" as two elements.
  */
 function ClosableTab(props: {
   value: string;
   testID: string;
   icon: IconName;
+  /** Drawn in place of the icon: a web page's Bot avatar. */
+  lead?: JSX.Element;
   title: string;
-  /** Only the icon (a crowded strip), and ✕ while selected; the title stays in the tooltip and the label. */
+  /** The others show only their icon (a crowded strip); the selected one keeps its title. */
   compact: boolean;
   accessibilityLabel: string;
   onClose: () => void;
 }) {
-  const closable = () => !props.compact || stripValue() === props.value;
-  const size = () => (!props.compact ? "relative min-w-16 max-w-44 flex-1" : closable() ? "relative w-14 shrink-0" : "relative w-9 shrink-0");
+  const hovered = signal(false);
+  const selected = () => stripValue() === props.value;
+  const closable = () => selected() || (hovered() && !props.compact);
+  const titled = () => !props.compact || selected();
+  const size = () => {
+    if (selected()) return "relative min-w-28 max-w-40 flex-1";
+    return props.compact ? "relative w-9 shrink-0" : "relative min-w-20 max-w-30 flex-1";
+  };
   return (
-    <View class={size()}>
+    <View class={size()} onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)}>
       <Tooltip content={props.title} placement="bottom">
         <TabsTrigger
           testID={props.testID}
           value={props.value}
           accessibilityLabel={props.accessibilityLabel}
-          class={closable() ? "justify-start pr-7" : "justify-center px-0"}
+          class={titled() ? cn("justify-start", closable() && "pr-7") : "justify-center px-0"}
         >
-          <Icon name={props.icon} class="size-3.5 shrink-0" />
-          {props.compact ? null : props.title}
+          {props.lead ?? <Icon name={props.icon} class="size-3.5 shrink-0" />}
+          {titled() ? props.title : null}
         </TabsTrigger>
       </Tooltip>
       <If when={closable()}>

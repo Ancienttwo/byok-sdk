@@ -915,10 +915,12 @@ threads, and the owner writing into any open thread.
     pinned tab under it and gives the focus back to the document's opener (§12). A document's own Close does the same.
     Documents belong to their thread (`main`, or the panel's thread): a tab leaves when its item leaves that thread's
     transcript (a clear), when its thread leaves the panel (‹ Back, another thread), or with the Bot.
-  - **Fitting** (`stripFit.ts`): tabs keep their titles (`min-w-16`, `max-w-44`, ellipsis) while they fit; a crowded
-    strip shows them as icon tabs (`w-9`, the title in the tooltip and label) with ✕ only on the selected one
-    (`w-14`); past that, as many as fit beside a `⌄ n` overflow menu that lists every closable tab (checked: the shown
-    one), keeping the selected tab in view. Widen gives the titles room again. The panel opens from the conversation or board header's panel button, which
+  - **Fitting** (`stripFit.ts`, ADR-0073 D5's tiers, one rule for every closable tab, documents and web pages alike):
+    ✕ shows on the selected tab and under the pointer only. Titled while they fit: the selected tab `min-w-28`–`max-w-40`
+    (112–160 pt), the others `min-w-20`–`max-w-30` (80–120 pt), narrowing between the two as tabs are added, titles
+    cut with an ellipsis; then the others as icon tabs (`w-9`, the title in the tooltip and label) while the selected
+    one keeps its title and ✕; past that, as many as fit beside a `⌄ n` overflow menu that lists every closable tab
+    (checked: the shown one), keeping the selected tab in view. The pinned tabs and `+` never narrow. Widen gives the titles room again. The panel opens from the conversation or board header's panel button, which
   hides while the panel shows; Close returns the focus to it. The Bot's name heads the Library tab.
   - **Over the overview** (owner 2026-12-10): the same two pinned tabs for every Bot, never "Select a Bot". With more
     than one Bot, a row of chips (**All Bots**, then one per Bot) shows only that Bot's threads and artifacts. Threads:
@@ -1401,6 +1403,16 @@ Mocks (light/dark): working, taking over for a sign-in, first import — project
 - **Status strip** (52 pt, bottom, card colour). Bot working: avatar, "「<thread>」 is working on this page", second line "It stops as soon as you use the mouse or keyboard", ghost `Pause`, outline `Let me do it`. You in control: warning-tinted strip, hand icon, "You're in control · 「<thread>」 is paused", "Hand it back when you're signed in", primary `Hand back to Bot`. When a thread needs the person (sign-in, code, payment), the chat gets a "needs you" card with the key icon and an accent border.
 - **First import card** (centred on a new tab). Serif title "Stay signed in to the sites you use", one line on what it does and that it stays on this computer. Source segmented control (Chrome / Edge / Firefox; Windows shows Firefox only). A search field under it filters by site name or domain and shows the total. "Take care · not imported by default": mail, banks, sign-in providers, each with a warning-tinted tag, unchecked. "Other sites" with `Select none`, checked. "n more sites ›". Key icon line: "Your Mac will ask once; choose Allow." Buttons `Not now` / `Import n sites`.
 - **Page artifacts** open as a page tab labelled "Page · without your sign-ins"; the card's second button stays `Open in default browser`.
+- **Built** (#3054, `src/features/browser/`): page tabs are the last closable tabs of the strip (§23), with the opener
+  Bot's avatar (a globe for a page the person opened) and `+` after the strip. `browser.view` is read while the Bots
+  page shows, on each Host state hint and every second while a page shows. The address field shows host and path;
+  pressed, it becomes an input (a bare host gets `https://`, words become a search). `Open in default browser` goes
+  through `links.ts` `openShownPageInDefaultBrowser`: any `https:` page, because the person sees the address and the
+  page before pressing; links the model wrote still pass the `brand.externalOrigins` gate. A chat link opens in the
+  panel while pages can show there; Cmd-click (Ctrl elsewhere) takes the `links.ts` gate. The import card (also under
+  Settings › What Bots can do › Going online › Sign-ins from your browser, beside Clear browser data, which asks once)
+  shows the first 8 other sites, then "n more sites ›". `nsh.json` grants `webview: { hosts: [], runtimeOrigin: true }`
+  and nothing else of `webview`; `verifyCapabilitiesAgainstGolden` refuses a host, `input` or `media`.
 
 ## 36. Notification sound and keep reminding (owner 2026-12-11, after Mira)
 

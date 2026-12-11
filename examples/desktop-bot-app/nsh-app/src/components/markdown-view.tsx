@@ -14,8 +14,11 @@ export interface MarkdownViewProps {
   /** Shows a static caret after the last block (a streaming reply's). */
   streamingCaret?: boolean;
   testID?: string;
-  /** Receives every pressed link; defaults to the `links.ts` allowlist gate. Injectable for tests. */
-  onLinkPress?: (url: string) => void;
+  /**
+   * Receives every pressed link, and whether Cmd (Ctrl elsewhere) was held: the conversation opens it in the right
+   * panel's browser, or with the key held in the default browser (ADR-0073 D5). Defaults to the `links.ts` allowlist gate.
+   */
+  onLinkPress?: (url: string, elsewhere: boolean) => void;
   /** Text classes for every part, such as the narrative color of `AiNarrative`. */
   class?: string;
   /**
@@ -43,7 +46,7 @@ export function MarkdownView(props: MarkdownViewProps) {
       streamingCaret={props.streamingCaret ? <Text class="text-muted-foreground">▍</Text> : undefined}
       onLinkPress={(event) => {
         if (props.onLinkPress) {
-          props.onLinkPress(event.url);
+          props.onLinkPress(event.url, event.modifiers.platform || event.modifiers.control);
         } else {
           void openAllowedExternalUrl(event.url);
         }

@@ -3,6 +3,8 @@ import { cn, Foreground } from "./utils.tsx";
 import activitySvg from "../../assets/icons/activity.svg";
 import archiveSvg from "../../assets/icons/archive.svg";
 import arrowDownSvg from "../../assets/icons/arrow-down.svg";
+import arrowLeftSvg from "../../assets/icons/arrow-left.svg";
+import arrowRightSvg from "../../assets/icons/arrow-right.svg";
 import arrowUpSvg from "../../assets/icons/arrow-up.svg";
 import badgeCheckSvg from "../../assets/icons/badge-check.svg";
 import blocksSvg from "../../assets/icons/blocks.svg";
@@ -31,6 +33,7 @@ import folderSearchSvg from "../../assets/icons/folder-search.svg";
 import gaugeSvg from "../../assets/icons/gauge.svg";
 import globeSvg from "../../assets/icons/globe.svg";
 import gripVerticalSvg from "../../assets/icons/grip-vertical.svg";
+import handSvg from "../../assets/icons/hand.svg";
 import hashSvg from "../../assets/icons/hash.svg";
 import historySvg from "../../assets/icons/history.svg";
 import inboxSvg from "../../assets/icons/inbox.svg";
@@ -84,6 +87,8 @@ export type IconName =
   | "activity"
   | "archive"
   | "arrow-down"
+  | "arrow-left"
+  | "arrow-right"
   | "arrow-up"
   | "badge-check"
   | "blocks"
@@ -112,6 +117,7 @@ export type IconName =
   | "gauge"
   | "globe"
   | "grip-vertical"
+  | "hand"
   | "hash"
   | "history"
   | "inbox"
@@ -161,6 +167,8 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "activity": activitySvg,
   "archive": archiveSvg,
   "arrow-down": arrowDownSvg,
+  "arrow-left": arrowLeftSvg,
+  "arrow-right": arrowRightSvg,
   "arrow-up": arrowUpSvg,
   "badge-check": badgeCheckSvg,
   "blocks": blocksSvg,
@@ -189,6 +197,7 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "gauge": gaugeSvg,
   "globe": globeSvg,
   "grip-vertical": gripVerticalSvg,
+  "hand": handSvg,
   "hash": hashSvg,
   "history": historySvg,
   "inbox": inboxSvg,
