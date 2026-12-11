@@ -87,7 +87,7 @@ function AddressRow(props: { page: BrowserTabView }) {
             size="sm"
             testID="browser-address-input"
             class="min-w-0 flex-1"
-            autoFocus={props.page.url !== ""}
+            autoFocus
             value={editing() ? draft() : props.page.url}
             placeholder={t("browser.addressPlaceholder")}
             accessibilityLabel={t("browser.address")}

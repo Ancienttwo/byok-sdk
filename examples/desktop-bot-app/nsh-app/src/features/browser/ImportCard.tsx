@@ -77,8 +77,8 @@ export function ImportCard(props: { onDone?: () => void }) {
               </Each>
             </TabsList>
           </Tabs>
-          <InputGroup testID="browser-import-search">
-            <InputGroupAddon>
+          <InputGroup testID="browser-import-search" class="h-9 flex-row items-center">
+            <InputGroupAddon align="inline-start">
               <Icon name="search" class="size-4 text-muted-foreground" />
             </InputGroupAddon>
             <InputGroupInput
@@ -153,7 +153,7 @@ function SiteRow(props: { site: BrowserImportSite; checked: boolean; onChange: (
         <Text class="min-w-0 flex-1 text-xs text-muted-foreground line-clamp-1">{props.site.domain}</Text>
       </If>
       <If when={props.site.category}>
-        {(category) => <Badge variant="warning">{t(`browser.import.category.${category()}`)}</Badge>}
+        {(category) => <Badge variant="warning" class="self-center">{t(`browser.import.category.${category()}`)}</Badge>}
       </If>
     </View>
   );
