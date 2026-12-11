@@ -11,7 +11,8 @@ import {
 } from '@byok-sdk/protocol';
 import { ApprovalRegistry } from '../daemon/approvals';
 import type { BlobResolver } from '../daemon/blob-client';
-import { TaskRunner, type TaskRunnerDeps } from '../daemon/task-runner';
+import { TaskRunner } from '../daemon/task-runner';
+import type { TaskRunnerDeps } from '../daemon/task-runner/deps';
 import { testHarnesses, testIngressBudget, acceptClaimSettlement } from './fixtures/activity-ingress';
 import { advertiseEveryDeviceFlag } from './support/advertised-capabilities';
 

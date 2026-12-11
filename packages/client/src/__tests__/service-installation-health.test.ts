@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectControlClient } from '../daemon/control-client';
 import { createDaemonWithAdapters, type Daemon } from '../daemon/create-daemon';
 import type { ControlStatusResult } from '../daemon/control-protocol';
-import { defaultServiceHealthCheck } from '../lifecycle/service-installation';
+import { defaultServiceHealthCheck } from '../lifecycle/service-installation-health';
 
 /**
  * HIGH #3 (#1097): the default health check must accept a service-enrollment

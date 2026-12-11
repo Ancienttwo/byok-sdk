@@ -1,18 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { MAX_PENDING_APPROVALS_PER_TASK } from '../daemon/task-runner/constants';
 import {
-  MAX_PENDING_APPROVALS_PER_TASK,
-  TRANSITIONS,
   createTaskState,
-  reduce,
   serialize,
-  transitionTable,
   type EffectEnvelope,
   type ReducerEvent,
   type ReduceResult,
   type ReducerSnapshot,
   type TaskStateV1,
 } from '../daemon/task-runner/state';
+import { TRANSITIONS, reduce, transitionTable } from '../daemon/task-runner/reducer';
 import {
   makeEvent,
   makeSnapshot,
@@ -442,20 +440,38 @@ describe('task-runner reducer core (#1099 S1)', () => {
     expect(result.task?.phase).toBe('terminalizing');
   });
 
-  it('has no IO, clock, randomness, Promise or process dependency in state.ts', () => {
-    const source = readFileSync(new URL('../daemon/task-runner/state.ts', import.meta.url), 'utf8');
-    const code = source
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/\/\/[^\n]*/g, '');
-    expect(code).not.toMatch(/\bfrom\s+['"]/);
-    expect(code).not.toMatch(/\brequire\s*\(/);
-    expect(code).not.toMatch(/\b(?:setTimeout|setInterval|setImmediate)\b/);
-    expect(code).not.toMatch(/\bDate\b/);
-    expect(code).not.toMatch(/\bMath\.random\b/);
-    expect(code).not.toMatch(/\b(?:crypto|randomUUID)\b/);
-    expect(code).not.toMatch(/\bPromise\b/);
-    expect(code).not.toMatch(/\bprocess\./);
-    expect(code).not.toMatch(/\bfetch\s*\(/);
+  it('has no IO, clock, randomness, Promise or process dependency in state.ts and split reducer modules', () => {
+    const pureModules = [
+      'constants.ts',
+      'state.ts',
+      'reducer-helpers.ts',
+      'reducer-offer-rows.ts',
+      'reducer-approval-rows.ts',
+      'reducer-terminal-rows.ts',
+      'reducer-lifecycle-rows.ts',
+      'reducer.ts',
+    ] as const;
+    const allowedImports = new Set(pureModules.map(file => `./${file.replace(/\.ts$/, '.js')}`));
+    for (const file of pureModules) {
+      const source = readFileSync(new URL(`../daemon/task-runner/${file}`, import.meta.url), 'utf8');
+      const code = source
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\/\/[^\n]*/g, '');
+      const imports = [...code.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].map(match => match[1]);
+      if (file === 'constants.ts' || file === 'state.ts') {
+        expect(imports, file).toEqual([]);
+      } else {
+        expect(imports.every(specifier => specifier !== undefined && allowedImports.has(specifier)), `${file}: ${imports.join(', ')}`).toBe(true);
+      }
+      expect(code, file).not.toMatch(/\brequire\s*\(/);
+      expect(code, file).not.toMatch(/\b(?:setTimeout|setInterval|setImmediate)\b/);
+      expect(code, file).not.toMatch(/\bDate\b/);
+      expect(code, file).not.toMatch(/\bMath\.random\b/);
+      expect(code, file).not.toMatch(/\b(?:crypto|randomUUID)\b/);
+      expect(code, file).not.toMatch(/\bPromise\b/);
+      expect(code, file).not.toMatch(/\bprocess\./);
+      expect(code, file).not.toMatch(/\bfetch\s*\(/);
+    }
   });
 
   it('fuzzes arbitrary event sequences without a second terminal, an illegal phase or unserializable state', () => {

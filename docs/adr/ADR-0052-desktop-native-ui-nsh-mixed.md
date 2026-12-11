@@ -147,7 +147,7 @@ appliesTo:
 
 - 消除或重构 `resources/host/` 约 `144–173 MiB` Node SEA 体积地板与解除 `pi_background_unavailable`（归属独立的 `templates/packaging/bun` 或 Host 打包工作流）。
 - 向 `packages/*` 放入任何 UI 或渲染代码，包括 NSH / GPUI UI 框架的公共 npm 包（所有桌面壳、`byok-shell` 与 nsh-app 保持为私有示例资产，遵守 `#1499` 所有权边界）。不含 UI 的 schema 或校验器不属于此列：有不止一个消费者时放进 `@byok-sdk/protocol` 的子路径，否则留在唯一的消费者里（2026-12-04 修订，[ADR-056](./ADR-0056-desktop-dynamic-reports.md) D2）。
-- 移动端（iOS / Android）应用方案与远程云端部署模型调整。
+- 移动端（iOS / Android）应用方案与远程云端部署模型调整（移动端直连远程控制见 [ADR-0079](./ADR-0079-mobile-remote-control.md)；本 ADR 的 `network` 禁令仅限桌面端）。
 - Electron renderer 到 NSH 页面的逐项移植对照（属实现设计，写入 [#2461](https://github.com/Ancienttwo/byok-sdk/issues/2461) 正文）。
 
 ## 修订（2026-11-25，已获 Owner 书面签核）
