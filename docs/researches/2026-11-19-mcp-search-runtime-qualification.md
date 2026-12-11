@@ -16,7 +16,7 @@ Install the SDK dependencies and build before running the contract. Do the build
 bun ci
 bun run build
 receipt_dir=$(mktemp -d /private/tmp/byok-mcp-search.XXXXXX)
-export BYOK_RUNTIME_CONTRACT=qualified
+export BYOK_RUNTIME_CONTRACT=minimum
 export BYOK_SEARCH_RECEIPT_DIR="$receipt_dir/receipts"
 export BYOK_SEARCH_SDK_COMMIT=$(git rev-parse HEAD)
 export BYOK_SEARCH_SANDBOX="$receipt_dir/loopback.sb"
