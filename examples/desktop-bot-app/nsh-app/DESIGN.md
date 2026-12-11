@@ -329,10 +329,10 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   signals, so settings and back keep them.
 - **Bots mode**: left `BotList` sidebar (`w-60`): New Bot (`+`, `mod+n`: the Bot sheet, §14), Search field (`mod+f`; filters by Bot
   name, role and agent), the Bot rows (name on one line; then at most two lines, ending in an ellipsis, of the Host's preview of the latest row — `You: …`, the reply, Context
-  cleared, Turn ended — with its time, or the Agent/model label while there is none, #2698 D1; its status glyph and pending-approvals badge, §17), a usage line above the footer (`UsageButton`, P-Usage board: the two fullest AIs with their share, the warning colour from 80% and the words too; it opens a compact popover listing each AI's fullest window, when it resets and its share, each AI leading to AI accounts, and Add another account / Manage accounts at its foot; hidden when no AI reports; `usage.view` is read once the Host runs, hourly and on entering Settings › AI accounts), and a footer row with the live Host status (`HostStatus`: the state's symbol in its tone, then its words in muted text, "Running" alone while no work runs; aligned with the Rooms heading) and the Settings gear (`mod+,`). On Windows and
+  cleared, Turn ended — with its time, or the Bot's role while there is none, #2698 D1; which AI runs a Bot shows only in its settings, owner 2026-12-11; its status glyph and pending-approvals badge, §17), a usage line above the footer (`UsageButton`, P-Usage board: the two fullest AIs with their share, the warning colour from 80% and the words too; it opens a compact popover listing each AI's fullest window, when it resets and its share, each AI leading to AI accounts, and Add another account / Manage accounts at its foot; hidden when no AI reports; `usage.view` is read once the Host runs, hourly and on entering Settings › AI accounts), and a footer row with the live Host status (`HostStatus`: the state's symbol in its tone, then its words in muted text, "Running" alone while no work runs; aligned with the Rooms heading) and the Settings gear (`mod+,`). On Windows and
   Linux, which show no global menu bar, a `…` button at the top of the sidebar opens the same application menu, each
   top-level menu (the app's, File, Bot, View, Debug) as a submenu as a menu bar's (`appMenuSections`), so it stays a
-  handful of rows at any window height and display scale (150% on 1920×1080 cut a flat list off, win2 run #2516). Centre: the conversation header (Bot name, Agent pill, More menu, inspector toggle) over the
+  handful of rows at any window height and display scale (150% on 1920×1080 cut a flat list off, win2 run #2516). Centre: the conversation header (sidebar toggle, Bot name, role pill, More menu, inspector toggle; the overview's and a room's header lead with the same toggle, `panel-left` "Hide sidebar" / "Show sidebar", owner 2026-12-11: it folds the whole sidebar away, the page then reaching the window's left edge and keeping clear of the traffic lights; Settings always shows its navigation, and Find Bot brings a folded sidebar back) over the
   transcript, which fills the column, and the composer pinned at the column's bottom, with the Bot sheet (§14) over them. Right: the inspector, closed by default, toggled with `mod+alt+i`;
   `mod+alt+1..3` open its Threads / Library / Preview tab (§23). It closes by itself when the window becomes narrower than
   `1100` pt and can still be opened at any width. At `1100` pt and wider a widget's Expand shows its detail panel in
@@ -861,7 +861,7 @@ threads, and the owner writing into any open thread.
     the Host's group totals ("3 Bots at work: 2 in progress, 1 needs you, 1 result to look at"; nothing running, waiting
     on the owner or ready: "Nothing needs you right now.");
   - **For you** (only with any): the inbox, §30;
-  - **Your Bots**: one pressable row per listed Bot (opens it): avatar, name, AI badge and when it last spoke; what it
+  - **Your Bots**: one pressable row per listed Bot (opens it): avatar, name, role badge and when it last spoke; what it
     does now with its status icon (its `activity`: "Working on X · 2/5", "Needs you: X", "Waiting: X"; else a thread
     ready for review: "Done: X, ready for you to look at"; else Idle); its latest words (its last reply, or "You: …" for
     the owner's last message) in the reading serif, two lines at most; then its facts on one muted line: threads in
@@ -935,7 +935,7 @@ threads, and the owner writing into any open thread.
       destructive End stops it for good after `confirmAlert`. `routine.list` is read only while Threads shows a Bot.
       None: one muted line. The Bot creates and edits routines itself; nothing here adds one.
   - **Library** (owner 2026-12-06, the Grok app's Bot page; was Profile): the Bot's `BotAvatar` (`size-12`), name and
-    agent, centred, with Edit Bot… (`settings` icon button, `mod+e`) at the top right, then the Bot's artifacts (§29),
+    role, centred, with Edit Bot… (`settings` icon button, `mod+e`) at the top right, then the Bot's artifacts (§29),
     with no sub-tabs (owner 2026-12-06: what the Bot does is the Threads tab's). `bot.library` is read only while it
     shows; a carousel's View all opens it. No setting sits here: role, persona, Act on its own,
     toolsets, skills, folders and files, connectors and memory are the Bot's settings tab's (§14a) only.
@@ -1008,6 +1008,9 @@ report under its thread; the renderer never parses a thread id.
   `main` has no row and no Close; a routine's thread refuses Close while its routine runs, in words.
 - **Clear context** (More menu) clears the Bot's `main`, the centre's conversation. **Stop** (Escape, the composer's
   Stop) stops the oldest open Turn of the thread whose message field last had the focus (`main` by default).
+- **Message actions** (owner 2026-12-11): a row of muted `icon-sm` ghost buttons under every input (right-aligned) and
+  reply: **Copy** (`copy`, "Copy message") puts the message on the clipboard as plain text (the bubble menu's Copy) and
+  turns into a `check` while the system confirms it took it, then Forward when the message can go elsewhere.
 - **Forward** (D4b): an input K8 took and every reply carry a `sm` icon button (`external`) opening a `DropdownMenu` of the
   thread's forward targets: the Bot's other open threads, then other Bots' `main` (Bot name first). Choosing one
   forwards the message and opens the target thread (in the right panel). A failure shows once above the transcript as `role="alert"`.

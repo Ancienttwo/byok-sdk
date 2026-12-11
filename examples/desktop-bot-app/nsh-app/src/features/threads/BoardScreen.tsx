@@ -7,7 +7,6 @@ import { bridgeErrorText } from "../../statusCopy.ts";
 import {
   boardView,
   botById,
-  botModelLabel,
   chooseBot,
   hostReady,
   openArtifact,
@@ -22,6 +21,7 @@ import { StatusGlyph } from "./StatusGlyph.tsx";
 import { artifactTile } from "./Artifacts.tsx";
 import { Inbox } from "./Inbox.tsx";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
+import { SidebarToggle } from "../shell/SidebarToggle.tsx";
 import { InspectorShowButton } from "../shell/InspectorToggle.tsx";
 import { NoBotsHero } from "../shell/EmptyStates.tsx";
 import { BotAvatar } from "../../components/index.ts";
@@ -45,8 +45,9 @@ export function BoardScreen() {
   };
   return (
     <View testID="board-section" class="flex-1">
-      <ColumnHeader testID="board-header" column="page" class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5">
+      <ColumnHeader testID="board-header" column="page" class="h-13 flex-row items-center justify-between gap-3 pl-2.5 pr-2.5">
         <View class="flex-1 min-w-0 flex-row items-center gap-2">
+          <SidebarToggle />
           <Text role="header" accessibilityLevel={1} class="text-sm font-medium text-foreground">
             {t("shell.all")}
           </Text>
@@ -227,7 +228,9 @@ function BotSummaryRow(props: { bot: BotView }) {
       <ItemContent class="gap-1">
         <View class="flex-row items-center gap-2">
           <Text class="text-sm font-semibold text-foreground">{props.bot.name}</Text>
-          <Badge variant="secondary">{botModelLabel(props.bot)}</Badge>
+          <Badge variant="secondary" class="max-w-60">
+            <Text class="text-xs font-medium leading-snug text-secondary-foreground line-clamp-1">{props.bot.role}</Text>
+          </Badge>
           <View class="flex-1" />
           <If when={props.bot.last}>
             {(last) => <Text class="shrink-0 text-xs text-muted-foreground">{formatAgo(last().at)}</Text>}

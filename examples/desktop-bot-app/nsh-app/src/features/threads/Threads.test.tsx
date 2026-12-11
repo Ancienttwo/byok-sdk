@@ -701,6 +701,29 @@ describe("Message menu (owner 2026-12-08)", () => {
     expect(app.shows("id:conv-message-i1-copy-markdown")).toBe(false);
   });
 
+  test("every message has a Copy icon under it, beside Forward when it can go elsewhere (owner 2026-12-11)", async () => {
+    const calls: Call[] = [];
+    const app = await openWriter(calls, {
+      items: {
+        [mainId("w")]: [
+          ...items[mainId("w")]!,
+          { kind: "reply", key: "e3", text: "Stays here", at: 3, folded: false, forwardable: false },
+        ] as ConversationItem[],
+      },
+    });
+    await app.waitFor("id:conv-copy-e2");
+    for (const key of ["i1", "e2", "e3"]) {
+      expect(app.accessibility(`id:conv-copy-${key}`)?.label).toBe("Copy message");
+      // Under the message, not beside it.
+      expect(app.layout(`id:conv-actions-${key}`)!.y).toBeGreaterThan(app.layout(`id:conv-row-${key}`)!.y);
+    }
+    expect(app.shows("id:conv-actions-e3 >> id:conv-forward-e3-open")).toBe(false);
+    await app.press("id:conv-copy-e2");
+    // The headless clipboard answers `requested`: nothing claims Copied, and nothing fails.
+    await app.wait(300);
+    expect(app.shows("id:conv-copy-notice >> text:Couldn’t copy. Select the text and copy it yourself.")).toBe(false);
+  });
+
   test("Reply quotes the message above the field and sends it as a quote with the answer", async () => {
     const calls: Call[] = [];
     const app = await openWriter(calls, { items });
