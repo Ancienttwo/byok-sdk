@@ -160,9 +160,64 @@ function watchesOf(executable: string | undefined, entry: string | undefined): P
   return { watches: { template, custody: { command: executable, args: [...(entry === undefined ? [] : [entry]), CLOUDFLARE_CUSTODY_COMMAND] } } };
 }
 
-/** Runs this process as the SDK helper, market data or widget MCP server, effects runner or keys command its argv names; otherwise as the Host, exiting 0 once it closed. */
-export async function runDesktopHost(exit: (code: number) => void,
-  extensions: Pick<HostCompositionOptions, 'connect' | 'usage' | 'productToolsets' | 'reportExtensions' | 'mcpToolRules'> = {}): Promise<void> {
+/** Host composition options a fork may supply through `extensions/host.ts`. */
+export type HostCompositionExtensions = Pick<
+  HostCompositionOptions,
+  'connect' | 'usage' | 'productToolsets' | 'reportExtensions' | 'mcpToolRules'
+>;
+
+export interface HostExtensionContext {
+  readonly productId: string;
+  readonly productName: string;
+  readonly releaseVersion: string;
+  readonly layout: ReturnType<typeof resolveHostLayout>;
+  readonly helperHost: ReturnType<typeof bundledSdkHelperHost>;
+  readonly assetRoot: string;
+  readonly nativeAssetRoot: string | undefined;
+}
+
+export interface HostArgvRoleContext extends HostExtensionContext {
+  readonly args: readonly string[];
+}
+
+export interface DesktopHostExtensions extends HostCompositionExtensions {
+  /** Handles custom re-entered argv commands after built-in Host roles; return an exit code to claim the command, or `undefined` to decline. */
+  readonly runArgvRole?: (context: HostArgvRoleContext) => number | undefined | Promise<number | undefined>;
+  /** Builds Host composition extensions from the resolved runtime context; mutually exclusive with static composition fields. */
+  readonly createExtensions?: (context: HostExtensionContext) => HostCompositionExtensions | Promise<HostCompositionExtensions>;
+}
+
+const COMPOSITION_EXTENSION_KEYS = ['connect', 'usage', 'productToolsets', 'reportExtensions', 'mcpToolRules'] as const;
+
+function pickCompositionExtensions(source: HostCompositionExtensions): HostCompositionExtensions {
+  return {
+    ...(source.connect === undefined ? {} : { connect: source.connect }),
+    ...(source.usage === undefined ? {} : { usage: source.usage }),
+    ...(source.productToolsets === undefined ? {} : { productToolsets: source.productToolsets }),
+    ...(source.reportExtensions === undefined ? {} : { reportExtensions: source.reportExtensions }),
+    ...(source.mcpToolRules === undefined ? {} : { mcpToolRules: source.mcpToolRules }),
+  };
+}
+
+async function resolveCompositionExtensions(
+  extensions: DesktopHostExtensions,
+  context: HostExtensionContext,
+): Promise<HostCompositionExtensions> {
+  const hasStatic = COMPOSITION_EXTENSION_KEYS.some(key => extensions[key] !== undefined);
+  if (extensions.createExtensions !== undefined) {
+    if (hasStatic) {
+      throw new Error('DesktopHostExtensions cannot set both createExtensions and static composition fields');
+    }
+    return pickCompositionExtensions(await extensions.createExtensions(context));
+  }
+  return pickCompositionExtensions(extensions);
+}
+
+/** Runs this process as the SDK helper, market data or widget MCP server, effects runner, keys/recovery command or fork argv role its argv names; otherwise as the Host, exiting 0 once it closed. */
+export async function runDesktopHost(
+  exit: (code: number) => void,
+  extensions: DesktopHostExtensions = {},
+): Promise<void> {
   if (await runSdkReservedHelperCommand()) return;
   const args = process.argv.slice(2);
   // The market data and widget MCP servers and the effects runner need no Host layout: the runner's paths arrive in its `open` message.
@@ -179,6 +234,20 @@ export async function runDesktopHost(exit: (code: number) => void,
     return;
   }
   const layout = resolveHostLayout({ productId: brand.productId, productName: brand.productName });
+  let cachedHosting: ReturnType<typeof hostedBesideExecutable> | undefined;
+  const sdkHostingOf = () => (cachedHosting ??= hostedBesideExecutable());
+  const extensionContext = (): HostExtensionContext => {
+    const sdkHosting = sdkHostingOf();
+    return {
+      productId: brand.productId,
+      productName: brand.productName,
+      releaseVersion: manifest.version,
+      layout,
+      helperHost: sdkHosting.helperHost,
+      assetRoot: sdkHosting.assetRoot,
+      nativeAssetRoot: keysNativeAssetRoot(sdkHosting.assetRoot),
+    };
+  };
   if (args[0] === CLOUDFLARE_CUSTODY_COMMAND) {
     // ADR-058 D5: the request travels on stdin only, and only this role reads watch data-source secrets and the admin key.
     if (args.length !== 1) throw new Error(`${CLOUDFLARE_CUSTODY_COMMAND} takes no arguments`);
@@ -207,8 +276,9 @@ export async function runDesktopHost(exit: (code: number) => void,
     }
   }
   if (args[0] === START_FRESH_COMMAND) {
-    const nativeAssetRoot = resolveSdkHosting(hostedBesideExecutable()).daemon.nativeAssetRoot;
-    exit(await runStartFreshCommand(args, { layout, productId: brand.productId, productAccount: extensions.connect?.productAccount,
+    const compositionExtensions = await resolveCompositionExtensions(extensions, extensionContext());
+    const nativeAssetRoot = resolveSdkHosting(sdkHostingOf()).daemon.nativeAssetRoot;
+    exit(await runStartFreshCommand(args, { layout, productId: brand.productId, productAccount: compositionExtensions.connect?.productAccount,
       ...(nativeAssetRoot === undefined ? {} : { nativeAssetRoot }) }));
     return;
   }
@@ -224,11 +294,19 @@ export async function runDesktopHost(exit: (code: number) => void,
     exit(await runRestoreCommand(args, { layout }));
     return;
   }
-  const sdkHosting = hostedBesideExecutable();
+  if (args.length > 0 && extensions.runArgvRole !== undefined) {
+    const roleExit = await extensions.runArgvRole({ ...extensionContext(), args });
+    if (roleExit !== undefined) {
+      exit(roleExit);
+      return;
+    }
+  }
+  const compositionExtensions = await resolveCompositionExtensions(extensions, extensionContext());
+  const sdkHosting = sdkHostingOf();
   const { executable, entry } = sdkHosting.helperHost;
   await superviseHost({
-    ...extensions,
-    productToolsets: [marketDataToolset(executable, entry === undefined ? [] : [entry]), ...(extensions.productToolsets ?? [])],
+    ...compositionExtensions,
+    productToolsets: [marketDataToolset(executable, entry === undefined ? [] : [entry]), ...(compositionExtensions.productToolsets ?? [])],
     productId: brand.productId,
     productName: brand.productName,
     releaseVersion: manifest.version,

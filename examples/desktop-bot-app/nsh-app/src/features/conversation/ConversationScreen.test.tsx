@@ -1,4 +1,5 @@
 import { describe, expect, open, test, type App } from "nsh/test";
+import brand, { rolePreset } from "../../../../brand.config.ts";
 import type { SkillsLibraryView, ToolsetView } from "../../../../src/bridge/domains/settings.ts";
 import type { BoardView, BotMemory } from "../../../../src/host/conversation/types.ts";
 import type { BotView, ConversationItem } from "../../../../src/host/conversation/view.ts";
@@ -12,7 +13,11 @@ import { mainThread } from "../threads/testkit.ts";
 
 type Call = { method: string; params: any };
 
-const ROLES = [{ id: "writer" }];
+const FIRST_ROLE = brand.roles[0]!;
+const FIRST_PRESET = rolePreset(FIRST_ROLE.id, "en");
+const STARTER_ROLE = brand.roles.find((role) => rolePreset(role.id, "en").starters.length > 3) ?? FIRST_ROLE;
+const STARTER_PRESET = rolePreset(STARTER_ROLE.id, "en");
+const ROLES = [FIRST_ROLE];
 const MODELS = [{ id: "zai-chat", label: "ZAI Chat", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: false, resources: true }];
 
 function device(runtimes: readonly RuntimeView[]): DeviceView {
@@ -841,16 +846,16 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(app.accessibility("id:conv-profile-save")?.disabled).toBe(true);
 
     await app.press("id:conv-profile-start");
-    await app.press("label:Writer");
-    expect(app.value("id:conv-profile-role")).toBe("Writes and edits text");
-    expect(app.value("id:conv-profile-persona")).toBe("Clear, short sentences. Ask when the audience is unclear.");
+    await app.press(`label:${FIRST_PRESET.label}`);
+    expect(app.value("id:conv-profile-role")).toBe(FIRST_PRESET.role);
+    expect(app.value("id:conv-profile-persona")).toBe(FIRST_PRESET.persona);
     // Back to Custom clears the untouched preset text.
     await app.press("id:conv-profile-start");
     await app.press("label:Custom");
     expect(app.value("id:conv-profile-role")).toBe("");
     await app.press("id:conv-profile-start");
-    await app.press("label:Writer");
-    await app.type("id:conv-profile-name", "Writer");
+    await app.press(`label:${FIRST_PRESET.label}`);
+    await app.type("id:conv-profile-name", FIRST_PRESET.label);
     await app.press("id:conv-profile-save");
     await app.waitFor("id:conv-profile-error");
     await app.press("id:conv-profile-save");
@@ -860,11 +865,11 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(saved.length).toBe(2);
     expect(saved[1]).toEqual(saved[0]);
     expect(saved[0]).toMatchObject({
-      name: "Writer",
-      role: "Writes and edits text",
-      persona: "Clear, short sentences. Ask when the audience is unclear.",
+      name: FIRST_PRESET.label,
+      role: FIRST_PRESET.role,
+      persona: FIRST_PRESET.persona,
       model: "zai-chat",
-      preset: "writer",
+      preset: FIRST_ROLE.id,
       autonomy: "auto",
     });
     await app.waitUntil(() => views(calls).some((call) => call.params.botId === saved[0].id));
@@ -874,7 +879,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.waitFor("id:conv-profile");
     await app.waitFor("text:Pi › Default model · ? not checked");
     await app.press("id:conv-profile-start");
-    await app.press("label:Writer");
+    await app.press(`label:${FIRST_PRESET.label}`);
     await app.press("id:conv-profile-start");
     await app.press("label:Custom");
     await app.type("id:conv-profile-name", "Helper");
@@ -1143,21 +1148,27 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
   });
 
   test("an empty chat offers its preset's starter tasks; a chip fills the composer without sending, More ideas shows the next three (DESIGN.md §31)", async () => {
+    const starters = STARTER_PRESET.starters;
+    const chipIndex = starters.length > 1 ? 1 : 0;
     const calls: Call[] = [];
     const app = await openConversation(conversationShell(calls, (params) => snapshot(
-      [bot("a", { preset: "writer" }), bot("b")],
+      [bot("a", { preset: STARTER_ROLE.id }), bot("b")],
       params.botId === null ? undefined : { botId: params.botId, items: [] },
     )));
     await app.press("id:conv-bot-a");
     await app.waitFor("id:conv-starters");
     expect(app.texts()).toContain("Try handing me one of these");
-    expect(app.texts()).toContain("Turn my meeting notes into key points and to-dos");
-    await app.press("id:conv-starter-1");
-    expect(app.value("id:conv-composer-input")).toBe("Rewrite this email so it sounds friendlier");
+    expect(app.texts()).toContain(starters[0]!);
+    await app.press(`id:conv-starter-${chipIndex}`);
+    expect(app.value("id:conv-composer-input")).toBe(starters[chipIndex]!);
     expect(calls.filter((call) => call.method === "thread.send")).toEqual([]);
-    await app.press("id:conv-starters-more");
-    expect(app.texts()).toContain("Proofread this paragraph and fix the grammar");
-    expect(app.texts()).not.toContain("Turn my meeting notes into key points and to-dos");
+    if (starters.length > 3) {
+      await app.press("id:conv-starters-more");
+      expect(app.texts()).toContain(starters[3]!);
+      expect(app.texts()).not.toContain(starters[0]!);
+    } else {
+      expect(app.shows("id:conv-starters-more")).toBe(false);
+    }
     await app.press("id:conv-bot-b");
     await app.waitFor("id:conv-starters");
     expect(app.texts()).toContain("Plan my week from the things I tell you");
@@ -1592,12 +1603,12 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     const pickerSnapshot = (bots: readonly BotView[]) => ({ ...snapshot(bots), models: PICKER_MODELS });
     const item = (app: Awaited<ReturnType<typeof openConversation>>, title: string) => app.accessibility(`label:${title}`);
 
-    /** Opens a New Bot sheet and fills it from the Writer preset, so only the agent decides whether it saves. */
+    /** Opens a New Bot sheet and fills it from the brand's first preset, so only the agent decides whether it saves. */
     const startNewBot = async (app: Awaited<ReturnType<typeof openConversation>>) => {
       await app.press("id:conv-new-bot");
       await app.press("id:conv-profile-start");
-      await app.press("label:Writer");
-      await app.type("id:conv-profile-name", "Writer");
+      await app.press(`label:${FIRST_PRESET.label}`);
+      await app.type("id:conv-profile-name", FIRST_PRESET.label);
     };
 
     test("a new Bot starts on the first selectable agent: a sign-out and a blocked version are greyed out, a missing runtime is not listed", async () => {

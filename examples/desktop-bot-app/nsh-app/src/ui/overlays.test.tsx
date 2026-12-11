@@ -1,4 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
+import nshConfig from "../../nsh.json";
 
 /** What a screen reader finds: the role and name of each element in the tree. */
 type Node = { role?: string | null; name?: string | null; label?: string | null; children: readonly Node[] };
@@ -24,7 +25,7 @@ describe("the kit's overlays for screen readers (win2 150% run, #2516)", () => {
     expect(app.accessibility("id:demo-dialog")?.role).toBe("dialog");
     expect(app.accessibility("id:demo-dialog")?.name).toBe("Rename");
     // The dialog's layer inherits the window root's type (uiFont), as the page does.
-    expect(app.spanStyle("text:Give it a new name.").fontFamily).toBe("Geist, PingFang SC, Microsoft YaHei UI, Noto Sans CJK SC");
+    expect(app.spanStyle("text:Give it a new name.").fontFamily).toBe(nshConfig.tailwind.fontFamily["ui-hans"]);
     expect(app.layout("id:demo-dialog-backdrop")).not.toBeNull();
     expect(unnamedPressables(app.accessibility())).toEqual([]);
 

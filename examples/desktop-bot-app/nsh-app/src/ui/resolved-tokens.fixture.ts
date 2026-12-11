@@ -1,98 +1,93 @@
+import config from "../../nsh.json";
+
 /**
- * The theme's tokens as NSH resolves them (`#rrggbbaa`, the radius in points): palette A on Radix Sand (`nsh.json`
- * `theme.cssVars`) plus the app's extensions (src/ui/README.md § Tokens). `theme.test.tsx` holds the theme to them;
- * other tests compare drawn colors against them instead of restating values.
+ * The theme's tokens as NSH resolves them (`#rrggbbaa`, the radius in points), derived directly from `nsh.json`
+ * (`theme.cssVars`). `theme.test.tsx` holds the theme to them; other tests compare drawn colors against them instead
+ * of restating values.
  */
 export type TokenMap = Record<string, string | number>;
 
-export const LIGHT_TOKENS: TokenMap = {
-  radius: 10,
-  background: "#ffffffff",
-  foreground: "#141413ff",
-  card: "#ffffffff",
-  "card-foreground": "#141413ff",
-  popover: "#ffffffff",
-  "popover-foreground": "#141413ff",
-  primary: "#b5532fff",
-  "primary-foreground": "#ffffffff",
-  link: "#b5532fff",
-  progress: "#b5532fff",
-  secondary: "#f1f1efff",
-  "secondary-foreground": "#141413ff",
-  muted: "#f1f1efff",
-  "muted-foreground": "#5c5c58ff",
-  accent: "#e8e8e5ff",
-  "accent-foreground": "#141413ff",
-  destructive: "#ce2c31ff",
-  border: "#e2e2dfff",
-  input: "#d4d4d0ff",
-  ring: "#b5532fff",
-  sidebar: "#f7f7f6ff",
-  "sidebar-foreground": "#141413ff",
-  "sidebar-primary": "#b5532fff",
-  "sidebar-primary-foreground": "#ffffffff",
-  "sidebar-accent": "#ebebe8ff",
-  "sidebar-accent-foreground": "#141413ff",
-  "sidebar-border": "#e5e5e2ff",
-  success: "#22712fff",
-  warning: "#975700ff",
-  "status-review": "#2a7e3bff",
-  "status-attention": "#ab6400ff",
-  "status-working": "#5c5c58ff",
-  "status-idle": "#5c5c58ff",
-  "status-unread": "#b5532fff",
-  "bubble-user": "#f1f1efff",
-  "bubble-user-foreground": "#141413ff",
-  "ai-narrative": "#f6eee6ff",
-  "ai-narrative-foreground": "#141413ff",
-  "ai-narrative-rule": "#b5532fff",
-  "price-up": "#008932ff",
-  "price-down": "#d70015ff",
-};
+const COLOR_TOKENS = [
+  "background",
+  "foreground",
+  "card",
+  "card-foreground",
+  "popover",
+  "popover-foreground",
+  "primary",
+  "primary-foreground",
+  "link",
+  "progress",
+  "secondary",
+  "secondary-foreground",
+  "muted",
+  "muted-foreground",
+  "accent",
+  "accent-foreground",
+  "destructive",
+  "border",
+  "input",
+  "ring",
+  "sidebar",
+  "sidebar-foreground",
+  "sidebar-primary",
+  "sidebar-primary-foreground",
+  "sidebar-accent",
+  "sidebar-accent-foreground",
+  "sidebar-border",
+  "success",
+  "warning",
+  "status-review",
+  "status-attention",
+  "status-working",
+  "status-idle",
+  "status-unread",
+  "bubble-user",
+  "bubble-user-foreground",
+  "ai-narrative",
+  "ai-narrative-foreground",
+  "ai-narrative-rule",
+  "price-up",
+  "price-down",
+] as const;
 
-export const DARK_TOKENS: TokenMap = {
-  radius: 10,
-  background: "#0e0e0eff",
-  foreground: "#f4f4f2ff",
-  card: "#1a1a19ff",
-  "card-foreground": "#f4f4f2ff",
-  popover: "#1a1a19ff",
-  "popover-foreground": "#f4f4f2ff",
-  primary: "#d97757ff",
-  "primary-foreground": "#1a1310ff",
-  link: "#d97757ff",
-  progress: "#d97757ff",
-  secondary: "#232322ff",
-  "secondary-foreground": "#f4f4f2ff",
-  muted: "#232322ff",
-  "muted-foreground": "#b4b4b0ff",
-  accent: "#2e2e2cff",
-  "accent-foreground": "#f4f4f2ff",
-  destructive: "#ec5d5eff",
-  border: "#3a3a37ff",
-  input: "#474744ff",
-  ring: "#d97757ff",
-  sidebar: "#141413ff",
-  "sidebar-foreground": "#f4f4f2ff",
-  "sidebar-primary": "#d97757ff",
-  "sidebar-primary-foreground": "#1a1310ff",
-  "sidebar-accent": "#262625ff",
-  "sidebar-accent-foreground": "#f4f4f2ff",
-  "sidebar-border": "#232322ff",
-  success: "#71d083ff",
-  warning: "#ffca16ff",
-  "status-review": "#71d083ff",
-  "status-attention": "#ffca16ff",
-  "status-working": "#b4b4b0ff",
-  "status-idle": "#b4b4b0ff",
-  "status-unread": "#d97757ff",
-  "bubble-user": "#232322ff",
-  "bubble-user-foreground": "#f4f4f2ff",
-  "ai-narrative": "#2b221cff",
-  "ai-narrative-foreground": "#f4f4f2ff",
-  "ai-narrative-rule": "#d97757ff",
-  "price-up": "#30db5bff",
-  "price-down": "#ff6961ff",
-};
+function parseRadius(raw: string): number {
+  const match = /^(\d+(?:\.\d+)?)(rem|px)$/.exec(raw.trim());
+  if (match === null) throw new Error(`Unsupported theme radius in nsh.json: ${raw}`);
+  const value = Number(match[1]);
+  return match[2] === "rem" ? value * 16 : value;
+}
 
+function normalizeHexColor(raw: string, name: string): string {
+  const hex = raw.trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(hex)) return `${hex}ff`;
+  if (/^#[0-9a-f]{8}$/.test(hex)) return hex;
+  if (/^#[0-9a-f]{3}$/.test(hex)) return `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}ff`;
+  if (/^#[0-9a-f]{4}$/.test(hex)) return `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}${hex[4]}${hex[4]}`;
+  throw new Error(`Unsupported color token ${name} in nsh.json: ${raw}`);
+}
+
+function resolveColor(vars: Readonly<Record<string, string>>, name: string): string {
+  const seen = new Set<string>();
+  let token = name;
+  for (;;) {
+    const value = vars[token];
+    if (value === undefined || seen.has(token)) throw new Error(`nsh.json theme does not resolve color token ${name}`);
+    seen.add(token);
+    const reference = /^var\(--([\w-]+)\)$/.exec(value.trim());
+    if (reference === null) return normalizeHexColor(value, name);
+    token = reference[1]!;
+  }
+}
+
+function resolveScheme(vars: Readonly<Record<string, string>>, radius: number): TokenMap {
+  const tokens: TokenMap = { radius };
+  for (const name of COLOR_TOKENS) tokens[name] = resolveColor(vars, name);
+  return tokens;
+}
+
+const RADIUS = parseRadius(config.theme.cssVars.theme.radius);
+
+export const LIGHT_TOKENS: TokenMap = resolveScheme(config.theme.cssVars.light, RADIUS);
+export const DARK_TOKENS: TokenMap = resolveScheme(config.theme.cssVars.dark, RADIUS);
 export const RESOLVED_TOKENS = { light: LIGHT_TOKENS, dark: DARK_TOKENS } as const;
