@@ -4,7 +4,7 @@ title: 动态研报增量补丁（patch_report）：受限 RFC 6902 子集、复
 decidedAt: 2026-12-06
 appliesTo:
   - capability.sdk.sdk-root
-  - module.sdk.ui-runtime
+  - capability.desktop.desktop-bot-app
   - module.sdk.protocol
 ---
 

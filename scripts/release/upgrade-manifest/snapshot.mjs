@@ -74,7 +74,7 @@ export const UNIONS = [
   {
     // UI timeline items folded from activity.
     id: 'timeline-item',
-    golden: 'ui-runtime',
+    golden: 'cloud',
     statement: /^export type TimelineItem =/,
     members: (text, context) => text
       .replace(/^export type TimelineItem =/, '')
@@ -83,7 +83,7 @@ export const UNIONS = [
       .map((name) => name.trim())
       .filter(Boolean)
       .map((name) => {
-        const member = context.statement('ui-runtime', new RegExp(`^export interface ${name}\\b`));
+        const member = context.statement('cloud', new RegExp(`^export interface ${name}\\b`));
         const kind = /^ {4}readonly kind: '([^']+)';$/m.exec(member);
         if (!kind) throw new Error(`${name} has no literal \`kind\``);
         return kind[1];

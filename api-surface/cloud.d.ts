@@ -7,6 +7,10 @@
 //   ACCESS_TOKEN_TTL_SECONDS -> dist/auth/tokens.d.ts
 //   ACTIVITY_TERMINAL_TTL_MS -> dist/activity.d.ts
 //   AGENT_HOME_CONTRACT_CAPABILITY -> dist/cloud.d.ts
+//   APPROVAL_CORRELATION_STATES -> dist/timeline-fold/approval-types.d.ts
+//   APPROVAL_DECISION_STATES -> dist/timeline-fold/approval-types.d.ts
+//   APPROVAL_LIFECYCLE_STATES -> dist/timeline-fold/approval-types.d.ts
+//   APPROVAL_PROJECTION_ERROR_CODES -> dist/timeline-fold/approval-types.d.ts
 //   APPROVAL_SUMMARY_MAX_BYTES -> dist/approval-timeline.d.ts
 //   AccessTokenClaims -> dist/auth/tokens.d.ts
 //   ActivityAppendInput -> dist/activity.d.ts
@@ -50,8 +54,16 @@
 //   AgentMessageDraftStore -> dist/agent-message-draft.d.ts
 //   AgentRef -> @byok-sdk/protocol#AgentRef
 //   AllowAllRateLimiter -> dist/stores/in-memory/rate-limiter.d.ts
+//   ApprovalCorrelationState -> dist/timeline-fold/approval-types.d.ts
+//   ApprovalDecisionState -> dist/timeline-fold/approval-types.d.ts
+//   ApprovalLifecycleState -> dist/timeline-fold/approval-types.d.ts
 //   ApprovalObservation -> dist/approval-timeline.d.ts
 //   ApprovalObservationSchema -> dist/approval-timeline.d.ts
+//   ApprovalProjectionError -> dist/timeline-fold/approval-types.d.ts
+//   ApprovalProjectionErrorCode -> dist/timeline-fold/approval-types.d.ts
+//   ApprovalProjectionItem -> dist/timeline-fold/approval-types.d.ts
+//   ApprovalProjectionMetadata -> dist/timeline-fold/approval-types.d.ts
+//   ApprovalProjectionState -> dist/timeline-fold/approval-types.d.ts
 //   ApprovalTimelineAppendInput -> dist/approval-timeline.d.ts
 //   ApprovalTimelineEvent -> dist/approval-timeline.d.ts
 //   ApprovalTimelineEventSchema -> dist/approval-timeline.d.ts
@@ -60,6 +72,7 @@
 //   ApprovalTimelineStore -> dist/approval-timeline.d.ts
 //   ApprovalTimelineTail -> dist/approval-timeline.d.ts
 //   ApproveTaskOptions -> dist/cloud.d.ts
+//   ArtifactTimelineItem -> dist/timeline-fold/types.d.ts
 //   AuthenticatedDeviceProof -> dist/auth/device-proof.d.ts
 //   BLOB_READ_ERROR_CODES -> dist/stores/ports.d.ts
 //   BLOB_URL_TTL_MS -> dist/stores/in-memory/blobs.d.ts
@@ -71,6 +84,7 @@
 //   BlobReadErrorCode -> dist/stores/ports.d.ts
 //   BlobReadResult -> dist/stores/ports.d.ts
 //   BlobWriteResult -> dist/stores/ports.d.ts
+//   BoundaryTimelineItem -> dist/timeline-fold/types.d.ts
 //   ByokCloud -> dist/cloud.d.ts
 //   ByokCloudError -> dist/errors.d.ts
 //   ByokCloudObserver -> dist/inbound.d.ts
@@ -145,6 +159,7 @@
 //   EnqueuedAgentHomeProjection -> dist/cloud.d.ts
 //   EnqueuedInputPreparation -> dist/cloud.d.ts
 //   EnqueuedOffer -> dist/cloud.d.ts
+//   ErrorTimelineItem -> dist/timeline-fold/types.d.ts
 //   FullCapabilityDeclarationOptions -> dist/capabilities.d.ts
 //   HostedDeviceAssertionAuthDeps -> dist/auth/device-assertion.d.ts
 //   HostedTaskAssertionAuthDeps -> dist/auth/device-assertion.d.ts
@@ -242,6 +257,8 @@
 //   TASK_ATTEMPT_STATUSES -> dist/stores/ports.d.ts
 //   TASK_ATTEMPT_UNFINISHED_STATUSES -> dist/stores/ports.d.ts
 //   TASK_REDACTION_MAX_TASKS -> dist/task-redaction.d.ts
+//   TIMELINE_FOLD_ERROR_CODES -> dist/timeline-fold/types.d.ts
+//   TOOL_TIMELINE_STATES -> dist/timeline-fold/types.d.ts
 //   TRUTH_BATCH_MAX_RECORDS -> dist/truth/contract.d.ts
 //   TRUTH_LABEL_MAX_LENGTH -> dist/truth/contract.d.ts
 //   TRUTH_MANIFEST_MAX_LIMIT -> dist/truth/contract.d.ts
@@ -250,6 +267,7 @@
 //   TaskAbandonCause -> dist/stores/ports.d.ts
 //   TaskAbandonRequest -> dist/stores/ports.d.ts
 //   TaskAgentMessage -> dist/task-agent-message.d.ts
+//   TaskApprovalSnapshot -> dist/timeline-fold/approval-types.d.ts
 //   TaskArchiveCounts -> dist/task-archive.d.ts
 //   TaskArchiveListInput -> dist/task-archive.d.ts
 //   TaskArchiveStepCounts -> dist/task-archive.d.ts
@@ -278,6 +296,7 @@
 //   TaskRedactionStoreInput -> dist/task-redaction.d.ts
 //   TaskRedactionTaskResult -> dist/task-redaction.d.ts
 //   TaskSteerRefusalStore -> dist/stores/ports.d.ts
+//   TaskTimelineSnapshot -> dist/timeline-fold/types.d.ts
 //   TenantBoundActivity -> dist/tenant-stores.d.ts
 //   TenantBoundApprovalTimeline -> dist/tenant-stores.d.ts
 //   TenantBoundBlobs -> dist/tenant-stores.d.ts
@@ -294,9 +313,22 @@
 //   TenantId -> @byok-sdk/core#TenantId
 //   TenantStores -> dist/tenant-stores.d.ts
 //   TerminalResult -> dist/terminal-result.d.ts
+//   TextActivityTimelineItem -> dist/timeline-fold/types.d.ts
 //   TimelineEvent -> dist/activity.d.ts
+//   TimelineEventKey -> dist/timeline-fold/types.d.ts
 //   TimelineEventSchema -> dist/activity.d.ts
+//   TimelineFoldError -> dist/timeline-fold/types.d.ts
+//   TimelineFoldErrorCode -> dist/timeline-fold/types.d.ts
+//   TimelineGap -> dist/timeline-fold/types.d.ts
+//   TimelineItem -> dist/timeline-fold/types.d.ts
+//   TimelineMetadata -> dist/timeline-fold/types.d.ts
+//   TimelineOrderKey -> dist/timeline-fold/types.d.ts
+//   TimelineState -> dist/timeline-fold/types.d.ts
+//   TimelineTextFragment -> dist/timeline-fold/types.d.ts
+//   TodoProgress -> dist/timeline-fold/todo-progress.d.ts
 //   TokenSigner -> dist/auth/tokens.d.ts
+//   ToolTimelineItem -> dist/timeline-fold/types.d.ts
+//   ToolTimelineState -> dist/timeline-fold/types.d.ts
 //   TruthBodyInput -> dist/truth/contract.d.ts
 //   TruthBodyInputSchema -> dist/truth/contract.d.ts
 //   TruthCommitError -> dist/truth/errors.d.ts
@@ -312,6 +344,8 @@
 //   TruthRecordMetadataSchema -> dist/truth/contract.d.ts
 //   TruthWriteRequest -> dist/truth/contract.d.ts
 //   TruthWriteRequestSchema -> dist/truth/contract.d.ts
+//   UnknownTimelineItem -> dist/timeline-fold/types.d.ts
+//   UsageTimelineItem -> dist/timeline-fold/types.d.ts
 //   activityEntryBytes -> dist/activity.d.ts
 //   activitySourceHash -> dist/activity.d.ts
 //   agentHomeProjectionCompletionKey -> dist/agent-home-projections.d.ts
@@ -325,6 +359,7 @@
 //   authenticateHostedTaskAssertion -> dist/auth/device-assertion.d.ts
 //   capabilityDeclarationForPorts -> dist/capabilities.d.ts
 //   createActivityEntry -> dist/activity.d.ts
+//   createApprovalProjectionState -> dist/timeline-fold/approval-timeline.d.ts
 //   createByokCloud -> dist/cloud.d.ts
 //   createHmacTokenSigner -> dist/auth/tokens.d.ts
 //   createInMemoryBlobBytes -> dist/stores/in-memory/blobs.d.ts
@@ -332,9 +367,13 @@
 //   createInMemoryCloudStores -> dist/stores/in-memory/index.d.ts
 //   createInProcessMailboxWake -> dist/stores/in-memory/mailbox-wake.d.ts
 //   createInProcessTaskEventsWake -> dist/stores/in-memory/mailbox-wake.d.ts
+//   createTimelineState -> dist/timeline-fold/timeline.d.ts
 //   createWebCrypto -> dist/crypto/web-crypto.d.ts
 //   declares -> dist/capabilities.d.ts
 //   extractBearerToken -> dist/auth/bearer.d.ts
+//   foldApprovalObservation -> dist/timeline-fold/approval-timeline.d.ts
+//   foldApprovalTail -> dist/timeline-fold/approval-timeline.d.ts
+//   foldTimelineEvent -> dist/timeline-fold/timeline.d.ts
 //   fullCapabilityDeclaration -> dist/capabilities.d.ts
 //   handleInboundEnvelope -> dist/inbound.d.ts
 //   inputPreparationCompletionKey -> dist/input-preparations.d.ts
@@ -346,12 +385,16 @@
 //   parseRecordedWriteResult -> dist/e2ee-member.d.ts
 //   pendingApproval -> dist/approval-control.d.ts
 //   pendingApprovalObservation -> dist/approval-timeline.d.ts
+//   projectApprovalTimeline -> dist/timeline-fold/approval-timeline.d.ts
 //   projectTerminalResult -> dist/terminal-result.d.ts
+//   projectTimeline -> dist/timeline-fold/timeline.d.ts
 //   projectTimelineEvents -> dist/activity.d.ts
 //   readAgentHomeProjectionStatus -> dist/agent-home-projections.d.ts
 //   readInputPreparationStatus -> dist/input-preparations.d.ts
 //   recordAgentHomeProjectionCompletion -> dist/agent-home-projections.d.ts
 //   recordInputPreparationCompletion -> dist/input-preparations.d.ts
+//   replayApprovalTimeline -> dist/timeline-fold/approval-timeline.d.ts
+//   replayTimeline -> dist/timeline-fold/timeline.d.ts
 //   resolveRetentionPolicy -> dist/maintenance.d.ts
 //   retainApprovalObservations -> dist/approval-timeline.d.ts
 //   routeKey -> dist/router/registry.d.ts
@@ -361,12 +404,15 @@
 //   tenantId -> @byok-sdk/core#tenantId
 //   tenantStoresFor -> dist/tenant-stores.d.ts
 //   terminalReceiptKey -> dist/inbound.d.ts
+//   todoProgress -> dist/timeline-fold/todo-progress.d.ts
 //   truthManifestMetadata -> dist/truth/contract.d.ts
 //   truthRecordMetadata -> dist/truth/contract.d.ts
 //   validateActivityAppend -> dist/activity.d.ts
 //   validateApprovalTimelineAppend -> dist/approval-timeline.d.ts
 //   validateApprovalTimelineResolve -> dist/approval-timeline.d.ts
 //   verifyNonceSignature -> dist/auth/verify.d.ts
+//   withApprovalProjectionMetadata -> dist/timeline-fold/approval-timeline.d.ts
+//   withTimelineMetadata -> dist/timeline-fold/timeline.d.ts
 // ==== @byok-sdk/cloud dist/activity.d.ts ====
 import type { CollectExpiredInput, CollectExpiredResult, TenantId } from '@byok-sdk/core';
 import { type AgentEventOrUnknown, type SealedPayload, type TaskArtifactPayload } from '@byok-sdk/protocol';
@@ -2170,6 +2216,7 @@ export type { TaskEventsWake, TaskEventsWakeSubscription } from './task-events-w
 export { createInProcessMailboxWake, createInProcessTaskEventsWake, DEFAULT_MAILBOX_WAKE_FALLBACK_MS, DEFAULT_TASK_EVENTS_WAKE_FALLBACK_MS, } from './stores/in-memory/mailbox-wake.js';
 export type { InProcessMailboxWakeOptions, InProcessTaskEventsWakeOptions } from './stores/in-memory/mailbox-wake.js';
 export type { AgentMessageDraftStore, AgentMessageDraftRow, AgentMessageDraftCursor, AgentMessageDraftApplyInput, AgentMessageDraftApplyResult, AgentMessageDraftReadback } from './agent-message-draft.js';
+export * from './timeline-fold/index.js';
 // ==== @byok-sdk/cloud dist/input-images.d.ts ====
 import type { TenantId } from '@byok-sdk/core';
 import type { InputImageBlobRef } from '@byok-sdk/protocol';
@@ -3376,6 +3423,183 @@ export interface TerminalResult {
     readonly recordedAt: string;
 }
 export declare function projectTerminalResult(taskId: string, receipt: RequestReceipt, claimedExecutor: ClaimedExecutor | undefined): TerminalResult;
+// ==== @byok-sdk/cloud dist/timeline-fold/approval-timeline.d.ts ====
+import { type ApprovalObservation, type ApprovalTimelineTail } from '../approval-timeline.js';
+import { type ApprovalProjectionMetadata, type ApprovalProjectionState, type TaskApprovalSnapshot } from './approval-types.js';
+export declare function createApprovalProjectionState(taskId: string, metadata?: ApprovalProjectionMetadata): ApprovalProjectionState;
+export declare function withApprovalProjectionMetadata(state: ApprovalProjectionState, metadata: ApprovalProjectionMetadata): ApprovalProjectionState;
+export declare function foldApprovalObservation(state: ApprovalProjectionState, input: ApprovalObservation): ApprovalProjectionState;
+export declare function foldApprovalTail(state: ApprovalProjectionState, tail: ApprovalTimelineTail): ApprovalProjectionState;
+export declare function projectApprovalTimeline(state: ApprovalProjectionState): TaskApprovalSnapshot;
+export declare function replayApprovalTimeline(tail: ApprovalTimelineTail): TaskApprovalSnapshot;
+// ==== @byok-sdk/cloud dist/timeline-fold/approval-types.d.ts ====
+import type { ApprovalObservation } from '../approval-timeline.js';
+export declare const APPROVAL_LIFECYCLE_STATES: readonly ['approval-requested', 'approval-responded'];
+export type ApprovalLifecycleState = (typeof APPROVAL_LIFECYCLE_STATES)[number];
+export declare const APPROVAL_DECISION_STATES: readonly ['pending', 'approved', 'rejected'];
+export type ApprovalDecisionState = (typeof APPROVAL_DECISION_STATES)[number];
+export declare const APPROVAL_CORRELATION_STATES: readonly ['paired', 'unpaired-request', 'unpaired-resolution'];
+export type ApprovalCorrelationState = (typeof APPROVAL_CORRELATION_STATES)[number];
+export interface ApprovalProjectionMetadata {
+    readonly dropped: number;
+    readonly capacity?: number;
+    readonly expiresAt?: string;
+    readonly cursor?: number;
+}
+export interface ApprovalProjectionState {
+    readonly taskId: string;
+    readonly observations: readonly ApprovalObservation[];
+    readonly metadata: ApprovalProjectionMetadata;
+}
+export interface ApprovalProjectionItem {
+    readonly kind: 'approval';
+    readonly approvalId?: string;
+    readonly lifecycle: ApprovalLifecycleState;
+    readonly status: ApprovalDecisionState;
+    readonly correlation: ApprovalCorrelationState;
+    readonly firstRevision: number;
+    readonly sourceRevisions: readonly number[];
+    readonly sourceEnvelopeIds: readonly string[];
+    readonly summary?: string;
+    readonly decision?: 'approve' | 'reject';
+    readonly resolvedBy?: 'local' | 'host';
+    readonly resolvedAt?: string;
+}
+export interface TaskApprovalSnapshot {
+    readonly taskId: string;
+    readonly items: readonly ApprovalProjectionItem[];
+    readonly dropped: number;
+    readonly capacity?: number;
+    readonly expiresAt?: string;
+    readonly cursor?: number;
+}
+export declare const APPROVAL_PROJECTION_ERROR_CODES: readonly ['approval_input_invalid', 'approval_task_mismatch', 'approval_identity_collision', 'approval_revision_collision', 'approval_authority_collision'];
+export type ApprovalProjectionErrorCode = (typeof APPROVAL_PROJECTION_ERROR_CODES)[number];
+export declare class ApprovalProjectionError extends Error {
+    readonly code: ApprovalProjectionErrorCode;
+    constructor(code: ApprovalProjectionErrorCode, message: string, options?: ErrorOptions);
+}
+// ==== @byok-sdk/cloud dist/timeline-fold/index.d.ts ====
+export * from './approval-timeline.js';
+export * from './approval-types.js';
+export * from './timeline.js';
+export * from './todo-progress.js';
+export * from './types.js';
+// ==== @byok-sdk/cloud dist/timeline-fold/timeline.d.ts ====
+import { type ActivityTail, type TimelineEvent } from '../activity.js';
+import { type TaskTimelineSnapshot, type TimelineMetadata, type TimelineState } from './types.js';
+export declare function createTimelineState(taskId: string, metadata?: TimelineMetadata): TimelineState;
+export declare function withTimelineMetadata(state: TimelineState, metadata: TimelineMetadata): TimelineState;
+export declare function foldTimelineEvent(state: TimelineState, input: TimelineEvent): TimelineState;
+export declare function projectTimeline(state: TimelineState): TaskTimelineSnapshot;
+export declare function replayTimeline(tail: ActivityTail): TaskTimelineSnapshot;
+// ==== @byok-sdk/cloud dist/timeline-fold/todo-progress.d.ts ====
+import type { TaskTimelineSnapshot, TimelineItem } from './types.js';
+export interface TodoProgress {
+    readonly done: number;
+    readonly total: number;
+}
+export declare function todoProgress(timeline: TaskTimelineSnapshot | readonly TimelineItem[]): TodoProgress | undefined;
+// ==== @byok-sdk/cloud dist/timeline-fold/types.d.ts ====
+import type { ActivityCursor, TimelineEvent } from '../activity.js';
+import type { AgentEventSpill } from '@byok-sdk/protocol';
+export interface TimelineEventKey {
+    readonly sourceEnvelopeId: string;
+    readonly eventIndex: number;
+}
+export interface TimelineOrderKey {
+    readonly taskId: string;
+    readonly revision: number;
+    readonly offset: number;
+}
+export interface TimelineMetadata {
+    readonly log?: {
+        readonly floor: number;
+        readonly after: number;
+        readonly revisions: readonly number[];
+    };
+    readonly dropped: number;
+    readonly capacity?: number;
+    readonly expiresAt?: string;
+    readonly cursor?: ActivityCursor;
+}
+export interface TimelineState {
+    readonly taskId: string;
+    readonly events: readonly TimelineEvent[];
+    readonly metadata: TimelineMetadata;
+}
+export interface TimelineGap {
+    readonly kind: 'batch' | 'event';
+    readonly after: TimelineOrderKey;
+    readonly before: TimelineOrderKey;
+    readonly missing: number;
+}
+// support
+interface TimelineItemBase {
+    readonly eventKeys: readonly TimelineEventKey[];
+    readonly orderKey: TimelineOrderKey;
+}
+export interface TimelineTextFragment {
+    readonly eventKey: TimelineEventKey;
+    readonly text: string;
+}
+export interface TextActivityTimelineItem extends TimelineItemBase {
+    readonly kind: 'text-activity';
+    readonly fragments: readonly TimelineTextFragment[];
+}
+export declare const TOOL_TIMELINE_STATES: readonly ['input-available', 'output-available', 'output-error', 'output-unknown', 'unpaired-use', 'unpaired-result'];
+export type ToolTimelineState = (typeof TOOL_TIMELINE_STATES)[number];
+export interface ToolTimelineItem extends TimelineItemBase {
+    readonly kind: 'tool';
+    readonly tool: string;
+    readonly toolCallId?: string;
+    readonly state: ToolTimelineState;
+    readonly input?: unknown;
+    readonly output?: unknown;
+    readonly inputSpill?: AgentEventSpill;
+    readonly outputSpill?: AgentEventSpill;
+}
+export interface ArtifactTimelineItem extends TimelineItemBase {
+    readonly kind: 'artifact';
+    readonly name: string;
+    readonly contentType: string;
+}
+export interface UsageTimelineItem extends TimelineItemBase {
+    readonly kind: 'usage';
+    readonly inputTokens?: number;
+    readonly cachedInputTokens?: number;
+    readonly outputTokens?: number;
+    readonly reasoningTokens?: number;
+    readonly totalTokens?: number;
+}
+export interface ErrorTimelineItem extends TimelineItemBase {
+    readonly kind: 'error';
+    readonly message: string;
+}
+export interface BoundaryTimelineItem extends TimelineItemBase {
+    readonly kind: 'boundary';
+}
+export interface UnknownTimelineItem extends TimelineItemBase {
+    readonly kind: 'unknown';
+    readonly eventType: string;
+    readonly classification: 'unknown-event' | 'unsupported-known-event';
+}
+export type TimelineItem = TextActivityTimelineItem | ToolTimelineItem | ArtifactTimelineItem | UsageTimelineItem | ErrorTimelineItem | BoundaryTimelineItem | UnknownTimelineItem;
+export interface TaskTimelineSnapshot {
+    readonly taskId: string;
+    readonly items: readonly TimelineItem[];
+    readonly gaps: readonly TimelineGap[];
+    readonly dropped: number;
+    readonly capacity?: number;
+    readonly expiresAt?: string;
+    readonly cursor?: ActivityCursor;
+}
+export declare const TIMELINE_FOLD_ERROR_CODES: readonly ['timeline_input_invalid', 'task_mismatch', 'identity_collision', 'order_collision', 'tool_collision'];
+export type TimelineFoldErrorCode = (typeof TIMELINE_FOLD_ERROR_CODES)[number];
+export declare class TimelineFoldError extends Error {
+    readonly code: TimelineFoldErrorCode;
+    constructor(code: TimelineFoldErrorCode, message: string, options?: ErrorOptions);
+}
 // ==== @byok-sdk/cloud dist/truth/contract.d.ts ====
 import type { ContentHash, TenantId, TruthBodyRef, TruthManifestEntry, TruthManifestQuery, TruthRecord, TruthRecordKind, TruthRecordSelector } from '@byok-sdk/core';
 import { z } from 'zod';

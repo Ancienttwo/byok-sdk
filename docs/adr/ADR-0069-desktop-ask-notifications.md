@@ -4,7 +4,7 @@ title: nsh-app 为「要你处理」的事发系统通知（修订 ADR-055 D2）
 decidedAt: 2026-12-11
 appliesTo:
   - capability.sdk.sdk-root
-  - module.sdk.ui-runtime
+  - capability.desktop.desktop-bot-app
 ---
 
 # ADR-0069：nsh-app 为「要你处理」的事发系统通知（修订 ADR-055 D2）

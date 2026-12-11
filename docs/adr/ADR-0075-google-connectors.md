@@ -1,3 +1,12 @@
+---
+schemaVersion: archcontext.adr/v1
+title: Google connectors share one account connection
+decidedAt: 2026-12-11
+appliesTo:
+  - capability.sdk.sdk-root
+  - capability.desktop.desktop-bot-app
+---
+
 # ADR-0075 Google connectors share one account connection
 
 [Issue #3058](https://github.com/aimpact-inc/byok-sdk/issues/3058) · Owner decision 2026-12-11

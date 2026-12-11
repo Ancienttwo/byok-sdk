@@ -4,7 +4,7 @@ title: Desktop Host Bridge Domains for Connect Apps, Usage, and Origin-Scoped Pe
 decidedAt: 2026-12-07
 appliesTo:
   - capability.sdk.sdk-root
-  - module.sdk.ui-runtime
+  - capability.desktop.desktop-bot-app
   - module.sdk.protocol
 ---
 

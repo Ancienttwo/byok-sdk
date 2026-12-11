@@ -67,7 +67,7 @@ function emptyLane(): AgentEgressLaneStatus {
   return { pendingEvents: 0, pendingBytes: 0, replaced: 0, dropped: 0 };
 }
 
-/** Harness todo tools whose latest call survives `latest-value` batch coalescing for `@byok-sdk/ui-runtime` `todoProgress`. */
+/** Harness todo tools whose latest call survives `latest-value` batch coalescing for `@byok-sdk/cloud` `todoProgress`. */
 const TODO_TOOL_NAMES: ReadonlySet<string> = new Set(HARNESS_TODO_TOOLS);
 
 /**

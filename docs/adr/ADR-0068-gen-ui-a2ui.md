@@ -4,7 +4,7 @@ title: 生成式 UI 改用 A2UI v1.0：开源 gen-ui 渲染包、Host 绑定 pro
 decidedAt: 2026-12-09
 appliesTo:
   - capability.sdk.sdk-root
-  - module.sdk.ui-runtime
+  - capability.desktop.desktop-bot-app
   - module.sdk.protocol
 ---
 

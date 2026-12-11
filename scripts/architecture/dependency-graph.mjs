@@ -88,7 +88,7 @@ export function parseSources(root, files) {
 const allowed = {
   core: [], protocol: [], cloud: ['core', 'protocol'],
   server: ['core', 'protocol', 'cloud'], 'cloud-dataplane': ['core', 'protocol', 'cloud'],
-  'ui-runtime': ['core', 'protocol', 'cloud'], client: ['core', 'protocol'], keys: ['core'],
+  client: ['core', 'protocol'], keys: ['core'],
   conformance: ['core', 'protocol', 'cloud', 'testkit'], testkit: ['core', 'protocol'],
   // K8 may read private SQLite snapshots through core (#2420). No package imports K8 (ADR-046 D4).
   'bot-collaboration': ['client', 'core', 'protocol', 'server'],
@@ -112,7 +112,7 @@ export function directoryLayer(pkg, file) {
     if (file === 'cloud.ts') return 4;
     if (['api', 'handlers', 'router'].includes(dir)) return 3;
     if (dir === 'stores') return 2;
-    if (!file.includes('/')) return 1;
+    if (!file.includes('/') || dir === 'timeline-fold') return 1;
     return 0;
   }
   return undefined;
@@ -177,27 +177,11 @@ function workspacePackages(root) {
   return packages;
 }
 
-/**
- * R-L4 (#1098): the reviewed value imports from ui-runtime into cloud.
- *
- * These are not dependency-baseline debt. Moving the schemas and the pure
- * projection helper into protocol would add public protocol exports and change
- * the protocol/cloud/ui-runtime declaration surface, so the runtime edges stay
- * for now. Each entry pins the exact file, specifier and runtime member names:
- * a new edge, a different specifier, a changed member set, or a missing locked
- * import all fail. The api-surface golden keeps the matching type-level
- * imports of the same contract visible.
- */
-const UI_RUNTIME_CLOUD_VALUE_IMPORTS = [
-  { file: 'packages/ui-runtime/src/timeline.ts', specifier: '@byok-sdk/cloud', names: ['TimelineEventSchema', 'projectTimelineEvents'] },
-  { file: 'packages/ui-runtime/src/approval-timeline.ts', specifier: '@byok-sdk/cloud', names: ['ApprovalObservationSchema'] },
-];
-
 export function inspectRepository(root) {
   const packages = workspacePackages(root);
   const files = [...packages.values()].flatMap(p => sourceFiles(path.join(root, p.root, 'src')));
   const sources = new Map([...parseSources(root, files)].map(([file, parsed]) => [graphSourcePath(root, file), parsed]));
-  const violations = new Set(), graph = new Map(), uiRuntimeCloudValues = new Map();
+  const violations = new Set(), graph = new Map();
   const publicEntries = new Set();
   for (const pkg of packages.values()) for (const value of Object.values(pkg.manifest.exports ?? {})) {
     const entry = exportTarget(value);
@@ -229,12 +213,6 @@ export function inspectRepository(root) {
         // Local JSON and JS assets are outside the documented TS graph.
         if (!target && !['', '.js', '.mjs', '.cjs', '.json'].some(ext => existsSync(path.resolve(root, path.posix.dirname(file), edge.specifier + ext)))) throw new Error(`${from}: unresolved source ${edge.specifier}`);
       } else if (targetPackage) {
-        if (pkg.dir === 'ui-runtime' && targetPackage.dir === 'cloud') {
-          const key = `${from} -> ${edge.specifier}`;
-          const names = uiRuntimeCloudValues.get(key) ?? new Set();
-          for (const member of edge.names ?? []) names.add(member);
-          uiRuntimeCloudValues.set(key, names);
-        }
         if (pkg !== targetPackage && !pkg.manifest.dependencies?.[name]) report('manifest', from, name);
         if (!packageDirection(pkg.dir, targetPackage.dir)) report('source-package', from, name);
         const subpath = edge.specifier.slice(name.length);
@@ -249,27 +227,6 @@ export function inspectRepository(root) {
       if (targetOwner !== pkg) {
         if (!pkg.manifest.dependencies?.[targetOwner.manifest.name]) report('manifest', from, targetOwner.manifest.name);
         if (!packageDirection(pkg.dir, targetOwner.dir)) report('source-package', from, targetOwner.manifest.name);
-      }
-    }
-  }
-  // Release-pack and other synthetic roots copy manifests without sources.
-  // Enforce the lock only where the ui-runtime source tree really exists, so a
-  // missing file inside the real tree is still a failure (see the regression).
-  if (packages.has('@byok-sdk/ui-runtime') && existsSync(path.join(root, 'packages/ui-runtime/src'))) {
-    const lockedUiRuntimeCloud = new Set();
-    for (const locked of UI_RUNTIME_CLOUD_VALUE_IMPORTS) {
-      const key = `${locked.file} -> ${locked.specifier}`;
-      lockedUiRuntimeCloud.add(key);
-      const actual = uiRuntimeCloudValues.get(key);
-      const expected = [...locked.names].sort();
-      if (!actual) violations.add(`ui-runtime-value: ${key} (locked import missing)`);
-      else if ([...actual].sort().join('\n') !== expected.join('\n')) {
-        violations.add(`ui-runtime-value: ${key} {${[...actual].sort().join(', ')}} (locked: {${expected.join(', ')}})`);
-      }
-    }
-    for (const key of uiRuntimeCloudValues.keys()) {
-      if (!lockedUiRuntimeCloud.has(key)) {
-        violations.add(`ui-runtime-value: ${key} {${[...uiRuntimeCloudValues.get(key)].sort().join(', ')}} (not in reviewed allowlist)`);
       }
     }
   }

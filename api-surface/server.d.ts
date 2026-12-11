@@ -5,6 +5,7 @@
 // signature reaches it, so changing it still changes the public surface.
 // entry @byok-sdk/server
 //   AccessTokenClaims -> @byok-sdk/cloud#AccessTokenClaims
+//   ActivityCursor -> @byok-sdk/cloud#ActivityCursor
 //   AgentContentReadRequest -> dist/types.d.ts
 //   AgentEgressReceipt -> dist/types.d.ts
 //   AgentExecutionInput -> @byok-sdk/cloud#AgentExecutionInput
@@ -12,7 +13,13 @@
 //   AgentHomeProjectionStatusReadback -> dist/types.d.ts
 //   AgentMessageDraftEvent -> dist/types.d.ts
 //   AgentResumeDispatchInput -> dist/types.d.ts
+//   ApprovalCorrelationState -> @byok-sdk/cloud#ApprovalCorrelationState
+//   ApprovalDecisionState -> @byok-sdk/cloud#ApprovalDecisionState
+//   ApprovalLifecycleState -> @byok-sdk/cloud#ApprovalLifecycleState
+//   ApprovalProjectionItem -> @byok-sdk/cloud#ApprovalProjectionItem
+//   ArtifactTimelineItem -> @byok-sdk/cloud#ArtifactTimelineItem
 //   AuthenticatedTaskAssertion -> @byok-sdk/core#AuthenticatedTaskAssertion
+//   BoundaryTimelineItem -> @byok-sdk/cloud#BoundaryTimelineItem
 //   ByokServer -> dist/index.d.ts
 //   ByokServerEvent -> dist/types.d.ts
 //   ByokServerStorage -> dist/types.d.ts
@@ -23,6 +30,7 @@
 //   DeviceRecord -> @byok-sdk/cloud#DeviceRecord
 //   DispatchInput -> dist/types.d.ts
 //   DueWake -> dist/wakes/types.d.ts
+//   ErrorTimelineItem -> @byok-sdk/cloud#ErrorTimelineItem
 //   HostMcpTaskAssertionError -> dist/task-assertion.d.ts
 //   HostMcpTaskAssertionErrorCode -> dist/task-assertion.d.ts
 //   HostMcpTaskContextOptions -> dist/task-assertion.d.ts
@@ -45,6 +53,7 @@
 //   SteerRefusal -> dist/types.d.ts
 //   SteerRejectedError -> dist/task-handle.d.ts
 //   SteerRejectionCode -> @byok-sdk/cloud#SteerRejectionCode
+//   TaskApprovalSnapshot -> @byok-sdk/cloud#TaskApprovalSnapshot
 //   TaskEventEntry -> dist/types.d.ts
 //   TaskEventsUnavailableError -> dist/types.d.ts
 //   TaskHandle -> dist/types.d.ts
@@ -53,9 +62,21 @@
 //   TaskPage -> dist/index.d.ts
 //   TaskResult -> dist/types.d.ts
 //   TaskSnapshot -> dist/types.d.ts
+//   TaskTimelineSnapshot -> @byok-sdk/cloud#TaskTimelineSnapshot
 //   TenantId -> @byok-sdk/cloud#TenantId
+//   TextActivityTimelineItem -> @byok-sdk/cloud#TextActivityTimelineItem
+//   TimelineEventKey -> @byok-sdk/cloud#TimelineEventKey
+//   TimelineGap -> @byok-sdk/cloud#TimelineGap
+//   TimelineItem -> @byok-sdk/cloud#TimelineItem
+//   TimelineOrderKey -> @byok-sdk/cloud#TimelineOrderKey
+//   TimelineTextFragment -> @byok-sdk/cloud#TimelineTextFragment
+//   TodoProgress -> @byok-sdk/cloud#TodoProgress
 //   TokenSigner -> @byok-sdk/cloud#TokenSigner
+//   ToolTimelineItem -> @byok-sdk/cloud#ToolTimelineItem
+//   ToolTimelineState -> @byok-sdk/cloud#ToolTimelineState
+//   UnknownTimelineItem -> @byok-sdk/cloud#UnknownTimelineItem
 //   UploadInputImage -> dist/types.d.ts
+//   UsageTimelineItem -> @byok-sdk/cloud#UsageTimelineItem
 //   VerifyHostMcpTaskAssertionInput -> dist/task-assertion.d.ts
 //   WAKE_MAX_FUTURE_MS -> dist/wakes/types.d.ts
 //   WakeClosedError -> dist/wakes/types.d.ts
@@ -71,6 +92,7 @@
 //   createHmacTokenSigner -> @byok-sdk/cloud#createHmacTokenSigner
 //   inspectSqliteStore -> dist/store-compatibility.d.ts
 //   listenLoopback -> dist/loopback.d.ts
+//   todoProgress -> @byok-sdk/cloud#todoProgress
 //   verifyHostMcpTaskAssertion -> dist/task-assertion.d.ts
 // entry @byok-sdk/server/execution-core
 //   AgentMessageInput -> dist/execution-core/core.d.ts
@@ -943,7 +965,7 @@ export type { DueWake, WakeRecord, WakeScheduleInput, WakeScheduleResult, WakeCo
 import { type MaintenanceReport } from '@byok-sdk/cloud';
 export type { AgentExecutionInput } from '@byok-sdk/cloud';
 import { Hono } from 'hono';
-import { type ActivityReadOptions, type ActivityTail, type ApprovalTimelineTail, type AgentExecutionInput, type AgentMemoryIntentNoticeInput, type EnqueuedAgentControl, type EnqueuedOffer, type PairingCodeInfo, type TaskAttempt } from '@byok-sdk/cloud';
+import { type AgentExecutionInput, type AgentMemoryIntentNoticeInput, type EnqueuedAgentControl, type EnqueuedOffer, type PairingCodeInfo, type TaskApprovalSnapshot, type TaskAttempt, type TaskTimelineSnapshot } from '@byok-sdk/cloud';
 import { type InputImageBlobRef, type AgentRef, type AgentMessagePublishPayload, type AgentMessageDispositionPayload } from '@byok-sdk/protocol';
 export { InputImageUploadError } from './input-images.js';
 export { HostMcpTaskAssertionError, verifyHostMcpTaskAssertion } from './task-assertion.js';
@@ -957,7 +979,8 @@ export { StaleApprovalError } from '@byok-sdk/cloud';
 export { SteerRejectedError } from './task-handle.js';
 export type { SteerRejectionCode } from '@byok-sdk/cloud';
 export type { AccessTokenClaims, DeviceRecord, PairingCodeInfo, TenantId, TokenSigner } from '@byok-sdk/cloud';
-export { createHmacTokenSigner } from '@byok-sdk/cloud';
+export { createHmacTokenSigner, todoProgress } from '@byok-sdk/cloud';
+export type { ActivityCursor, ApprovalCorrelationState, ApprovalDecisionState, ApprovalLifecycleState, ApprovalProjectionItem, ArtifactTimelineItem, BoundaryTimelineItem, ErrorTimelineItem, TaskApprovalSnapshot, TaskTimelineSnapshot, TextActivityTimelineItem, TimelineEventKey, TimelineGap, TimelineItem, TimelineOrderKey, TimelineTextFragment, TodoProgress, ToolTimelineItem, ToolTimelineState, UnknownTimelineItem, UsageTimelineItem, } from '@byok-sdk/cloud';
 export { SqliteOwnershipError, SqliteSchemaError, SqliteUnavailableError } from './sqlite-support.js';
 export type { SqliteSchemaErrorCode } from './sqlite-support.js';
 export { inspectSqliteStore } from './store-compatibility.js';
@@ -1017,8 +1040,8 @@ export interface ByokServer {
         reject(taskId: string, reason?: string, opts?: {
             approvalId?: string;
         }): Promise<void>;
-        activity(taskId: string, options?: ActivityReadOptions): Promise<ActivityTail | undefined>;
-        approvalTimeline(taskId: string): Promise<ApprovalTimelineTail | undefined>;
+        timeline(taskId: string): Promise<TaskTimelineSnapshot | undefined>;
+        approvals(taskId: string): Promise<TaskApprovalSnapshot | undefined>;
         events(taskId: string, options?: {
             after?: string;
             from?: 'state';

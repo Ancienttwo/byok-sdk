@@ -10,7 +10,7 @@
 
 ## 1. 分层总图
 
-Host 侧分四层，L1 契约层同时被设备侧使用。设备侧 `client` 只 import `core` 与 `protocol`，和 Host 侧之间只有 HTTPS long-poll 一条通道。`keys` 与 `cloud-do` 不在派工主链路上。Host 执行核心是 `@byok-sdk/server/execution-core`（#1106）。L4 的参考实现在 `examples/`：Topology L 见 `host-execution-core`（组合该子路径的演示）、`basic`；Topology H 见 `hosted-bot-collaboration`、`hosted-bot-collaboration-worker`；Host UI 见 `live-activity-host`。
+Host 侧分四层，L1 契约层同时被设备侧使用。设备侧 `client` 只 import `core` 与 `protocol`，和 Host 侧之间只有 HTTPS long-poll 一条通道。`keys` 与 `cloud-do` 不在派工主链路上。Host 执行核心是 `@byok-sdk/server/execution-core`（#1106）。L4 的参考实现在 `examples/`：Topology L 见 `host-execution-core`（组合该子路径的演示）、`basic`；Topology H 见 `hosted-bot-collaboration`、`hosted-bot-collaboration-worker`。
 
 ```mermaid
 flowchart TB
@@ -35,7 +35,6 @@ flowchart TB
     direction LR
     Server["server 6.3k<br/>createByokServer<br/>relay · TaskHandle · memory / SQLite"]:::compose
     Dataplane["cloud-dataplane 10.8k<br/>Postgres + R2<br/>./runtime 供 Workers"]:::compose
-    UiRuntime["ui-runtime 0.9k<br/>timeline 投影"]:::compose
   end
 
   subgraph L2["L2 协调内核"]
@@ -67,10 +66,9 @@ flowchart TB
   HostL --> Server
   HostH --> Cloud
   HostH --> Dataplane
-  HostUI --> UiRuntime
+  HostUI --> Server
   Server ==>|"11"| Cloud
   Dataplane ==>|"12"| Cloud
-  UiRuntime ==>|"2"| Cloud
   Cloud ==>|"32"| Protocol
   Cloud ==>|"41"| Core
   DOrch ==>|"69"| Protocol
@@ -82,7 +80,7 @@ flowchart TB
   CLIs ~~~ CloudDo
 ```
 
-图里省略了 L3 对 L1 的直接 import：`server` 与 `cloud-dataplane` 都直接用 `core` 和 `protocol`，`ui-runtime` 直接用 `protocol`。完整的边见 §2。
+图里省略了 L3 对 L1 的直接 import：`server` 与 `cloud-dataplane` 都直接用 `core` 和 `protocol`。完整的边见 §2。
 
 | 层 | package | 规模（非测试 `.ts` 行数 / 文件数） | 主要入口 |
 | --- | --- | --- | --- |
@@ -91,7 +89,6 @@ flowchart TB
 | L2 | `@byok-sdk/cloud` | 15.3k / 83 | `createByokCloud`（`packages/cloud/src/cloud.ts:1021`）；`createInMemoryByokCloud`（`packages/cloud/src/composition/in-memory.ts:106`） |
 | L3 | `@byok-sdk/server` | 6.3k / 20 | `createByokServer`（`packages/server/src/index.ts:365`）；`listenLoopback`（`packages/server/src/loopback.ts:84`） |
 | L3 | `@byok-sdk/cloud-dataplane` | 10.8k / 41 | `./runtime`：`createByokPool` 与 Postgres、R2 stores（`packages/cloud-dataplane/src/runtime.ts`）；根入口另有 `migrate` 等 Node-only 能力（`packages/cloud-dataplane/src/index.ts`） |
-| L3 | `@byok-sdk/ui-runtime` | 0.9k / 5 | `projectTimeline`、`replayTimeline`（`packages/ui-runtime/src/timeline.ts:360,373`） |
 | 设备 | `@byok-sdk/client` | 73.9k / 342（含 7 个 `.d.ts`）；`vendor/` 99.9k | `createDaemon`（`packages/client/src/daemon/create-daemon.ts:963`）；`createDaemonWithAdapters`（同文件 `:718`）；`byok-agent` 等 8 个 bin；子路径 `./adapters`、`./agent-memory`、`./assertion-client`、`./mcp-server`、`./mcp-server/http`、`./testing` |
 | 旁路 | `@byok-sdk/keys` | 9.7k / 42 | `ProviderRegistry`（`packages/keys/src/registry.ts:184`）；`byok-pi-provider-launcher`；子路径 `./pi-catalog`、`./model-route` |
 | 旁路 | `@byok-sdk/cloud-do` | 3.8k / 19 | `AgentDO`（`packages/cloud-do/src/agent-do.ts:78`） |
@@ -112,7 +109,6 @@ flowchart TB
 | cloud → protocol | 32 / 18 | 允许 | `packages/cloud/src/activity.ts` → `@byok-sdk/protocol` |
 | server → cloud / core / protocol | 11 / 13；6 / 3；3 / 6 | 允许 | `packages/server/src/index.ts` → `@byok-sdk/cloud` |
 | cloud-dataplane → cloud / core / protocol | 12 / 12；26 / 18；4 / 3 | 允许 | `packages/cloud-dataplane/src/mailbox-wake.ts` → `@byok-sdk/cloud` |
-| ui-runtime → cloud / protocol | 2 / 2；1 / 1 | 允许，值边见 R-L4 | `packages/ui-runtime/src/timeline.ts:1-5` → `TimelineEventSchema` |
 | keys → core | 5 / 0 | 允许 | `packages/keys/src/custody.ts` → `@byok-sdk/core` |
 | conformance → cloud / core / protocol / testkit | 7 / 5；16 / 3；1 / 0；1 / 0 | 允许，私有 | `packages/conformance/src/simulator/harness.ts` → `@byok-sdk/testkit` |
 | testkit → core / protocol | 1 / 1；1 / 0 | 允许，私有 | `packages/testkit/src/simulator.ts` → `@byok-sdk/protocol` |
@@ -127,7 +123,6 @@ flowchart TB
 - K8 单独复制的 `packages/bot-collaboration/src/rules` 另做真实闭包检查：从规则文件出发沿 workspace export 解析值导入，禁止到达 `node:async_hooks` 与 `node:sqlite`（含 `process.getBuiltinModule('node:sqlite')`）。K4 根入口 `@byok-sdk/server/execution-core` 会失败，`./execution-core/canonical` 只到 `node:crypto`。该检查不依赖基线。
 - client 目录层级为入口（`bin`、`lifecycle`、`diagnostics`、`testing`）→ `daemon` → runtime 适配 → 共享；cloud 为 `composition` → `cloud.ts` → `api` / `handlers` / `router` → `stores` → 根领域文件 → 叶子目录。同层允许，纯 re-export 入口不计逆层边，但仍参与环检测。
 - [`dependency-baseline.json`](../../scripts/architecture/dependency-baseline.json) 记录当前 client/cloud 的逆层边、环内每条边，以及 conformance → testkit 的 manifest 缺口。当前基线为 0 条环内边 + 0 条目录逆层边 + 1 条 manifest 缺口 = 1，唯一条目是 `manifest: packages/conformance/src/simulator/harness.ts -> @byok-sdk/testkit`（#1205/#1211 清除了 9 条目录逆层边，#1213 清除了 diagnostics ↔ bin 的 8 条文件级环边，#1219 的 `state.ts` 常量下沉清除了最后 34 条 TaskRunner 环内边）。新违规或已消失但未删除的基线项均失败；CI 还用精确 `CI_BASE` 检查基线不得增加。基线清空后可删除文件，检查等同零容忍。首次引入基线由本 PR review 确认。
-- R-L4 的 2 条 `ui-runtime → cloud` 值导入不在 baseline 里：checker 用带理由的 reviewed allowlist 锁定精确文件、说明符与成员名，多一条、少一条或成员集合变化都失败。把它们迁到 `protocol` 会新增公开导出并改写 cloud/ui-runtime 的声明面，故留到后续。
 - `node --test scripts/architecture/dependency-graph.test.mjs` 以合成 fixture 锁定 AST API 口径、动态 import、barrel 环、分层与基线单调性；K8 用例复制真实 workspace 源码，人为把 K4 根入口加进 `rules/` 后必须报出 `node:sqlite` 与 `node:async_hooks`。检查只扫描上述非测试 TypeScript 源码；JS/vendor 及非字面量动态模块表达式不属于该静态图。
 - release checker 继续检查发布集合、版本、client 安装纯度及训练线不得到达 keys；api-surface 检查公开 API 和入口闭包。K8 rules 的平台闭包已纳入本 checker，K4 demo 仍是 Node-only 演示；timeline schema 未迁到 `protocol`，按 R-L4 的 reviewed allowlist 锁定。
 
@@ -262,7 +257,6 @@ flowchart LR
 | --- | --- | --- |
 | `server`（Topology L） | `createByokCloud`，声明由 ports 推导：`capabilityDeclarationForPorts`（`packages/server/src/index.ts:410,419`） | `TaskEventRelay`、`WakeScheduler`、`ProjectionWaiters`、`TaskHandle`、`tasks.events`；memory 或 SQLite stores（`packages/server/src/stores/sqlite/`）；`hono.all('*')` 整体转发（`:449`） |
 | `cloud-dataplane`（Topology H） | Host 自己调 `createByokCloud` | Postgres stores 与迁移（`deploy/sql/` 下 30 个有序迁移）、R2 blob、`LISTEN byok_mailbox_wake`（`packages/cloud-dataplane/src/mailbox-wake.ts:10,99`） |
-| `ui-runtime` | 只读 `ActivityTail` 与审批 timeline | `projectTimeline`、`replayTimeline` 的纯函数投影 |
 
 ## 4. 时序图
 
@@ -493,5 +487,5 @@ sequenceDiagram
 | R-L1 | 中 | client 内部目录没有方向规则。按 §3.1 的四层与口径，非公开入口模块的目录逆层值导入已清零；文件级环也已清零，基线只剩 0 条环内边 + 0 条目录逆层边 + 1 条 manifest 缺口 = 1。公开入口 barrel 仍 re-export 高层实现（`index.ts` 56 条、`agent-memory/index.ts` 11 条、`assertion-client/index.ts` 2 条、`adapters/index.ts` 1 条），检查器按设计不计。同层互指：#1244 起 `diagnostics` ↔ bin（0 / 16）、`lifecycle` ↔ bin（1 / 8）、`adapters` ↔ `runtime`（14 / 2）；这些是同层目录互指，不构成文件级环。文件级环 0 个：`daemon/task-runner.ts` 与 14 个阶段文件之间的 34 条边已随 #1219 的 `state.ts` 常量下沉消失。 | §3.1 图；`packages/client/src/daemon/audit-log.ts`；`packages/client/src/diagnostics/format.ts`；`packages/client/src/agent-memory/mcp-server.ts`；`packages/client/src/lifecycle/sdk-reserved-helper-command.ts`；`packages/client/src/util/team-tmux-view.ts`；`packages/client/src/daemon/task-runner/state.ts` | `bin/` 只留 argv 外壳，库代码移出（#1244 已移走 `audit-log`、`format`、`tasks-view`、`agent-memory-mcp-server`、`sdk-reserved-helper-command`、`team-tmux-view`，无 alias 或第二实现）；被下层使用的原语下沉（本轮已下沉 `daemon-owner`、`sqlite-support`、`prepared-agent-*`、`agent-memory-helper-*`；#1205 已移走 `control-client` 与 `exec-runner`；#1099 本轮已移走 `runtime-probe`）；TaskRunner 抽成纯 reducer。[#1099](https://github.com/Ancienttwo/byok-sdk/issues/1099)；检查由 [#1098](https://github.com/Ancienttwo/byok-sdk/issues/1098) 提供，以只减不增的基线上线。 |
 | R-L2 | 低 | 已收口（[#1100](https://github.com/Ancienttwo/byok-sdk/issues/1100)）。`createByokCloud` 只剩能力声明校验、路由登记和 `ByokCloud` 组装；`steerTask`、`submitAgentExecution` 与其余 Host API 按 #1012 的命名空间方式移到 `api/`，共享的入队闸门在 `api/enqueue.ts`。`parseAgentMessageDisposition` 移到叶子文件 `agent-message-disposition.ts`，cloud 的文件级值导入环为 0。`cloud.ts` 其余行数是公开类型 `ByokCloudOptions` 与 `ByokCloud`。 | `packages/cloud/src/cloud.ts`（`createByokCloud`）；`packages/cloud/src/api/steering.ts`；`packages/cloud/src/api/agent-executions.ts`；`packages/cloud/src/agent-message-disposition.ts` | 剩余：#1098 的目录检查把 `cloud.ts` 与领域文件分开计算。 |
 | R-L3 | 中 | 内嵌 `server` 把 `e2eeMemberStore` 传给 `createByokCloud`，但用不带参数的 `fullCapabilityDeclaration()`，它默认不含 `e2ee.member`、`truth.records`、`skills.pack`、`agent.memory.projection`、`host-mcp-task-context`，所以这些路由在 Topology L 永远不挂载，Host 看到的是 404。目前没有下游报告。 | `packages/server/src/index.ts:413,418`；`packages/cloud/src/capabilities.ts:157-178`；`packages/cloud/src/cloud.ts:1260` | 已修（#1096）：server 不再传 `e2eeMemberStore`，SQLite 的 E2EE 存储已删除；能力声明与 ports 双向校验，server 的声明由 ports 推导。proof receipt 的保留拆成独立的 `SqliteProofRequestReceiptStore` 与 `SqliteProofReceiptRetentionAuthority`（`packages/server/src/stores/sqlite/proof-receipts.ts`）。见[迁移说明](process-namespace-topology.md#capability-ports-migration)。 |
-| R-L4 | 低 | 已锁定（[#1098](https://github.com/Ancienttwo/byok-sdk/issues/1098)）。`ui-runtime` 仍有 2 条对 `cloud` 的值导入（`TimelineEventSchema`、`projectTimelineEvents`、`ApprovalObservationSchema`），浏览器端打包会带入这部分 cloud 代码。迁到 `protocol` 会新增 protocol 公开导出并改写 cloud/ui-runtime 的声明面（ui-runtime 的 `.d.ts` 再导出这些 cloud 类型），故用带理由的 reviewed allowlist 锁定精确文件、说明符与成员名；新增或缺少锁定的边都失败，后续可再清零。 | `packages/ui-runtime/src/timeline.ts:1-6`；`packages/ui-runtime/src/approval-timeline.ts:1-5`；`scripts/architecture/dependency-graph.mjs` 的 `UI_RUNTIME_CLOUD_VALUE_IMPORTS` | schema 迁移留作后续；当前由 checker 锁定。 |
+| R-L4 | — | 已关闭（[#3071](https://github.com/aimpact-inc/byok-sdk/issues/3071)）：`ui-runtime` 并入 `@byok-sdk/cloud`，原来的跨包值导入成为 cloud 包内 import，`UI_RUNTIME_CLOUD_VALUE_IMPORTS` allowlist 已删除。 | `packages/cloud/src/timeline-fold/timeline.ts`；`packages/cloud/src/timeline-fold/approval-timeline.ts` | 无 |
 | R-L5 | 低 | package 级方向没有 checker，目前靠 `package.json` 与 review 维持；`check-package-graph.mjs` 只查发布集合、依赖纯度和两条 manifest 方向。源码导入与 manifest 也可能不一致（`conformance` → `testkit`）。 | §2 检查覆盖 | `check:release-graph` 加方向规则，并核对源码值导入都已在 manifest 声明；被下游复制的示例纳入检查。[#1098](https://github.com/Ancienttwo/byok-sdk/issues/1098)。 |
