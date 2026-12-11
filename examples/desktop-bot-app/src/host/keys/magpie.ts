@@ -1,5 +1,5 @@
 /**
- * Magpie's local model gateway (ADR-0070): found the way Magpie asks apps to find it, read-only. Its `settings.json`
+ * Magpie's local model gateway (ADR-0071): found the way Magpie asks apps to find it, read-only. Its `settings.json`
  * names the port (3425 when absent), `GET /api/hello` says it is Magpie, and `GET /v1/models` lists what the owner turned
  * on there. On this computer the gateway takes no key, so nothing here is a secret.
  */

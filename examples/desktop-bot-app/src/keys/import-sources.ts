@@ -1,5 +1,5 @@
 /**
- * Setups an owner already has elsewhere, offered as one-time imports into the keys store (ADR-0070). Types only: the
+ * Setups an owner already has elsewhere, offered as one-time imports into the keys store (ADR-0071). Types only: the
  * custody child reads cc-switch (`src/custody/cc-switch.ts`), the Host finds Magpie (`src/host/keys/magpie.ts`), and
  * no value here is ever a key.
  */

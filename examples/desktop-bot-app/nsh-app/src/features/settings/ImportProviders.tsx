@@ -25,7 +25,7 @@ function offerLine(offer: ImportOffer): string {
 }
 
 /**
- * Settings › AI accounts: bring in a setup the owner already has (ADR-0070, owner 2026-12-11 after Mira's "Other ways").
+ * Settings › AI accounts: bring in a setup the owner already has (ADR-0071, owner 2026-12-11 after Mira's "Other ways").
  * cc-switch's providers come in with their keys, read and stored by custody alone; Magpie's gateway comes in with the
  * models the owner picks. Each is a one-time copy: changing cc-switch or Magpie later changes nothing here.
  */
@@ -90,7 +90,7 @@ export function ImportProviders() {
     for (const offer of chosen) {
       const change = (offer.outcome as { change: Parameters<typeof asDefault>[0] }).change;
       try {
-        // ADR-0070: the change names the cc-switch provider; custody reads its key, so none crosses the bridge.
+        // ADR-0071: the change names the cc-switch provider; custody reads its key, so none crosses the bridge.
         await submitChange(needsDefault ? asDefault(change) : change);
         needsDefault = false;
         added += 1;

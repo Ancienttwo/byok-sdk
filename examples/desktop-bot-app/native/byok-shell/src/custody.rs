@@ -425,7 +425,7 @@ pub fn list_from_custody(
     }
 }
 
-/// Reads the owner's providers in other apps (cc-switch) via custody child, secret-free (ADR-0070).
+/// Reads the owner's providers in other apps (cc-switch) via custody child, secret-free (ADR-0071).
 pub fn sources_from_custody(
     command: &HostCommandSpec,
     custody_subcommand: &str,

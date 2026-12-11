@@ -55,7 +55,7 @@ async function sources(secrets = new InMemorySecretStore<ModelProviderSecretName
   return receipt.sources;
 }
 
-describe('cc-switch import (ADR-0070)', () => {
+describe('cc-switch import (ADR-0071)', () => {
   it('lists Claude Code and Codex providers without a single key', async () => {
     await writeCcSwitch();
     const found = await sources();
@@ -118,7 +118,7 @@ describe('cc-switch import (ADR-0070)', () => {
   });
 });
 
-describe('Magpie (ADR-0070)', () => {
+describe('Magpie (ADR-0071)', () => {
   const answer = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
   const gatewayFetch = (async (url: string | URL | Request) => {
     const href = String(url);

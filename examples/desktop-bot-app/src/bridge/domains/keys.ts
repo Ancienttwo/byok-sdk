@@ -14,9 +14,9 @@ export interface KeysMethods {
   'keys.submit': { params: CustodyChange; result: ProviderStatus | WatchCredentialStored };
   /** Main only: one custody child reads statuses, then the Host reconciles its catalog from the persisted profiles. */
   'keys.list': { params: undefined; result: readonly ProviderStatus[] };
-  /** Main only: one custody child reads the owner's cc-switch providers, secret-free (ADR-0070). */
+  /** Main only: one custody child reads the owner's cc-switch providers, secret-free (ADR-0071). */
   'keys.sources': { params: undefined; result: ImportSources };
-  /** Magpie's local gateway, when it runs here: its address and the models it serves (ADR-0070). It needs no key. */
+  /** Magpie's local gateway, when it runs here: its address and the models it serves (ADR-0071). It needs no key. */
   'keys.magpie': { params: undefined; result: MagpieGateway };
   /** Main to Host after a custody receipt or list: the Host rereads the keys store. Not callable from the renderer. */
   'keys.profilesChanged': { params: undefined; result: null };
