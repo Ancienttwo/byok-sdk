@@ -829,7 +829,7 @@ Written before the phase 1 page code (`ShellSidebar.tsx`, `BoardScreen.tsx`, `Co
 of §16 and moved §17's Activity tab under Profile (retired 2026-12-06, §17). The design reference is the "改版 v2" board (V2-Main). Board >
 Bot > Thread: a Bot is a channel, a thread is one piece of its work. In phase 1 a Bot's threads are its `main` thread
 (the conversation it always had) and one thread per cross-Bot delegation it received (ADR-057 D5); a self-delegation
-is a continuation of the thread it runs in, never a thread. Groups are boards of topics (§33). §24 (#2712) makes a Bot's threads K8's `Thread` records: owner threads, threads a Bot opened, routine
+is a continuation of the thread it runs in, never a thread. Groups are boards of topics (§34). §24 (#2712) makes a Bot's threads K8's `Thread` records: owner threads, threads a Bot opened, routine
 threads, and the owner writing into any open thread.
 
 - **Status is the Host's.** `board.view` returns every thread with its status and a structured reason, already
@@ -847,7 +847,7 @@ threads, and the owner writing into any open thread.
   the activity pill selects its Bot and opens that thread in the right panel's Threads tab. Over the overview (owner
   2026-12-10) a thread of any Bot opens in the right panel and the centre stays on the overview: `selectedBotId()` is
   then that thread's Bot, `centreBotId()` stays null (the sidebar and the Bots menu mark no Bot), and ‹ Back returns the
-  panel to every Bot's list; a `main` row opens its Bot. A group (§33) keeps the same every-Bot panel
+  panel to every Bot's list; a `main` row opens its Bot. A group (§34) keeps the same every-Bot panel
   (`allBotsPanel()`). Another Bot takes the panel's thread and the documents away.
 - **Left pane** (`w-60`, §16's frame): the `…` and `+` row, the search field, then **Summaries** (概览; `Item` with the
   `layout-dashboard` icon; trailing `warning` `Badge` `! n` while threads need the owner, its label "n need you"), then the
@@ -1039,7 +1039,7 @@ through the thread shown (often `main`, the coordinator).
 - **What `@` offers**: the Bot's other open threads, `main` included when another thread shows, most recent first. They
   are the same-Bot entries of the thread's forward targets (`board.view`'s `forwardTargets`, §24), so the composer and
   Forward offer one list; the Host caps it at the 8 most recent. Other Bots' threads are not offered: writing to another
-  Bot is Forward's (§24) or a group topic's (§33). A Bot with no other open thread offers nothing, and its placeholder stays
+  Bot is Forward's (§24) or a group topic's (§34). A Bot with no other open thread offers nothing, and its placeholder stays
   "Message".
 - **When the list shows**: while the field has the focus and its text ends with an `@` at the start of a word (the
   text's start, or after a space or an opening bracket) followed by at most 80 characters on one line (K8's title
@@ -1365,7 +1365,17 @@ board m3 in `/mnt/project-files/mira-borrow/`.
 | Menu-bar title appears, changes or leaves | `Tray.set` on the next `board.view` read | Identical |
 | Drag / swipe / throw | None | N/A |
 
-## 33. Groups: boards of topics (ADR-0073, #3048)
+## 33. Bring in another app's setup — cc-switch and Magpie (ADR-0071)
+
+Settings › AI accounts, in the group under the AI rows, after "Add other models with an API key" (owner 2026-12-11, after Mira's "Other ways"). Two plain rows, no cards, like every Settings row:
+
+- **Import from cc-switch** · "Bring over the providers and keys you set up in cc-switch, once" · `Import`. The dialog lists every Claude Code and Codex provider cc-switch holds: a checkbox, the name, then `host · model`. Providers that can come in start picked. The rest stay listed, unchecked and disabled, with the reason after the model: "Uses the AI's own sign-in, nothing to import", "No key saved in cc-switch", "Doesn't say which model; add it by hand with an API key", "Already added". The key never shows; the dialog says it goes straight into the system password storage.
+- **Magpie** · its state as the row's line: "Running on this computer · 12 models", "Magpie isn't running. Open it, then come back.", or, when it is not installed, what Magpie is. `Connect` shows only while it runs. Its dialog lists the gateway's chat models, none picked: Magpie can serve dozens, so the owner picks.
+- Both dialogs end with "This copies the setup once. Changes you make later in cc-switch don't carry over." and `Cancel` / `Add n`. After Add, the dialog closes and the row group says how many came in; the AI list below reloads.
+- The first import becomes the default AI only when no default exists yet.
+- There is no "Follow cc-switch" switch and no "Copy to another device" (ADR-0071 D1).
+
+## 34. Groups: boards of topics (ADR-0073, #3048)
 
 A group looks like a group to the owner and works like a BBS: no members, no host, no one talks over another. It
 replaces the Rooms group chat (archived at tag `archive/rooms`).
