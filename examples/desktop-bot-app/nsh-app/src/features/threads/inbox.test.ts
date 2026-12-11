@@ -1,0 +1,45 @@
+import { expect, test } from "nsh/test";
+import type { ThreadSummary } from "../../../../src/host/threads/project.ts";
+import { inboxEntries, STALL_MS } from "./Inbox.tsx";
+import { starterPage } from "../conversation/Starters.tsx";
+import { inQuietHours } from "../../notifyPrefs.ts";
+import { askNotices } from "./notices.ts";
+
+const working = (id: string, at: number, extra: Partial<ThreadSummary> = {}): ThreadSummary => ({
+  id, botId: "w", origin: "owner", title: id, state: "open", status: "working", approvals: [], at, ...extra,
+});
+
+test("a working thread quiet for 30 minutes may be stuck; one waiting on an approval is not, and a new row resets it (owner 2026-12-11)", () => {
+  const now = 10 * STALL_MS;
+  const entries = inboxEntries([
+    working("quiet", now - STALL_MS),
+    working("busy", now - STALL_MS + 1),
+    working("approving", now - 2 * STALL_MS, { approvals: [{ taskId: "k", approvalId: "a", undoability: "unknown" }] }),
+  ], now);
+  expect(entries.map((entry) => [entry.kind, entry.key])).toEqual([["stalled", `squiet:${now - STALL_MS}`], ["approval", "ak:a"]]);
+});
+
+test("starter tasks show three at a time and wrap round", () => {
+  const tasks = ["a", "b", "c", "d", "e", "f", "g"];
+  expect(starterPage(tasks, 0)).toEqual(["a", "b", "c"]);
+  expect(starterPage(tasks, 2)).toEqual(["g", "a", "b"]);
+  expect(starterPage(["a", "b"], 5)).toEqual(["a", "b"]);
+});
+
+test("quiet hours hold notifications, across midnight too (ADR-0069 D1)", () => {
+  const at = (hour: number) => new Date(2026, 11, 11, hour, 30);
+  const night = { enabled: true, quiet: { from: 22, to: 8 } };
+  expect([21, 22, 3, 7, 8].map((hour) => inQuietHours(night, at(hour)))).toEqual([false, true, true, true, false]);
+  const lunch = { enabled: true, quiet: { from: 12, to: 14 } };
+  expect([11, 12, 13, 14].map((hour) => inQuietHours(lunch, at(hour)))).toEqual([false, true, true, false]);
+  expect(inQuietHours({ enabled: true, quiet: null }, at(3))).toBe(false);
+});
+
+test("a notification names the Bot, the thread and the kind of ask, never what the Bot wrote (ADR-0069 D2)", () => {
+  const asking: ThreadSummary = {
+    id: "t1", botId: "w", origin: "owner", title: "Weekly report", state: "open", status: "needs_you", approvals: [], at: 1,
+    reason: { kind: "question", questionId: "q9", question: "Use the secret Q3 numbers?" },
+  };
+  const [notice] = askNotices([asking], 2);
+  expect(notice).toEqual({ key: "qq9", botId: "w", threadId: "t1", title: "w · Weekly report", body: "Has a question for you" });
+});

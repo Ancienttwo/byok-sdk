@@ -2,6 +2,7 @@ import { t, tCount } from "./i18n.ts";
 import { effect, Notifications, platform, type Bounds } from "nsh";
 import {
   Application,
+  focusedWindow,
   isAvailable,
   Menu,
   Tray,
@@ -14,9 +15,11 @@ import trayIcon from "../assets/tray/tray.png";
 import trayTemplateIcon from "../assets/tray/trayTemplate.svg";
 import brand from "../../brand.config.ts";
 import type { SupervisedHostState } from "../../src/bridge/protocol.ts";
+import { inQuietHours, notifyPrefs } from "./notifyPrefs.ts";
 import {
   bindMainWindow,
   hideMainWindow,
+  openThread,
   INSPECTOR_TABS,
   showMainWindow,
   trayStatusLabel,
@@ -43,6 +46,10 @@ export interface TrayMenuBuildOptions {
   readonly productName: string;
   /** Every listed Bot's pending approvals (`totalPendingApprovals`): the Bot list badges' total. */
   readonly pendingApprovals: number;
+  /** What Summaries' inbox asks of the owner (DESIGN.md §30): the menu bar shows the count beside the icon on macOS. */
+  readonly asks: number;
+  /** Shows the window on Summaries, where the inbox is. */
+  readonly onShowAsks: () => void;
   readonly onShow: () => void;
   /** The approvals line: shows the window on the first Bot with a pending approval. */
   readonly onShowApprovals: () => void;
@@ -112,6 +119,7 @@ const INSPECTOR_TAB_LABELS: Readonly<Record<(typeof INSPECTOR_TABS)[number], str
 export function buildTrayMenuItems(options: TrayMenuBuildOptions): MenuItem[] {
   return [
     { label: `${HOST_STATE_META[options.host?.state ?? (options.start.status === "failed" ? "stopped" : "starting")].symbol} ${trayStatusLabel(options.host, options.start)}`, disabled: true },
+    ...(options.asks > 0 ? [{ label: tCount("menu.asks", options.asks), onSelect: options.onShowAsks }] : []),
     ...(options.pendingApprovals > 0
       ? [{ label: tCount("menu.approvalsNeeded", options.pendingApprovals), onSelect: options.onShowApprovals }]
       : []),
@@ -396,6 +404,44 @@ export function syncAppBadge(pendingApprovals: number): void {
   }
 }
 
+/** One system notification (ADR-0069 D2): who and which thread as the title, what kind of ask as the body. */
+export interface AskNotice {
+  readonly key: string;
+  readonly botId: string;
+  readonly threadId: string;
+  readonly title: string;
+  readonly body: string;
+}
+
+/** The asks already known; null until the first board read, whose asks stay quiet (they were waiting before). */
+let asksSeen: ReadonlySet<string> | null = null;
+/** Where each shown notification leads when pressed. */
+const noticeTargets = new Map<string, { readonly botId: string; readonly threadId: string }>();
+let permission: Promise<boolean> | null = null;
+
+/**
+ * Shows a system notification for each new ask (ADR-0069, DESIGN.md §32) while the app's windows are behind others, the
+ * owner left notifications on and it is not their quiet hours. The permission is asked for the first time one is due.
+ * `notices` is null until the Host's first board read.
+ */
+export function syncAskNotifications(notices: readonly AskNotice[] | null): void {
+  if (!isAvailable || notices === null) return;
+  const seen = asksSeen;
+  asksSeen = new Set(notices.map((notice) => notice.key));
+  if (seen === null) return;
+  const fresh = notices.filter((notice) => !seen.has(notice.key));
+  const prefs = notifyPrefs();
+  if (fresh.length === 0 || !prefs.enabled || inQuietHours(prefs, new Date()) || focusedWindow() !== null) return;
+  permission ??= Notifications.requestPermission().then((state) => state === "granted", () => false);
+  void permission.then((granted) => {
+    if (!granted) return;
+    for (const notice of fresh) {
+      noticeTargets.set(notice.key, { botId: notice.botId, threadId: notice.threadId });
+      void Notifications.show({ id: notice.key, title: notice.title, body: notice.body }).catch(() => undefined);
+    }
+  });
+}
+
 /** Synchronizes the desktop system tray, application menu and app-icon badge from reactive store state. */
 export function syncDesktopChrome(options: Omit<ApplicationMenuBuildOptions, "productName">): void {
   if (!isAvailable) {
@@ -408,8 +454,10 @@ export function syncDesktopChrome(options: Omit<ApplicationMenuBuildOptions, "pr
   Tray.set({
     icon: platform.os === "macos" ? trayTemplateIcon : trayIcon,
     tooltip: brand.productName,
+    // macOS keeps the count in sight in the menu bar (DESIGN.md §32); a click opens Summaries while anything waits.
+    ...(fullOptions.asks > 0 ? { title: [{ text: tCount("tray.asks", fullOptions.asks) }] } : {}),
     menu: buildTrayMenuItems(fullOptions),
-    onClick: options.onShow,
+    onClick: fullOptions.asks > 0 ? options.onShowAsks : options.onShow,
   });
   Menu.setApplicationMenu(buildApplicationMenuItems(fullOptions));
   syncAppBadge(fullOptions.pendingApprovals);
@@ -479,7 +527,14 @@ export function installDesktopShell(win: WindowRef | null): () => void {
   const stopSecondInstance = Application.on("secondInstance", () => {
     showMainWindow();
   });
+  // A pressed notification brings the window forward on its thread (ADR-0069 D3).
+  const stopPress = Notifications.on("press", ({ id }) => {
+    showMainWindow();
+    const target = noticeTargets.get(id);
+    if (target !== undefined) openThread(target.botId, target.threadId);
+  });
   return () => {
+    stopPress();
     stopSecondInstance();
     stopReopen();
     stopClose();

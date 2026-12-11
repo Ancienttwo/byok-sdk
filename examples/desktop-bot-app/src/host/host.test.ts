@@ -2244,7 +2244,11 @@ describe('ADR-065 Host bridge', () => {
       await vi.waitFor(() => {
         expect(latest?.busy).toBe(false);
         expect(latest?.thread?.cancellable).toEqual([]);
-        expect(latest?.thread?.thread).toMatchObject({ status: 'needs_you', reason: { kind: 'question', question: 'How to finish?' } });
+        // The reason carries the question's id and its choice, so the overview's inbox answers it in place.
+        expect(latest?.thread?.thread).toMatchObject({ status: 'needs_you', reason: {
+          kind: 'question', questionId: expect.any(String), question: 'How to finish?',
+          choice: { options: [{ id: 'drop', label: 'Drop' }, { id: 'retry', label: 'Retry' }], recommended: 'drop' },
+        } });
         expect(latest?.thread?.items.some(item => item.kind === 'working')).toBe(false);
         expect(latest?.thread?.items).toEqual(expect.arrayContaining([
           expect.objectContaining({ kind: 'reply', text: 'Decision is above' }),

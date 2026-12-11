@@ -16,7 +16,7 @@ Install the SDK dependencies and build before running the contract. Do the build
 bun ci
 bun run build
 receipt_dir=$(mktemp -d /private/tmp/byok-mcp-search.XXXXXX)
-export BYOK_RUNTIME_CONTRACT=qualified
+export BYOK_RUNTIME_CONTRACT=minimum
 export BYOK_SEARCH_RECEIPT_DIR="$receipt_dir/receipts"
 export BYOK_SEARCH_SDK_COMMIT=$(git rev-parse HEAD)
 export BYOK_SEARCH_SANDBOX="$receipt_dir/loopback.sb"
@@ -119,6 +119,16 @@ The baseline run produced 19 JSON receipts. All 18 candidate scenarios recorded 
 After updating the Pi row to 1.8.0 and rebuilding the same SDK revision with that change, the strict `*` run exited 0 and all 19 JSON receipts recorded `acceptance.status: pass`. The 256-server discovery case listed all 256 servers with a peak of six inner children and 37 helper FDs.
 
 `qualified-launch` exercised the production table and Node distribution helper directly. The daemon claimed, started and completed the ordinary Attempt with seven model tool attempts and four target writes (two to `alpha`, one to `beta` and one to the direct server). The rejected approval produced zero writes and the unselected `outside` server never started. Matching `tool_use` events carried inner identities, hub `tool_result` events kept the outer identity, and teardown revoked the Attempt token. No fixture process remained after any scenario. [Upgrade issue](https://github.com/Ancienttwo/byok-sdk/issues/2748)
+
+### Pi 1.9.1
+
+The retest on 2026-12-11 used SDK `15b2fc2e4446ce40e9637594c5a1ffa4a7be557a`, macOS 26.5 (25F71), Darwin 25.5.0 arm64, Node 24.18.0 and Bun 1.4.5. It used `BYOK_RUNTIME_CONTRACT=minimum`, the loopback providers, synthetic homes and macOS child sandbox above. The sandbox check connected to a loopback listener and returned `EPERM` for `192.0.2.1`.
+
+The baseline run produced 19 JSON receipts. All 18 candidate scenarios recorded `acceptance.status: pass`. The `qualified-launch` control recorded `closed` and declined before claim, with zero model attempts and zero target writes, while the production table still pinned Pi 1.8.0.
+
+After updating the Pi row to 1.9.1 and rebuilding the same SDK revision with that change, the strict `*` run exited 0 and all 19 JSON receipts recorded `acceptance.status: pass`. The 256-server discovery case listed all 256 servers with a peak of eight inner children and 39 helper FDs.
+
+`qualified-launch` exercised the production table and Node distribution helper directly. The daemon claimed, started and completed the ordinary Attempt with seven model tool attempts and four target writes (two to `alpha`, one to `beta` and one to the direct server). The rejected approval produced zero writes and the unselected `outside` server never started. Matching `tool_use` events carried inner identities, hub `tool_result` events kept the outer identity, and teardown revoked the Attempt token. No fixture process remained after any scenario. [Upgrade evidence](pi-1.9.1-upgrade.md)
 
 ## Original F qualification results
 

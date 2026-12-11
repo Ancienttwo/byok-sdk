@@ -80,7 +80,7 @@ function rowDescription(thread: ThreadSummary, withBot: boolean): string {
  */
 function ThreadRow(props: { thread: ThreadSummary; list: ThreadListProps }) {
   const notes = () => threadFacts(props.thread);
-  const facts = () => props.thread.progress !== undefined || props.thread.approvals > 0 || notes().length > 0;
+  const facts = () => props.thread.progress !== undefined || props.thread.approvals.length > 0 || notes().length > 0;
   const unread = () => props.thread.status === "ready_for_review" || props.thread.unread === true;
   return (
     <Item
@@ -132,10 +132,10 @@ function ThreadRow(props: { thread: ThreadSummary; list: ThreadListProps }) {
                 </View>
               )}
             </If>
-            <If when={props.thread.approvals > 0}>
+            <If when={props.thread.approvals.length > 0}>
               <View class="flex-row items-center gap-1">
                 <Icon name="circle-alert" class="size-3.5 text-status-attention" />
-                <Text class="text-xs text-muted-foreground">{tCount("threads.approvals", props.thread.approvals)}</Text>
+                <Text class="text-xs text-muted-foreground">{tCount("threads.approvals", props.thread.approvals.length)}</Text>
               </View>
             </If>
             <If when={notes().length > 0}>

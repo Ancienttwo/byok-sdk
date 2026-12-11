@@ -3,7 +3,7 @@ import { cleanup, effect, keymap, resource, signal, Text, untracked, View, type 
 import { shortcutLabel } from "../../desktop.ts";
 import { headerCommand, openSettings, openThread, readSkills, sendMessage, setComposerFocused, stopSelectedTurn } from "../../store.ts";
 import { threadErrorText } from "../threads/copy.ts";
-import { clearReply, quoteSnippet, replyDraft, replyRequests, withQuote } from "./messageActions.ts";
+import { clearComposerFill, clearReply, composerFill, quoteSnippet, replyDraft, replyRequests, withQuote } from "./messageActions.ts";
 import { matchSkills, matchThreads, slashQuery, threadQuery, type MentionTarget } from "../threads/mention.ts";
 import { createCommand } from "./command.ts";
 import { ComposerModelPicker, ComposerPlusMenu, type SkillOption } from "./ComposerTools.tsx";
@@ -79,6 +79,17 @@ export function Composer(props: ComposerProps) {
   const reply = () => replyDraft(props.botId, props.threadId);
   effect(() => {
     if (replyRequests() > 0 && reply() !== null) untracked(() => field?.focus());
+  });
+  // A starter task (DESIGN.md §31) replaces the draft and puts the caret here; the owner still sends it.
+  effect(() => {
+    const fill = composerFill(props.botId, props.threadId);
+    if (fill === null) return;
+    untracked(() => {
+      draftRevision += 1;
+      text.set(fill.text);
+      clearComposerFill(fill);
+      field?.focus();
+    });
   });
   const stopping = () => headerCommand().running === "stop";
 

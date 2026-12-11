@@ -607,6 +607,8 @@ it('projects the rail preview, pending approvals and the working Turn\'s task, d
       kind: 'working', key: `t${turnId}`, turnId, taskId: intent.taskId, deviceId: intent.execution.deviceId, startedAt: created,
       approvals: [{ approvalId: 'ap-1', undoability: 'unknown' as const, summary: 'Merge #7?' }],
     });
+    // The thread lists the approval with its task, so the overview's inbox decides it in place.
+    expect(view.thread!.thread.approvals).toEqual([{ taskId: intent.taskId, approvalId: 'ap-1', undoability: 'unknown', summary: 'Merge #7?' }]);
 
     approvals = { byBot: new Map(), byTask: new Map() };
     await (await running(fx, turnId)).finish({}, true, 'All done');
@@ -718,7 +720,7 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
   const turn = (id: string, fields: Record<string, unknown> = {}) => ({ id, root: id, botId: 'b', source: 'user', request: '', hop: 0, status: 'processing', ...fields }) as never;
   const ended = (id: string, seq: number, conclusion: string, reply?: string) => ({ turnId: id, botId: 'b', root: id, seq,
     projection: { ...turn(id, { status: conclusion === 'succeeded' ? 'succeeded' : 'failed', conclusion }) as object, owner: 'b' }, ...(reply ? { reply } : {}) }) as never;
-  const mainB = { id: mainThreadId('b'), botId: 'b', origin: 'main' as const, title: null, state: 'open' as const, status: 'idle' as const, approvals: 0, at: 0 };
+  const mainB = { id: mainThreadId('b'), botId: 'b', origin: 'main' as const, title: null, state: 'open' as const, status: 'idle' as const, approvals: [], at: 0 };
   const view = conversationItems(mainB, {
     entries: [
       { seq: 1, kind: 'input', botId: 'b', threadId: mainB.id, actionId: 'a1', text: 'one', turnId: 't1', at: 0 },
@@ -1439,18 +1441,25 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
     } finally { service.close(); }
   }, 60_000);
 
-  it('shows a thread the Bot opened as a card in its parent, with its first request (D3)', async () => {
+  it('shows the threads one Turn opened as one dispatch receipt in their parent, each with its first request (D3)', async () => {
     const fx = await open(), service = serviceOf(fx);
     try {
       await fx.conversation.saveBot(WRITER);
       const a = (await service.send({ actionId: 'a1', botId: WRITER.id, threadId: main, text: 'Big job' })).turnId;
-      await (await running(fx, a)).finish({ open_thread: [{ localId: 'new_thread_1', title: 'Part one', request: 'Do part one', provider: 'default', reason: 'Split task' }] }, true, 'Split it');
+      await (await running(fx, a)).finish({ open_thread: [
+        { localId: 'new_thread_1', title: 'Part one', request: 'Do part one', provider: 'default', reason: 'Split task' },
+        { localId: 'new_thread_2', title: 'Part two', request: 'Do part two', provider: 'default', reason: 'Split task' },
+      ] }, true, 'Split it');
       await ended(fx, a);
-      const child = fx.conversation.bot.threads(WRITER.id).find(thread => thread.origin === 'bot')!;
-      expect(child).toMatchObject({ title: 'Part one', parentThreadId: main, provider: 'default', reason: 'Split task' });
+      const children = fx.conversation.bot.threads(WRITER.id).filter(thread => thread.origin === 'bot');
+      const child = children.find(thread => thread.title === 'Part one')!;
+      expect(child).toMatchObject({ parentThreadId: main, provider: 'default', reason: 'Split task' });
       const parent = (await service.view({ botId: WRITER.id, threadId: null })).thread!;
-      expect(parent.items.filter(item => item.kind === 'thread')).toEqual([
-        { kind: 'thread', key: `n${child.id}`, folded: false, thread: expect.objectContaining({ id: child.id, origin: 'bot', title: 'Part one', provider: 'default', providerReason: 'Split task' }) },
+      expect(parent.items.filter(item => item.kind === 'threads')).toEqual([
+        { kind: 'threads', key: `s${a}`, folded: false, threads: [
+          expect.objectContaining({ id: child.id, origin: 'bot', title: 'Part one', provider: 'default', providerReason: 'Split task' }),
+          expect.objectContaining({ origin: 'bot', title: 'Part two' }),
+        ] },
       ]);
       const opened = (await service.view({ botId: WRITER.id, threadId: child.id })).thread!;
       expect(opened.thread.parent).toEqual({ threadId: main, title: null });
