@@ -53,15 +53,6 @@ function repeats(values: [unknown, string][], keyword: string, message: string, 
 }
 const repeatedField = (outcome: Record<string, unknown>, kind: string, field: string, keyword: string, message: string, issues: ResultIssue[]) =>
   repeats(items(outcome[kind]).map(([item, index]) => [item[field], `/${kind}/${index}/${field}`]), keyword, message, issues);
-const repeatedMember = (members: unknown, pointer: string, issues: ResultIssue[]) => {
-  if (Array.isArray(members)) repeats(members.map((id: unknown, index) => [id, `${pointer}/${index}`]), 'duplicate-member', 'Duplicate member', issues);
-};
-/** An update item with no field besides its id is `empty-update`. */
-function emptyUpdates(outcome: Record<string, unknown>, kind: string, id: string, issues: ResultIssue[]): void {
-  for (const [item, index] of items(outcome[kind])) {
-    if (Object.keys(item).every(key => key === id)) issues.push({ pointer: `/${kind}/${index}`, keyword: 'empty-update', message: 'An update must change a field' });
-  }
-}
 
 /**
  * Any JSON value; a part of the wrong shape is skipped. Messages never echo
@@ -79,11 +70,7 @@ function emptyUpdates(outcome: Record<string, unknown>, kind: string, id: string
  * - `duplicate-reaction`: a react item that repeats the messageRef and emoji of an earlier one.
  * - `duplicate-id`: a cancel_routine routineId or cancel_delegation
  *   delegationId repeated.
- * - `duplicate-member`: a member repeated within room_call, or within one
- *   create_room or update_room item.
- * - `admin-not-member`: a create_room admin outside its members.
- * - `empty-update`: an update_routine with neither schedule nor prompt, or an
- *   update_room item with no field besides its id.
+ * - `empty-update`: an update_routine with neither schedule nor prompt.
  * - `schedule-invalid`, `schedule-unreachable`, `schedule-beyond-horizon`,
  *   `tz-invalid`: a create_routine or update_routine schedule that
  *   checkRoutineSchedule refuses, with its code.
@@ -123,21 +110,11 @@ export function botTurnOutcomeRuleIssues(outcome: unknown): ResultIssue[] {
     `/react/${index}`]), 'duplicate-reaction', 'Duplicate reaction', issues);
   repeatedField(outcome, 'cancel_routine', 'routineId', 'duplicate-id', 'Duplicate routineId', issues);
   repeatedField(outcome, 'cancel_delegation', 'delegationId', 'duplicate-id', 'Duplicate delegationId', issues);
-  if (isObject(outcome.room_call)) repeatedMember(outcome.room_call.members, '/room_call/members', issues);
-  for (const kind of ['create_room', 'update_room']) {
-    for (const [item, index] of items(outcome[kind])) repeatedMember(item.members, `/${kind}/${index}/members`, issues);
-  }
-  for (const [item, index] of items(outcome.create_room)) {
-    if (typeof item.admin === 'string' && Array.isArray(item.members) && !item.members.includes(item.admin)) {
-      issues.push({ pointer: `/create_room/${index}/admin`, keyword: 'admin-not-member', message: 'Admin must be a room member' });
-    }
-  }
   for (const [item, index] of items(outcome.update_routine)) {
     if (item.schedule === undefined && item.prompt === undefined) {
       issues.push({ pointer: `/update_routine/${index}`, keyword: 'empty-update', message: 'An update must change schedule or prompt' });
     }
   }
-  emptyUpdates(outcome, 'update_room', 'roomId', issues);
   for (const kind of ['create_routine', 'update_routine']) {
     for (const [item, index] of items(outcome[kind])) {
       if (!isObject(item.schedule)) continue;

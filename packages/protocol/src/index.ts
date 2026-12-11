@@ -520,7 +520,6 @@ export type {
   RoutineScheduleFields,
   CreateRoutineAction,
   UpdateRoutineAction,
-  RoomFields,
   BotTurnOutcome,
   DelegateAction,
   OpenThreadAction,

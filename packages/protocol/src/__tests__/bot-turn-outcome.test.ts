@@ -25,7 +25,6 @@ const id = (prefix: string, n: number) => `${prefix}_${String(n).padStart(64 - p
 const self = id('agt', 0);
 const team = Array.from({ length: 11 }, (_, i) => id('agt', i + 1));
 const routines = Array.from({ length: 8 }, (_, i) => id('rtn', i)) as unknown as NonEmptyIds;
-const rooms = Array.from({ length: 4 }, (_, i) => id('room', i)) as unknown as NonEmptyIds;
 const models = ['pi/xai/grok-4', 'pi/deepseek/deepseek-chat', 'pi/openai/gpt-5', 'pi/anthropic/claude-sonnet-5-5', 'pi/zai/glm-5'] as const;
 const providers = Array.from({ length: PROVIDER_ENUM_MAX }, (_, i) => id('prov', i)) as unknown as NonEmptyIds;
 const timeZones = ['Asia/Shanghai', 'UTC'] as const;
@@ -62,7 +61,6 @@ const confirmables = [
 
 const team1 = team as unknown as NonEmptyIds;
 const routineSlots = ['new_routine_1'] as const;
-const roomSlots = ['new_room_1'] as const;
 const threadSlots = ['new_thread_1', 'new_thread_2', 'new_thread_3', 'new_thread_4'] as const;
 const inputIds = [id('input', 0), id('input', 1)] as unknown as NonEmptyIds;
 const maxInputIds = Array.from({ length: BOT_TURN_OUTCOME_LIMITS.reactTargetsMaxItems }, (_, i) => id('input', i)) as unknown as NonEmptyIds;
@@ -112,8 +110,6 @@ function mainBotFragments(
     create_routine: F.createRoutine({ localIds: routineSlots, timeZones: zones, targets: roster }),
     update_routine: F.updateRoutine({ routineIds, timeZones: zones }),
     cancel_routine: F.cancelRoutine({ routineIds }),
-    create_room: F.createRoom({ localIds: roomSlots, members: roster }),
-    update_room: F.updateRoom({ roomIds: rooms, members: roster }),
     team_note: F.teamNote(),
   };
 }
@@ -131,7 +127,6 @@ const worker = () => composeBotTurnOutcomeSchema({
   status_note: F.statusNote(),
 });
 
-const room = () => composeBotTurnOutcomeSchema({ speech: F.speech(), room_call: F.roomCall({ members: roster }) }, ['speech']);
 
 describe('Bot turn outcome fragments', () => {
   it('admits at most two cancel requests for Host-listed delegations', () => {
@@ -147,7 +142,6 @@ describe('Bot turn outcome fragments', () => {
       const outcome: BotTurnOutcome = { cancel_delegation };
       expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema }, outcome).ok).toBe(true);
       expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: coordinator() }, outcome).ok).toBe(false);
-      expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: room() }, { speech: { kind: 'pass' }, ...outcome }).ok).toBe(false);
     }
     expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema }, {}).ok).toBe(true);
     for (const cancel_delegation of [
@@ -183,7 +177,6 @@ describe('Bot turn outcome fragments', () => {
     ['coordinator', coordinator],
     ['mainBot', mainBot],
     ['worker', worker],
-    ['room', room],
   ] as const)('admits the %s variant and its largest witness', (_name, build) => {
     const schema = build();
     const checked = checkResultSchema(schema);
@@ -280,7 +273,7 @@ describe('Bot turn outcome fragments', () => {
     expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema }, { create_routine: [{ localId: routineSlots[0], schedule: { minute: 0, hour: 9, tz: 'UTC', ...extra }, prompt: 'check' }] }).ok).toBe(false);
   });
 
-  it('enforces role, enum, action and speech boundaries', () => {
+  it('enforces role, enum and action boundaries', () => {
     for (const value of [
       { delegate: [{ to: 'unknown', title: 't', request: 'check' }] },
       { delegate: Array(3).fill({ to: team[0], title: 't', request: 'check' }) },
@@ -292,15 +285,11 @@ describe('Bot turn outcome fragments', () => {
     expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: worker() }, {
       confirmable_action: [{ action: 'send_email', summary: 'check', draft: { channel: 'sms', text: 'hi' } }],
     }).ok).toBe(false);
-    for (const value of [{}, { speech: { kind: 'pass', text: 'x' } }, { speech: { kind: 'post' } }, { speech: { kind: 'pass' }, delegate: [] }]) {
-      expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: room() }, value).ok).toBe(false);
-    }
     for (const value of [
       { create_bot: [{ localId: 'new_bot_1', name: 'a', role: 'b', persona: 'c', model: models[0] }] },
       { update_bot: [{ botId: team[0], name: 'a' }] },
       { delete_bot: [{ botId: team[0] }] },
     ]) expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: mainBot() }, value).ok).toBe(false);
-    expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: room() }, { speech: { kind: 'pass' } }).ok).toBe(true);
     expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: coordinator() }, {}).ok).toBe(true);
   });
 
@@ -389,12 +378,7 @@ describe('Bot turn outcome fragments', () => {
     ['cancel_routine id', coordinator, { cancel_routine: [{ routineId: routines[0] }, { routineId: routines[0] }] }, '/cancel_routine/1/routineId', 'duplicate-id'],
     ['cancel_delegation id', withCancel, { cancel_delegation: [{ delegationId: delegationIds[0] }, { delegationId: delegationIds[0] }] },
       '/cancel_delegation/1/delegationId', 'duplicate-id'],
-    ['room_call member', room, { speech: { kind: 'pass' }, room_call: { members: [self, self] } }, '/room_call/members/1', 'duplicate-member'],
-    ['create_room member', mainBot, { create_room: [{ localId: roomSlots[0], name: 'R', members: [self, self] }] }, '/create_room/0/members/1', 'duplicate-member'],
-    ['update_room member', mainBot, { update_room: [{ roomId: rooms[0], members: [self, self] }] }, '/update_room/0/members/1', 'duplicate-member'],
-    ['create_room admin', mainBot, { create_room: [{ localId: roomSlots[0], name: 'R', members: [self], admin: team[0] }] }, '/create_room/0/admin', 'admin-not-member'],
     ['update_routine', coordinator, { update_routine: [{ routineId: routines[0] }] }, '/update_routine/0', 'empty-update'],
-    ['update_room', mainBot, { update_room: [{ roomId: rooms[0] }] }, '/update_room/0', 'empty-update'],
     ['weekday and date', coordinator, routineAt({ daysOfWeek: ['mon'], dayOfMonth: 1 }), '/create_routine/0/schedule', 'schedule-invalid'],
     ['repeated weekday', coordinator, routineAt({ daysOfWeek: ['mon', 'mon'] }), '/create_routine/0/schedule', 'schedule-invalid'],
     ['April 31', coordinator, routineAt({ dayOfMonth: 31, month: 4 }), '/create_routine/0/schedule', 'schedule-unreachable'],
@@ -536,7 +520,6 @@ describe('bot-turn-outcome.v4 threads and decision cards', () => {
       { messageRef: inputIds[1]!, emoji: '👀' },
     ])).ok).toBe(false);
     expect(validateResultOutcome(contract(), react([{ messageRef: 'other', emoji: '👍' }])).ok).toBe(false);
-    expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: room() }, { speech: { kind: 'pass' }, ...react([{ messageRef: inputIds[0], emoji: '👍' }]) }).ok).toBe(false);
     const tooManyRefs = Array.from({ length: BOT_TURN_OUTCOME_LIMITS.reactTargetsMaxItems + 1 }, (_, i) => id('input', i)) as unknown as NonEmptyIds;
     expect(() => F.react({ messageRefs: tooManyRefs })).toThrow(BotTurnOutcomeSchemaError);
     for (const bad of ['', ' ', 'a', '1', '#', '©', '👍👎', '👍 ', '❤', '⚠', '👨‍👩‍👧‍👦‍👧', '👩🏻‍❤️‍💋‍👨🏽', 'x'.repeat(33)]) {
