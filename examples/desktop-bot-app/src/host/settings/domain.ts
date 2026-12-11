@@ -340,7 +340,7 @@ export class McpToolsetsController {
     return {
       revision: this.committedStatus.revision,
       ...(this.selectableProducts.length ? { productToolsets: this.selectableProducts.map(({ id, label, description }) => ({
-        id, label, ...(description === undefined ? {} : { description }), defaultSelected: this.defaultToolsetIds.includes(id),
+        id, label, ...(description === undefined ? {} : { description })
       })) } : {}),
       ...(this.store.retired ? { notice: 'custom_tools_readd' as const } : {}),
       toolsets: this.committedStatus.toolsets.map(({ id, definitionRevision, observation, observedTools }) => {

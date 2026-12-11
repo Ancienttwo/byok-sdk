@@ -24,7 +24,6 @@ const fundIdentity = {
   instrumentId, asOf,
   exchange: z.enum(['CN_FUND', 'SSE', 'SZSE']).optional(),
   fundType: z.enum(['etf', 'lof', 'mutual_fund', 'unknown']).optional(),
-  providerMarket: z.string().optional(),
 };
 const row = z.strictObject({ date, fields: z.strictObject({
   close: z.number(), drawdown: z.number(), high: z.number(), low: z.number(),
@@ -83,7 +82,7 @@ const TOOLS = {
   (args, client) => resolveSecurity(client, args)),
   get_quote_snapshot: tool(z.strictObject({
     instrumentId, asOf: asOf.describe('Optional reference date. This tool always returns the latest available quote.'),
-    fields: z.array(z.string()).optional(), mode: z.enum(['close', 'delayed']).optional(),
+    fields: z.array(z.string()).optional(),
   }), 'Read the latest available delayed quote or fund net asset value. Use the result asOf when citing it.',
   (args, client) => quoteSnapshot(client, args), { component: 'kpi_strip', project: projectQuoteStrip }),
   get_price_history: tool(z.strictObject({
