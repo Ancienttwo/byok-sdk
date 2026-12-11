@@ -737,6 +737,8 @@
   "profile.keep": "Keep Bot",
   "profile.keySet": "key set",
   "profile.later": "You can change all of this later.",
+  "profile.marketData": "Market data",
+  "profile.marketDataDescription": "Look up stock and fund prices, price history, and market indexes.",
   "profile.manageMcp": "Manage tools",
   "profile.memory": "Memory",
   "profile.name": "Name",

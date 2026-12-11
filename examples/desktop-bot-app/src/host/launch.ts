@@ -24,6 +24,7 @@ import { HostStoreRefusedError } from './precheck.ts';
 import { INBOUND_MCP_STDIO } from './connect/types.ts';
 import { runInboundMcpStdio } from './connect/stdio.ts';
 import { runWidgetMcpServer } from './widgets/mcp-server.ts';
+import { MARKET_DATA_MCP_COMMAND, marketDataToolset, runMarketDataMcpServer } from './market-data/mcp-server.ts';
 import { WIDGET_MCP_COMMAND } from './widgets/protocol.ts';
 import { runEffectsRunner } from '../effects/runner/main.ts';
 import { platformSecretStore } from './keys/secret-store.ts';
@@ -159,12 +160,15 @@ function watchesOf(executable: string | undefined, entry: string | undefined): P
   return { watches: { template, custody: { command: executable, args: [...(entry === undefined ? [] : [entry]), CLOUDFLARE_CUSTODY_COMMAND] } } };
 }
 
-/** Runs this process as the SDK helper, widget MCP server, effects runner or keys command its argv names; otherwise as the Host, exiting 0 once it closed. */
+/** Dispatches the executable role named in argv, or runs the Host until it closes. */
 export async function runDesktopHost(exit: (code: number) => void,
   extensions: Pick<HostCompositionOptions, 'connect' | 'usage' | 'productToolsets' | 'reportExtensions' | 'mcpToolRules'> = {}): Promise<void> {
   if (await runSdkReservedHelperCommand()) return;
   const args = process.argv.slice(2);
-  // The widget MCP server and the effects runner need no Host layout: the runner's paths arrive in its `open` message.
+  if (args[0] === MARKET_DATA_MCP_COMMAND) {
+    exit(await runMarketDataMcpServer(args.slice(1)));
+    return;
+  }
   if (args[0] === WIDGET_MCP_COMMAND) {
     exit(await runWidgetMcpServer(args.slice(1)));
     return;
@@ -223,6 +227,7 @@ export async function runDesktopHost(exit: (code: number) => void,
   const { executable, entry } = sdkHosting.helperHost;
   await superviseHost({
     ...extensions,
+    productToolsets: [marketDataToolset(executable, entry === undefined ? [] : [entry]), ...(extensions.productToolsets ?? [])],
     productId: brand.productId,
     productName: brand.productName,
     releaseVersion: manifest.version,

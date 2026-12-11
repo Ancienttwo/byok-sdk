@@ -260,8 +260,9 @@ export class McpToolsetsController {
     private readonly changed: () => void,
     /** The ids of `DaemonConfig.hostReservedToolsets`, which every model template requires. They are never in the file. */
     readonly reservedIds: readonly string[],
-    private readonly selectableProductIds: readonly string[] = [],
+    private readonly selectableProducts: readonly { id: string; label: string; description?: string }[] = [],
     private readonly lockedNames: readonly string[] = reservedIds,
+    readonly defaultToolsetIds: readonly string[] = [],
   ) {
     this.committedStatus = daemon.status().toolsets;
   }
@@ -291,7 +292,7 @@ export class McpToolsetsController {
 
   /** Selectable toolset ids currently committed for Bots: product selectable ids first, then saved custom toolsets. */
   botToolsetIds(): readonly string[] {
-    return [...this.selectableProductIds, ...Object.keys(this.current.toolsets).sort()];
+    return [...this.selectableProducts.map(({ id }) => id), ...Object.keys(this.current.toolsets).sort()];
   }
 
   /** Validate the effective selection while holding the registry mutex. */
@@ -299,7 +300,7 @@ export class McpToolsetsController {
     const conflict = this.revisionConflict(expectedRevision, this.daemon.status().toolsets.revision);
     if (conflict) return conflict;
     for (const id of ids) {
-      if (!this.selectableProductIds.includes(id) && !Object.hasOwn(this.current.toolsets, id)) throw new Error(`MCP toolset ${id} is not available for Bots`);
+      if (!this.selectableProducts.some(product => product.id === id) && !Object.hasOwn(this.current.toolsets, id)) throw new Error(`MCP toolset ${id} is not available for Bots`);
     }
     const collision = registryCollision(this.current, ids);
     if (collision !== undefined) {
@@ -338,6 +339,9 @@ export class McpToolsetsController {
     if (live.revision === this.committedStatus.revision) this.committedStatus = live;
     return {
       revision: this.committedStatus.revision,
+      ...(this.selectableProducts.length ? { productToolsets: this.selectableProducts.map(({ id, label, description }) => ({
+        id, label, ...(description === undefined ? {} : { description }), defaultSelected: this.defaultToolsetIds.includes(id),
+      })) } : {}),
       ...(this.store.retired ? { notice: 'custom_tools_readd' as const } : {}),
       toolsets: this.committedStatus.toolsets.map(({ id, definitionRevision, observation, observedTools }) => {
         const { config } = this.current.toolsets[id]!;

@@ -51,11 +51,14 @@ const CUSTOM = "(custom)";
 export function ProfileEditor(props: ProfileEditorProps) {
   const profile = signal<BotProfile>(props.initial);
   const tab = signal<"profile" | "memory" | "tools">("profile");
-  const savedToolsets = props.initial.toolsets ?? [];
   const toolsetDraft = signal<{ ids: readonly string[]; revision: string } | null>(null);
   const toolsetReads = signal(0);
   const toolsets = resource(() => hostReady() && toolsetReads() > 0 ? toolsetReads() : false, readToolsets);
-  const selectedToolsets = () => toolsetDraft()?.ids ?? savedToolsets;
+  const savedToolsets = () => [...new Set([
+    ...(props.initial.toolsets ?? []),
+    ...(toolsets()?.productToolsets ?? []).filter(toolset => toolset.defaultSelected).map(toolset => toolset.id),
+  ])];
+  const selectedToolsets = () => toolsetDraft()?.ids ?? savedToolsets();
   const collision = computed(() => collidingMcpToolsetServerName((toolsets()?.toolsets ?? [])
     .filter(({ id }) => selectedToolsets().includes(id)).map(({ servers }) => servers.map(({ name }) => name))));
   const refreshToolsets = () => {
@@ -68,7 +71,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
     const selection = new Set(selectedToolsets());
     if (checked) selection.add(id);
     else selection.delete(id);
-    const unchanged = selection.size === savedToolsets.length && savedToolsets.every(saved => selection.has(saved));
+    const unchanged = selection.size === savedToolsets().length && savedToolsets().every(saved => selection.has(saved));
     toolsetDraft.set(unchanged ? null : { ids: [...selection].sort(), revision: toolsetDraft()?.revision ?? registry.revision });
   };
   const savedSkills = props.initial.skills ?? [];
