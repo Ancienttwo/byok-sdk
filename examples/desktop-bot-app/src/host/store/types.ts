@@ -39,7 +39,7 @@ export interface Roster {
  * A device-wide connection a Bot may be allowed to use (ADR-059 D14). The owner connects it once in Settings › Connectors;
  * each Bot's Profile only switches it on or off for that Bot.
  */
-export const BOT_CONNECTORS = ['cloudflare'] as const;
+export const BOT_CONNECTORS = ['cloudflare', 'google_drive'] as const;
 export type BotConnector = (typeof BOT_CONNECTORS)[number];
 
 export interface BotResource {

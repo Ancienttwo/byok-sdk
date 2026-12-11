@@ -22,6 +22,8 @@ import { CONNECT_DOMAIN, type ConnectMethods } from './domains/connect.ts';
 import { EFFECTS_DOMAIN, type EffectsMethods } from './domains/effects.ts';
 import { USAGE_DOMAIN, type UsageMethods } from './domains/usage.ts';
 import { PERMISSIONS_DOMAIN, type PermissionsMethods } from './domains/permissions.ts';
+import { DRIVE_DOMAIN, type DriveMethods } from './domains/drive.ts';
+import { GOOGLE_DOMAIN, type GoogleLoginEvent, type GoogleMethods } from './domains/google.ts';
 import { WATCH_DOMAIN, type CloudflareLoginEvent, type WatchMethods } from './domains/watch.ts';
 import { KEYS_DOMAIN, type KeysMethods } from './domains/keys.ts';
 import { GROUP_DOMAIN, type GroupMethods } from './domains/group.ts';
@@ -58,8 +60,10 @@ export interface HostStateEvent { readonly event: 'state'; readonly state: HostS
 /** Host-to-shell push during `cf auth login` carrying the device-code verification URL and one-time code (ADR-058 D5). */
 export interface CloudflareAuthEvent { readonly event: 'watch.auth'; readonly auth: CloudflareLoginEvent }
 
+export interface GoogleAuthEvent { readonly event: 'google.auth'; readonly auth: GoogleLoginEvent }
+
 /** Every push event sent by the Host without a request id. */
-export type HostBridgeEvent = HostStateEvent | CloudflareAuthEvent;
+export type HostBridgeEvent = HostStateEvent | CloudflareAuthEvent | GoogleAuthEvent;
 
 /** The bridge's own methods. `hello` and `shutdown` belong to the shell alone. */
 export const CORE_METHODS = ['hello', 'status', 'shutdown'] as const;
@@ -79,10 +83,10 @@ export interface BridgeMethods extends CoreMethods, Prefixed<BoardMethods, 'boar
   Prefixed<ThreadMethods, 'thread'>, Prefixed<RoutineMethods, 'routine'>, Prefixed<GroupMethods, 'group'>, Prefixed<ActivityMethods, 'activity'>,
   Prefixed<SettingsMethods, 'settings'>, Prefixed<KeysMethods, 'keys'>, Prefixed<ShellMethods, 'shell'>,
   Prefixed<EffectsMethods, 'effects'>,
-  Prefixed<WatchMethods, 'watch'>, Prefixed<ConnectMethods, 'connect'>, Prefixed<UsageMethods, 'usage'>, Prefixed<PermissionsMethods, 'permissions'>, Prefixed<AgentsMethods, 'agents'>, Prefixed<ToolsMethods, 'tools'> {}
+  Prefixed<WatchMethods, 'watch'>, Prefixed<GoogleMethods, 'google'>, Prefixed<DriveMethods, 'drive'>, Prefixed<ConnectMethods, 'connect'>, Prefixed<UsageMethods, 'usage'>, Prefixed<PermissionsMethods, 'permissions'>, Prefixed<AgentsMethods, 'agents'>, Prefixed<ToolsMethods, 'tools'> {}
 export type BridgeMethod = keyof BridgeMethods;
 
-const DOMAINS = [BOARD_DOMAIN, BOT_DOMAIN, THREAD_DOMAIN, ROUTINE_DOMAIN, GROUP_DOMAIN, ACTIVITY_DOMAIN, SETTINGS_DOMAIN, KEYS_DOMAIN, SHELL_DOMAIN, EFFECTS_DOMAIN, WATCH_DOMAIN, CONNECT_DOMAIN, USAGE_DOMAIN, PERMISSIONS_DOMAIN, AGENTS_DOMAIN, TOOLS_DOMAIN] as const;
+const DOMAINS = [BOARD_DOMAIN, BOT_DOMAIN, THREAD_DOMAIN, ROUTINE_DOMAIN, GROUP_DOMAIN, ACTIVITY_DOMAIN, SETTINGS_DOMAIN, KEYS_DOMAIN, SHELL_DOMAIN, EFFECTS_DOMAIN, WATCH_DOMAIN, GOOGLE_DOMAIN, DRIVE_DOMAIN, CONNECT_DOMAIN, USAGE_DOMAIN, PERMISSIONS_DOMAIN, AGENTS_DOMAIN, TOOLS_DOMAIN] as const;
 
 /** The methods the UI (renderer) may call. The shell answers {@link MAIN_METHODS} itself and forwards the rest to the Host. */
 export const RENDERER_METHODS = ['status', ...DOMAINS.flatMap(domain => domain.renderer), ...DOMAINS.flatMap(domain => domain.main)] as const satisfies readonly BridgeMethod[];
@@ -149,12 +153,12 @@ export function buildBridgeContract(): BridgeContract {
 }
 
 /**
- * `invalid_params`: a handler refused the params. `method_failed`: a handler
- * threw something other than an `invalid_params` `BridgeError`. Both answer one
- * call; the bridge keeps serving.
+ * `invalid_params`: a handler refused the params. `google_expired`, `drive_not_connected`, `drive_failed`: a Google
+ * connector call failed for a reason the UI shows as is (ADR-0075). `method_failed`: a handler threw anything else.
+ * Each answers one call; the bridge keeps serving.
  */
 export type BridgeErrorCode = 'bridge_version_mismatch' | 'hello_required' | 'unknown_method' | 'invalid_message' | 'host_exited'
-  | 'invalid_params' | 'method_failed';
+  | 'invalid_params' | 'method_failed' | 'google_expired' | 'drive_not_connected' | 'drive_failed';
 
 export class BridgeError extends Error {
   readonly code: BridgeErrorCode;
@@ -166,7 +170,8 @@ export class BridgeError extends Error {
 }
 
 /** A handler failure answers its call only; the bridge keeps serving. */
-export const bridgeCallFailure = (error: unknown): BridgeError => error instanceof BridgeError && error.code === 'invalid_params'
+export const bridgeCallFailure = (error: unknown): BridgeError => error instanceof BridgeError
+  && (error.code === 'invalid_params' || error.code === 'google_expired' || error.code === 'drive_not_connected' || error.code === 'drive_failed')
   ? error
   : new BridgeError('method_failed', error instanceof Error ? error.message : String(error));
 
@@ -199,13 +204,13 @@ const withId = (value: Record<string, unknown>): Record<string, unknown> & { id:
 /** Parses one line from the peer. A malformed line is a broken pipe, never skipped. */
 export const decodeMessage = (line: string): Record<string, unknown> & { id: number } => withId(parseLine(line));
 
-/** Main's read of a Host line: a push event (`state` or `watch.auth`), or a reply carrying its request id. */
+/** Main's read of a Host line: a push event, or a reply carrying its request id. */
 export function decodeHostMessage(line: string): HostBridgeEvent | (Record<string, unknown> & { id: number }) {
   const value = parseLine(line);
   if (!('event' in value)) return withId(value);
   if (value.event === 'state' && isRecord(value.state)) return value as unknown as HostStateEvent;
-  if (value.event === 'watch.auth' && isRecord(value.auth) && typeof value.auth.state === 'string') {
-    return value as unknown as CloudflareAuthEvent;
+  if ((value.event === 'watch.auth' || value.event === 'google.auth') && isRecord(value.auth) && typeof value.auth.state === 'string') {
+    return value as unknown as CloudflareAuthEvent | GoogleAuthEvent;
   }
   throw new BridgeError('invalid_message', 'Bridge event is not a valid Host event');
 }
