@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { Card } from '@byok-sdk/bot-collaboration/host-kit';
 import { CARD_CANCELLED_BEFORE_START, CONNECTOR_OUTCOME_UNKNOWN } from '@byok-sdk/bot-collaboration/rules';
 import type { WatchConfig } from '@byok-sdk/protocol/watch';
-import { cardActivity, cardItem, cardPhase, cardSubject } from './cards.ts';
+import { cardActivity, cardItem, cardPhase, cardSubject, type CardCatalogLabels } from './cards.ts';
+
+const EMPTY_LABELS: CardCatalogLabels = { models: new Map(), tools: new Map(), skills: new Map() };
 
 const card = (action: string, draft: unknown, fields: Partial<Card> = {}): Card =>
   ({ id: 'c1', turnId: 't1', action: { action, summary: 'Do it', draft }, state: 'pending', expiresAt: 9, ...fields }) as Card;
@@ -28,12 +30,51 @@ describe('confirmation cards (DESIGN.md §26)', () => {
   });
 
   it('parses each action the Host offers into its subject, and leaves another action as it is', () => {
-    expect(cardSubject(card('cloudflare_put_secret', { name: 'FX_KEY' }))).toEqual({ kind: 'secret', name: 'FX_KEY' });
+    expect(cardSubject(card('cloudflare_put_secret', { name: 'FX_KEY' }), EMPTY_LABELS)).toEqual({ kind: 'secret', name: 'FX_KEY' });
     const preview = { value: 1.21, asOf: 1, checkedAt: 2, satisfied: true, nextCheckAt: 3, usage: {} as never };
-    expect(cardSubject(card('watch_create', {}, { watch: { watchId: 'w1', version: 1, config, state: 'active', threadId: 'th', preview } }))).toEqual({
+    expect(cardSubject(card('watch_create', {}, { watch: { watchId: 'w1', version: 1, config, state: 'active', threadId: 'th', preview } }), EMPTY_LABELS)).toEqual({
       kind: 'watch', action: 'watch_create', watchId: 'w1', config, source: { label: expect.any(String), unit: '' }, preview,
     });
-    expect(cardSubject(card('send_message', { text: 'hi' }))).toEqual({ kind: 'other', action: 'send_message', draft: { text: 'hi' } });
+    expect(cardSubject(card('send_message', { text: 'hi' }), EMPTY_LABELS)).toEqual({ kind: 'other', action: 'send_message', draft: { text: 'hi' } });
+  });
+
+  it('projects a create_bot card into a Bot subject with live catalog labels and id fallbacks (#3021)', () => {
+    const draft = {
+      name: 'Researcher',
+      role: 'Reads papers',
+      persona: 'Concise with citations.',
+      model: 'claude',
+      tools: ['product-read', 'custom-mcp'],
+      skills: ['deep-research', 'unknown-skill'],
+      autonomy: 'observe',
+    };
+    const botCard = card('create_bot', draft);
+    const labels = {
+      models: new Map([['claude', 'Claude Code']]),
+      tools: new Map([['product-read', 'Product Data']]),
+      skills: new Map([['deep-research', 'Deep Research']]),
+    };
+    expect(cardSubject(botCard, labels)).toEqual({
+      kind: 'bot',
+      name: 'Researcher',
+      role: 'Reads papers',
+      persona: 'Concise with citations.',
+      model: { id: 'claude', label: 'Claude Code' },
+      tools: [
+        { id: 'product-read', label: 'Product Data' },
+        { id: 'custom-mcp', label: 'custom-mcp' },
+      ],
+      skills: [
+        { id: 'deep-research', label: 'Deep Research' },
+        { id: 'unknown-skill', label: 'unknown-skill' },
+      ],
+      autonomy: 'observe',
+    });
+    expect(cardItem(botCard, labels)).toMatchObject({
+      key: 'kc1', id: 'c1', phase: 'pending', undoability: 'unknown',
+      subject: { kind: 'bot', name: 'Researcher', model: { id: 'claude', label: 'Claude Code' }, autonomy: 'observe' },
+    });
+    expect(cardActivity(botCard)).toEqual({ subject: 'bot', target: 'Researcher' });
   });
 
   it.each([
@@ -41,16 +82,16 @@ describe('confirmation cards (DESIGN.md §26)', () => {
     ['watch_resume', 'active', 'undoable'],
     ['watch_remove', 'removed', 'not-undoable'],
   ] as const)('reports %s undoability for a watch card', (action, state, expected) => {
-    const item = cardItem(card(action, {}, { watch: { watchId: 'w1', version: 1, config, state, threadId: 'th' } }));
+    const item = cardItem(card(action, {}, { watch: { watchId: 'w1', version: 1, config, state, threadId: 'th' } }), EMPTY_LABELS);
     expect(item.undoability).toBe(expected);
   });
 
   it('reports that a Cloudflare secret write has no undo', () => {
-    expect(cardItem(card('cloudflare_put_secret', { name: 'FX_KEY' })).undoability).toBe('not-undoable');
+    expect(cardItem(card('cloudflare_put_secret', { name: 'FX_KEY' }), EMPTY_LABELS).undoability).toBe('not-undoable');
   });
 
   it('reports unknown for a generic action', () => {
-    expect(cardItem(card('send_message', { text: 'hi' })).undoability).toBe('unknown');
+    expect(cardItem(card('send_message', { text: 'hi' }), EMPTY_LABELS).undoability).toBe('unknown');
   });
 
   it('projects a card item and its thread activity without closed-draft browser/desktop subjects (ADR-058 D1)', () => {
@@ -58,7 +99,7 @@ describe('confirmation cards (DESIGN.md §26)', () => {
       state: 'confirmed', run: { deadlineAt: 5 },
       watch: { watchId: 'w1', version: 1, config, state: 'active', threadId: 'th' },
     });
-    expect(cardItem(watch)).toMatchObject({
+    expect(cardItem(watch, EMPTY_LABELS)).toMatchObject({
       key: 'kc1', id: 'c1', phase: 'running', deadlineAt: 5, subject: { kind: 'watch', watchId: 'w1' },
     });
     expect(cardActivity(watch)).toEqual({ subject: 'watch', target: 'EUR above 1.2' });

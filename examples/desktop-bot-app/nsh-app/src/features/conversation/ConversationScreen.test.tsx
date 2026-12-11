@@ -865,6 +865,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       persona: "Clear, short sentences. Ask when the audience is unclear.",
       model: "zai-chat",
       preset: "writer",
+      autonomy: "observe",
     });
     await app.waitUntil(() => views(calls).some((call) => call.params.botId === saved[0].id));
 

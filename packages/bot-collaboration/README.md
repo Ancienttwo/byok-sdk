@@ -457,9 +457,11 @@ sync calls it with the Turn's Bot, synchronously inside the pass's write, and
 each named top-level property takes those values in that frozen schema only;
 actions and properties it does not name keep their static enum.
 `applyDraftChoices` checks the result: each action is offered, each property
-is a top-level string `enum` of its draft, and each list has 1 to
-`DRAFT_CHOICE_VALUES_MAX` (8) distinct strings of 1 to
-`DRAFT_CHOICE_MAX_LENGTH` (64) characters. Anything else, or a throw, fails the
+is a top-level string `enum` or a top-level `type: 'array'` whose `items` is a
+string `enum` (choices replace `items.enum`, or an empty list narrows an
+optional-empty array to `maxItems: 0`), and each list has 1 to
+`DRAFT_CHOICE_VALUES_MAX` (16) distinct strings of 1 to
+`DRAFT_CHOICE_MAX_LENGTH` (64) characters (0 to 16 for an optional-empty array). Anything else, or a throw, fails the
 pass and `drain()` rejects. The frozen schema is composed with the choices, so
 a draft that they put over its cap fails the pass too, and a schema over budget
 blocks its Turn as usual. The H sync takes the callback as

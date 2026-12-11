@@ -223,7 +223,7 @@ export async function prepareWidgetCheck(within) {
 
     const botId = randomUUID();
     const refusal = await within(call(client, 'bot.save', {
-      id: botId, name: 'Widget check', role: 'Shows one widget', persona: 'Shows one widget.', model: profileModelId(profileRef),
+      id: botId, name: 'Widget check', role: 'Shows one widget', persona: 'Shows one widget.', model: profileModelId(profileRef), autonomy: 'auto',
     }), CALL_LIMIT_MS, 'The widget check did not save its Bot');
     if (refusal !== null) throw new Error(`The Host refused the widget check's Bot: ${refusal.code}`);
 

@@ -233,7 +233,7 @@ export function OnboardingScreen() {
     const profiles = buildProfiles(entry);
     const saved = await saveCommand.run(async () => {
       for (const profile of profiles) {
-        await saveBot(profile);
+        await saveBot({ ...profile, autonomy: "auto" });
       }
     });
     if (!saved) return;
