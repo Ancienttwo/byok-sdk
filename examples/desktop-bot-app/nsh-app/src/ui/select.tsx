@@ -66,10 +66,12 @@ export function Select(props: SelectProps) {
             props.class,
           )}
         >
-          <Text class={cn("line-clamp-1 text-sm", title() ? "text-foreground" : "text-muted-foreground")}>
+          {/* The value takes what the chevron leaves and is cut there, so the chevron keeps its gap and the trigger's
+              edge in a narrow field (#3020). */}
+          <Text class={cn("min-w-0 flex-1 line-clamp-1 text-sm", title() ? "text-foreground" : "text-muted-foreground")}>
             {title() ?? props.placeholder ?? uiStrings().select}
           </Text>
-          <Icon name="chevron-down" class="size-4 text-muted-foreground opacity-50" />
+          <Icon name="chevron-down" class="size-4 shrink-0 text-muted-foreground opacity-50" />
         </View>
       }
       popupClass={cn(popupSurface, "p-1")}
