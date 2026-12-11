@@ -135,7 +135,8 @@
     "shell.saveFile",
     "shell.print",
     "shell.computerAccess",
-    "shell.requestComputerAccess"
+    "shell.requestComputerAccess",
+    "shell.openVoiceSettings"
   ],
   "mainMethods": [
     "settings.loginItem",
@@ -152,7 +153,8 @@
     "shell.saveFile",
     "shell.print",
     "shell.computerAccess",
-    "shell.requestComputerAccess"
+    "shell.requestComputerAccess",
+    "shell.openVoiceSettings"
   ],
   "hostMethods": [
     "board.view",

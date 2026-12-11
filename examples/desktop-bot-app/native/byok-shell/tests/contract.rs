@@ -21,9 +21,10 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.print"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.computerAccess"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.requestComputerAccess"));
+    assert!(!HANDLED_MAIN_METHODS.contains(&"shell.openVoiceSettings"));
     let mut expected_main_methods: Vec<&str> = vec!["settings.loginItem", "settings.setLoginItem"];
     expected_main_methods.extend_from_slice(HANDLED_MAIN_METHODS);
-    expected_main_methods.extend_from_slice(&["shell.pickFile", "shell.pickFolder", "shell.openMemory", "shell.saveFile", "shell.print", "shell.computerAccess", "shell.requestComputerAccess"]);
+    expected_main_methods.extend_from_slice(&["shell.pickFile", "shell.pickFolder", "shell.openMemory", "shell.saveFile", "shell.print", "shell.computerAccess", "shell.requestComputerAccess", "shell.openVoiceSettings"]);
     assert_eq!(
         expected_main_methods.as_slice(),
         contract

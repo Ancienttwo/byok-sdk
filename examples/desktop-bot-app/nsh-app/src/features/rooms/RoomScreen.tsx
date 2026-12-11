@@ -18,6 +18,7 @@ import type { RoomMessageView, RoomView } from "../../../../src/host/rooms/view.
 import { createCommand } from "../conversation/command.ts";
 import { roomMentions, withMention, type RoomMember } from "./mentions.ts";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
+import { SidebarToggle } from "../shell/SidebarToggle.tsx";
 import { Badge, Button, DropdownMenu, DropdownMenuItem, Icon, InputGroup, InputGroupAddon, InputGroupTextarea, Spinner, showAlertDialog } from "../../ui/index.ts";
 import { BotAvatar, Bubble, MarkdownView } from "../../components/index.ts";
 
@@ -89,8 +90,9 @@ function RoomHeader(props: { view: RoomView }) {
   };
   return (
     <View class="shrink-0">
-      <ColumnHeader testID="room-header" column="page" class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5">
+      <ColumnHeader testID="room-header" column="page" class="h-13 flex-row items-center justify-between gap-3 pl-2.5 pr-2.5">
         <View class="flex-1 min-w-0 flex-row items-center gap-2">
+          <SidebarToggle />
           <Text role="header" accessibilityLevel={1} class="min-w-0 shrink line-clamp-1 text-sm font-medium text-foreground">
             {props.view.room.name}
           </Text>

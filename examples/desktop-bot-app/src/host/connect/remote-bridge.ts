@@ -44,6 +44,7 @@ const LOCAL_SETUP_HINTS = {
   'browser.view': 'desktop', 'browser.open': 'desktop', 'browser.navigate': 'desktop', 'browser.close': 'desktop',
   'browser.setControl': 'desktop', 'browser.importSources': 'desktop', 'browser.importSites': 'desktop', 'browser.import': 'desktop',
   'browser.dismissImport': 'desktop', 'browser.clearData': 'desktop',
+  'shell.openVoiceSettings': 'desktop',
   'tools.scan': 'settings.tools', 'tools.import': 'settings.tools', 'tools.catalog': 'settings.tools', 'tools.add': 'settings.tools',
   'tools.install': 'settings.tools', 'tools.installCancel': 'settings.tools', 'tools.installed': 'settings.tools', 'tools.uninstall': 'settings.tools',
   'usage.refresh': 'settings.usage',
