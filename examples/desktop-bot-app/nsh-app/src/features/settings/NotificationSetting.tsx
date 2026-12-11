@@ -30,7 +30,7 @@ export function NotificationSetting() {
           onChange={(enabled) => saveNotifyPrefs({ ...prefs(), enabled })}
         />
       </Row>
-      <Row label={t("notify.sound")}>
+      <Row label={t("notify.sound")} description={t("notify.soundDescription")}>
         <Switch
           testID="settings-notify-sound"
           accessibilityLabel={t("notify.sound")}

@@ -1812,6 +1812,7 @@
   "notify.label": "Notify me when something needs me",
   "notify.description": "A notification names the Bot, the thread and what it needs, never what the Bot wrote. Pressing it opens the thread.",
   "notify.sound": "Play a sound",
+  "notify.soundDescription": "The system’s notification sound.",
   "notify.insist": "Keep reminding me until I’m back",
   "notify.insistDescriptionMac": "The Dock icon keeps bouncing until you open the app.",
   "notify.insistDescription": "The taskbar button keeps flashing until you open the app.",
