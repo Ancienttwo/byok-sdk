@@ -4,7 +4,7 @@ import type { EffectsBackend, EffectsView } from "../../../../src/host/effects/t
 import type { PermissionRulesView } from "../../../../src/bridge/domains/permissions.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { effectsView, holdComputerAccessPoll, hostReady, permissionsView, reloadPermissionsView } from "../../store.ts";
-import { Button, Icon, Spinner } from "../../ui/index.ts";
+import { Button, Spinner } from "../../ui/index.ts";
 import { BrowserDataRows } from "./BrowserDataRows.tsx";
 import { KindRow, Sessions } from "./EffectsRows.tsx";
 import { PageIntro, Section } from "./SettingsLayout.tsx";
@@ -14,7 +14,7 @@ import { ProductTools, RulesError, ToolGroups } from "./ToolRules.tsx";
  * Settings › What Bots can do (settings review 2026-12-10: Browser and computer and Permissions as one page). The rules
  * hold for every Bot, whether a request comes from this app or a paired website. Going online and using the computer
  * each have their switch (ADR-058 D7), then one allow / ask / deny per kind of action (#2856); each product toolset
- * follows with its locked tools; the rules nobody changes end the page as plain sentences (ADR-065 D4).
+ * follows with its locked tools.
  */
 export function AbilitiesPage() {
   cleanup(holdComputerAccessPoll());
@@ -30,7 +30,7 @@ export function AbilitiesPage() {
     hostReady() && ((effectsView() === undefined && effectsFailure() === null) || (permissionsView() === undefined && rulesFailure() === null));
   return (
     <View testID="abilities-page" class="gap-8">
-      <PageIntro text={hostReady() ? t("abilities.intro") : t("settings.wait")} />
+      <PageIntro text={hostReady() ? undefined : t("settings.wait")} />
       <If when={effectsFailure()}>
         {(message) => (
           <View testID="settings-effects-error" role="alert" class="flex-row flex-wrap items-center gap-2">
@@ -65,18 +65,6 @@ export function AbilitiesPage() {
       </If>
       <If when={permissionsView()}>{(rules) => <ProductTools view={rules()} />}</If>
       <RulesError />
-      <Section testID="abilities-always" title={t("abilities.always.title")} kind="bare">
-        <View class="gap-2">
-          <Each of={["tools", "outside", "own"] as const} key={(line) => line}>
-            {(line) => (
-              <View class="flex-row items-start gap-2">
-                <Icon name="check" class="mt-0.5 size-3.5 text-muted-foreground" />
-                <Text class="flex-1 text-sm text-foreground">{t(`abilities.always.${line()}`)}</Text>
-              </View>
-            )}
-          </Each>
-        </View>
-      </Section>
     </View>
   );
 }

@@ -317,9 +317,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       ["settings-nav-agents", "settings-page-agents"],
       ["settings-nav-skills", "settings-page-skills"],
       ["settings-nav-mcp", "settings-mcp-card"],
-      ["settings-nav-abilities", "abilities-page"],
       ["settings-nav-updates", "update-card"],
-      ["settings-nav-device", "settings-recovery"],
     ];
     for (const [nav, page] of pages) {
       await app.press(`id:${nav}`);
@@ -782,10 +780,9 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       await app.waitFor("id:host-state-screen");
       expect(app.shows(`text:${title}`)).toBe(true);
       expect(app.accessibility("role:header")?.name).toBe(title);
-      expect(app.shows("text:Your Bots and conversations appear as soon as it’s ready.")).toBe(true);
       const bar = app.accessibility("id:host-state-progressbar");
       expect(bar?.role).toBe("progressbar");
-      expect(bar?.label).toBe("Your Bots and conversations appear as soon as it’s ready.");
+      expect(bar?.label).toBe("Getting ready");
       expect(bar?.value).toBe(value);
       // The whole window: no sidebar, page or recovery actions; the app needs nothing from the user.
       expect(app.shows("id:main-pane")).toBe(false);
@@ -838,10 +835,8 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
     await app.waitFor("id:recovery-actions");
     expect(app.shows("id:main-pane")).toBe(false);
-    expect(app.shows("text:Couldn’t start")).toBe(true);
     expect(app.accessibility("role:header")?.name).toBe("BYOK Bots couldn’t open your data");
-    expect(app.shows("text:Your data can’t be opened as it is. Nothing was changed or deleted.")).toBe(true);
-    expect(app.shows("text:Your data is safe")).toBe(true);
+    expect(app.shows("text:Your data is safe")).toBe(false);
     expect(app.shows("id:host-state-progress")).toBe(false);
 
     // One primary action, as wide as the column; the others are links on one line under it, in Tab order.
@@ -987,7 +982,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.accessibility("role:header")?.name).toBe("BYOK Bots couldn’t open your data");
     expect(
       app.shows(
-        "text:BYOK Bots can’t open because another copy of its data on this computer is using the same sign-in. Start over to set this copy up like new; it then takes over the sign-in.",
+        "text:Another copy of BYOK Bots on this computer uses the same sign-in",
       ),
     ).toBe(true);
     const visible = app.texts().join(" ");
@@ -998,7 +993,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual(["Start over…", "Export problem report"]);
   });
 
-  test("Start over… after another copy held the sign-in says that copy keeps its files but signs in again; Cancel resets nothing", async () => {
+  test("Start over… after another copy held the sign-in: Cancel resets nothing", async () => {
     const calls: string[] = [];
     const stoppedHost: SupervisedHostState = {
       state: "stopped", pid: 4100, reason: "Pairing with the embedded server refused: store_not_bound", storeRefused: true, storeNotBound: true,
@@ -1018,8 +1013,6 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.shows("id:recovery-restore")).toBe(false);
     await app.press("id:recovery-start-fresh");
     await app.waitFor("id:recovery-start-fresh-dialog");
-    expect(app.shows("id:recovery-start-fresh-other-copy")).toBe(true);
-    expect(app.shows("text:The other copy of the app’s data keeps its files, but it has to sign in and pair again the next time it opens.")).toBe(true);
     await app.press("id:recovery-start-fresh-cancel");
     await app.waitUntil(() => !app.shows("id:recovery-start-fresh-dialog"));
     expect(calls.includes("shell.startFresh")).toBe(false);
@@ -1189,7 +1182,6 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       await app.waitFor("id:host-state-download");
       expect(app.accessibility("id:host-state-download")?.role).toBe("link");
       expect(app.accessibility("id:host-state-download")?.name).toBe("Download the latest version");
-      expect(app.shows("text:Couldn’t start")).toBe(true);
       await app.press("id:host-state-download");
       expect(app.openedUrls()).toEqual(["https://releases.byok.test/latest"]);
     }
@@ -1327,7 +1319,6 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
     await app.waitFor("id:recovery-actions");
     expect(app.accessibility("role:header")?.name).toBe("BYOK Bots couldn’t keep running");
-    expect(app.shows("text:Your data is safe")).toBe(true);
     expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual(["Try again"]);
     expect(app.layout("id:recovery-restart")!.width).toBe(app.layout("id:recovery-actions")!.width);
     expect(calls.includes("shell.state")).toBe(false);

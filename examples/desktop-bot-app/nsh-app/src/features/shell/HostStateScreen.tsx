@@ -55,7 +55,7 @@ export function HostStateScreen(props: { gate: HostGate; host: SupervisedHostSta
   };
   const busy = () => props.gate === "starting" || props.gate === "restarting";
   const cannotStart = () => kind() === "refused" || kind() === "failed";
-  const copy = (part: "label" | "title" | "body") => t(`startup.${kind()}.${part}`, { product: brand.productName });
+  const title = () => t(`startup.${kind()}.title`, { product: brand.productName });
   const progressValue = () => {
     const current = props.host;
     return current?.state === "restarting"
@@ -68,13 +68,12 @@ export function HostStateScreen(props: { gate: HostGate; host: SupervisedHostSta
       <View testID="host-state-screen" class="w-full max-w-lg items-center gap-5">
         <HostStateMark testID="host-state-mark" state={props.gate} />
         <View testID="host-state-text" accessibilityLiveRegion="polite" class="items-center gap-1.5">
-          <Text class="text-xs font-semibold text-muted-foreground">{copy("label")}</Text>
           <Text role="header" accessibilityLevel={1} class={`${SERIF} text-xl font-semibold text-foreground text-center`}>
-            {copy("title")}
+            {title()}
           </Text>
-          <Text class="text-sm text-muted-foreground text-center">
-            {stopCause(props.host) === null ? copy("body") : t(`startup.cause.${stopCause(props.host)!}`, { product: brand.productName })}
-          </Text>
+          <If when={stopCause(props.host)}>
+            {(cause) => <Text class="text-sm text-muted-foreground text-center">{t(`startup.cause.${cause()}`, { product: brand.productName })}</Text>}
+          </If>
         </View>
         <If when={updateFailure()}>
           {(failure) => <UpdateFailureText failure={failure()} centered />}

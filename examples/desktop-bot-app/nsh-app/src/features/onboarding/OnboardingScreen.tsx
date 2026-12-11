@@ -25,7 +25,7 @@ import {
 import { choiceAvailability } from "../conversation/availability.ts";
 import { createCommand } from "../conversation/command.ts";
 import { AccountSection } from "../settings/AccountSection.tsx";
-import { runtimeDisplayName, runtimeOutcomeText, runtimeStatus, type RuntimeStatusMeta } from "../settings/runtimeStatus.ts";
+import { runtimeStatus, type RuntimeStatusMeta } from "../settings/runtimeStatus.ts";
 import type { ModelProfileOverlay, ProviderConfiguration, ProvidersView } from "../../../../src/bridge/domains/settings.ts";
 import { Badge, Button, Checkbox, Icon, Spinner, SERIF } from "../../ui/index.ts";
 
@@ -61,41 +61,6 @@ export function buildOnboardingCliEntries(
     entries.push({ choice, runtime, status, selectable });
   }
   return entries;
-}
-
-/** The names of the catalog's CLI agents this device reports as not installed, for the footer. */
-function notInstalledNames(models: readonly ModelChoice[], runtimes: readonly RuntimeView[]): readonly string[] {
-  const names = new Set<string>();
-  for (const choice of models) {
-    if (choice.keyProfile || choice.runtime === "pi") {
-      continue;
-    }
-    if (runtimes.find((view) => view.id === choice.runtime)?.outcome === "not-found") {
-      names.add(runtimeDisplayName(choice.runtime));
-    }
-  }
-  return [...names];
-}
-
-/** A row's second line: why it cannot be chosen, else what choosing it means. */
-function entryDetail(entry: OnboardingCliEntry): string | undefined {
-  const { runtime, status } = entry;
-  switch (status.key) {
-    case "signed-out":
-      return t("onboarding.signInFirst", { agent: entry.choice.label });
-    case "version-blocked":
-      return t("runtime.blocked");
-    case "check-timed-out":
-      return t("runtime.signInTimedOut");
-    case "cant-run":
-      return runtimeOutcomeText(runtime);
-    case "needs-update":
-      return runtime.minimumVersion !== undefined ? t("runtime.minimum", { version: runtime.minimumVersion }) : runtimeOutcomeText(runtime);
-    case "not-checked":
-      return t("onboarding.signInWhenNeeded");
-    default:
-      return runtime.version ? t("onboarding.version", { version: runtime.version }) : undefined;
-  }
 }
 
 /**
@@ -178,11 +143,6 @@ export function OnboardingScreen() {
       return [];
     }
     return buildOnboardingCliEntries(models, currentDevice.runtimes);
-  });
-  const missing = computed<readonly string[]>(() => {
-    const currentDevice = device();
-    const models = boardView()?.models;
-    return currentDevice === undefined || models === undefined ? [] : notInstalledNames(models, currentDevice.runtimes);
   });
 
   // The user's choice while it stays selectable; else the first selectable CLI, re-aligned after Check again.
@@ -364,12 +324,9 @@ export function OnboardingScreen() {
         when={step() === "account"}
         else={
           <>
-            <View class="items-center gap-1.5">
-              <Text role="header" accessibilityLevel={1} class={`${SERIF} text-xl font-semibold text-foreground text-center`}>
-                {t("onboarding.title")}
-              </Text>
-              <Text class="text-sm text-muted-foreground text-center text-pretty">{t("onboarding.description")}</Text>
-            </View>
+            <Text role="header" accessibilityLevel={1} class={`${SERIF} text-xl font-semibold text-foreground text-center`}>
+              {t("onboarding.title")}
+            </Text>
 
             <If when={device() === undefined && deviceFailure() === null}>
               <View testID="onboarding-loading" class="items-center py-4">
@@ -396,12 +353,7 @@ export function OnboardingScreen() {
                       accessibilityLabel={`${entry().choice.label}, ${entry().status.label}`}
                       onChange={(on) => tick(entry().choice.id, on)}
                     />
-                    <View class="min-w-0 flex-1 gap-1">
-                      <Text class="text-sm font-medium leading-snug text-foreground">{entry().choice.label}</Text>
-                      <If when={entryDetail(entry())}>
-                        {(detail) => <Text class="text-sm text-muted-foreground">{detail()}</Text>}
-                      </If>
-                    </View>
+                    <Text class="min-w-0 flex-1 text-sm font-medium leading-snug text-foreground">{entry().choice.label}</Text>
                     <Badge testID={`onboarding-cli-${entry().choice.id}-status`} variant={entry().status.variant} accessibilityLabel={entry().status.label}>
                       {entry().status.symbol}
                       {entry().status.label}
@@ -435,8 +387,7 @@ export function OnboardingScreen() {
               </Text>
             </If>
 
-            <View class="flex-row items-center gap-3">
-              <Text class="text-xs flex-1 min-w-0 text-muted-foreground">{t("onboarding.checkAgainHint")}</Text>
+            <View class="flex-row justify-end">
               <Button
                 testID="onboarding-check-again"
                 variant="secondary"
@@ -479,14 +430,6 @@ export function OnboardingScreen() {
               </Button>
             </View>
 
-            <View class="items-center gap-0.5">
-              <Text class="text-xs text-muted-foreground text-center">{t("onboarding.laterHint")}</Text>
-              <If when={missing().length > 0}>
-                <Text testID="onboarding-not-installed" class="text-xs text-muted-foreground text-center">
-                  {t("onboarding.notInstalled", { agents: missing().join(t("onboarding.listSeparator")) })}
-                </Text>
-              </If>
-            </View>
           </>
         }
       >
@@ -494,14 +437,9 @@ export function OnboardingScreen() {
           <If when={connectView()?.account}>
             {(account) => (
               <>
-                <View class="items-center gap-1.5">
-                  <Text role="header" accessibilityLevel={1} class={`${SERIF} text-xl font-semibold text-foreground text-center`}>
-                    {t("onboarding.account.title", { product: account().label })}
-                  </Text>
-                  <Text class="text-sm text-muted-foreground text-center text-pretty">
-                    {t("onboarding.account.description", { product: account().label })}
-                  </Text>
-                </View>
+                <Text role="header" accessibilityLevel={1} class={`${SERIF} text-xl font-semibold text-foreground text-center`}>
+                  {t("onboarding.account.title", { product: account().label })}
+                </Text>
                 <AccountSection account={account()} />
               </>
             )}

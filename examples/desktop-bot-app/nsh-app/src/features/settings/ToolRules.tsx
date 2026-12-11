@@ -116,7 +116,7 @@ function ToolGroup(props: { view: PermissionRulesView; testID: string; access: A
               <Row
                 testID={`permissions-tool-${row().server}-${row().tool}`}
                 label={toolName(row(), props.view)}
-                description={
+                status={
                   row().decision === row().defaultDecision
                     ? undefined
                     : t("permissions.tools.changed", { decision: t(`permissions.tools.decision.${row().defaultDecision}`) })
@@ -178,10 +178,6 @@ function ProductToolsetRow(props: { toolset: LockedToolsetView }) {
         </Badge>
         <Text class="text-xs text-muted-foreground">{t(`permissions.product.attachment.${props.toolset.attachment}`)}</Text>
       </View>
-      <If when={props.toolset.description}>
-        {(description) => <Text class="text-xs text-muted-foreground">{description()}</Text>}
-      </If>
-      <Text class="text-xs text-muted-foreground">{t("permissions.product.help")}</Text>
     </View>
   );
 }

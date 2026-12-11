@@ -1,13 +1,13 @@
 import { Text, View } from "nsh";
 import brand from "../../../../brand.config.ts";
 import { t } from "../../i18n.ts";
-import { autoUpdate, installUpdate, isQuitting, isRecoveryBusy, updateView } from "../../store.ts";
+import { installUpdate, isQuitting, isRecoveryBusy, updateView } from "../../store.ts";
 import { ReleasePageLink } from "../settings/ReleasePageLink.tsx";
 import { Button, Icon } from "../../ui/index.ts";
 
 /**
  * The sidebar's update notice (#2929), above Usage: once an update is downloaded and ready, its version and one
- * Restart and update press, which installs at once (the notice already says work in progress stops). An update the app
+ * Restart and update press, which installs at once. An update the app
  * cannot install in place offers the brand's download page instead. With Update automatically on, the update also
  * installs by itself once the app is idle (ADR-0072); Settings › Updates shows the same update with its details.
  */
@@ -30,9 +30,6 @@ export function UpdateReadyNotice() {
               <View class="flex-1 min-w-0 gap-0.5">
                 <Text testID="update-ready-title" class="text-sm font-medium text-foreground">
                   {t(staged() ? "update.readyTitle" : "update.manualTitle", { version: ready().version })}
-                </Text>
-                <Text class="text-xs text-muted-foreground">
-                  {t(staged() ? (autoUpdate().on ? "update.readyDetailAuto" : "update.readyDetail") : "update.manualDetail", { product: brand.productName })}
                 </Text>
               </View>
             </View>

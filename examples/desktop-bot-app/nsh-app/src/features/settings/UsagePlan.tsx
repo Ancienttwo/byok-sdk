@@ -146,7 +146,7 @@ function ProductMeterSection(props: { meter: ProductMeterView; billingUrl: strin
       }
     >
       <If when={props.meter.status === "disconnected"}>
-        <Row label={t("usage.meter.disconnected")} description={t("usage.meter.disconnectedDetail")}>
+        <Row label={t("usage.meter.disconnected")}>
           <Button testID="usage-product-connect" variant="outline" size="sm" onPress={() => openSettings("connectors")}>
             {t("usage.meter.connect")}
           </Button>
@@ -219,7 +219,7 @@ function MeterRow(props: { row: ProductMeterRow }) {
 function BillingRow(props: { url: string }) {
   const failed = signal(false);
   return (
-    <Row label={t("usage.billing")} description={failed() ? t("usage.billingFailed") : t("usage.billingDetail")}>
+    <Row label={t("usage.billing")} status={failed() ? t("usage.billingFailed") : undefined}>
       <Button
         testID="usage-billing"
         variant="outline"

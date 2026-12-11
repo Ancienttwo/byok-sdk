@@ -143,7 +143,7 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     expect(app.shows("id:connect-account")).toBe(false);
     expect(app.shows("id:settings-nav-apps")).toBe(false);
     await app.press("id:settings-nav-abilities");
-    await app.waitFor("id:abilities-always");
+    await app.waitFor("id:abilities-browser");
     expect(app.shows("id:permissions-product")).toBe(false);
   });
 
@@ -206,7 +206,7 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     await app.press("id:connect-account-sign-in");
     await app.waitFor("id:connect-account-authorizing");
     expect(app.shows("text:WDJB-MJHT")).toBe(true);
-    expect(app.shows("text:https://acme.example/device")).toBe(true);
+    expect(app.shows("text:https://acme.example/device")).toBe(false);
     expect(app.accessibility("id:connect-auth-qr")?.label).toBe("Sign-in link as a QR code");
     await app.press("id:connect-auth-cancel");
     await app.waitFor("id:connect-account-disconnected");
@@ -227,8 +227,7 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
       }),
       "connect",
     );
-    await app.waitFor("id:connect-account-connected");
-    expect(app.shows("id:connect-account-relay >> text:Reconnecting")).toBe(true);
+    await app.waitFor("id:connect-account-relay >> text:Reconnecting");
     expect(app.shows("text:/^me@acme · Connected since /")).toBe(true);
     app.onDialog(() => "Cancel");
     await app.press("id:connect-account-more");
@@ -451,7 +450,7 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     );
     await app.waitFor("id:permissions-product-acme-market");
     expect(app.shows("id:permissions-product-acme-market >> text:Locked")).toBe(true);
-    expect(app.shows("id:abilities-always")).toBe(true);
+    expect(app.shows("id:abilities-always")).toBe(false);
     expect(app.shows("text:From the Acme website")).toBe(false);
     expect(sent(calls, "permissions.")).toEqual([]);
   });

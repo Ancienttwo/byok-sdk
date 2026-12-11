@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import type { BotConnectorsView, BotConnectorView } from "../../../../src/bridge/domains/bot.ts";
-import { t, tCount } from "../../i18n.ts";
+import { t } from "../../i18n.ts";
 import { Button, Spinner, Switch } from "../../ui/index.ts";
 import { SheetSection } from "./SheetSection.tsx";
 import { ConnectorMark } from "../settings/ConnectorMark.tsx";
@@ -8,8 +8,8 @@ import { ConnectorMark } from "../settings/ConnectorMark.tsx";
 /**
  * The Connectors section of the Bot sheet's Tools tab (ADR-059 D14). A connector is connected once for the device in
  * Settings › Connectors; here the owner only turns each connected one on or off for this Bot: on, the Bot uses it by
- * itself; off, the owner does it by hand. Each row is the connector's mark, its name and the switch, with no description
- * (DESIGN.md §0). A connector that is not connected links to Settings instead of a switch.
+ * itself; off, the owner does it by hand. Each row is the connector's mark, its name and the switch, nothing more
+ * (DESIGN.md §0). A connector that is not connected shows Connect instead of a switch.
  */
 export function BotConnectorsPanel(props: {
   view: BotConnectorsView | undefined;
@@ -79,14 +79,7 @@ function ConnectorRow(props: {
   return (
     <View testID={`conv-connector-${id()}`} class="min-h-11 py-1.5 flex-row items-center gap-3">
       <ConnectorMark connector={id()} />
-      <View class="flex-1 min-w-0 gap-0.5">
-        <Text class="text-sm font-medium text-foreground">{t(`connectors.${id()}Title`)}</Text>
-        <If when={connected() && !props.enabled && props.connector.watches > 0}>
-          <Text testID={`conv-connector-${id()}-watches`} class="text-xs text-muted-foreground">
-            {tCount("connectors.keepsWatches", props.connector.watches)}
-          </Text>
-        </If>
-      </View>
+      <Text class="flex-1 min-w-0 text-sm font-medium text-foreground">{t(`connectors.${id()}Title`)}</Text>
       <If
         when={connected()}
         else={

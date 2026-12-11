@@ -8,8 +8,8 @@ import {
   hostReady, isQuitting, pickFile, readToolsets, reloadToolsets, removeToolset, saveToolset, selectSettingsToolset,
   settingsToolset,
 } from "../../store.ts";
-import { PageIntro, Row, Section, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
-import { Badge, type BadgeVariant, Button, Field, FieldDescription, FieldLabel, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, Select, Spinner, Textarea } from "../../ui/index.ts";
+import { PageIntro, Row, Section } from "./SettingsLayout.tsx";
+import { Badge, type BadgeVariant, Button, Field, FieldLabel, Input, Item, ItemActions, ItemContent, ItemTitle, Select, Spinner, Textarea } from "../../ui/index.ts";
 
 /** StatusGlyphs (DESIGN.md §17): only a toolset that needs the person (warning) or cannot run (danger) is coloured. */
 const LIFECYCLE_BADGE = {
@@ -94,9 +94,6 @@ function ServerEditor(props: {
           accessibilityLabel={t("mcp.args")}
           onChange={({ value }) => props.onChange({ args: value })}
         />
-        <If when={t("mcp.oneArgumentPerLine")}>
-          <FieldDescription>{t("mcp.oneArgumentPerLine")}</FieldDescription>
-        </If>
       </Field>
       <Field>
         <FieldLabel>{t("mcp.approveTools")}</FieldLabel>
@@ -106,27 +103,9 @@ function ServerEditor(props: {
           accessibilityLabel={t("mcp.approveTools")}
           onChange={({ value }) => props.onChange({ approveTools: value })}
         />
-        <If when={t("mcp.oneToolPerLine")}>
-          <FieldDescription>{t("mcp.oneToolPerLine")}</FieldDescription>
-        </If>
       </Field>
     </View>
   );
-}
-
-/** The servers, their commands and the revisions: what a person needs only to report or fix a toolset. */
-function toolsetFacts(toolset: ToolsetView, registryRevision: string): readonly DetailFact[] {
-  const facts: DetailFact[] = [];
-  for (const server of toolset.servers) {
-    facts.push({ label: t("mcp.serverName"), value: server.name, mono: true });
-    facts.push({ label: t("mcp.command"), value: server.command, mono: true });
-    if (server.args.length > 0) facts.push({ label: t("mcp.args"), value: JSON.stringify(server.args), mono: true });
-  }
-  if (toolset.version !== undefined) facts.push({ label: t("mcp.serverVersion"), value: toolset.version, mono: true });
-  if (toolset.reasonCode !== undefined) facts.push({ label: t("mcp.statusCode"), value: toolset.reasonCode, mono: true });
-  facts.push({ label: t("mcp.definitionRevision"), value: toolset.definitionRevision, mono: true });
-  facts.push({ label: t("mcp.revision"), value: registryRevision, mono: true });
-  return facts;
 }
 
 /**
@@ -165,7 +144,7 @@ function ObservedTools(props: { toolset: ToolsetView }) {
   );
 }
 
-function ToolsetDetail(props: { toolset: ToolsetView; revision: string; disabled: boolean; onEdit: () => void; onRemove: () => void }) {
+function ToolsetDetail(props: { toolset: ToolsetView; disabled: boolean; onEdit: () => void; onRemove: () => void }) {
   const approved = () => props.toolset.servers.flatMap((server) => server.approveTools);
   const bots = () => props.toolset.usedByBots.map(({ name }) => name).join(", ");
   return (
@@ -173,7 +152,6 @@ function ToolsetDetail(props: { toolset: ToolsetView; revision: string; disabled
       <Section
         title={props.toolset.id}
         trailing={<ToolsetStatus toolset={props.toolset} testID="mcp-detail-status" />}
-        help={[t("mcp.exposureHelp"), t("mcp.keysHelp"), t("mcp.reloadHelp")]}
       >
         <Row label={t("mcp.exposure")}>
           <View testID="mcp-detail-exposure">
@@ -218,11 +196,6 @@ function ToolsetDetail(props: { toolset: ToolsetView; revision: string; disabled
           </Button>
         </Row>
       </Section>
-      <TechnicalDetails
-        id={`mcp:${props.toolset.id}`}
-        testID="mcp-detail-details"
-        facts={toolsetFacts(props.toolset, props.revision)}
-      />
     </View>
   );
 }
@@ -329,7 +302,7 @@ function McpRegistry() {
 
   return (
     <View class="gap-6">
-      <PageIntro text={t("mcp.description")}>
+      <PageIntro>
         <Button
           size="sm"
           variant="outline"
@@ -374,11 +347,8 @@ function McpRegistry() {
                           onPress={() => selectSettingsToolset(toolset().id)}
                           class="px-3 py-2"
                         >
-                          <ItemContent class="gap-0.5">
+                          <ItemContent>
                             <ItemTitle>{toolset().id}</ItemTitle>
-                            <If when={toolset().servers.map(({ name }) => name).join(", ")}>
-                              <ItemDescription>{toolset().servers.map(({ name }) => name).join(", ")}</ItemDescription>
-                            </If>
                           </ItemContent>
                           <ItemActions><ToolsetStatus toolset={toolset()} testID={`mcp-toolset-${toolset().id}-status`} /></ItemActions>
                         </Item>
@@ -387,7 +357,6 @@ function McpRegistry() {
                   </View>
                 </If>
               </Section>
-              <Text testID="mcp-own-settings" class="text-xs text-muted-foreground">{t("mcp.nativeSettingsNote")}</Text>
             </View>
             <View class="flex-1 min-w-72">
               <If
@@ -397,7 +366,6 @@ function McpRegistry() {
                     {(toolset) => (
                       <ToolsetDetail
                         toolset={toolset()}
-                        revision={snapshot().revision}
                         disabled={listDisabled()}
                         onEdit={() => startEdit(toolset())}
                         onRemove={() => remove(toolset().id)}
@@ -432,9 +400,6 @@ function McpRegistry() {
                           accessibilityLabel={t("mcp.exposure")}
                           onValueChange={(value) => { if (value === "direct" || value === "search") updateDraft({ exposure: value }); }}
                         />
-                        <If when={t("mcp.exposureHelp")}>
-                          <FieldDescription>{t("mcp.exposureHelp")}</FieldDescription>
-                        </If>
                       </Field>
                       <Each of={current().servers} key={(server) => server.key}>
                         {(server) => (
@@ -493,18 +458,14 @@ function McpRegistry() {
 
 /**
  * Settings › MCP (Settings-MCP board): the toolsets Bots can use, as a list with each toolset's status, and the selected
- * toolset's detail or editor beside it. Servers, commands and revisions stay under Technical details.
+ * toolset's detail or editor beside it.
  */
 export function McpPanel() {
   return (
     <View testID="settings-mcp-card" class="gap-6">
       <If
         when={hostReady()}
-        else={
-          <PageIntro text={t("mcp.description")}>
-            <Text class="text-xs text-muted-foreground">{t("settings.wait")}</Text>
-          </PageIntro>
-        }
+        else={<PageIntro text={t("settings.wait")} />}
       >
         <McpRegistry />
       </If>

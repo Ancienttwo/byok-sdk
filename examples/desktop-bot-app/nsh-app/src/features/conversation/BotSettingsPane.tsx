@@ -11,7 +11,6 @@ import {
   type BotSettingsSection,
 } from "../../store.ts";
 import { toBridgeCallError } from "../../bridge.ts";
-import { runtimeSignInNote } from "../settings/runtimeStatus.ts";
 import { ArchiveBotDialog } from "./ArchiveBotDialog.tsx";
 import { agentPickerItems, choiceAvailability } from "./availability.ts";
 import { BotConnectorsPanel } from "./BotConnectorsPanel.tsx";
@@ -21,7 +20,7 @@ import { BotSkillsPicker } from "./BotSkillsPicker.tsx";
 import { BotToolsPanel } from "./BotToolsPanel.tsx";
 import { fillComposer } from "./messageActions.ts";
 import {
-  Badge, Button, Field, FieldDescription, FieldLabel, Input, Select, type SelectOption, Switch, Tabs, TabsList, TabsTrigger,
+  Badge, Button, Field, FieldLabel, Input, Select, type SelectOption, Switch, Tabs, TabsList, TabsTrigger,
   Textarea,
 } from "../../ui/index.ts";
 
@@ -308,7 +307,6 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
                 value={draft().role}
                 onChange={(event) => editText({ role: event.value })}
               />
-              <FieldDescription>{t("profile.roleHint")}</FieldDescription>
               <If when={draft().role.trim() === ""}>
                 <Text class="text-xs text-destructive">{t("botSettings.required")}</Text>
               </If>
@@ -348,7 +346,6 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
                   {t("common.checkAgain")}
                 </Button>
               </View>
-              <FieldDescription>{t("profile.agentHint")}</FieldDescription>
               <If when={device.error()}>
                 {(error) => (
                   <View role="alert" testID="bot-settings-agents-error">
@@ -358,7 +355,7 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
               </If>
               <If when={selectedNotice()}>
                 {(notice) => (
-                  <View testID="bot-settings-model-status" class="gap-1">
+                  <View testID="bot-settings-model-status" class="flex-row flex-wrap items-center gap-2">
                     <Badge
                       testID="bot-settings-model-status-badge"
                       variant={notice().status.variant}
@@ -369,9 +366,14 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
                       {notice().status.label}
                     </Badge>
                     <If when={notice().status.key === "signed-out"}>
-                      <Text testID="bot-settings-model-signin" class="text-xs text-muted-foreground">
-                        {runtimeSignInNote(notice().model.runtime)}
-                      </Text>
+                      <Button
+                        testID="bot-settings-model-signin"
+                        variant="link"
+                        size="xs"
+                        onPress={() => openSettings(notice().model.runtime === "pi" ? "agents/pi" : "agents")}
+                      >
+                        {t("agents.signInButton")}
+                      </Button>
                     </If>
                   </View>
                 )}
@@ -385,7 +387,6 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
                 disabled={autonomy() === undefined}
                 onChange={toggleAutonomy}
               />
-              <FieldDescription>{t(autonomy() === "auto" ? "autonomy.autoHint" : "autonomy.observeHint")}</FieldDescription>
               <If when={autonomy.error()}>
                 {(error) => (
                   <Text role="alert" class="text-xs text-destructive">{t("autonomy.unavailable", { error: bridgeErrorText(error()) })}</Text>
@@ -395,21 +396,16 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
             <Field testID="bot-settings-reminders">
               <FieldLabel>{t("reminders.title")}</FieldLabel>
               <View class="flex-row items-center gap-3">
-                <View class="flex-1 gap-0.5">
-                  <Text class="text-sm text-foreground">{t("reminders.brief.title")}</Text>
-                  <Text class="text-xs text-muted-foreground">{t("reminders.brief.hint")}</Text>
-                </View>
+                <Text class="flex-1 text-sm text-foreground">{t("reminders.brief.title")}</Text>
                 <Button
                   testID="bot-settings-brief"
                   size="sm"
                   variant="outline"
-                  accessibilityHint={t("starters.hint")}
                   onPress={() => fillComposer({ botId, threadId: props.bot.mainThreadId, text: t("reminders.brief.prompt") })}
                 >
                   {t("reminders.brief.set")}
                 </Button>
               </View>
-              <FieldDescription>{t("reminders.always")}</FieldDescription>
             </Field>
             <View class="flex-row border-t border-border pt-4">
               <Button
@@ -474,7 +470,7 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
           />
         </If>
         <If when={section() === "files"}>
-          <BotResourcesPanel botId={botId} creating={false} disabled={false} />
+          <BotResourcesPanel botId={botId} disabled={false} />
         </If>
         <View testID="bot-settings-state" accessibilityLiveRegion="polite">
           <Text class={state().kind === "failed" ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
@@ -483,7 +479,7 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
               if (current.kind === "failed") return t("botSettings.failed", { error: current.message });
               if (current.kind === "saving") return t("botSettings.saving");
               if (current.kind === "saved") return t("botSettings.saved");
-              return t("botSettings.autosave");
+              return "";
             })()}
           </Text>
         </View>

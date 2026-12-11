@@ -117,7 +117,7 @@ describe("OnboardingScreen (#2547)", () => {
     expect(app.shows("id:onboarding-cli-claude-is-default")).toBe(true);
     expect(app.shows("id:onboarding-cli-claude-default")).toBe(false);
     expect(app.accessibility("id:onboarding-cli-claude-status")?.label).toBe("signed in");
-    expect(app.shows("text:Version 2.1.0")).toBe(true);
+    expect(app.texts().join(" ")).not.toContain("2.1.0");
     // The primary button names the choice.
     expect(app.accessibility("id:onboarding-continue")?.name).toBe("Continue with Claude Code");
     expect(app.enabled("id:onboarding-continue")).toBe(true);
@@ -196,7 +196,7 @@ describe("OnboardingScreen (#2547)", () => {
     expect(app.accessibility("id:onboarding-cli-claude-status")?.label).toBe("signed out");
     expect(app.accessibility("id:onboarding-cli-claude")?.checked).toBe("false");
     expect(app.shows("text:▲")).toBe(true);
-    expect(app.shows("text:Sign in to Claude Code first, then check again")).toBe(true);
+    expect(app.shows("text:Sign in to Claude Code first, then check again")).toBe(false);
     // No terminal sign-in command (or any copy affordance) on first run.
     expect(app.shows("text:claude auth login")).toBe(false);
     expect(app.texts().join(" ")).not.toContain("login");
@@ -210,7 +210,6 @@ describe("OnboardingScreen (#2547)", () => {
     // Check again probes authPresent and auto-selects Claude once signed in.
     await app.press("id:onboarding-check-again");
     await app.waitUntil(() => app.accessibility("id:onboarding-cli-claude-status")?.label === "signed in");
-    expect(app.shows("text:Sign in to Claude Code first, then check again")).toBe(false);
     expect(app.enabled("id:onboarding-cli-claude")).toBe(true);
     expect(app.accessibility("id:onboarding-cli-claude")?.checked).toBe("true");
     expect(app.accessibility("id:onboarding-continue")?.name).toBe("Continue with Claude Code");
@@ -258,8 +257,8 @@ describe("OnboardingScreen (#2547)", () => {
     expect(app.enabled("id:onboarding-continue")).toBe(false);
     expect(app.shows("id:onboarding-pi-key")).toBe(true);
     expect(app.enabled("id:onboarding-pi-key")).toBe(true);
-    // The not-installed agent is left out of the list and only named in the footer.
-    expect(app.shows("text:Not on this computer: Claude Code.")).toBe(true);
+    // The not-installed agent is left out of the list, and no footer names it.
+    expect(app.shows("id:onboarding-not-installed")).toBe(false);
   });
 
   test("zero selectable CLIs disables Continue; Pi with your own key opens Keys and import opens AI accounts", async () => {

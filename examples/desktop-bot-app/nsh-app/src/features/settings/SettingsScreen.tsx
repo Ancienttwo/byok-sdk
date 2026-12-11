@@ -30,7 +30,6 @@ import { LanguageSetting } from "./LanguageSetting.tsx";
 import { McpPanel } from "./McpPanel.tsx";
 import { NotificationSetting } from "./NotificationSetting.tsx";
 import { PriceConventionSetting } from "./PriceConventionSetting.tsx";
-import { StartOverSection, UpdateSnapshot } from "./RecoverySections.tsx";
 import { ProvidersSection } from "./ProvidersSection.tsx";
 import { PageIntro, Row, Section } from "./SettingsLayout.tsx";
 import { loadSkillsTranslations } from "./skillsLabels.ts";
@@ -232,22 +231,16 @@ export function SettingsScreen(props: SettingsScreenProps) {
             <BotComponentsSection />
           </If>
           <Section title={t("settings.diagnostics")}>
-            <Row label={t("settings.diagnosticsDescription")}>
+            <Row>
               <DiagnosticsExportButton testID="settings-diagnostics-btn" disabled={isQuitting() || !ready()} />
             </Row>
-            <If when={!ready()}>
-              <Row testID="settings-diagnostics-note">
-                <Text class="text-xs flex-1 min-w-0 text-muted-foreground">{t("settings.diagnosticsOffline")}</Text>
-              </Row>
-            </If>
           </Section>
-          <StartOverSection />
         </View>
       </If>
 
       <If when={props.page === "agents"}>
         <View testID="settings-page-agents" class="gap-6">
-          <PageIntro text={ready() ? t("settings.agentsDescription") : t("settings.wait")} />
+          <PageIntro text={ready() ? undefined : t("settings.wait")} />
           <If when={deviceFailure()}>
             {(message) => <Alert testID="settings-agents-error" text={t("settings.agentsError", { error: message() })} />}
           </If>
@@ -312,9 +305,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
 
       <If when={props.page === "updates"}>
         <View testID="settings-page-updates" class="gap-6">
-          <PageIntro text={t("update.intro")} />
           <UpdateSettings releasePageUrl={brand.releasePageUrl} allowedOrigins={brand.externalOrigins} />
-          <UpdateSnapshot />
         </View>
       </If>
 

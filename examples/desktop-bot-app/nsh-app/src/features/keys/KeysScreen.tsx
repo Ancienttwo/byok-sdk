@@ -31,7 +31,7 @@ import {
 import { bridge, submitChange } from "../../bridge.ts";
 import { boardView, shellStart, startShell } from "../../store.ts";
 import { Section } from "../settings/SettingsLayout.tsx";
-import { Badge, Button, Card, Checkbox, Collapsible, CollapsibleTrigger, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Field, FieldError, FieldLabel, Input, Item, ItemContent, ItemDescription, ItemTitle, Icon, Select, Spinner, Textarea, Tooltip, type ToastNotify } from "../../ui/index.ts";
+import { Badge, Button, Card, Checkbox, Collapsible, CollapsibleTrigger, Dialog, DialogFooter, DialogHeader, DialogTitle, Empty, EmptyHeader, EmptyTitle, Field, FieldError, FieldLabel, Input, Item, ItemContent, ItemDescription, ItemTitle, Icon, Select, Spinner, Textarea, Tooltip, type ToastNotify } from "../../ui/index.ts";
 
 const CHOICE_KEYS: Readonly<Record<string, string>> = {
   "custom": "keys.choice.custom",
@@ -90,8 +90,7 @@ function formatFieldError(error: ModelRouteFieldError | null): string | null {
   if (error === null) {
     return null;
   }
-  const message = t(`keys.error.${error.code}`);
-  return error.paths?.length ? t("keys.errorPaths", { error: message, paths: error.paths.join(", ") }) : message;
+  return t(`keys.error.${error.code}`);
 }
 
 function formatPiModelInitial(draft: ModelRouteDraft): string {
@@ -151,20 +150,7 @@ function ReceiptCard(props: { status: ProviderStatus }) {
           {props.status.secret_configured ? t("keys.keyStored") : t("keys.noKey")}
         </Badge>
       </View>
-      <View class="flex-row flex-wrap gap-x-6 gap-y-1">
-        <Text class="text-xs font-mono text-muted-foreground">
-          {t("keys.storedProfile", { ref: props.status.profile_ref })}
-        </Text>
-        <Text class="text-xs text-muted-foreground">
-          {t("keys.storedProvider", { provider: props.status.provider_kind })}
-        </Text>
-        <Text class="text-xs font-mono text-muted-foreground">
-          {t("keys.storedModel", { model: props.status.model })}
-        </Text>
-        <Text class="text-xs font-mono text-muted-foreground">
-          {t("keys.storedRevision", { revision: props.status.profile_revision })}
-        </Text>
-      </View>
+      <Text class="text-xs text-muted-foreground">{props.status.model}</Text>
     </View>
   );
 }
@@ -323,7 +309,7 @@ export function KeysScreen(props: KeysScreenProps) {
     outcome.set(next);
     if ("receipt" in next) {
       resetFormToStored(null, false);
-      props.onNotify?.("success", () => t("keys.saved", { name: next.receipt.display_name }), () => t("keys.providerSaved"));
+      props.onNotify?.("success", () => t("keys.saved", { name: next.receipt.display_name }));
     } else {
       props.onNotify?.("warning", () => t("keys.providerRefused"), () => errorText(next.refusal.code));
     }
@@ -381,7 +367,7 @@ export function KeysScreen(props: KeysScreenProps) {
         if ("removed" in removed) {
           removeOpen.set(false);
           resetFormToStored(null, true);
-          props.onNotify?.("success", () => t("keys.removed", { name: stored.display_name }), () => t("keys.removedDescription"));
+          props.onNotify?.("success", () => t("keys.removed", { name: stored.display_name }));
         } else {
           removeError.set(errorText(removed.refusal.code));
         }
@@ -652,7 +638,7 @@ export function KeysScreen(props: KeysScreenProps) {
       <View class="flex-row flex-wrap items-start gap-6">
         <View class="w-64 shrink-0 gap-6">
           {/* Stored Provider Profiles */}
-          <Section kind="card" title={t("keys.stored")} help={[t("keys.storedDescription")]}>
+          <Section kind="card" title={t("keys.stored")}>
             <View class="p-1 gap-0.5">
               <If when={listed() === undefined}>
                 <Spinner label={t("keys.loading")} />
@@ -668,9 +654,6 @@ export function KeysScreen(props: KeysScreenProps) {
                       <Empty>
                         <EmptyHeader>
                           <EmptyTitle>{t("keys.empty")}</EmptyTitle>
-                          <If when={t("keys.emptyDescription")}>
-                            <EmptyDescription>{t("keys.emptyDescription")}</EmptyDescription>
-                          </If>
                         </EmptyHeader>
                       </Empty>
                     }
@@ -761,9 +744,6 @@ export function KeysScreen(props: KeysScreenProps) {
                       <Empty>
                         <EmptyHeader>
                           <EmptyTitle>{t("keys.modelsEmpty")}</EmptyTitle>
-                          <If when={t("keys.modelsEmptyDescription")}>
-                            <EmptyDescription>{t("keys.modelsEmptyDescription")}</EmptyDescription>
-                          </If>
                         </EmptyHeader>
                       </Empty>
                     }
@@ -791,16 +771,12 @@ export function KeysScreen(props: KeysScreenProps) {
                 )}
               </If>
             </Card>
-            <Text class="text-xs px-4 text-muted-foreground">{t("keys.modelsDescription")}</Text>
           </View>
         </View>
 
         <View class="flex-1 min-w-72 gap-4">
           {/* Model Route Configuration Form */}
-          <View class="gap-1">
-            <Text role="header" accessibilityLevel={2} class="text-lg font-semibold text-foreground">{formTitle()}</Text>
-            <Text class="text-xs text-muted-foreground">{t("keys.formDescription")}</Text>
-          </View>
+          <Text role="header" accessibilityLevel={2} class="text-lg font-semibold text-foreground">{formTitle()}</Text>
           <Card size="sm" class="gap-3">
             <Each of={mainFields()} key={(field) => field.field}>
               {renderFieldRow}
@@ -827,10 +803,7 @@ export function KeysScreen(props: KeysScreenProps) {
               </Collapsible>
             </If>
           </Card>
-          <View class="flex-row flex-wrap items-center justify-between gap-3">
-            <Text class="text-xs flex-1 min-w-40 text-muted-foreground">
-              {view().secret_configured ? t("keys.secretRetained") : t("keys.secretNew")}
-            </Text>
+          <View class="flex-row justify-end">
             <Button
               testID="keys-save-btn"
               loading={busy()}
@@ -847,7 +820,6 @@ export function KeysScreen(props: KeysScreenProps) {
               <Section
                 kind="card"
                 title={t("keys.replaceTitle", { name: stored().display_name })}
-                help={[t("keys.replaceDescription")]}
               >
                 <View class="p-4">
                   <Field>
@@ -888,10 +860,8 @@ export function KeysScreen(props: KeysScreenProps) {
                 kind="card"
                 testID="keys-remove-section"
                 title={t("keys.removeSection")}
-                help={[t("keys.removeSectionDescription")]}
               >
-                <View class="flex-row flex-wrap items-center justify-between gap-3 p-4">
-                  <Text class="text-sm flex-1 min-w-40 text-foreground">{t("keys.removeLead", { name: stored().display_name })}</Text>
+                <View class="flex-row justify-end p-4">
                   <Button
                     testID="keys-remove-btn"
                     variant="destructive"
@@ -920,7 +890,6 @@ export function KeysScreen(props: KeysScreenProps) {
                 >
                   <DialogHeader>
                     <DialogTitle>{t("keys.removeTitle", { name: stored().display_name })}</DialogTitle>
-                    <DialogDescription>{t("keys.removeDescription")}</DialogDescription>
                   </DialogHeader>
                   <If when={removeError()}>
                     <View role="alert" testID="keys-remove-error">

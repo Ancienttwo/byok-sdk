@@ -2,7 +2,6 @@ import { describe, expect, open, test } from "nsh/test";
 import type { ToolsetRegistryView } from "../../../../src/bridge/domains/settings.ts";
 import type { DeviceView, DreamingSetting, RuntimeView } from "../../../../src/host/settings/types.ts";
 import {
-  runtimeSignInNote,
   runtimeStatus,
   runtimeStatusMeta,
   runtimeStatusNeedsAttention,
@@ -10,7 +9,6 @@ import {
 } from "./runtimeStatus.ts";
 import { skillsTranslations } from "./skillsLabels.ts";
 import { shelfColumns } from "./ToolsCatalog.tsx";
-import { formatDate } from "../../i18n.ts";
 import { AUTO_UPDATE_FIRST_MS, IDLE_INSTALL_MS } from "../../store.ts";
 
 const SNAPSHOT_AT = "2026-12-01T08:30:00.000Z";
@@ -201,7 +199,6 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.waitFor("id:settings-notify-insist");
     expect(app.accessibility("id:settings-notify-sound")?.checked).toBe("true");
     expect(app.accessibility("id:settings-notify-insist")?.checked).toBe("false");
-    expect(app.shows("text:The Dock icon keeps bouncing until you open the app.")).toBe(true);
 
     await app.press("id:settings-notify-sound");
     await app.press("id:settings-notify-insist");
@@ -232,16 +229,14 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     // The computer's name from the board view (#2704) heads This device; Profile carries no device card.
     expect(app.shows("id:settings-device-name")).toBe(true);
     expect(app.shows("text:Studio Mac")).toBe(true);
-    // The device's facts stay under Technical details until the user opens it.
-    expect(app.shows("text:Not measured: no observation yet")).toBe(false);
-    expect(app.accessibility("id:settings-device-details")?.expanded).toBe(false);
-    await app.press("id:settings-device-details");
-    expect(app.shows("text:Not measured: no observation yet")).toBe(true);
-    expect(app.shows("text:dev-1")).toBe(true);
+    // No device id, clock or other technical facts on the page (owner 2026-12-11).
+    expect(app.shows("id:settings-device-details")).toBe(false);
+    expect(app.shows("text:dev-1")).toBe(false);
     // Agents on this device use the shared status glyphs; a missing CLI is quiet, not a warning.
     expect(app.shows("text:AIs on this device")).toBe(true);
     expect(app.accessibility("id:settings-runtime-pi-status")?.label).toBe("not checked");
-    expect(app.shows("id:settings-runtime-pi >> text:Pi · 1.3.0")).toBe(true);
+    expect(app.shows("id:settings-runtime-pi >> text:Pi")).toBe(true);
+    expect(app.texts().join(" ")).not.toContain("1.3.0");
     expect(app.accessibility("id:settings-runtime-codex-status")?.label).toBe("not installed");
     expect(app.shows("id:settings-runtime-codex-status >> text:■")).toBe(true);
     expect(app.shows("id:settings-attention")).toBe(false);
@@ -322,17 +317,14 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.keyboard.press("mod+,");
     await app.press("id:settings-nav-mcp");
     await app.waitFor("id:mcp-toolset-docs");
-    expect(app.shows("text:Claude Code, Codex and Antigravity also use the tools you added in their own apps.")).toBe(true);
     expect(app.shows("id:mcp-toolset-docs-status >> text:●")).toBe(true);
     expect(app.accessibility("id:mcp-toolset-docs-status")?.label).toBe("Ready");
     expect(app.accessibility("id:mcp-toolset-docs")?.selected).toBe(true);
     expect(app.shows("id:mcp-detail-exposure >> text:Show all tools")).toBe(true);
     expect(app.shows("id:mcp-detail-approved >> text:read")).toBe(true);
-    // The servers, commands and revisions stay under Technical details.
+    // No servers, commands or revisions on the page (owner 2026-12-11).
     expect(app.shows("text:/^\\/opt\\/mcp\\/docs$/")).toBe(false);
-    await app.press("id:mcp-detail-details");
-    expect(app.shows("text:/^\\/opt\\/mcp\\/docs$/")).toBe(true);
-    expect(app.shows("text:revision-1")).toBe(true);
+    expect(app.shows("text:revision-1")).toBe(false);
 
     await app.press("id:mcp-edit");
     expect(app.shows("id:mcp-detail")).toBe(false);
@@ -353,8 +345,8 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
 
     await app.press("id:mcp-reload");
     await app.waitFor("id:mcp-detail");
-    await app.waitFor("text:revision-2");
-    expect(count(calls, "settings.reloadToolsets")).toBe(1);
+    await app.waitUntil(() => count(calls, "settings.reloadToolsets") === 1);
+    await app.wait(100);
     expect(app.shows("id:mcp-error")).toBe(false);
     await app.press("id:mcp-edit");
     await app.press("id:mcp-save");
@@ -424,7 +416,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     // Not probed yet: says when the list appears.
     await app.press("id:mcp-toolset-later");
     await app.waitFor("id:mcp-detail-tools-none");
-    expect(app.shows("id:mcp-detail-tools-none >> text:Not listed yet. The tools appear here after a task first uses this toolset.")).toBe(true);
+    expect(app.shows("id:mcp-detail-tools-none >> text:Not listed yet")).toBe(true);
   });
 
   const SKILL_METHODS = new Set([
@@ -483,8 +475,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.waitFor("id:skills-remove-dialog", { state: "gone" });
     expect(skillParams(calls, "settings.removeSkill")).toEqual([{ id: "review", expectedRevision: "r1" }]);
     expect(app.shows(`id:skills-error >> text:${SKILLS_CONFLICT}`)).toBe(true);
-    await app.press("id:skill-review-details");
-    expect(app.shows("id:skill-review >> text:entry_missing: no SKILL.md")).toBe(true);
+    expect(app.shows("id:skill-review >> text:entry_missing: no SKILL.md")).toBe(false);
 
     await app.press("id:skill-review-remove");
     await app.waitUntil(() => app.shows("id:skills-remove-entry-status >> text:Can’t be used"));
@@ -556,7 +547,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     });
     await app.waitFor("id:settings-tools-import-all");
     expect(app.shows("text:Found 2 tools in your Claude")).toBe(true);
-    expect(app.shows("text:slides, fetch. Once imported, every Bot can use them.")).toBe(true);
+    expect(app.shows("text:slides, fetch")).toBe(true);
 
     await app.press("id:settings-tools-import-view");
     await app.waitFor("id:settings-tools-import-list");
@@ -569,7 +560,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.press("id:settings-tools-import-all");
     await app.waitFor("id:settings-tools-import-outcome");
     expect(calls.filter((call) => call.method === "tools.import").map((call) => call.params)).toEqual([{ keys: ["claude:skill:slides", "claude:mcp:fetch"] }]);
-    expect(app.shows("text:Imported 2. Turn them on for a Bot in its settings.")).toBe(true);
+    expect(app.shows("text:Imported 2")).toBe(true);
     expect(app.shows("id:settings-tools-import-all")).toBe(false);
     await app.waitUntil(() => count(calls, "settings.skills") > skillReads);
   });
@@ -729,7 +720,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     // The card reads its progress every second while it installs.
     await app.waitFor("id:tools-catalog-pdf-installed");
     expect(app.shows("id:tools-catalog-pdf-added")).toBe(true);
-    expect(app.shows("id:tools-catalog-pdf-installed >> text:Installed and added. Every Bot can use it.")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-installed >> text:Installed and added")).toBe(true);
     await app.waitUntil(() => count(calls, "settings.skills") > skillReads);
   });
 
@@ -834,7 +825,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.press("id:settings-tools-import-all");
     await app.waitFor("id:settings-tools-import-outcome");
     expect(calls.filter((call) => call.method === "tools.import").map((call) => call.params.keys.length)).toEqual([128, 2]);
-    expect(app.shows("text:Imported 130. Turn them on for a Bot in its settings.")).toBe(true);
+    expect(app.shows("text:Imported 130")).toBe(true);
   });
 
   test("Import from my AIs shows nothing when the AIs have nothing new, or the Host has no tools domain", async () => {
@@ -890,7 +881,6 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.waitFor("id:settings-dreaming-form");
     expect(app.accessibility("id:settings-dreaming-switch")?.checked).toBe("true");
     expect(app.shows("id:settings-dreaming-model >> text:Pi › Model One")).toBe(true);
-    expect(app.shows("id:settings-dreaming-status >> text:Changes apply the next time BYOK Bots starts.")).toBe(true);
 
     await app.press("id:settings-dreaming-model");
     await app.press("role:option[Model Two]");
@@ -1049,8 +1039,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     });
     await app.keyboard.press("mod+,");
     await app.press("id:settings-nav-device");
-    await app.waitFor("id:settings-diagnostics-note");
-    expect(app.shows("id:settings-diagnostics-note >> text:Diagnostics can be exported once the app is running.")).toBe(true);
+    await app.waitFor("id:settings-diagnostics-btn");
     expect(app.enabled("id:settings-diagnostics-btn")).toBe(false);
     expect(app.enabled("id:settings-refresh")).toBe(false);
     await app.wait(50);
@@ -1151,8 +1140,8 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     }
     // Each row says in plain words what the person can do now.
     expect(app.shows("id:settings-agent-claude-line >> text:Not signed in yet")).toBe(true);
-    expect(app.shows("id:settings-agent-codex-line >> text:Needs an update before Bots can use it")).toBe(true);
-    expect(app.shows("id:settings-agent-agy-line >> text:Not on this computer yet")).toBe(true);
+    expect(app.shows("id:settings-agent-codex-line >> text:Needs an update")).toBe(true);
+    expect(app.shows("id:settings-agent-agy-line >> text:Not installed")).toBe(true);
     expect(app.shows("id:settings-agent-grok-line >> text:The check took too long")).toBe(true);
     // Pi uses API keys: its own row opens them, and it is not an AI row.
     expect(app.shows("id:settings-agent-pi")).toBe(false);
@@ -1170,11 +1159,9 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       expect(app.enabled(`id:settings-agent-${id}-check-again`)).toBe(true);
     }
 
-    // Program path, versions and checks stay behind Technical details.
+    // No program path, versions or checks on the page (owner 2026-12-11).
     expect(app.shows("text:/^\\/usr\\/local\\/bin\\/claude$/")).toBe(false);
-    await app.press("id:settings-agents-details");
-    expect(app.shows("text:/^\\/usr\\/local\\/bin\\/claude$/")).toBe(true);
-    expect(app.shows("text:Codex · Oldest version that works")).toBe(true);
+    expect(app.shows("id:settings-agents-details")).toBe(false);
 
     // Initial load sends default (no checkAuth: true).
     const initialCalls = calls.filter((call) => call.method === "settings.device");
@@ -1183,7 +1170,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
 
     // Check again sends { checkAuth: true } without reading settings.get again (General read it once on the way).
     await app.press("id:settings-agent-opencode-check-again");
-    await app.waitUntil(() => checked && app.shows("id:settings-agent-claude-line >> text:Signed in and ready"));
+    await app.waitUntil(() => checked && app.shows("id:settings-agent-claude-line >> text:Signed in"));
     // A signed-in AI shows no badge and no button: switch account and check again sit in its ⋯ menu.
     expect(app.shows("id:settings-agent-claude-status")).toBe(false);
     expect(app.shows("id:settings-agent-claude-sign-in")).toBe(false);
@@ -1227,7 +1214,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.shows("id:settings-agent-claude-sign-in")).toBe(false);
   });
 
-  test("Updates says what an update keeps to go back to, Device says what Start over does and lists what was put aside, and neither acts", async () => {
+  test("Updates and Device show no saved copy, folders put aside or paths, and neither acts", async () => {
     const calls: Call[] = [];
     const base = settingsShell(calls)["byok-nsh-adapter"];
     const app = await open("../../../App.tsx", {
@@ -1252,24 +1239,21 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.keyboard.press("mod+,");
     expect(app.shows("id:settings-nav-recovery")).toBe(false);
     await app.press("id:settings-nav-updates");
-    await app.waitFor(`text:A copy from version 0.45.0 is saved (${formatDate(SNAPSHOT_AT)}).`);
-    // No paths on an everyday page; going back is offered by the startup screen only.
+    await app.waitFor("id:update-card");
+    // No saved copy, folders put aside or paths on an everyday page (owner 2026-12-11); going back is offered by the
+    // startup screen only.
+    await app.wait(50);
+    expect(app.shows("text:/0\\.45\\.0/")).toBe(false);
     expect(app.shows("text:/byok-desktop-bots/")).toBe(false);
-    for (const id of ["recovery-restore", "recovery-start-fresh"]) {
+    for (const id of ["recovery-restore", "recovery-start-fresh", "update-snapshot"]) {
       expect(app.shows(`id:${id}`)).toBe(false);
     }
 
     await app.press("id:settings-nav-device");
-    await app.waitFor("id:settings-recovery");
-    // The folders earlier actions put aside, by when (#2704), with their paths: Device is an advanced page.
-    await app.waitFor(`id:settings-recovery-aside-${ASIDE_AT.replaceAll(":", "-")} >> text:Put aside ${formatDate(ASIDE_AT)}`);
-    expect(app.shows(`id:settings-recovery-aside-${ASIDE_AT.replaceAll(":", "-")} >> text:/byok-desktop-bots\\.aside-2026-11-30T18-00-00\\.000Z$/`)).toBe(true);
-    expect(app.shows("id:settings-recovery-aside-none")).toBe(false);
-    for (const id of ["recovery-restore", "recovery-start-fresh", "update-card"]) {
+    await app.waitFor("id:settings-device");
+    expect(app.shows("text:/byok-desktop-bots/")).toBe(false);
+    for (const id of ["recovery-restore", "recovery-start-fresh", "settings-recovery", "update-card"]) {
       expect(app.shows(`id:${id}`)).toBe(false);
-    }
-    for (const word of ["Host", "daemon", "precheck", "verdict", "sha256", "snapshot", "agent"]) {
-      expect(app.shows(`id:settings-recovery >> text:/${word}/`)).toBe(false);
     }
   });
 
@@ -1314,10 +1298,9 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(calls.find((call) => call.method === "agents.signInStart")?.params).toEqual({ runtime: "claude" });
 
     // While it runs, the row says so and offers no second Sign in; the panel holds the link as a QR code and a button.
-    expect(app.shows("id:settings-agent-claude-line >> text:Signing in: confirm in the browser that just opened")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-line >> text:Signing in…")).toBe(true);
     expect(app.shows("id:settings-agent-claude-sign-in")).toBe(false);
     expect(app.shows("id:settings-agent-claude-signin-qr")).toBe(true);
-    expect(app.shows("text:Browser didn’t open? Scan with your phone, or open the link.")).toBe(true);
     expect(app.shows("id:settings-agent-claude-signin-code")).toBe(false);
     await app.press("id:settings-agent-claude-signin-open");
     await app.waitUntil(() => app.openedUrls().length === 1);
@@ -1336,7 +1319,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     authPresent = true;
     // The app reads the view again on its own while a sign-in runs.
     signIn = { ...signIn, phase: "signedIn" };
-    await app.waitFor("id:settings-agent-claude-line >> text:Signed in and ready");
+    await app.waitFor("id:settings-agent-claude-line >> text:Signed in");
     expect(app.shows("id:settings-agent-claude-signin")).toBe(false);
     expect(calls.filter((call) => call.method === "settings.device").at(-1)?.params).toEqual({ checkAuth: true });
     await app.press("id:settings-agent-claude-more");
@@ -1458,7 +1441,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.press("id:settings-agent-claude-add");
     await app.waitFor("id:settings-agent-claude-add-signin");
     expect(calls.find((call) => call.method === "agents.signInStart")?.params).toEqual({ runtime: "claude", add: true });
-    expect(app.shows("text:Adding an account: sign in with the other account in the browser that just opened")).toBe(true);
+    expect(app.shows("text:Adding an account…")).toBe(true);
     expect(app.shows("id:settings-agent-claude-add-signin-qr")).toBe(true);
     expect(app.shows("id:settings-agent-claude-add")).toBe(false);
 
@@ -1467,8 +1450,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     accounts = [{ accountId: work, label: "", email: "work@example.com", paused: false, signIn: null }];
     await app.waitFor("id:settings-agent-claude-account-2-name");
     expect(app.shows("id:settings-agent-claude-account-2-name >> text:Account 2")).toBe(true);
-    expect(app.shows("text:work@example.com · Signed in and ready")).toBe(true);
-    expect(app.shows("text:When one account runs out of quota, work moves to another account of the same AI by itself.")).toBe(true);
+    expect(app.shows("text:work@example.com · Signed in")).toBe(true);
     expect(app.shows("id:settings-agent-claude-add")).toBe(true);
 
     await app.press("id:settings-agent-claude-account-2-more");
@@ -1666,7 +1648,6 @@ describe("in-app updates (#2462)", () => {
 
   test("a release page that is not allowed shows no link", async () => {
     const app = await openCase("manual refused");
-    expect(app.shows("id:update-manual-text")).toBe(true);
     expect(app.shows("id:update-manual-link")).toBe(false);
     expect(app.shows("id:update-download")).toBe(false);
   });
@@ -1765,7 +1746,6 @@ describe("automatic updates (#2929)", () => {
     expect(updates).toEqual(["discard", "check", "stage"]);
     await app.press("id:settings-back");
     await app.waitFor("id:update-ready");
-    expect(app.shows("text:It installs by itself while you’re away and nothing is running, or restart now. Work in progress stops.")).toBe(true);
 
     // In front, nothing installs however long it waits.
     await app.wait(IDLE_INSTALL_MS + 1000);
@@ -1848,16 +1828,6 @@ describe("runtimeStatus shared vocabulary (#2543)", () => {
       expect(runtimeStatusNeedsAttention(meta)).toBe(GLYPHS[meta.key]![1]);
       expect(meta.variant === "ghost").toBe(!GLYPHS[meta.key]![1]);
       expect(runtimeStatusMeta(meta.key)).toEqual(meta);
-    }
-  });
-
-  test("points claude, codex and agy to the one-button sign-in, Pi to its keys, and other CLIs to their own app", () => {
-    for (const id of ["claude", "codex", "agy"]) {
-      expect(runtimeSignInNote(id)).toBe("Sign in with one button under Settings › AI accounts.");
-    }
-    expect(runtimeSignInNote("pi")).toBe("Add API keys under Settings › AI accounts.");
-    for (const id of ["grok", "opencode", "dsh"]) {
-      expect(runtimeSignInNote(id)).toBe("Sign in inside the AI app itself");
     }
   });
 });

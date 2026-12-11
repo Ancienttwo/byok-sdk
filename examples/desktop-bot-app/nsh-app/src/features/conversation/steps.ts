@@ -85,30 +85,3 @@ export function stepLines(card: ActivityCard | undefined): StepLine[] {
 export function stepCount(line: StepLine): string {
   return line.count > 1 ? t("conversation.step.count", { count: formatNumber(line.count) }) : "";
 }
-
-const COMMAND_FIELDS = ["command", "cmd", "path", "file_path", "pattern", "url", "query"] as const;
-const MAX_COMMAND_CHARS = 240;
-
-/** The text a tool ran, for "Show commands": its command, else its tool name and main argument. */
-function commandText(item: ToolItem): string {
-  const input = item.input;
-  if (typeof input === "object" && input !== null) {
-    const fields = input as Record<string, unknown>;
-    for (const field of COMMAND_FIELDS) {
-      const value = fields[field];
-      const text = Array.isArray(value) && value.every((part) => typeof part === "string") ? value.join(" ") : value;
-      if (typeof text === "string" && text !== "") {
-        const line = field === "command" || field === "cmd" ? text : `${item.tool} ${text}`;
-        return line.length > MAX_COMMAND_CHARS ? `${line.slice(0, MAX_COMMAND_CHARS)}…` : line;
-      }
-    }
-  }
-  return item.tool;
-}
-
-/** The commands of the timeline's tools, oldest first, keyed by their timeline position. */
-export function commandLines(card: ActivityCard | undefined): { key: string; text: string }[] {
-  return (card?.timeline?.items ?? []).flatMap((item) =>
-    item.kind === "tool" ? [{ key: `${item.orderKey.revision}:${item.orderKey.offset}`, text: commandText(item) }] : [],
-  );
-}

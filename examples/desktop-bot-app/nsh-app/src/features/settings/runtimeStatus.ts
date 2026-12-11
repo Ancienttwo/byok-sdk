@@ -1,5 +1,4 @@
 import { t } from "../../i18n.ts";
-import { AGENT_SIGN_IN_ORIGINS } from "../../../../src/bridge/domains/agents.ts";
 import type { RuntimeView } from "../../../../src/host/settings/types.ts";
 import type { BadgeVariant } from "../../ui/index.ts";
 
@@ -74,16 +73,6 @@ export function runtimeStatus(
   if (runtime.authPresent === false) return runtimeStatusMeta("signed-out");
   if (runtime.authPresent === true) return runtimeStatusMeta("signed-in");
   return runtimeStatusMeta("not-checked");
-}
-
-/**
- * Where a person signs in to `runtimeId`, in a line: Settings › AI accounts' one button for an AI the app can sign in
- * to by itself (`AGENT_SIGN_IN_ORIGINS`), API keys for Pi, else the AI's own app. Never a command to type.
- */
-export function runtimeSignInNote(runtimeId: string): string {
-  if (runtimeId === "pi") return t("runtime.signInKeys");
-  if (Object.hasOwn(AGENT_SIGN_IN_ORIGINS, runtimeId)) return t("runtime.signInApp");
-  return t("runtime.signInUnknown");
 }
 
 const RUNTIME_DISPLAY_NAMES: Readonly<Record<string, string>> = {

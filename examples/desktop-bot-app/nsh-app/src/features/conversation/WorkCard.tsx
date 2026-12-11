@@ -2,18 +2,17 @@ import { formatElapsed, formatNumber, t } from "../../i18n.ts";
 import { failureText } from "../../statusCopy.ts";
 import { cleanup, Text, View } from "nsh";
 import type { ConversationItem } from "../../../../src/host/conversation/view.ts";
-import { clockNow, detailsShown, holdClock, setDetailsShown, workingCard } from "../../store.ts";
+import { clockNow, holdClock, workingCard } from "../../store.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
-import { commandLines, stepCount, stepLines } from "./steps.ts";
-import { Card, Collapsible, CollapsibleTrigger } from "../../ui/index.ts";
+import { stepCount, stepLines } from "./steps.ts";
+import { Card } from "../../ui/index.ts";
 import { MarkdownView } from "../../components/index.ts";
 
 type WorkingItem = Extract<ConversationItem, { kind: "working" }>;
 
 /**
  * The running Turn (#2697 D4): "Working on it · <elapsed>" and the Turn's number in its thread (#2847), its latest steps in words, a line when it waits for an
- * approval, and the commands' own text behind "Show commands"; then one approval card per pending approval and the
- * streaming draft. The task id comes from the latest view on every read: K8 gives a Turn a new one when it runs it again.
+ * approval; then one approval card per pending approval and the streaming draft. The task id comes from the latest view on every read: K8 gives a Turn a new one when it runs it again.
  */
 export function WorkingRow(props: { item: () => WorkingItem }) {
   cleanup(holdClock());
@@ -36,8 +35,6 @@ export function WorkingRow(props: { item: () => WorkingItem }) {
   };
   const ordinal = () => card()?.turnOrdinal;
   const steps = () => stepLines(card());
-  const commands = () => commandLines(card());
-  const commandsKey = () => `commands:${props.item().turnId}`;
   const testID = () => `conv-work-${props.item().turnId}`;
   return (
     <View class="gap-3">
@@ -86,27 +83,12 @@ export function WorkingRow(props: { item: () => WorkingItem }) {
               </View>
             </If>
           </View>
-          <If when={commands().length > 0}>
-            <Collapsible
-              open={detailsShown(commandsKey())}
-              class="gap-1"
-              trigger={<CollapsibleTrigger testID={`${testID()}-commands`} open={detailsShown(commandsKey())} onOpenChange={(open) => setDetailsShown(commandsKey(), open)}>{t("conversation.showCommands")}</CollapsibleTrigger>}
-            >
-              <View class="gap-1 pl-6">
-              <View class="gap-0.5" selectable>
-                <Each of={commands()} key={(command) => command.key}>
-                  {(command) => <Text class="text-xs font-mono text-foreground">{command().text}</Text>}
-                </Each>
-              </View>
-              </View>
-            </Collapsible>
-          </If>
         </View>
       </Card>
       <If when={taskId()}>
         <Each of={approvals()} key={(approval) => approval.approvalId}>
           {(approval) => (
-            <ApprovalCard taskId={() => taskId()!} deviceId={() => props.item().deviceId} approval={approval} />
+            <ApprovalCard taskId={() => taskId()!} approval={approval} />
           )}
         </Each>
       </If>
@@ -114,12 +96,6 @@ export function WorkingRow(props: { item: () => WorkingItem }) {
         {(current) => (
           <MarkdownView testID={`conv-draft-${props.item().turnId}`} markdown={current().text} streaming streamingCaret />
         )}
-      </If>
-      <If when={draft()?.state === "gap"}>
-        <Text class="text-xs text-muted-foreground">{t("conversation.draftGap")}</Text>
-      </If>
-      <If when={draft()?.state === "overflow"}>
-        <Text class="text-xs text-muted-foreground">{t("conversation.draftOverflow")}</Text>
       </If>
       <If when={draft()?.state === "failed"}>
         <Text class="text-xs text-muted-foreground">{t("conversation.draftFailed")}</Text>

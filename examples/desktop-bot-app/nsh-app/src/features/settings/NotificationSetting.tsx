@@ -22,7 +22,7 @@ export function NotificationSetting() {
   const quiet = () => prefs().quiet;
   return (
     <View>
-      <Row label={t("notify.label")} description={t("notify.description")}>
+      <Row label={t("notify.label")}>
         <Switch
           testID="settings-notify"
           accessibilityLabel={t("notify.label")}
@@ -30,7 +30,7 @@ export function NotificationSetting() {
           onChange={(enabled) => saveNotifyPrefs({ ...prefs(), enabled })}
         />
       </Row>
-      <Row label={t("notify.sound")} description={t("notify.soundDescription")}>
+      <Row label={t("notify.sound")}>
         <Switch
           testID="settings-notify-sound"
           accessibilityLabel={t("notify.sound")}
@@ -39,7 +39,7 @@ export function NotificationSetting() {
           onChange={(sound) => saveNotifyPrefs({ ...prefs(), sound })}
         />
       </Row>
-      <Row label={t("notify.insist")} description={t(asksWithDock() ? "notify.insistDescriptionMac" : "notify.insistDescription")}>
+      <Row label={t("notify.insist")}>
         <Switch
           testID="settings-notify-insist"
           accessibilityLabel={t("notify.insist")}
@@ -48,7 +48,7 @@ export function NotificationSetting() {
           onChange={(insist) => saveNotifyPrefs({ ...prefs(), insist })}
         />
       </Row>
-      <Row label={t("notify.quiet")} description={t("notify.quietDescription")}>
+      <Row label={t("notify.quiet")}>
         <Switch
           testID="settings-notify-quiet"
           accessibilityLabel={t("notify.quiet")}

@@ -67,7 +67,7 @@ function modelHint(model: ProviderModelView): string | undefined {
  * 思考深度. Its popover lists 自动 and the models of the Bot's own AI, then the efforts the picked model takes. The pick
  * applies to the threads this Bot opens from now on; threads already running keep theirs.
  */
-export function ComposerModelPicker(props: { botId: string; botName: string; botModel: string; disabled: boolean }) {
+export function ComposerModelPicker(props: { botId: string; botModel: string; disabled: boolean }) {
   const open = signal(false);
   const failure = signal<string | null>(null);
   const busy = signal(false);
@@ -146,7 +146,6 @@ export function ComposerModelPicker(props: { botId: string; botName: string; bot
         <Row
           testID="conv-model-auto"
           label={t("composer.model.auto")}
-          hint={t("composer.model.autoHint")}
           selected={picked() === undefined}
           onPress={() => void save(null)}
         />
@@ -164,10 +163,7 @@ export function ComposerModelPicker(props: { botId: string; botName: string; bot
       </View>
       <If when={levels().length > 0}>
         <View testID="conv-model-effort" class="gap-2 border-t border-border mt-1 px-2.5 pt-2.5 pb-1.5">
-          <View class="flex-row items-center">
-            <Text class="flex-1 text-sm text-popover-foreground">{t("composer.effort.title")}</Text>
-            <Text class="text-xs text-muted-foreground">{t("composer.effort.hint")}</Text>
-          </View>
+          <Text class="text-sm text-popover-foreground">{t("composer.effort.title")}</Text>
           <ToggleGroup testID="conv-model-effort-levels">
             <Each of={levels()} key={(level) => level}>
               {(level) => (
@@ -195,13 +191,6 @@ export function ComposerModelPicker(props: { botId: string; botName: string; bot
           </View>
         )}
       </If>
-      <View class="border-t border-border mt-1 px-2.5 pt-2 pb-1.5">
-        <Text class="text-xs text-muted-foreground">
-          {choices().main === undefined
-            ? t("composer.model.noteAuto")
-            : t("composer.model.note", { bot: props.botName, ai: choices().main!.label })}
-        </Text>
-      </View>
     </Popover>
   );
 }
@@ -216,13 +205,13 @@ export function ComposerPlusMenu(props: {
   skills: readonly SkillOption[] | undefined;
   onOpen: () => void;
   onSkill: (skill: SkillOption) => void;
-  onAdded: (kind: "file" | "folder") => void;
+  onAdded: () => void;
   onError: (message: string) => void;
 }) {
   const add = async (kind: "file" | "folder") => {
     try {
       const added = kind === "file" ? await addBotFile(props.botId) : await linkBotFolder(props.botId);
-      if (added) props.onAdded(kind);
+      if (added) props.onAdded();
     } catch (error) {
       props.onError(bridgeErrorText(error));
     }
@@ -241,17 +230,17 @@ export function ComposerPlusMenu(props: {
         </Button>
       }
     >
-      <DropdownMenuItem testID="conv-plus-file" icon="file-text" description={t("composer.plus.fileHint")} onSelect={() => void add("file")}>
+      <DropdownMenuItem testID="conv-plus-file" icon="file-text" onSelect={() => void add("file")}>
         {t("composer.plus.file")}
       </DropdownMenuItem>
-      <DropdownMenuItem testID="conv-plus-folder" icon="folder-open" description={t("composer.plus.folderHint")} onSelect={() => void add("folder")}>
+      <DropdownMenuItem testID="conv-plus-folder" icon="folder-open" onSelect={() => void add("folder")}>
         {t("composer.plus.folder")}
       </DropdownMenuItem>
       <DropdownMenuSeparator />
-      <DropdownMenuItem testID="conv-plus-tools" icon="wrench" description={t("composer.plus.toolsHint")} onSelect={() => openBotSettings(props.botId, "tools")}>
+      <DropdownMenuItem testID="conv-plus-tools" icon="wrench" onSelect={() => openBotSettings(props.botId, "tools")}>
         {t("composer.plus.tools")}
       </DropdownMenuItem>
-      <DropdownMenuSub testID="conv-plus-skills" icon="sparkles" label={t("composer.plus.skills")} description={t("composer.plus.skillsHint")}>
+      <DropdownMenuSub testID="conv-plus-skills" icon="sparkles" label={t("composer.plus.skills")}>
         <If
           when={(props.skills?.length ?? 0) > 0}
           else={

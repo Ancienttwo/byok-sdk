@@ -9,8 +9,8 @@ import {
   runtimeStatusNeedsAttention,
   type RuntimeStatusKey,
 } from "./runtimeStatus.ts";
-import { Row, Section, TechnicalDetails } from "./SettingsLayout.tsx";
-import { Alert, AlertDescription, AlertTitle, type AlertVariant, Badge, type BadgeVariant, Button } from "../../ui/index.ts";
+import { Row, Section } from "./SettingsLayout.tsx";
+import { Alert, AlertTitle, type AlertVariant, Badge, type BadgeVariant, Button } from "../../ui/index.ts";
 
 type DoctorStatus = DeviceView["doctor"]["worst"];
 type DoctorCheck = DeviceView["doctor"]["checks"][number];
@@ -34,12 +34,6 @@ function lifecycleText(lifecycle: DeviceView["lifecycle"]): string {
     case "stopped":
       return t("device.stopped");
   }
-}
-
-function clockSkewText(skew: DeviceView["clockSkew"]): string {
-  return skew.status === "measured"
-    ? t("device.skew", { offset: formatNumber(skew.deviceAheadMs), uncertainty: formatNumber(skew.uncertaintyMs), at: formatDate(skew.observedAt) })
-    : t("device.skew." + skew.reason);
 }
 
 /** One thing on this device that waits on the user: an agent whose status needs them, or a failed health check. */
@@ -68,17 +62,10 @@ function AttentionItem(props: { item: Attention }) {
     props.item.kind === "runtime"
       ? t(`device.attention.${props.item.status}`, { agent: agent() })
       : t("device.attention.check", { check: t("device.doctorCheck." + props.item.id) });
-  const body = () =>
-    props.item.kind === "runtime"
-      ? t(`device.attentionDetail.${props.item.status}`, { agent: agent() })
-      : t("device.attention.checkDetail");
   return (
     <View testID={`settings-attention-${props.item.id}`} class="gap-2">
       <Alert variant={variant()}>
         <AlertTitle>{title()}</AlertTitle>
-        <If when={body()}>
-          <AlertDescription>{body()}</AlertDescription>
-        </If>
       </Alert>
       <If when={props.item.kind === "runtime"}>
         <View class="flex-row justify-end">
@@ -99,10 +86,7 @@ function AttentionItem(props: { item: Attention }) {
 
 function RuntimeRow(props: { runtime: RuntimeView }) {
   const status = () => runtimeStatus(props.runtime);
-  const name = () =>
-    props.runtime.version === undefined
-      ? runtimeDisplayName(props.runtime.id)
-      : t("device.agentVersion", { agent: runtimeDisplayName(props.runtime.id), version: props.runtime.version });
+  const name = () => runtimeDisplayName(props.runtime.id);
   return (
     <Row testID={`settings-runtime-${props.runtime.id}`}>
       <Text class="flex-1 min-w-0 text-sm text-foreground">{name()}</Text>
@@ -141,7 +125,7 @@ function CheckRow(props: { check: DoctorCheck }) {
 
 /**
  * Settings › Device as the Host projected it (`host/settings/device.ts`): what needs the user first, then this device,
- * its agents and its health checks. Ids, the background service's state and the clock skew sit in Technical details.
+ * its agents and its health checks.
  */
 export function DevicePanel(props: { device: DeviceView }) {
   const attention = () => attentionItems(props.device);
@@ -160,36 +144,23 @@ export function DevicePanel(props: { device: DeviceView }) {
             </Each>
           </Section>
         </If>
-        <View class="gap-1.5">
-          <Section title={t("device.thisDevice")}>
-            <If when={boardView()?.deviceName}>
-              {(name) => (
-                <Row label={t("device.name")}>
-                  <Text testID="settings-device-name" class="text-sm text-foreground">{name()}</Text>
-                </Row>
-              )}
-            </If>
-            <Row label={t("device.status")}>
-              <View testID="settings-device-status">
-                <Text class="text-sm text-muted-foreground">{lifecycleText(props.device.lifecycle)}</Text>
-              </View>
-            </Row>
-            <Row label={t("device.active")}>
-              <Text class="text-sm text-foreground">{formatNumber(props.device.activeTaskCount)}</Text>
-            </Row>
-          </Section>
-          <TechnicalDetails
-            id="device"
-            testID="settings-device-details"
-            facts={[
-              { label: t("device.deviceId"), value: props.device.deviceId ?? t("device.noDeviceId"), mono: true },
-              { label: t("device.paired"), value: props.device.paired ? t("common.yes") : t("common.no") },
-              { label: t("device.service"), value: lifecycleText(props.device.lifecycle) },
-              { label: t("device.pending"), value: formatNumber(props.device.pendingTerminalCommits) },
-              { label: t("device.clockSkew"), value: clockSkewText(props.device.clockSkew) },
-            ]}
-          />
-        </View>
+        <Section title={t("device.thisDevice")}>
+          <If when={boardView()?.deviceName}>
+            {(name) => (
+              <Row label={t("device.name")}>
+                <Text testID="settings-device-name" class="text-sm text-foreground">{name()}</Text>
+              </Row>
+            )}
+          </If>
+          <Row label={t("device.status")}>
+            <View testID="settings-device-status">
+              <Text class="text-sm text-muted-foreground">{lifecycleText(props.device.lifecycle)}</Text>
+            </View>
+          </Row>
+          <Row label={t("device.active")}>
+            <Text class="text-sm text-foreground">{formatNumber(props.device.activeTaskCount)}</Text>
+          </Row>
+        </Section>
       </View>
 
       <View class="flex-1 min-w-72 gap-6">

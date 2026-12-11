@@ -1,9 +1,8 @@
 import { cleanup, type JSX, Text, View, type ViewRef } from "nsh";
-import brand from "../../../../brand.config.ts";
 import type { SkillBot, SkillsLibraryView, SkillsMutationResult } from "../../../../src/host/settings/types.ts";
 import { formattingLocale, t } from "../../i18n.ts";
-import { PageIntro, Section, settingsLook, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
-import { Badge, type BadgeVariant, Button, Card, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Field, FieldLabel, Icon, Input, Spinner, cn } from "../../ui/index.ts";
+import { PageIntro, Section, settingsLook } from "./SettingsLayout.tsx";
+import { Badge, type BadgeVariant, Button, Card, Dialog, DialogFooter, DialogHeader, DialogTitle, Field, FieldLabel, Icon, Input, Spinner, cn } from "../../ui/index.ts";
 
 export type Skill = SkillsLibraryView["skills"][number];
 export type SkillsFailure = string | Exclude<SkillsMutationResult, { readonly ok: true }>;
@@ -58,33 +57,9 @@ function statusKey(skill: Skill): StatusKey {
 
 const botNames = (bots: readonly SkillBot[]) => bots.map(({ name }) => name).join(", ");
 
-function skillName(skill: Skill): string {
-  return skill.status === "verified" && skill.packVersion !== undefined
-    ? t("skills.nameVersion", { name: skill.id, version: skill.packVersion })
-    : skill.id;
-}
-
-function sourceLine(skill: Skill): string {
-  return "path" in skill.source ? t("skills.folder") : t("skills.pack");
-}
-
 function usageLine(skill: Skill): string {
   if (skill.usedByBots.length === 0) return t("skills.unused");
-  const bots = botNames(skill.usedByBots);
-  return skill.status === "verified" ? t("skills.usedBy", { bots }) : t("skills.usedByBlocked", { bots });
-}
-
-/**
- * Where the skill lives and what the check found, for the person who fixes it; the row itself says it in plain words
- * and never shows a path.
- */
-function skillFacts(skill: Skill): readonly DetailFact[] {
-  const where: DetailFact =
-    "path" in skill.source
-      ? { label: t("skills.folderPath"), value: skill.source.path, mono: true }
-      : { label: t("skills.pack"), value: skill.source.pack, mono: true };
-  if (skill.status !== "verified") return [where, { label: t("skills.problem"), value: `${skill.code}: ${skill.message}`, mono: true }];
-  return "pack" in skill.source ? [where, { label: t("skills.contentHash"), value: skill.contentHash, mono: true }] : [where];
+  return t("skills.usedBy", { bots: botNames(skill.usedByBots) });
 }
 
 function failureText(failure: SkillsFailure): string {
@@ -97,13 +72,13 @@ function failureText(failure: SkillsFailure): string {
     case "skill_library_revision_conflict":
       return t(`skills.refusal.${failure.code}`);
     default:
-      return t("skills.refusal.check", { code: failure.code, message: failure.message });
+      return t("skills.refusal.check");
   }
 }
 
 /**
- * One library entry: name, where it comes from, which Bots use it, and its status. The library rows add Remove and
- * the Technical details; the Remove dialog shows the entry alone.
+ * One library entry: name, which Bots use it, and its status. The library rows add Remove; the Remove dialog shows the
+ * entry alone.
  */
 function SkillRow(props: {
   skill: Skill;
@@ -115,7 +90,6 @@ function SkillRow(props: {
   const key = () => statusKey(props.skill);
   const badge = () => STATUS_BADGE[key()];
   const blocked = () => props.skill.status !== "verified" && props.skill.usedByBots.length > 0;
-  const facts = () => (props.onRemove === undefined ? [] : skillFacts(props.skill));
   // A folder skill that no longer verifies can be pointed at the folder it moved to.
   const locatable = () => props.onLocate !== undefined && props.skill.status !== "verified" && isFolder(props.skill);
   let removeButton: ViewRef | undefined;
@@ -126,10 +100,7 @@ function SkillRow(props: {
     <View testID={props.testID} class={props.onRemove === undefined ? "gap-2 px-4 py-3" : settingsLook.row}>
       <View class="flex-row flex-wrap items-center gap-3">
         <View class="flex-1 min-w-40 gap-0.5">
-          <Text class="text-sm font-medium text-foreground">{skillName(props.skill)}</Text>
-          <View selectable>
-            <Text class="text-xs text-muted-foreground">{sourceLine(props.skill)}</Text>
-          </View>
+          <Text class="text-sm font-medium text-foreground">{props.skill.id}</Text>
           <Text class={cn("text-xs", blocked() ? "text-destructive" : "text-muted-foreground")}>{usageLine(props.skill)}</Text>
         </View>
         <View class="shrink-0">
@@ -171,9 +142,6 @@ function SkillRow(props: {
           </Button>
         </If>
       </View>
-      <If when={facts().length > 0}>
-        <TechnicalDetails id={`skill:${props.skill.id}`} testID={`${props.testID}-details`} facts={facts()} />
-      </If>
     </View>
   );
 }
@@ -248,7 +216,7 @@ export function SkillsPanel(props: SkillsPanelProps) {
 
   return (
     <View testID="settings-skills-card" class="gap-6">
-      <PageIntro text={t("skills.description")}>
+      <PageIntro>
         <Button
           testID="skills-reload"
           size="sm"
@@ -294,7 +262,6 @@ export function SkillsPanel(props: SkillsPanelProps) {
           testID="skills-library"
           kind="bare"
           title={t("skills.library")}
-          help={[t("skills.libraryHelp", { product: brand.productName })]}
         >
           <If
             when={skills().length > 0}
@@ -339,7 +306,6 @@ export function SkillsPanel(props: SkillsPanelProps) {
       >
         <DialogHeader>
           <DialogTitle>{t("skills.removeTitle")}</DialogTitle>
-          <DialogDescription>{t("skills.removeDescription")}</DialogDescription>
         </DialogHeader>
         <If when={props.removing}>
           {(skill) => <SkillRow skill={skill()} testID="skills-remove-entry" />}

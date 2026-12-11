@@ -6,7 +6,7 @@ import { bridge, submitChange } from "../../bridge.ts";
 import { formatNumber, t } from "../../i18n.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { hostReady, reloadProvidersView } from "../../store.ts";
-import { Button, Checkbox, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, ScrollArea, Spinner } from "../../ui/index.ts";
+import { Button, Checkbox, Dialog, DialogFooter, DialogHeader, DialogTitle, ScrollArea, Spinner } from "../../ui/index.ts";
 import { Row } from "./SettingsLayout.tsx";
 
 type Source = "ccSwitch" | "magpie";
@@ -127,12 +127,12 @@ export function ImportProviders() {
 
   return (
     <>
-      <Row label={t("import.ccSwitch.title")} description={t("import.ccSwitch.description")} testID="settings-import-cc-switch-row">
+      <Row label={t("import.ccSwitch.title")} testID="settings-import-cc-switch-row">
         <Button testID="settings-import-cc-switch" variant="outline" size="sm" onPress={() => void open("ccSwitch")}>
           {t("import.ccSwitch.button")}
         </Button>
       </Row>
-      <Row label={t("import.magpie.title")} description={magpieLine()} testID="settings-import-magpie-row">
+      <Row label={t("import.magpie.title")} status={magpieLine()} testID="settings-import-magpie-row">
         <If when={running() !== undefined}>
           <Button testID="settings-import-magpie" variant="outline" size="sm" onPress={() => void open("magpie")}>
             {t("import.magpie.button")}
@@ -156,7 +156,6 @@ export function ImportProviders() {
       >
         <DialogHeader>
           <DialogTitle>{source() === "magpie" ? t("import.magpie.dialogTitle") : t("import.ccSwitch.dialogTitle")}</DialogTitle>
-          <DialogDescription>{source() === "magpie" ? t("import.magpie.dialogDescription") : t("import.ccSwitch.dialogDescription")}</DialogDescription>
         </DialogHeader>
         <If when={found() === null && failure() === null}>
           <View class="py-4">
@@ -201,7 +200,6 @@ export function ImportProviders() {
             </View>
           )}
         </If>
-        <Text class="text-xs text-muted-foreground">{t("import.oneTime", { app: source() === "magpie" ? "Magpie" : "cc-switch" })}</Text>
         <DialogFooter>
           <View class="flex-row flex-wrap items-center gap-2">
             <Button testID="settings-import-cancel" variant="outline" disabled={busy()} onPress={() => source.set(null)}>

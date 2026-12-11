@@ -22,7 +22,7 @@ import { refusalText, STATUS_ICONS, statusText, threadBotName, threadErrorText, 
 import { createCommand, type Command } from "./command.ts";
 import { BotReactions } from "./Reactions.tsx";
 import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
-import { Button, Card, cn, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuItem, focusRing, Icon, Input, motion, Separator, SERIF } from "../../ui/index.ts";
+import { Button, Card, cn, Dialog, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuItem, focusRing, Icon, Input, motion, Separator, SERIF } from "../../ui/index.ts";
 import { Bubble, copyText, MarkdownView } from "../../components/index.ts";
 import { openChatLink } from "../browser/state.ts";
 import { hideMessage, isHidden, loadHiddenMessages, plainText } from "./messageActions.ts";
@@ -691,7 +691,6 @@ export function Transcript(props: TranscriptProps) {
       >
         <DialogHeader>
           <DialogTitle>{t("message.deleteTitle")}</DialogTitle>
-          <DialogDescription>{t("message.deleteDescription")}</DialogDescription>
         </DialogHeader>
         <If when={deleteFailed()}>
           <View role="alert" testID="conv-delete-error">
