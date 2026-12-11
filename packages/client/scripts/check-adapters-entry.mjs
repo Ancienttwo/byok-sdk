@@ -92,7 +92,6 @@ for (const name of ['@earendil-works/pi-ai', '@earendil-works/pi-agent-core', '@
   assert.equal(installed.name, name);
   assert.equal(installed.version, nativeManifest.version, `installed ${name} must be ${nativeManifest.version}`);
 }
-assert.equal(existsSync(new URL('../dist/adapters/pi/team-interaction-extension.js', import.meta.url)), true);
 assert.equal(existsSync(new URL('../dist/adapters/pi/mcp-extension.js', import.meta.url)), true);
 
 for (const relativePath of [adaptersExport.import, adaptersExport.types]) {

@@ -26,8 +26,3 @@ export function supportsCodexToolsetSelection(output: string | undefined): boole
   if (output === undefined) return false;
   return (compareRuntimeSemver(codexVersionToken(output), CODEX_TOOLSET_MINIMUM_VERSION) ?? -1) >= 0;
 }
-
-/** Whether `codex --version` output meets the minimum Codex release (used by the warn-only team relay). */
-export function meetsMinimumCodexVersion(output: string): boolean {
-  return (compareRuntimeSemver(codexVersionToken(output), MINIMUM_CODEX_VERSION) ?? -1) >= 0;
-}

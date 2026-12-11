@@ -990,7 +990,7 @@ function buildDaemon(
   const {
     agentHomeReaderLimit, egressPolicy, egressBatcherOptions, presenceCadence, deviceAssertionAudiences,
     deviceAssertionTtlMs, storeDir, skillRegistry, storageConfig, retentionClock, scratchRoot, storagePressure,
-    inputPreparationLimits, preparedToolSurface, teamWorkspaces, store, memberRecords, sealIdentityOf,
+    inputPreparationLimits, preparedToolSurface, store, memberRecords, sealIdentityOf,
   } = composeDaemonStores({ config, overrides, agentMemoryMcpEnabled, resolveAgentMemoryFilesystemHelperBin, toolsetRegistry, agentMemoryDescribeBin, adapters });
   // ADR-066: managed sign-ins of runtimes that run several accounts, each in its own configuration directory.
   const runtimeAccounts = new RuntimeAccounts({
@@ -1158,7 +1158,7 @@ function buildDaemon(
     agentHomeReaderLimit, egressPolicy,
     egressBatcherOptions, presenceCadence, deviceAssertionAudiences, deviceAssertionTtlMs, storeDir, skillRegistry,
     storageConfig, retentionClock, scratchRoot, storagePressure, inputPreparationLimits,
-    preparedToolSurface, teamWorkspaces, store, memberRecords, sealIdentityOf, memberStatus,
+    preparedToolSurface, store, memberRecords, sealIdentityOf, memberStatus,
     logMember, operationalHealth, ownedProcessLedger, cursorStore,
     agentHomeManager, agentSessionHandoffs, agentContentReadPolicies, initialAgentEgress,
     retentionRegistry, retentionSweeper, terminalCommits,

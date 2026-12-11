@@ -104,6 +104,12 @@ export function dependencyLockImpact(before, after, { cwd, admitted = [] }) {
       delete next.bin['byok-mcp-hub'];
       if (old.bin === undefined && Object.keys(next.bin).length === 0) delete next.bin;
     }
+    // Match the removed local Team MCP bin in both the lockfile and package manifest.
+    if (dir === 'packages/client' && old.bin?.['byok-agent-team-mcp'] === './dist/bin/byok-agent-team-mcp.js'
+      && !Object.hasOwn(next.bin ?? {}, 'byok-agent-team-mcp') && !Object.hasOwn(manifest.bin ?? {}, 'byok-agent-team-mcp')) {
+      delete old.bin['byok-agent-team-mcp'];
+      roots.add(dir);
+    }
     // #2411: only K8's removed Vitest optional peer may change this metadata.
     if (dir === 'packages/bot-collaboration' && Array.isArray(old.optionalPeers) && Array.isArray(next.optionalPeers)
       && Object.hasOwn(old.peerDependencies ?? {}, 'vitest') && !Object.hasOwn(next.peerDependencies ?? {}, 'vitest')) {

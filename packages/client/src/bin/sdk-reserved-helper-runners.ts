@@ -4,7 +4,6 @@ import { serveAgentMessageMcpOverStdio, type AgentMessageMcpDeps } from './agent
 import { serveAgentResultMcpOverStdio, type AgentResultMcpDeps } from './agent-result-mcp-server.js';
 import { serveAgentMemoryDescriptorOverStdio, serveAgentMemoryMcpOverStdio, serveGrantedAgentMemoryMcpOverStdio, type AgentMemoryMcpDeps } from '../agent-memory/mcp-server.js';
 import { parsePreparedAgentMemoryMode } from '../agent-memory/prepared-capability.js';
-import { serveTeamMcpOverStdio, type TeamMcpDeps } from './team-mcp-server.js';
 import type { SdkReservedHelperKind } from '../sdk-reserved-helper-host.js';
 import { readMcpContextFile, sdkReservedHelperArgumentCount } from '../sdk-reserved-helper-context.js';
 
@@ -96,27 +95,6 @@ async function runAgentMemoryDescribe(): Promise<void> {
   await waitForInputClose();
 }
 
-async function runAgentTeamMcp(): Promise<void> {
-  const storeDir = required('BYOK_STORE_DIR');
-  const productId = required('BYOK_PRODUCT_ID');
-  const lease = required('BYOK_TEAM_MEMBER_CONTEXT');
-  let clientPromise: Promise<ControlClient> | undefined;
-  const client = async (): Promise<ControlClient> => {
-    if (!clientPromise) clientPromise = connectControlClient({ storeDir, productId }).then((result) => {
-      if (!result.ok) throw new Error(result.reason);
-      return result.client;
-    });
-    return clientPromise;
-  };
-  const deps: TeamMcpDeps = {
-    post: async (input) => (await client()).request('team_messages.post', { context: lease, ...input }),
-    read: async (input) => (await client()).request('team_messages.read', { context: lease, ...input }),
-    ack: async (input) => (await client()).request('team_messages.ack', { context: lease, ...input }),
-  };
-  serveTeamMcpOverStdio({ deps });
-  await waitForInputClose();
-}
-
 /**
  * The Pi kinds import the Pi runtime host here. The caller must load Node's
  * undici first (#700); `runSdkReservedHelperCommand` does.
@@ -148,9 +126,6 @@ export async function runSdkReservedHelper(kind: SdkReservedHelperKind, argv: re
       return;
     case 'agent-memory-describe':
       await runAgentMemoryDescribe();
-      return;
-    case 'agent-team-mcp':
-      await runAgentTeamMcp();
       return;
     case 'mcp-hub':
       await (await import('#byok-mcp-hub-runtime')).runMcpHub(argv);

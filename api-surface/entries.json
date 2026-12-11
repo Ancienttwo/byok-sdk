@@ -3771,49 +3771,6 @@
       "codegen": []
     }
   },
-  "bin:byok-agent-team-mcp": {
-    "kind": "bin",
-    "policy": {
-      "purpose": "Agent team MCP helper",
-      "budgetBytes": 53588,
-      "zod": false,
-      "codegen": false,
-      "nodeBuiltins": {
-        "workspace": true,
-        "thirdParty": true
-      },
-      "thirdParty": []
-    },
-    "facts": {
-      "target": "packages/client/dist/bin/byok-agent-team-mcp.js",
-      "conditions": [],
-      "types": [],
-      "bareImports": [
-        "@byok-sdk/protocol/constants",
-        "node:crypto",
-        "node:fs",
-        "node:net",
-        "node:path"
-      ],
-      "lazyImports": [
-        "#byok-mcp-hub-runtime",
-        "#byok-pi-runtime-host"
-      ],
-      "thirdParty": [],
-      "unavailableOptional": [],
-      "opaqueImports": [],
-      "nodeBuiltins": {
-        "workspace": [
-          "node:crypto",
-          "node:fs",
-          "node:net",
-          "node:path"
-        ],
-        "thirdParty": []
-      },
-      "codegen": []
-    }
-  },
   "bin:byok-mcp-hub": {
     "kind": "bin",
     "policy": {
