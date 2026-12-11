@@ -76,7 +76,7 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     const calls: Call[] = [];
     const host: Host = {
       items: [reply, card()], effects: EMPTY_EFFECTS,
-      summary: mainSummary("w", { status: "needs_you", reason: { kind: "card" } }),
+      summary: mainSummary("w", { status: "needs_you", reason: { kind: "card", cardId: "c1", summary: "Pause the watch", undoability: "undoable" } }),
     };
     const app = await openBot(calls, host);
     await app.waitFor("id:conv-card-c1");
@@ -101,7 +101,7 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     for (const [undoability, words] of [["undoable", "This can be undone afterwards."], ["not-undoable", "This can’t be undone."]] as const) {
       const pending: Host = {
         items: [reply, card({ undoability })], effects: EMPTY_EFFECTS,
-        summary: mainSummary("w", { status: "needs_you", reason: { kind: "card" } }),
+        summary: mainSummary("w", { status: "needs_you", reason: { kind: "card", cardId: "c1", summary: "Pause the watch", undoability: "undoable" } }),
       };
       const app = await openBot([], pending);
       await app.waitFor("id:conv-card-c1-undo");
@@ -109,7 +109,7 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     }
     const unknown: Host = {
       items: [reply, card({ undoability: "unknown", subject: { kind: "other", action: "post_note", draft: { text: "hi" } } })], effects: EMPTY_EFFECTS,
-      summary: mainSummary("w", { status: "needs_you", reason: { kind: "card" } }),
+      summary: mainSummary("w", { status: "needs_you", reason: { kind: "card", cardId: "c1", summary: "Pause the watch", undoability: "undoable" } }),
     };
     const unsure = await openBot([], unknown);
     await unsure.waitFor("id:conv-card-c1");
@@ -125,7 +125,7 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
   test("a refused decision shows an alert; Decline sends rejected", async () => {
     const calls: Call[] = [];
     const host: Host = {
-      items: [reply, card()], effects: EMPTY_EFFECTS, summary: mainSummary("w", { status: "needs_you", reason: { kind: "card" } }),
+      items: [reply, card()], effects: EMPTY_EFFECTS, summary: mainSummary("w", { status: "needs_you", reason: { kind: "card", cardId: "c1", summary: "Pause the watch", undoability: "undoable" } }),
       answer: (method) => {
         if (method === "thread.decideCard") throw Object.assign(new Error("card_expired: Card expired"), { code: "invalid_params" });
         return null;
@@ -336,7 +336,7 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     const host: Host = {
       items: [reply, pushCard],
       effects: EMPTY_EFFECTS,
-      summary: mainSummary("w", { status: "needs_you", reason: { kind: "card" } }),
+      summary: mainSummary("w", { status: "needs_you", reason: { kind: "card", cardId: "c1", summary: "Pause the watch", undoability: "undoable" } }),
     };
     const app = await openBot(calls, host);
     await app.waitFor("id:conv-card-cw1-watch");

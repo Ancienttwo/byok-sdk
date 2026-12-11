@@ -18,15 +18,15 @@ function bot(id: string, name: string, overrides: Partial<BotView> = {}): BotVie
 // Writer delegated two pieces of work to Researcher: one runs, one asks the owner a question; an older one is resolved.
 const RUNNING: ThreadSummary = {
   id: "delegation:d1", botId: "r", origin: "delegation", title: "Find sources", from: "w", state: "open", status: "working",
-  approvals: 2, progress: { done: 3, total: 6 }, at: 3,
+  approvals: [{ taskId: "k", approvalId: "a0", undoability: "unknown" }, { taskId: "k", approvalId: "a1", undoability: "unknown" }], progress: { done: 3, total: 6 }, at: 3,
 };
 const ASKING: ThreadSummary = {
   id: "delegation:d2", botId: "r", origin: "delegation", title: "Check the quote", from: "w", state: "open",
-  status: "needs_you", reason: { kind: "question", question: "Which year?" }, approvals: 0, at: 4,
+  status: "needs_you", reason: { kind: "question", questionId: "q1", question: "Which year?", choice: { options: [{ id: "y25", label: "2025" }, { id: "y26", label: "2026" }], recommended: "y26" } }, approvals: [], at: 4,
 };
 const DONE: ThreadSummary = {
   id: "delegation:d0", botId: "r", origin: "delegation", title: "Old task", from: "w", state: "closed", status: "resolved",
-  approvals: 0, at: 1,
+  approvals: [], at: 1,
 };
 const WRITER_MAIN = mainSummary("w", {
   status: "waiting", reason: { kind: "delegation", botId: "r", threadId: RUNNING.id, count: 2 }, at: 5,
@@ -59,8 +59,7 @@ function items(threadId: string): readonly ConversationItem[] {
   if (threadId === WRITER_MAIN.id) {
     return [
       input("i1", "Research this for me"),
-      { kind: "thread", key: "dd1", folded: false, thread: RUNNING },
-      { kind: "thread", key: "dd2", folded: false, thread: ASKING },
+      { kind: "threads", key: "sd", folded: false, threads: [RUNNING, ASKING] },
     ];
   }
   return [input(`i-${threadId}`, "Work")];
@@ -126,11 +125,14 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     await app.waitFor("id:overview");
     expect(app.shows("text:2 Bots at work: 1 in progress, 1 needs you.")).toBe(true);
 
-    // What needs the owner: the question itself, and the one button that answers it.
-    expect(app.accessibility("id:overview-needs-you")?.label).toBe("Needs you · 1");
-    expect(app.shows(`id:overview-ask-${ASKING.id} >> text:Researcher · Check the quote`)).toBe(true);
-    expect(app.shows(`id:overview-ask-${ASKING.id} >> text:Asks: Which year?`)).toBe(true);
-    expect(app.accessibility(`id:overview-ask-${ASKING.id}-open`)?.label).toBe("Answer: Check the quote");
+    // For you: the question with the Bot's recommended choice, and each pending approval of the running thread.
+    expect(app.accessibility("id:overview-inbox")?.label).toBe("For you");
+    expect(app.shows("id:inbox-tab-asks >> text:To handle · 3")).toBe(true);
+    expect(app.shows("id:inbox-item-qq1 >> text:Researcher · Check the quote")).toBe(true);
+    expect(app.shows("id:inbox-item-qq1 >> text:Which year?")).toBe(true);
+    expect(app.shows("id:inbox-item-qq1-y26 >> text:2026 (recommended)")).toBe(true);
+    expect(app.shows("id:inbox-item-ak:a0")).toBe(true);
+    expect(app.shows("id:inbox-item-ak:a1")).toBe(true);
 
     // Each Bot: what it does now and how many of its threads run or need the owner.
     expect(app.accessibility("id:overview-bot-r")?.label).toBe("Researcher, Working on Find sources · 3/6, 1 in progress, 1 needs you");
@@ -165,8 +167,8 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
   test("over the overview a thread opens in the right panel and the centre stays; Back lists every Bot's threads again", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
-    await app.waitFor(`id:overview-ask-${ASKING.id}-open`);
-    await app.press(`id:overview-ask-${ASKING.id}-open`);
+    await app.waitFor("id:inbox-item-qq1-thread");
+    await app.press("id:inbox-item-qq1-thread");
     await app.waitFor("id:conv-thread-row >> text:Check the quote");
     expect(threadRead(calls)).toEqual({ botId: "r", threadId: ASKING.id });
     expect(app.shows("id:board-section")).toBe(true);
@@ -234,14 +236,14 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
     await app.press("id:conv-bot-w");
-    await app.waitFor("id:conv-row-dd1");
-    const card = app.accessibility("id:conv-row-dd1")!;
+    await app.waitFor("id:conv-row-sd-0");
+    const card = app.accessibility("id:conv-row-sd-0")!;
     expect(card.role).toBe("button");
     expect(card.label).toBe("Researcher: Find sources, Working · 2 approvals pending, 3 of 6 steps done");
-    expect(app.accessibility("id:conv-row-dd2")?.label).toBe("Researcher: Check the quote, Needs you · Asks: Which year?");
+    expect(app.accessibility("id:conv-row-sd-1")?.label).toBe("Researcher: Check the quote, Needs you · Asks: Which year?");
     expect(app.accessibility("id:conv-activity-pill")?.label).toBe("Waiting · Main");
 
-    await app.press("id:conv-row-dd2");
+    await app.press("id:conv-row-sd-1");
     await app.waitFor("id:conv-thread-row");
     expect(threadRead(calls)).toEqual({ botId: "r", threadId: ASKING.id });
     expect(app.shows("id:conv-thread-row >> text:Check the quote")).toBe(true);
@@ -301,16 +303,32 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     expect(app.accessibility(`id:thread-row-${RESEARCHER_MAIN.id}`)?.selected).toBe(true);
   });
 
-  test("keyboard: Tab reaches the overview's Answer and Return opens that thread", async () => {
+  test("the inbox answers, approves and handles as suggested in place; FYI marks results read (§30)", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
-    await app.waitFor(`id:overview-ask-${ASKING.id}-open`);
-    // The sidebar's New Bot and search field, Summaries, the two Bots, New Room, Settings, then the overview: the
-    // inspector toggle and the first Answer.
-    for (let i = 0; i < 9; i += 1) await app.keyboard.press("tab");
-    await app.keyboard.press("return");
-    await app.waitFor("id:conv-thread-row");
-    expect(threadRead(calls)).toEqual({ botId: "r", threadId: ASKING.id });
+    await app.waitFor("id:inbox-item-qq1-y25");
+    // An option answers the question by its id; nothing opens.
+    await app.press("id:inbox-item-qq1-y25");
+    await app.waitUntil(() => calls.some((call) => call.method === "thread.act"));
+    expect(calls.find((call) => call.method === "thread.act")?.params).toMatchObject({ botId: "r", itemKey: "qq1", action: "answer", values: { answer: "y25" } });
+    expect(app.shows("id:conversation-thread")).toBe(false);
+
+    // An approval is decided on its own task.
+    await app.press("id:inbox-item-ak:a1-approve");
+    await app.waitUntil(() => calls.some((call) => call.method === "activity.approve"));
+    expect(calls.find((call) => call.method === "activity.approve")?.params).toEqual({ taskId: "k", approvalId: "a1" });
+
+    // The batch holds only the question with a recommendation (approvals stay one by one) and answers it as suggested.
+    expect(app.shows("id:inbox-batch >> text:1 ticked, each done the way the Bot suggests")).toBe(true);
+    expect(app.shows("id:inbox-item-ak:a0-tick")).toBe(false);
+    calls.length = 0;
+    await app.press("id:inbox-batch-run");
+    await app.waitUntil(() => calls.some((call) => call.method === "thread.act"));
+    expect(calls.find((call) => call.method === "thread.act")?.params).toMatchObject({ itemKey: "qq1", values: { answer: "y26" } });
+
+    // Unticking leaves nothing to run.
+    await app.press("id:inbox-item-qq1-tick");
+    await app.waitUntil(() => app.accessibility("id:inbox-batch-run")?.disabled === true);
   });
 });
 
@@ -389,7 +407,7 @@ function threadHost(
             }
             const id = `owner:${params.requestId}`;
             threads.set(id, {
-              id, botId: "w", origin: "owner", title: params.title, state: "open", status: "idle", approvals: 0, at: 9,
+              id, botId: "w", origin: "owner", title: params.title, state: "open", status: "idle", approvals: [], at: 9,
             });
             return { threadId: id };
           }
@@ -696,7 +714,7 @@ describe("Message menu (owner 2026-12-08)", () => {
 
 /** An open owner thread of Writer, idle. */
 const owner = (key: string, title: string): ThreadSummary => ({
-  id: `owner:${key}`, botId: "w", origin: "owner", title, state: "open", status: "idle", approvals: 0, at: 8,
+  id: `owner:${key}`, botId: "w", origin: "owner", title, state: "open", status: "idle", approvals: [], at: 8,
 });
 const RELEASE = owner("o1", "Release notes");
 const BUDGET = owner("o2", "Draft budget");
@@ -981,14 +999,14 @@ describe("Live thread status (#2751, DESIGN.md §27)", () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
     await app.press("id:conv-bot-w");
-    await app.waitFor("id:conv-row-dd1");
-    expect(app.layout("id:conv-row-dd1-working") !== null).toBe(true);
-    expect(app.shows("id:conv-row-dd1 >> text:3/6")).toBe(true);
+    await app.waitFor("id:conv-row-sd-0");
+    expect(app.layout("id:conv-row-sd-0-working") !== null).toBe(true);
+    expect(app.shows("id:conv-row-sd-0 >> text:3/6")).toBe(true);
     // The asking thread has no plan and does not move.
-    expect(app.layout("id:conv-row-dd2-working") !== null).toBe(false);
-    expect(app.shows("id:conv-row-dd2-progress")).toBe(false);
+    expect(app.layout("id:conv-row-sd-1-working") !== null).toBe(false);
+    expect(app.shows("id:conv-row-sd-1-progress")).toBe(false);
 
-    await app.press("id:conv-row-dd1");
+    await app.press("id:conv-row-sd-0");
     await app.waitFor("id:conv-thread-row");
     expect(app.layout("id:conv-thread-working") !== null).toBe(true);
     expect(app.shows("id:conv-thread-row >> text:3/6")).toBe(true);
@@ -998,15 +1016,15 @@ describe("Live thread status (#2751, DESIGN.md §27)", () => {
 
     const still = await openApp([], { reducedMotion: true });
     await still.press("id:conv-bot-w");
-    await still.waitFor("id:conv-row-dd1");
-    expect(still.layout("id:conv-row-dd1-working") !== null).toBe(false);
-    expect(still.shows("id:conv-row-dd1 >> text:3/6")).toBe(true);
+    await still.waitFor("id:conv-row-sd-0");
+    expect(still.layout("id:conv-row-sd-0-working") !== null).toBe(false);
+    expect(still.shows("id:conv-row-sd-0 >> text:3/6")).toBe(true);
   });
 });
 
 describe("A thread's AI, fresh start and rename (#2856, ADR-057 D4, D9, ADR-064)", () => {
   const SHOP: ThreadSummary = {
-    id: "owner:o1", botId: "w", origin: "owner", title: "Shop", state: "open", status: "working", approvals: 0, at: 6,
+    id: "owner:o1", botId: "w", origin: "owner", title: "Shop", state: "open", status: "working", approvals: [], at: 6,
     provider: "claude-sonnet", providerReason: "Fast enough for a price check",
     sessionReset: { turnId: "t2", reason: "retarget" },
   };

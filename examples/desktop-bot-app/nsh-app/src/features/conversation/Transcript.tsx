@@ -15,7 +15,7 @@ import { loadWidgetTranslations, type PanelTab } from "./widgets/catalog.ts";
 import { ReportCard } from "./reports/ReportCard.tsx";
 import { WidgetCard, WidgetDetailSheet } from "./widgets/WidgetCard.tsx";
 import { WorkingRow } from "./WorkCard.tsx";
-import { ThreadCard } from "../threads/ThreadCard.tsx";
+import { ThreadReceipt } from "../threads/ThreadCard.tsx";
 import { ConfirmCard } from "../effects/ConfirmCard.tsx";
 import { refusalText, STATUS_ICONS, statusText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
 import { createCommand, type Command } from "./command.ts";
@@ -447,8 +447,8 @@ function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner; forwa
       return <QuestionRow item={props.item as () => Item<"question">} />;
     case "widget":
       return <WidgetRow item={props.item as () => Item<"widget">} owner={props.owner} />;
-    case "thread":
-      return <ThreadCard testID={`conv-row-${props.item().key}`} thread={(props.item() as Item<"thread">).thread} />;
+    case "threads":
+      return <ThreadReceipt testID={`conv-row-${props.item().key}`} threads={(props.item() as Item<"threads">).threads} />;
     case "report": {
       const item = props.item as () => Item<"report">;
       return <ReportCard item={item()} onOpen={(restoreFocus) => props.owner.expand(item().key, restoreFocus, "report")} />;

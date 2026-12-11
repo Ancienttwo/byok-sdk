@@ -20,14 +20,13 @@ import {
 import { detailText, progressText, threadBotName, threadName } from "./copy.ts";
 import { StatusGlyph } from "./StatusGlyph.tsx";
 import { artifactTile } from "./Artifacts.tsx";
+import { Inbox } from "./Inbox.tsx";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
 import { InspectorShowButton } from "../shell/InspectorToggle.tsx";
 import { NoBotsHero } from "../shell/EmptyStates.tsx";
 import { BotAvatar } from "../../components/index.ts";
 import { Badge, Button, Card, Icon, Item, ItemContent, ItemMedia, SERIF, SERIF_READING, Spinner, cn, focusRing, motion } from "../../ui/index.ts";
 
-/** The most "needs you" cards the overview draws; the rest are one line away in the right panel. */
-const ASK_LIMIT = 5;
 /** The most recent results the overview shows. */
 const RESULT_LIMIT = 4;
 /** The most routines "Coming up today" lists. */
@@ -123,25 +122,13 @@ function summary(): string {
 }
 
 function Overview() {
-  const asks = () => boardThreads().filter((thread) => thread.status === "needs_you");
   return (
     <View testID="overview" class="gap-7">
       <View class="gap-1.5">
         <Text role="header" accessibilityLevel={2} class={`${SERIF} text-3xl font-semibold text-foreground`}>{greeting()}</Text>
         <Text testID="overview-summary" class="text-sm text-muted-foreground">{summary()}</Text>
       </View>
-      <If when={asks().length > 0}>
-        <Section testID="overview-needs-you" title={tCount("overview.needsYou", statusTotal("needs_you"))} icon="circle-alert" iconClass="text-status-attention">
-          <View class="gap-2">
-            <Each of={asks().slice(0, ASK_LIMIT)} key={(thread) => thread.id}>
-              {(thread) => <AskCard thread={thread()} />}
-            </Each>
-            <If when={asks().length > ASK_LIMIT}>
-              <Text class="text-xs text-muted-foreground px-1">{t("threads.more", { count: formatNumber(asks().length - ASK_LIMIT) })}</Text>
-            </If>
-          </View>
-        </Section>
-      </If>
+      <Inbox threads={boardThreads()} />
       <Section testID="overview-bots" title={t("overview.botsTitle")}>
         <View role="list" accessibilityLabel={t("overview.botsTitle")} class="gap-0.5">
           <Each of={overviewBots()} key={(bot) => bot.id}>
@@ -164,40 +151,6 @@ function Section(props: { testID: string; title: string; icon?: "circle-alert"; 
       </View>
       {props.children}
     </View>
-  );
-}
-
-/**
- * Something a thread asks of the owner: its Bot and thread, the Host's reason in words (the question itself, an approval,
- * a card) and the one button that opens the thread in the right panel, where the owner answers it.
- */
-function AskCard(props: { thread: ThreadSummary }) {
-  const bot = () => botById(props.thread.botId) ?? { name: props.thread.botId };
-  const reason = () => detailText(props.thread) ?? t("threads.status.needs_you");
-  const question = () => props.thread.reason?.kind === "question";
-  return (
-    <Card testID={`overview-ask-${props.thread.id}`} size="sm" class="flex-row gap-3">
-      <BotAvatar bot={bot()} />
-      <View class="flex-1 min-w-0 gap-1">
-        <View class="flex-row items-center gap-2">
-          <Text class="min-w-0 flex-1 text-xs text-muted-foreground truncate">
-            {`${threadBotName(props.thread.botId)} · ${threadName(props.thread)}`}
-          </Text>
-          <Text class="shrink-0 text-xs text-muted-foreground">{formatAgo(props.thread.at)}</Text>
-        </View>
-        <Text class="text-sm text-foreground">{reason()}</Text>
-        <View class="flex-row pt-1.5">
-          <Button
-            testID={`overview-ask-${props.thread.id}-open`}
-            size="sm"
-            accessibilityLabel={`${t(question() ? "overview.answer" : "overview.look")}: ${threadName(props.thread)}`}
-            onPress={() => openThread(props.thread.botId, props.thread.id)}
-          >
-            {t(question() ? "overview.answer" : "overview.look")}
-          </Button>
-        </View>
-      </View>
-    </Card>
   );
 }
 

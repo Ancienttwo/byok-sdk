@@ -860,9 +860,7 @@ threads, and the owner writing into any open thread.
   - a serif greeting for the hour (morning, afternoon, evening, night) and one muted sentence on where things stand from
     the Host's group totals ("3 Bots at work: 2 in progress, 1 needs you, 1 result to look at"; nothing running, waiting
     on the owner or ready: "Nothing needs you right now.");
-  - **Needs you · n** (only with any): one `Card` per thread that needs the owner (at most 5, then "and N more"): the
-    Bot's avatar, "Bot · thread" and how long ago, the Host's reason in words (the question itself, an approval, a card)
-    and one button, **Answer** for a question, else **Take a look**, that opens the thread in the right panel;
+  - **For you** (only with any): the inbox, §30;
   - **Your Bots**: one pressable row per listed Bot (opens it): avatar, name, AI badge and when it last spoke; what it
     does now with its status icon (its `activity`: "Working on X · 2/5", "Needs you: X", "Waiting: X"; else a thread
     ready for review: "Done: X, ready for you to look at"; else Idle); its latest words (its last reply, or "You: …" for
@@ -886,11 +884,7 @@ threads, and the owner writing into any open thread.
   with the status icon and "Working · title" / "Needs you · title" / "Waiting · title"; none while every thread is idle. It
   is a polite live region and a button that opens that thread (in the right panel). Under the header is always
   `main`'s conversation and composer: there is no Back to Main.
-- **Thread cards** (`ThreadCard.tsx`): a cross-Bot delegation that a thread sent shows as one row in that thread's
-  transcript, after the Turn that sent it, while K8 holds the delegation, then after the Bot reply that reported it.
-  It is a pressable `Card` (`rounded-xl`, `border`, `max-w-xl`) of fixed height: the status icon, the target Bot's
-  `BotAvatar` (`xs`), name and the thread title on the first line (truncated), the status and reason on the second. Pressing
-  it opens the target Bot's thread. A status change swaps the icon and text in place.
+- **Thread cards**: the threads one Turn opened show as one dispatch receipt after that Turn, §30.
 - **Right panel** (closed by default, `mod+alt+i`; §16's width rule; dragged between 320 and 960 pt, the centre keeping
   400 pt, so it holds a whole conversation, owner 2026-12-08): a browser-style tab strip in the
   title-bar row (owner 2026-12-05: "closable tabs, like a browser; users open several documents"), `TabsList
@@ -1259,4 +1253,59 @@ its anchor entry, its widgets by id, then its report; newest first is the revers
 | Carousel scroll | `Scroll horizontal`; platform scrolling | Identical |
 | Tile opens the detail panel | §12's instant mount in its document tab | As §12 |
 | Library tile of another thread | The centre swaps to that thread when its read lands (§23), then the panel mounts | Identical |
+| Drag / swipe / throw | None | N/A |
+
+## 30. The inbox on the overview and the dispatch receipt (owner 2026-12-11)
+
+Written with the code (`threads/Inbox.tsx`, `threads/snooze.ts`, `threads/ThreadCard.tsx`, `BoardScreen.tsx`; Host
+`threads/project.ts`, `conversation/view.ts`). Design boards m1 and m2 in `/mnt/project-files/mira-borrow/`. The owner
+answers what the Bots ask without opening each thread, and sees at once what the main Bot handed out.
+
+- **Inbox data.** `board.view`'s thread summaries carry what each ask needs: a question's id, its text and, for a
+  single-choice question, the options and the Bot's recommended one (`reason.choice`); a card's id, its summary and
+  whether it can be undone (`reason.undoability`); and each pending tool approval of the thread's running work
+  (`approvals`: task, approval, summary, undoability). The renderer builds one entry per ask, keyed by the ask itself
+  (`q<question>`, `c<card>`, `a<task>:<approval>`), or `t<thread>` for a thread that needs the owner for another reason
+  (blocked, failed, out of quota).
+- **For you** (overview, after the greeting; only while any thread needs the owner or has a result): a small muted
+  level-3 header and two chips, **To handle · n** and **FYI · n** (`TabsList variant="chips"`); To handle shows first while it has any.
+- **To handle**: one `Card` per entry, at most 8, then "and N more" (the right panel lists the rest):
+  - its first line: the Bot's avatar, "Bot · thread" (a link that opens the thread in the right panel, §23) and how
+    long ago; a `destructive` Badge **Can't be undone · decide yourself** on a card that cannot be undone;
+  - the ask in words (the question, the card's summary, the approval's summary, or the reason);
+  - its actions: a single-choice question's options as `sm` buttons, the recommended one `default` with
+    "(recommended)", the rest `outline`; a free-text question an `Input` and **Answer**; a card **Look first**
+    (opens the thread), **Confirm** and **Decline** (§26's words); an approval the conversation's Allow and Don't allow; any other ask **Take a look**.
+    A pending action disables the entry's buttons; a refusal shows under it as `role="alert"`;
+  - a `⋯` menu: **Remind me in an hour**, **Remind me at 6 PM** (only while more than an hour away), **Remind me
+    tomorrow at 9 AM**, then **Open this thread**. A snoozed entry leaves the list until then (kept in NSH `Storage`, so
+    it survives a restart) and the list ends with one muted line "n more you put off until later · Show now".
+- **Handle as suggested**: above the list while any entry has a suggestion, a muted `Card`: a `Checkbox` ("Tick every
+  suggestion"), "n ticked, each done the way the Bot suggests", one line on what stays out, and **Handle n as
+  suggested**. An entry has a suggestion only when it is safe to do
+  without reading further: a single-choice question with a recommended option (answers it) or a card the Host knows it
+  can undo (confirms it). Cards that cannot be undone and every tool approval (the Host cannot tell what a tool changes)
+  never join the batch. Every eligible entry starts ticked; each has its own `Checkbox` before its first line. The batch
+  runs the ticked ones in turn and stops at the first refusal, shown as `role="alert"`; the done ones leave the list on
+  the next `board.view` read.
+- **FYI**: threads ready for review, one row each (the Bot's avatar, "Bot finished: thread", or "Bot replied to you"
+  for `main`, and how long ago) with **Open**, which opens the thread and so marks it viewed (§24); **Mark all as
+  read** marks each one viewed.
+  Empty: one muted line.
+- **Dispatch receipt** (`ThreadReceipt`): the threads one Turn of a conversation opened, delegations included, show as
+  one `Card` (`max-w-xl`) after that Turn (the Host groups them by the Turn, `{kind: "threads"}`; a thread with no Turn
+  is a receipt of one). A header row "Handed out n tasks", then "· n waiting on you" (in `attention`) and "· n done"
+  while any; then one row per thread: the status icon (§27's spinner while working), the Bot's avatar, "Bot · thread"
+  (truncated), the status in words with the reason (the attention colour while it needs the owner), the todo progress
+  (§27), and **Answer** / **Take a look** while it needs the owner, **Open** while ready for review, else a chevron.
+  A row opens its thread (the target Bot's for a delegation). Statuses change in place.
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Tab chip switch | `TabsList variant="chips"`, `motion.color` | `motion-reduce:transition-none` |
+| An entry answered, allowed, snoozed or batched | It leaves on the next `board.view` read or at once (snooze); the list closes up without animation | Identical |
+| A snoozed entry comes back | It re-enters at its place in the list when its time comes (one timer for the soonest) | Identical |
+| Entry and receipt row hover / press | `Card` / row `hover:bg-accent`, `motion.color`, `active:opacity-80` | `motion-reduce:transition-none` |
+| `⋯` menu opens / closes | `DropdownMenu` popup (§24); counts as an overlay for Escape | `motion-reduce:transition-none` |
+| Receipt row status change | Icon and words swap in place; fixed row height | Identical; status never relies on colour alone |
 | Drag / swipe / throw | None | N/A |

@@ -21,6 +21,7 @@ import { Inspector } from "./src/features/shell/Inspector.tsx";
 import { HostStateScreen } from "./src/features/shell/HostStateScreen.tsx";
 import { LIVE_RECOVERY } from "./src/features/shell/RecoveryPanel.tsx";
 import { loadPaneWidths, PANE_LIMITS, paneWidths, setPaneWidths } from "./src/features/shell/paneWidths.ts";
+import { loadSnoozes } from "./src/features/threads/snooze.ts";
 import { ColumnHeader } from "./src/features/shell/ColumnHeader.tsx";
 import { ShellSidebar } from "./src/features/shell/ShellSidebar.tsx";
 import { BoardScreen } from "./src/features/threads/BoardScreen.tsx";
@@ -106,6 +107,7 @@ export function App() {
   const language = resource(() => true, loadLanguagePreference);
   const prices = resource(() => true, loadPriceConventionPreference);
   void loadPaneWidths();
+  void loadSnoozes();
   /** The shell (sidebar, page, inspector) shows: the Host runs and onboarding is done. */
   const shellShown = () => hostGate() === null && !onboardingPending() && !showOnboarding();
   const win = isAvailable ? currentWindow() : null;

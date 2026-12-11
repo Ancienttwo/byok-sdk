@@ -15,6 +15,7 @@ import { hash } from '@byok-sdk/server/execution-core/canonical';
 import type { TodoProgress } from '@byok-sdk/ui-runtime';
 import type { BotRow, TurnRecord } from '../store/types.ts';
 import type { CardActivity } from '../conversation/card-types.ts';
+import type { InlineApproval, Undoability } from '../task-links.ts';
 
 export type { TodoProgress };
 
@@ -31,10 +32,13 @@ export type QueueLead = { readonly kind: 'thread'; readonly threadId: string; re
  * K8's structural reason, with the words it names. `running`, `reply` and `closed` need none: the status says it all.
  */
 export type ThreadReason =
-  /** An unanswered `ask_user` of the thread: the first one's question. */
-  | { readonly kind: 'question'; readonly question: string }
-  /** A pending confirmation card of the thread. */
-  | { readonly kind: 'card' }
+  /**
+   * An unanswered `ask_user` of the thread: the first one, which the owner can answer where it shows with `thread.act`
+   * (item key `q<questionId>`). A single choice names its options and the one the Bot recommends.
+   */
+  | { readonly kind: 'question'; readonly questionId: string; readonly question: string; readonly choice?: QuestionChoice }
+  /** A pending confirmation card of the thread: the first one, which `thread.decideCard` confirms or rejects. */
+  | { readonly kind: 'card'; readonly cardId: string; readonly summary: string; readonly undoability: Undoability }
   /** A confirmed card of the thread runs (ADR-058 D2): what it does and where. */
   | ({ readonly kind: 'action' } & CardActivity)
   /** A Turn that could not run, with K8's blocked code or admission reason. */
@@ -51,6 +55,17 @@ export type ThreadReason =
   | { readonly kind: 'scheduled'; readonly nextRunAt: number }
   /** A watch thread with nothing else to show (ADR-059 D7): K8's state, health and check times. */
   | Extract<ThreadStatusReason, { kind: 'watch' }>;
+
+/** A single-choice question's options and the one the Bot recommends (K8's `ask_user`). */
+export interface QuestionChoice {
+  readonly options: readonly { readonly id: string; readonly label: string; readonly consequence?: string }[];
+  readonly recommended: string;
+}
+
+/** One pending tool approval of a thread's running work, decided with `activity.approve` / `activity.reject` on its task. */
+export interface ThreadApproval extends InlineApproval {
+  readonly taskId: string;
+}
 
 /** One thread as the board, the Threads tab, a thread's header and a thread card show it. */
 export interface ThreadSummary {
@@ -82,7 +97,7 @@ export interface ThreadSummary {
   /** A thread a Bot opened (`open_thread`): the thread it was opened from. */
   readonly parent?: { readonly threadId: string; readonly title: string | null };
   /** Pending tool approvals of the thread's running work. A fact beside the status, never a status of its own. */
-  readonly approvals: number;
+  readonly approvals: readonly ThreadApproval[];
   /**
    * The Bot's own todo list of the thread's newest Turn (running, else last ended; see `progressTurn`), while its
    * activity timeline is retained. A fact beside the status: never a status and never affects grouping.
@@ -140,9 +155,11 @@ export interface ThreadSources {
   /** The latest transcript time of each thread, epoch ms. */
   readonly times: ReadonlyMap<string, number>;
   /** Pending approvals by Turn id. */
-  readonly approvals: ReadonlyMap<string, number>;
+  readonly approvals: ReadonlyMap<string, readonly ThreadApproval[]>;
   /** What a running card does and where, for its thread's status (ADR-058 D2); undefined for a card K8 no longer holds. */
   readonly cardActivity: (cardId: string) => CardActivity | undefined;
+  /** A pending card's summary and whether its action can be undone, for its thread's reason; undefined for a card K8 no longer holds. */
+  readonly cardAsk: (cardId: string) => { readonly summary: string; readonly undoability: Undoability } | undefined;
   /** Queue reason for a thread waiting behind another Host-wide desktop operation (ADR-058 D4). */
   readonly desktopQueueReason?: (threadId: string) => string | undefined;
   /** Todo progress by Turn id, folded from retained task activity timelines. */
@@ -191,10 +208,11 @@ export class ThreadIndex {
     const listed = new Set(bots.map(bot => bot.id));
     const threads = Object.values(state.threads).filter(thread => listed.has(thread.botId));
     const routines = botRoutines(Object.values(ledger.routines));
-    const approvals = new Map<string, number>();
+    const approvals = new Map<string, ThreadApproval[]>();
     for (const turn of Object.values(state.turns)) {
       if (turn.conclusion !== undefined || turn.threadId === undefined) continue;
-      approvals.set(turn.threadId, (approvals.get(turn.threadId) ?? 0) + (sources.approvals.get(turn.id) ?? 0));
+      const pending = sources.approvals.get(turn.id);
+      if (pending !== undefined) approvals.set(turn.threadId, [...approvals.get(turn.threadId) ?? [], ...pending]);
     }
     const factsByThread = new Map(threads.map(thread => [thread.id, threadFacts(ledger, thread.id, sources.viewer, routines, sources.watches)] as const));
     const titleOf = (id: string | undefined): string | null => {
@@ -221,7 +239,7 @@ export class ThreadIndex {
         ...(desktopQueueReason === undefined ? {} : { desktopQueueReason }),
         ...(delegator === undefined ? {} : { from: delegator }),
         ...(parent === undefined ? {} : { parent: { threadId: parent, title: titleOf(parent) } }),
-        approvals: approvals.get(thread.id) ?? 0, ...(progress === undefined ? {} : { progress }),
+        approvals: approvals.get(thread.id) ?? [], ...(progress === undefined ? {} : { progress }),
         ...(reason?.kind === 'reply' ? { reviewSeq: reason.seq } : {}),
         at: sources.times.get(thread.id) ?? thread.createdAt,
       });
@@ -234,9 +252,17 @@ export class ThreadIndex {
     switch (reason.kind) {
       case 'question': {
         const question = state.questions[reason.questionId];
-        return question === undefined ? undefined : { kind: 'question', question: question.value.question };
+        if (question === undefined) return undefined;
+        const value = question.value;
+        return {
+          kind: 'question', questionId: reason.questionId, question: value.question,
+          ...(value.answerKind === 'single_choice' ? { choice: { options: value.options, recommended: value.recommended } } : {}),
+        };
       }
-      case 'card': return { kind: 'card' };
+      case 'card': {
+        const ask = this.#sources.cardAsk(reason.cardId);
+        return ask === undefined ? undefined : { kind: 'card', cardId: reason.cardId, ...ask };
+      }
       case 'blocked': return { kind: 'blocked', code: reason.reason };
       case 'failed': {
         if (reason.conclusion !== 'declined') return reason;
