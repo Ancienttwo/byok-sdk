@@ -19,7 +19,6 @@ const approve = { approval_mode: 'approve' };
 const expectedTools = {
   byokagentmessage: { send_agent_message: approve },
   byokagentmemory: { memory_recall: approve, memory_save: approve },
-  byokagentteam: { post_team_message: approve, read_team_messages: approve, ack_team_messages: approve },
   byokagentresult: { submit_result: approve },
 };
 

@@ -99,8 +99,6 @@ describe.skipIf(POSTGRES_URL === undefined)('H store on real Postgres (#793 D2a)
       ['decide', { kind: 'decide', cardId: 'c1', decision: 'confirmed' }, 'local'],
       ['answer', { kind: 'answer', questionId: 'q1', answer: 'Yes' }, 'local'],
       ['team_snapshot', { kind: 'team_snapshot', snapshot: { revision: 2, bots: [{ id: 'main', name: 'main', role: 'Team owner', persona: '', model: 'default', mainBot: true }] } }, 'external'],
-      ['set_main_bot', { kind: 'set_main_bot', botId: 'main', mainBot: true }, 'local'],
-      ['update_room', { kind: 'update_room', roomId: 'none', update: {} }, 'local', 'Room not found'],
       ['retry_persona', { kind: 'retry_persona', botId: 'main' }, 'local', 'No failed persona delivery'],
     ];
     it.each(owners)('takes the owner command %s through commit()', async (_kind, command, team, refusal) => {
@@ -269,7 +267,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H store on real Postgres (#793 D2a)
     expect(state.audit.slice(-lines.length)).toEqual(lines);
     expect(Object.keys(state.questions)).toEqual(['q1', ...ids]);
     // The dump, which the "writes nothing" checks compare, lists the entries in position order too.
-    const entries = (JSON.parse(await store().dump(scope)) as string[][][])[4]!.filter(row => row[0] === 'audit').map(row => Number(row[2]));
+    const entries = (JSON.parse(await store().dump(scope)) as string[][][])[4]!.filter(row => row[0] === 'audit').map(row => Number(row[1]));
     expect(entries).toEqual(entries.map((_, i) => i));
   });
 

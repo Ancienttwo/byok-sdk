@@ -863,8 +863,7 @@ It reuses this core and does not start a listener or implement tool semantics.
 `@byok-sdk/client/mcp-server` is the server counterpart to this package's MCP
 client authority: a tools-only stdio MCP server, transport and baseline only,
 with no product semantics in it. The SDK-reserved helpers
-(`byok-agent-message-mcp`, `byok-agent-result-mcp`, `byok-agent-memory-mcp`,
-`byok-agent-team-mcp`) are served through it, and a host that spawns its own
+(`byok-agent-message-mcp`, `byok-agent-result-mcp`, `byok-agent-memory-mcp`) are served through it, and a host that spawns its own
 toolset server can use the same entry.
 
 ```ts
@@ -1038,107 +1037,6 @@ reference. It keeps `@byok-sdk/client` credential-blind while combining
 OS-backed refresh-token custody, a PKCE desktop Google OAuth flow, exact domain
 policy, a real read-only Gmail metadata adapter, and a closed metadata-only MCP
 result.
-
-## Local TeamWorkspace and tmux communication pane
-
-`byok-agent team` provides one local-only broadcast channel for Pi, Claude,
-and Codex harnesses. The daemon owns durable ordered messages, member receipts,
-quotas, and short-lived member leases under `<storeDir>/team-workspaces/v1`.
-`team join` prints the exact `byokagentteam` stdio MCP configuration for a
-member; model tool inputs never contain workspace or sender identity.
-
-```bash
-byok-agent team create dev --members pi,claude,codex --config /absolute/agent.json
-byok-agent team join dev --member pi --config /absolute/agent.json
-byok-agent team open dev --tmux-bin /opt/homebrew/bin/tmux --config /absolute/agent.json
-```
-
-The tmux view has one explicit native dependency: tmux must be installed and
-its absolute executable path supplied with `--tmux-bin`. It is intentionally
-not an npm dependency and is not required to run the daemon, MCP channel, or
-plain watcher. Native Windows returns `unsupported_platform` for the tmux view.
-The launcher never uses `send-keys` or `capture-pane`; tmux displays the
-daemon-owned stream but is never message transport or protocol authority.
-
-### Automatic notification for two existing Codex sessions
-
-Configure two operator-owned Codex app-server sessions with their respective
-`team join` MCP grants. Record each exact native thread UUID and local endpoint.
-The relay does not create sessions or verify your member-to-session mapping.
-Write an absolute-path JSON file with mode `0600` (its contexts are bearer secrets):
-
-```json
-{"version":1,"bindings":[
-  {"context":"<member-a-context>","threadId":"<native-thread-a-uuid>","endpoint":"ws://127.0.0.1:9101","afterSeq":0},
-  {"context":"<member-b-context>","threadId":"<native-thread-b-uuid>","endpoint":"ws://127.0.0.1:9102","afterSeq":0}
-]}
-```
-
-```bash
-byok-agent team relay dev --bindings /absolute/private-bindings.json --codex-bin /absolute/codex --max-notifications 2 --config /absolute/agent.json
-```
-
-POSIX only. `codex-cli 0.175.0` is the minimum native queue version; an older
-version prints a warning and continues. Endpoints must be explicit loopback `ws://127.0.0.1:<port>` /
-`ws://[::1]:<port>` or `unix:///absolute/socket`. No remote server discovery. Loopback app-server queue endpoints trust local
-processes; the relay does not add authentication to the native Codex endpoint.
-Keep the foreground command open and enter `pause`, `resume`, `status`, or `stop`;
-SIGINT/SIGTERM also stop. Output includes queue attempts/receipts and redacted
-state. A successful queue receipt means accepted notification, not completed work.
-The model reads, replies and acknowledges with the existing Team MCP tools.
-
-The required budget counts every attempt, capped at 100. Unknown delivery,
-revoked/expired grant or control failure stops without retry. An operator stop
-during enqueue can report `stopped` with `queue_delivery_unknown`: aborting the
-local queue process cannot prove the native server rejected the notification. Pause does not undo
-queued work. A room lock rejects concurrent relays; inspect the recorded owner
-before manually removing a stale `<storeDir>/team-relay-locks/<room>.lock`.
-Watermarks are process-local. On restart choose `afterSeq` explicitly from prior
-status and actual room receipts; do not assume automatic crash replay, exactly-once
-or guaranteed at-least-once delivery. Renewing grants requires explicitly updating
-both the session MCP grant and binding file. tmux remains an optional view.
-
-### Codex + Pi through a GUI host
-
-`team pi-relay` owns a fresh RPC child on the **pinned Pi fork runtime** (see the
-Core pi runtime contract) alongside your existing Codex session. Prepare a private `0600` absolute-path binding document:
-
-```json
-{"version":1,"codex":{"context":"<codex-grant>","threadId":"<uuid>","endpoint":"ws://127.0.0.1:9101","afterSeq":0},"pi":{"context":"<pi-grant>","afterSeq":0,"cwd":"/absolute/workspace","sessionDir":"/absolute/new-session-dir","provider":"<provider>","model":"<model>","systemPrompt":"<explicit instructions>","extensionPaths":[]}}
-```
-
-The session directory must not exist; its parent must exist. The SDK supplies the
-Pi Team MCP tools and guard extension. Additional absolute extension paths are
-operator-trusted code, loaded after the guard. Ambient extension loading is off.
-
-```bash
-byok-agent team pi-relay dev --bindings /absolute/private.json --codex-bin /absolute/codex --max-notifications 2 --config /absolute/agent.json
-```
-
-Connect a GUI backend to stdin/stdout JSONL. This command provides the interface;
-it does not include a GUI app. Keep stdin open while the session runs.
-
-```json
-{"command":"status"}
-{"command":"pause"}
-{"command":"resume"}
-{"command":"input","sessionId":"<pi_ready sessionId>","message":"<operator input>"}
-{"command":"respond","sessionId":"<ui_request sessionId>","requestId":"<request.id>","response":{"cancelled":true}}
-{"command":"stop"}
-```
-
-For confirm, use `{"confirmed":true}` or `false`; for select/input/editor, use
-`{"value":"..."}`. Exactly one response field is accepted. Wrong session, stale ID,
-duplicate answer or mismatched shape is rejected. `ui_response_sent` confirms pipe
-write only: Pi may have expired that ID. Expiry leaves the GUI item pending until
-you explicitly dismiss it. Render `ui_request.request` as untrusted display data.
-
-The first-loaded native guard holds input/provider admission during Pi UI spans.
-`pi_gate` reports that state; `pi_settled` reports completed native work. Busy Pi
-waits for readiness. A 30-second unresolved RPC stops the owned process, without
-retry. Budget exhaustion drains accepted Pi work for up to 120 seconds; explicit
-stop or stdin EOF terminates it. Neither pause nor a new dialog recalls already
-admitted work. Runtime/grants remain separate from the native Codex session.
 
 Apache-2.0 licensed. Node.js 24.22.3 or newer.
 

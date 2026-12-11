@@ -329,7 +329,7 @@ export async function decideFinish(client: PoolClient, scope: string, intentKey:
         result = await commitStored(client, scope, state, { scope, commandId: row.task_id,
           command: { kind: 'outcome', turnId, taskId: row.task_id, document: document as Json } },
         { ...base, outcome: botOutcomePorts({ taskId: row.task_id, routines: hostedRoutineCommands(slice, now),
-          manage: manage(row.task_id), roomPosts: false, submitted: id => submitted.has(id),
+          manage: manage(row.task_id), submitted: id => submitted.has(id),
           onCloseCancel: ids => { closeCancels.push(...ids); },
           ...(providerAvailable ? { providerAvailable } : {}),
           ...(given.rootBudget ? { rootBudget: given.rootBudget } : {}) }) }, channel, threadLink);
@@ -340,7 +340,7 @@ export async function decideFinish(client: PoolClient, scope: string, intentKey:
       outbox = result.revision === head + 1 ? result.outbox : [];
       await refuseStoredConflicts(client, scopeKey, intentKey, 'outcome_failed', outbox, published);
       // ADR-057 D4: record the executor thread's latest session ref for cross-Turn resume and session pinning.
-      if (turn?.provider && turn.threadId !== undefined && turn.source !== 'room_slot' && !isMainThread(state, turn.botId, turn.threadId)) {
+      if (turn?.provider && turn.threadId !== undefined && !isMainThread(state, turn.botId, turn.threadId)) {
         const thread = state.threads[turn.threadId];
         const { executor, sessionRef } = envelope.payload;
         if (thread && thread.provider === turn.provider && sessionRef && executor?.id) {

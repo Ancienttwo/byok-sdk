@@ -44,7 +44,7 @@ describe('Pi child launch config digest', () => {
     const exit = vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit'); });
     vi.spyOn(process.stderr, 'write').mockReturnValue(true);
     try {
-      for (const run of [host.runPiRpcHost, host.runPiPreparedHost, host.runPiDurableHost, host.runPiTeamOperatorHost]) {
+      for (const run of [host.runPiRpcHost, host.runPiPreparedHost, host.runPiDurableHost]) {
         net.setDefaultAutoSelectFamilyAttemptTimeout(250);
         await expect(run([])).rejects.toThrow();
         expect(net.getDefaultAutoSelectFamilyAttemptTimeout()).toBe(3000);

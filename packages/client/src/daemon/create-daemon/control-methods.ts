@@ -1,5 +1,5 @@
 import type { ControlMethods } from '../control-server.js';
-import { ControlError, parseEnrollmentPairParams, ENROLLMENT_PAIRING_CODE_MAX_BYTES, parseToolsetsReloadParams, parseSkillsReloadParams, toControlSkillReloadReceipt, parseApprovalsResolveParams, parseApprovalsRequestParams, parseTeamWorkspaceCreateParams, parseTeamWorkspaceJoinParams, parseTeamContextParams, parseTeamMessagePostParams, parseTeamMessageReadParams, parseTeamMessageAckParams, parseTeamNotificationSnapshotParams, parseTeamMessageInspectParams, parseAgentMessagePublishParams, parseMcpContextTokenParams, parseAgentResultSubmitParams, parseAgentMemoryRecallParams, parseAgentMemorySaveParams, type AssertionIssueResult, parseAssertionIssueParams, type TaskAssertionIssueResult, parseTaskAssertionIssueParams, TASK_ASSERTION_CONTEXT_TOKEN_MAX_BYTES, parseShutdownParams } from '../control-protocol.js';
+import { ControlError, parseEnrollmentPairParams, ENROLLMENT_PAIRING_CODE_MAX_BYTES, parseToolsetsReloadParams, parseSkillsReloadParams, toControlSkillReloadReceipt, parseApprovalsResolveParams, parseApprovalsRequestParams, parseAgentMessagePublishParams, parseMcpContextTokenParams, parseAgentResultSubmitParams, parseAgentMemoryRecallParams, parseAgentMemorySaveParams, type AssertionIssueResult, parseAssertionIssueParams, type TaskAssertionIssueResult, parseTaskAssertionIssueParams, TASK_ASSERTION_CONTEXT_TOKEN_MAX_BYTES, parseShutdownParams } from '../control-protocol.js';
 import { checkVerificationSecret } from '../device-member.js';
 import { type DeviceRecord, DeviceRecordRePairRequiredError } from '../store.js';
 import { PairedWithoutMemberError } from './support.js';
@@ -9,7 +9,6 @@ import { INPUT_PREPARATION_PREPARE_METHOD, parseInputPreparationRequestParams, I
 import { McpToolsetRevisionConflictError } from '../toolset-registry.js';
 import { SkillRegistryError, SkillRevisionConflictError } from '../skill-registry.js';
 import { ApprovalNotFoundError, ApprovalRequiresHostError } from '../approvals.js';
-import { encodeTeamMemberContext, decodeTeamMemberContext } from '../team-workspace.js';
 import { DEVICE_ASSERTION_AUDIENCE_MAX_BYTES } from '@byok-sdk/core';
 import { mintDeviceAssertion, mintTaskAssertion } from '../device-assertion-signer.js';
 import { toHttpBase } from '../url.js';
@@ -117,11 +116,11 @@ async function describeRuntimeEnvironments(adapters: readonly RuntimeAdapter[]):
   return { runtimes };
 }
 
-/** Enrollment, input preparation, toolset, approval, team workspace and Agent message, result and memory methods. */
+/** Enrollment, input preparation, toolset, approval, and Agent message, result and memory methods. */
 function operationControlMethods(daemonScope: DaemonScope): ControlMethods['unary'] {
   const {
     buildControlStatus, config, memberRecords, daemonState, startUnderLease,
-    pairUnderLease, runInputPreparation, toolsetRegistry, skillRegistry, approvalRegistry, teamWorkspaces,
+    pairUnderLease, runInputPreparation, toolsetRegistry, skillRegistry, approvalRegistry,
   } = daemonScope;
   return {
     status: () => buildControlStatus(),
@@ -311,49 +310,6 @@ function operationControlMethods(daemonScope: DaemonScope): ControlMethods['unar
       if (!parsed) throw new ControlError('bad_request', 'approvals.request requires {taskId, summary}');
       if (!daemonState.runner) throw new ControlError('not_found', 'daemon is not started');
       return daemonState.runner.requestApproval(parsed.taskId, parsed.summary);
-    },
-    'team_workspaces.create': async (params) => {
-      const parsed = parseTeamWorkspaceCreateParams(params);
-      if (!parsed) throw new ControlError('bad_request', 'team_workspaces.create requires exactly {workspaceId,members,limits}');
-      return teamWorkspaces.createWorkspace(parsed);
-    },
-    'team_workspaces.list': () => teamWorkspaces.listWorkspaces(),
-    'team_workspaces.join': async (params) => {
-      const parsed = parseTeamWorkspaceJoinParams(params);
-      if (!parsed) throw new ControlError('bad_request', 'team_workspaces.join requires exactly {workspaceId,memberId,ttlMs?}');
-      const lease = await teamWorkspaces.createMemberLease(parsed);
-      return { workspaceId: lease.workspaceId, memberId: lease.memberId, expiresAt: lease.expiresAt, context: encodeTeamMemberContext(lease) };
-    },
-    'team_workspaces.revoke': async (params) => {
-      const parsed = parseTeamContextParams(params);
-      if (!parsed) throw new ControlError('bad_request', 'team_workspaces.revoke requires exactly {context}');
-      await teamWorkspaces.revokeMemberLease({ lease: decodeTeamMemberContext(parsed.context) });
-      return { revoked: true };
-    },
-    'team_messages.post': (params) => {
-      const parsed = parseTeamMessagePostParams(params);
-      if (!parsed) throw new ControlError('bad_request', 'team_messages.post requires exactly {context,body,contentType?}');
-      return teamWorkspaces.postMessage({ lease: decodeTeamMemberContext(parsed.context), body: parsed.body, ...(parsed.contentType === undefined ? {} : { contentType: parsed.contentType }) });
-    },
-    'team_messages.read': (params) => {
-      const parsed = parseTeamMessageReadParams(params);
-      if (!parsed) throw new ControlError('bad_request', 'team_messages.read requires exactly {context,afterSeq?}');
-      return teamWorkspaces.readMessages({ lease: decodeTeamMemberContext(parsed.context), ...(parsed.afterSeq === undefined ? {} : { afterSeq: parsed.afterSeq }) });
-    },
-    'team_messages.ack': (params) => {
-      const parsed = parseTeamMessageAckParams(params);
-      if (!parsed) throw new ControlError('bad_request', 'team_messages.ack requires exactly {context,throughSeq}');
-      return teamWorkspaces.ackMessages({ lease: decodeTeamMemberContext(parsed.context), throughSeq: parsed.throughSeq });
-    },
-    'team_notifications.snapshot': (params) => {
-      const parsed = parseTeamNotificationSnapshotParams(params);
-      if (!parsed) throw new ControlError('bad_request', 'team_notifications.snapshot requires exactly {context,afterSeq?}');
-      return teamWorkspaces.notificationSnapshot({ lease: decodeTeamMemberContext(parsed.context), ...(parsed.afterSeq === undefined ? {} : { afterSeq: parsed.afterSeq }) });
-    },
-    'team_messages.inspect': (params) => {
-      const parsed = parseTeamMessageInspectParams(params);
-      if (!parsed) throw new ControlError('bad_request', 'team_messages.inspect requires exactly {workspaceId,afterSeq?}');
-      return teamWorkspaces.inspectMessages(parsed.workspaceId, parsed.afterSeq);
     },
     'agent_messages.publish': (params) => {
       const parsed = parseAgentMessagePublishParams(params);

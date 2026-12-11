@@ -4,10 +4,6 @@ export const AGENT_MESSAGE_TOOL_NAME = 'send_agent_message';
 export const AGENT_MEMORY_MCP_SERVER_NAME = 'byokagentmemory';
 export const AGENT_MEMORY_RECALL_TOOL_NAME = 'memory_recall';
 export const AGENT_MEMORY_SAVE_TOOL_NAME = 'memory_save';
-export const AGENT_TEAM_MCP_SERVER_NAME = 'byokagentteam';
-export const TEAM_POST_TOOL_NAME = 'post_team_message';
-export const TEAM_READ_TOOL_NAME = 'read_team_messages';
-export const TEAM_ACK_TOOL_NAME = 'ack_team_messages';
 /** The structured outcome channel of a `terminalProjection.mode: 'result-document'` offer (wire v3). */
 export const AGENT_RESULT_MCP_SERVER_NAME = 'byokagentresult';
 /** Its one tool; the `inputSchema` it advertises is the offer's frozen result schema. */
@@ -22,7 +18,7 @@ export const AGENT_RESULT_TOOL_DESCRIPTION = 'Submit the structured outcome of t
  *
  * A frozen tuple rather than a `Set`: `Object.freeze` on a `Set` freezes the
  * object's own properties and leaves `add`/`delete` fully functional, so the
- * previous shape advertised an immutability it did not have. Four entries
+ * previous shape advertised an immutability it did not have. Three entries
  * make `includes` the same cost as a hash lookup, and the array really is
  * immutable. Use {@link isReservedMcpServerName} rather than reaching for
  * membership directly.
@@ -30,7 +26,6 @@ export const AGENT_RESULT_TOOL_DESCRIPTION = 'Submit the structured outcome of t
 export const RESERVED_MCP_SERVER_NAMES = Object.freeze([
   AGENT_MESSAGE_MCP_SERVER_NAME,
   AGENT_MEMORY_MCP_SERVER_NAME,
-  AGENT_TEAM_MCP_SERVER_NAME,
   AGENT_RESULT_MCP_SERVER_NAME,
 ] as const) satisfies readonly string[];
 
@@ -43,6 +38,5 @@ export function isReservedMcpServerName(name: string): boolean {
 export const SDK_RESERVED_MCP_TOOL_NAMES = Object.freeze({
   [AGENT_MESSAGE_MCP_SERVER_NAME]: Object.freeze([AGENT_MESSAGE_TOOL_NAME]),
   [AGENT_MEMORY_MCP_SERVER_NAME]: Object.freeze([AGENT_MEMORY_RECALL_TOOL_NAME, AGENT_MEMORY_SAVE_TOOL_NAME]),
-  [AGENT_TEAM_MCP_SERVER_NAME]: Object.freeze([TEAM_POST_TOOL_NAME, TEAM_READ_TOOL_NAME, TEAM_ACK_TOOL_NAME]),
   [AGENT_RESULT_MCP_SERVER_NAME]: Object.freeze([AGENT_RESULT_TOOL_NAME]),
 });

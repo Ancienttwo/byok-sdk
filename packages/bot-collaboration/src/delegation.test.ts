@@ -18,8 +18,7 @@ function setup() {
   const turn = addTurn(state, { id: 'root', root: 'root', source: 'user', request: 'Ask b', botId: 'a', threadId: mainThreadId('a'), hop: 0, authority: 'owner' });
   const events: string[] = [];
   const emit = (id: string, _value: Json) => { events.push(id); };
-  const apply = () => applyDelegate(state, turn, 'task', { delegate: [{ to: 'b', title: 'Task', request: 'Check' }] },
-    false, 0, emit, (_kind, work) => work(), auto);
+  const apply = () => applyDelegate(state, turn, 'task', { delegate: [{ to: 'b', title: 'Task', request: 'Check' }] }, 0, emit, (_kind, work) => work(), auto);
   return { state, events, emit, apply };
 }
 

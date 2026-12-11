@@ -174,14 +174,12 @@ it('refuses each key that K8 still reads, and allows a settled Turn and a key wi
   delegation('d1', { chainTurnIds: ['chain'] });
   delegation('d2', { chainTurnIds: ['other'], cancel: { requestedAt: 0, targetTurnId: 'target', delivered: true } });
   delegation('d3', { verdict: 'answered', status: 'resolved', chainTurnIds: ['resolved'], lateTurnId: 'late' });
-  turn('seat'); state.team.seats.seat = { id: 'seat', roundId: 'round', botId: 'main', status: 'post', released: false, late: false };
   turn('receipt'); state.replies.task = { turnId: 'receipt', messageId: 'm', contentHash: 'h', contentType: 'text/markdown', acceptedAt: 0 };
   expect(veto('open')).toBe('The Turn is not concluded and reported');
   expect(veto('unreported')).toBe('The Turn is not concluded and reported');
   expect(veto('ended')).toBeUndefined();
   for (const key of ['chain', 'target', 'late']) expect(veto(key)).toBe('An unresolved delegation references the Turn');
   expect(veto('resolved')).toBeUndefined();
-  expect(veto('seat')).toBe('The room seat of the Turn is not released');
   expect(veto('receipt')).toBe('The reply receipt of the Turn is not settled');
   (ledger.executions as Record<string, unknown>).task = { messageReceipt: { messageId: 'm', contentHash: 'h' } };
   expect(veto('receipt')).toBeUndefined();

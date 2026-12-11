@@ -1,5 +1,4 @@
 import { hash } from '@byok-sdk/server/execution-core';
-import type { Mentions } from './rooms.js';
 
 /** A sender that the channel adapter took from authenticated platform data (docs/host-im-adapter.md R2). */
 export interface Principal { id: string; kind: 'human' | 'bot' }
@@ -54,13 +53,13 @@ export interface ChannelOptions {
   threadLink?: (threadId: string) => string;
 }
 /**
- * Optional last argument of the owner APIs and `roomInput`. Its length tells an omitted principal
+ * Optional last argument of the owner APIs. Its length tells an omitted principal
  * from a given `undefined`, because JavaScript applies a default parameter to both.
  */
 export type PrincipalArg = [principal?: Principal];
 /**
  * One inbound IM message after the adapter's translation. The adapter maps the platform chat
- * to a Host conversation: a Bot id for `direct`, a room id for `group`.
+ * to a Host conversation: a Bot id for `direct`, a platform conversation id for `group`.
  */
 export interface InboundMessage {
   channel: string; platformMessageId: string;
@@ -68,14 +67,12 @@ export interface InboundMessage {
   /** Absent when the adapter cannot verify the sender. */
   sender?: Principal;
   text: string;
-  /** Bot ids from the platform's mention entities (R6). The Host never scans `text`. */
-  mentions: Mentions;
   replyRoute?: ReplyRoute;
   deliveryId?: string;
   receivedAt?: number;
 }
 /** Echo candidates only reconcile exact delivery identities. They never create input. */
-export type InboundClass = 'unverified_sender' | 'echo' | 'bot_audit' | 'bot_background' | 'owner_input' | 'not_owner' | 'room_input';
+export type InboundClass = 'unverified_sender' | 'echo' | 'bot_audit' | 'owner_input' | 'not_owner' | 'group_unsupported';
 
 /** A principal needs a non-empty id and a known kind. */
 export function verified(sender: Principal | undefined): sender is Principal {
@@ -89,11 +86,10 @@ export function isOwner(principal: Principal, owner: string): boolean {
 export function classifyInbound(message: InboundMessage, owner: string, self?: Record<string, readonly string[]>): InboundClass {
   const sender = message.sender;
   if (!verified(sender)) return 'unverified_sender';
+  if (message.conversation.kind === 'group') return 'group_unsupported';
   const selfBots = self && Object.hasOwn(self, message.channel) ? self[message.channel] : undefined;
   if (sender.kind === 'bot' && selfBots?.includes(sender.id)) return 'echo';
-  const direct = message.conversation.kind === 'direct';
-  if (sender.kind === 'bot') return direct ? 'bot_audit' : 'bot_background';
-  if (!direct) return 'room_input';
+  if (sender.kind === 'bot') return 'bot_audit';
   return isOwner(sender, owner) ? 'owner_input' : 'not_owner';
 }
 /** A redelivered platform event maps to the same input. A platform message id can be unique only within one chat. */

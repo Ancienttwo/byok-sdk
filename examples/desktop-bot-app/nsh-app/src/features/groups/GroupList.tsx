@@ -5,7 +5,7 @@ import { GroupDialog } from "./GroupDialog.tsx";
 import { Button, Icon, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "../../ui/index.ts";
 
 /**
- * The sidebar's Groups (ADR-0077): boards of topics, under the Bot list, the most recently active first. `+` opens the
+ * The sidebar's Groups (ADR-0080): boards of topics, under the Bot list, the most recently active first. `+` opens the
  * New Group dialog; a row shows its topics in the centre.
  */
 export function GroupList() {

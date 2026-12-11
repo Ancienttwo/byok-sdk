@@ -1628,7 +1628,7 @@ const lastInput = (fx: Fixture, botId: string) => {
   return { turnId: input.turnId, text: input.text };
 };
 
-it('works a group topic from the called Bots\' main, and a Bot calls another by name in its reply (ADR-0077)', async () => {
+it('works a group topic from the called Bots\' main, and a Bot calls another by name in its reply (ADR-0080)', async () => {
   const fx = await open();
   await fx.conversation.saveBot(WRITER);
   await fx.conversation.saveBot(READER);

@@ -35,8 +35,6 @@ function worstCase(request: string) {
     mainBot: i === 0, archived: false, revision: '1', readyRevision: '1', execution: template('device', id) }; addMainThread(state, id, 0); }
   const [, a, b, c] = ids as [string, string, string, string];
   state.team.notes = Array.from({ length: 20 }, (_, i) => ({ id: `note-${i}`, text: worst(300) }));
-  for (let r = 0; r < 6; r++) state.team.rooms[`room-${r}`] = { id: `room-${r}`, name: worst(40), members: ids.slice(0, 12), mode: 'mention',
-    announcement: worst(300), admin: ids[0], visibleFrom: {}, messages: [] };
   const routines = routineViews(a, 8, worst(500));
   for (const bot of [a, b]) for (let n = 0; n < 150; n++) {
     const id = `${bot}-old-${n}`;
@@ -106,23 +104,17 @@ it('refuses an instructionMaxBytes below the computed minimum at construction', 
   } finally { await server.close(); ledger.close(); }
 });
 
-it('measures the Main Bot schema with 23 cross-Bot delegate ids: eight routines fit, and rooms on top fit the 32 KiB cap', () => {
+it('measures the Main Bot schema with 23 cross-Bot delegate ids: eight routines fit the 32 KiB cap', () => {
   const { state } = worstCase('x');
   const main = Object.values(state.team.bots)[0]!;
   const routines = routineViews(main.id, 8);
-  const turn: Turn = { id: 'owner', root: 'owner', botId: main.id, threadId: mainThreadId(main.id), source: 'user', request: 'x', hop: 0, status: 'queued', authority: 'owner' };
-  const rooms = state.team.rooms;
-  state.team.rooms = {};
+  const turn: Turn = { id: 'owner', root: 'owner', botId: main.id, threadId: mainThreadId(main.id), ordinal: 1, source: 'user', request: 'x', hop: 0, status: 'queued', authority: 'owner' };
   const schema = outcomeSchema(main.id, state, turn, ['default'], routines);
   expect(schema.properties!.delegate!.items!.properties!.to!.enum).toHaveLength(23);
   expect(schema.properties).not.toHaveProperty('create_bot');
-  expect(schema.properties).toHaveProperty('create_room');
+  expect(schema.properties).toHaveProperty('team_note');
   expect(Buffer.byteLength(JSON.stringify(schema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
   expect(protocol.resultOutcomeMaxBytes(schema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);
-  // update_room adds a room enum and members. The schema still fits; a schema over the cap blocks the Turn, never cuts it.
-  state.team.rooms = { [Object.keys(rooms)[0]!]: Object.values(rooms)[0]! };
-  const withRoom = outcomeSchema(main.id, state, turn, ['default'], routines);
-  expect(Buffer.byteLength(JSON.stringify(withRoom))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
 });
 
 it('bounds a Main Bot reply Turn that lists 24 worst-case open delegations, with the rest only counted', () => {

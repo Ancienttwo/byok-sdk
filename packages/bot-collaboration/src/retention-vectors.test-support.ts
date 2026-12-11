@@ -3,7 +3,6 @@ import { hash, MIN_TOMBSTONE_RETENTION_MS, type Json } from '@byok-sdk/server/ex
 import type { CollaborationState } from './model.js';
 import type { CommitRequest } from './rules/commit.js';
 import { RetiredIdentityError, type Command } from './rules/commands.js';
-import { roomContext, type RoomMessage } from './rules/rooms.js';
 import { RetentionRefused, type RetentionInput, type RetentionLimits, type RetentionResult } from './retention.js';
 import type { CommitSubject } from './commit-vectors.test-support.js';
 import type { WouldDo, WouldDoAction } from './rules/autonomy.js';
@@ -31,7 +30,7 @@ function settledRoot(state: CollaborationState, id: string): void {
   state.questions[`${id}:q`] = { id: `${id}:q`, turnId: id, value: { question: 'Go?', answerKind: 'text' }, answer: 'yes' };
   state.cards[`${id}:c`] = { id: `${id}:c`, turnId: id, action: { action: 'send_message', summary: 'Send', draft: { text: 'hi' } },
     state: 'expired', expiresAt: 0, decisionReported: true };
-  state.rejected.push({ botId: 'main', taskId: `${id}:task`, action: 'delegate', reason: 'hop_limit', consumedBy: id });
+  state.rejected.push({ botId: 'main', threadId: mainThreadId('main'), taskId: `${id}:task`, action: 'delegate', reason: 'hop_limit', consumedBy: id });
   (state.wouldDo ??= {})[`${id}:w`] = wouldDo(`${id}:w`, id, 'create_routine');
 }
 const wouldDo = (id: string, turnId: string, action: WouldDoAction): WouldDo => ({ id, botId: 'main', turnId, taskId: `${turnId}:task`, action, index: 0, at: 0, detail: null });
@@ -43,11 +42,6 @@ const settle = async <T>(work: () => T | Promise<T>): Promise<T> => work();
 const delegation = (): CollaborationState['delegations'][string] => ({ id: 'd', root: 'r1', fromBotId: 'main', fromTurnId: 'r1', fromTaskId: 'r1:task',
   index: 0, toBotId: 'main', request: '', hop: 1, chainTurnIds: [], batch: 'b', status: 'running', revision: 0 });
 const inputBatch = (state: 'open' | 'sealed') => ({ id: 'r1', botId: 'main', threadId: mainThreadId('main'), key: 'k', inputIds: [], bytes: 0, openedAt: 0, sealAt: 0, state, revision: 2 as const });
-function room(state: CollaborationState, round: { closed: boolean }, seat: { released: boolean }): void {
-  state.team.rooms.room = { id: 'room', name: 'Room', members: ['main'], visibleFrom: { main: 0 }, mode: 'mention', announcement: '', messages: [] };
-  state.team.rounds.round = { id: 'round', root: 'r1', roomId: 'room', input: '{}', seats: ['seat'], limit: 5, counts: { main: 1 }, ...round };
-  state.team.seats.seat = { id: 'seat', roundId: 'round', botId: 'main', status: 'post', late: false, ...seat };
-}
 function delivery(state: CollaborationState, row: 'pending' | 'unknown'): void {
   state.replies['r1:task'] = { turnId: 'r1', messageId: 'm', contentHash: 'h', contentType: 'text/markdown', acceptedAt: 0 };
   state.channel = { inbounds: {}, pushRoutes: {}, deliveries: { x: { id: 'x', taskId: 'r1:task', turnId: 'r1', messageId: 'm', body: 'b', conversation: { kind: 'direct', id: 'main' },
@@ -102,20 +96,11 @@ export function retentionVectors({ describe, it, expect }: VectorTestApi, name: 
       expect(await subject.archived('deliveries', 'replacement')).toMatchObject({ state: 'accepted', resendOf: 'x' });
     });
 
-    it('refuses a short retention, an unknown root and a room seat, and changes nothing', async () => {
+    it('refuses a short retention, an unknown root, and changes nothing', async () => {
       const subject = await opened();
       await refused(subject, () => retain(subject, ['r1'], { retentionMs: MIN_TOMBSTONE_RETENTION_MS - 1 }),
         error => expect((error as Error).message).toBe('Retention must be at least seven days'));
       await refused(subject, () => retain(subject, ['r1', 'missing']), error => expect((error as Error).message).toBe('Acknowledged root not found'));
-      await subject.change(state => {
-        state.team.rooms.room = { id: 'room', name: 'Room', members: ['main'], visibleFrom: { main: 0 }, mode: 'mention', announcement: '', messages: [] };
-        state.team.rounds.round = { id: 'round', root: 'round', roomId: 'room', input: '{}', seats: ['seat'], limit: 5, counts: { main: 1 }, closed: true };
-        state.team.seats.seat = { id: 'seat', roundId: 'round', botId: 'main', status: 'post', released: true, late: false };
-      });
-      await refused(subject, () => retain(subject, ['seat']), error => {
-        expect(error).toBeInstanceOf(RetentionRefused);
-        expect(error).toMatchObject({ code: 'seat_root', root: 'seat', roundRoot: 'round', message: 'Retention refused: The Turn is a room seat of root round' });
-      });
       // A would-do row from before #1756 is refused.
       await subject.change(state => { delete (state.wouldDo!['r1:w'] as { turnId?: string }).turnId; });
       await refused(subject, () => retain(subject, ['r2']), error => expect(error).toMatchObject({ code: 'would_do_unsupported_old' }));
@@ -145,8 +130,6 @@ export function retentionVectors({ describe, it, expect }: VectorTestApi, name: 
         ['an open input batch', state => { state.inputBatches = { r1: inputBatch('open') }; }, 'The input batch of the root is not settled'],
         ['an unprojected input batch', state => { state.inputBatches = { r1: { ...inputBatch('sealed'), revision: 1 } }; },
           'The input batch of the root is not settled'],
-        ['an open round', state => { room(state, { closed: false }, { released: true }); }, 'A round of the root is open'],
-        ['an unreleased seat', state => { room(state, { closed: true }, { released: false }); }, 'A room seat of the root is not released'],
         ['a pending delivery', state => { delivery(state, 'pending'); }, 'A delivery of the root is not settled'],
         ['an unknown delivery', state => { delivery(state, 'unknown'); }, 'A delivery of the root is not settled'],
         ['a live reply route', state => {
@@ -171,54 +154,6 @@ export function retentionVectors({ describe, it, expect }: VectorTestApi, name: 
       // The newest root is in the window too.
       const subject = await opened();
       await refused(subject, () => retain(subject, ['r2']), error => expect((error as Error).message).toBe('Retention refused: The root is in the ContextPack window of its Bot'));
-    });
-
-    it('keeps a seat speech delivery with its round root, though it has no reply record', async () => {
-      const subject = await opened();
-      await subject.change(state => {
-        room(state, { closed: true }, { released: true });
-        const { threadId: _threadId, ordinal: _ordinal, ...settled } = state.turns.r1!;
-        state.turns.seat = { ...settled, id: 'seat', root: 'seat', source: 'room_slot' };
-        state.channel = { inbounds: {}, pushRoutes: {}, deliveries: { s: { id: 's', taskId: 'seat:task', turnId: 'seat', messageId: 'speech:seat', body: 'b',
-          conversation: { kind: 'direct', id: 'main' }, channel: 'fake', route: { kind: 'push', pushRouteId: 'p' }, state: 'pending', attempts: 0 } } };
-        settledRoot(state, 'r3');
-        state.wouldDo!['seat:w'] = wouldDo('seat:w', 'seat', 'room_call');
-      });
-      await refused(subject, () => retain(subject, ['r1']), error => expect((error as Error).message).toBe('Retention refused: A delivery of the root is not settled'));
-      await subject.change(state => { state.channel!.deliveries.s!.state = 'accepted'; });
-      expect(await retain(subject, ['r1'])).toMatchObject({ archivedRoots: 1 });
-      const state = await subject.state();
-      expect(state.turns.seat).toBeUndefined();
-      expect(state.channel!.deliveries.s).toBeUndefined();
-      expect(Object.keys(state.wouldDo ?? {}).sort()).toEqual(['r2:w', 'r3:w']);
-    });
-
-    it('moves the room messages of archived roots outside the window, and keeps what each member sees', async () => {
-      const limits = { ...LIMITS, contextTurnLimit: 2 };
-      const message = (id: string): RoomMessage => ({ id, from: 'main', text: id, late: false });
-      const subject = await opened();
-      await subject.change(state => {
-        settledRoot(state, 'r3');
-        room(state, { closed: true }, { released: true });
-        // `old`, `old2` and `old3` belong to roots archived before; `round` and `seat` to r1; `live` to an open round.
-        Object.assign(state.team.rooms.room!, { members: ['main', 'b'], visibleFrom: { main: 1, b: 4 },
-          messages: ['old', 'round', 'live', 'seat', 'old2', 'old3'].map(message) });
-        state.team.rounds.live = { id: 'live', root: 'live', roomId: 'room', input: '{}', seats: ['live:seat'], limit: 5, counts: { main: 1 }, closed: false };
-        state.team.seats['live:seat'] = { id: 'live:seat', roundId: 'live', botId: 'main', status: 'queued', released: false, late: false };
-      });
-      const seen = (state: CollaborationState) => {
-        const { historyWindow: _window, ...context } = roomContext(state.team, { id: 'live:seat' }, limits.contextTurnLimit);
-        return context;
-      };
-      const before = seen(await subject.state());
-      expect(await retain(subject, ['r1'], {}, limits)).toMatchObject({ archivedRoots: 1 });
-      const state = await subject.state();
-      // Outside the last two messages, only the open round's message stays; the window keeps `old2` and `old3`.
-      expect(state.team.rooms.room!.messages.map(row => row.id)).toEqual(['live', 'old2', 'old3']);
-      expect(state.team.rooms.room!.visibleFrom).toEqual({ main: 0, b: 1 });
-      expect(seen(state)).toEqual(before);
-      for (const id of ['old', 'round', 'seat']) expect(await subject.archived('roomMessages', id), id).toEqual(message(id));
-      expect(await subject.archived('roomMessages', 'live')).toBeUndefined();
     });
 
     it('replays a moved command record, and refuses a retired Turn id at admission until the end', async () => {
@@ -296,22 +231,6 @@ export function retentionVectors({ describe, it, expect }: VectorTestApi, name: 
       await refused(subject, () => settle(() => subject.commit(request(subject, 'iy', input('ky')))), error => {
         expect(error).toBeInstanceOf(RetiredIdentityError);
         expect(error).toMatchObject({ code: 'retired_identity', namespace: 'turn', id: member });
-      });
-    });
-
-    it('refuses a retired round id at admission', async () => {
-      const subject = await opened();
-      await subject.change(state => {
-        state.team.rooms.room = { id: 'room', name: 'Room', members: ['main'], visibleFrom: { main: 0 }, mode: 'mention', announcement: '', messages: [] };
-      });
-      const command: Command = { kind: 'room_input', key: 'k1', roomId: 'room', text: 'Hello', mentions: [] };
-      const round = (await subject.commit(request(subject, 'ri1', command))).disposition;
-      expect(round.outcome).toBe('accepted');
-      const roundId = (round as { value: string }).value;
-      expect(await retain(subject, [roundId])).toMatchObject({ archivedRoots: 1 });
-      await refused(subject, () => settle(() => subject.commit(request(subject, 'ri2', command))), error => {
-        expect(error).toBeInstanceOf(RetiredIdentityError);
-        expect(error).toMatchObject({ namespace: 'round', id: roundId });
       });
     });
 

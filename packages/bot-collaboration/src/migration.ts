@@ -449,7 +449,9 @@ function checkCollaboration(content: SwitchContent): void {
     || Object.keys(watches.hits ?? {}).length || Object.keys(watches.checks ?? {}).length)) {
     throw new SwitchExportError('watch_topology_unsupported', 'watch_topology_unsupported: remove every watch before the domain moves to H');
   }
-  ensure(keys(state, COLLABORATION_KEYS, COLLABORATION_OPTIONAL) && object(state.team) && object(state.team.bots)
+  ensure(keys(state, COLLABORATION_KEYS, COLLABORATION_OPTIONAL)
+    && keys(state.team, ['bots', 'notes', 'homeOperations'], ['external']) && object(state.team.bots)
+    && Array.isArray(state.team.notes) && optional(state.team.external, external => keys(external, ['revision'], ['persona']))
     && Array.isArray(state.team.homeOperations) && object(state.turns) && optional(state.inputBatches, object) && object(state.cards)
     && optional(state.wouldDo, object)
     && optional(state.mailbox, value => object(value) && object(value.reports))
@@ -458,7 +460,7 @@ function checkCollaboration(content: SwitchContent): void {
       && optional(value.usage, object) && optional(value.exhausted, object)),
   'collaboration state');
   for (const bot of Object.values(state.team.bots)) ensure(object(bot) && object(bot.execution) && text(bot.execution.deviceId), 'bot');
-  // ADR-057 D1, D9, §7: every Bot has its main thread, every Turn but a room seat names a thread of its own Bot, and each reaction row is a non-empty emoji list.
+  // ADR-057 D1, D9, §7: every Bot has its main thread, every Turn names a thread of its own Bot, and each reaction row is a non-empty emoji list.
   ensure(object(state.threads) && object(state.threadViews) && object(state.reactions), 'threads');
   for (const list of Object.values(state.reactions)) {
     ensure(Array.isArray(list) && list.length > 0 && list.every(text), 'reactions');
@@ -477,8 +479,7 @@ function checkCollaboration(content: SwitchContent): void {
   for (const turn of Object.values(state.turns)) {
     ensure(object(turn), 'turn');
     const thread = typeof turn.threadId === 'string' && Object.hasOwn(state.threads, turn.threadId) ? state.threads[turn.threadId] : undefined;
-    ensure(turn.source === 'room_slot' ? turn.threadId === undefined && turn.ordinal === undefined
-      : thread !== undefined && thread.botId === turn.botId && time(turn.ordinal) && turn.ordinal > 0 && turn.ordinal <= thread.lastTurnOrdinal,
+    ensure(thread !== undefined && thread.botId === turn.botId && time(turn.ordinal) && turn.ordinal > 0 && turn.ordinal <= thread.lastTurnOrdinal,
     `Turn ${String(turn.id)} has invalid thread or ordinal`);
     // A routine Turn's id is its occurrence's intent key, which K8 reads the occurrence from (`routineOccurrence`).
     if (turn.source === 'routine') ensure(typeof turn.id === 'string' && isOccurrenceIntentKey(turn.id), `routine Turn ${String(turn.id)} names no occurrence`);

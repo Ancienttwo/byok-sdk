@@ -137,7 +137,7 @@ export function applyResolveThread(state: ThreadActionState, turn: Turn, outcome
   const cancel: string[] = [];
   let deliver = false;
   outcome.resolve_thread?.forEach(action => accept('resolve_thread', () => {
-    if (turn.source === 'room_slot' || turn.source === 'watch' || turn.threadId === undefined) {
+    if (turn.source === 'watch' || turn.threadId === undefined) {
       throw new ThreadError('not_own_thread', 'This Turn cannot resolve a thread');
     }
     refuseClosedThread(state, turn);

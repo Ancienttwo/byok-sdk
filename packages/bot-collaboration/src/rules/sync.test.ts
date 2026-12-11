@@ -16,7 +16,7 @@ const consumed = (): Rejection => ({ botId: 'main', threadId: mainThreadId('main
 function state(archived = false, rejected: Rejection[] = []): SyncState<FreezeExecution> {
   return {
     team: { bots: { main: { id: 'main', name: 'Main', role: 'Owner', mainBot: true, archived, model: 'default', revision: '1', readyRevision: '1', execution } },
-      rooms: {}, rounds: {}, seats: {}, notes: [], homeOperations: [] },
+      notes: [], homeOperations: [] },
     delegations: {}, replies: {}, turns: {}, cards: {}, questions: {}, rejected, schemas: {}, audit: [], sequence: 0,
     threads: { [mainThreadId('main')]: { id: mainThreadId('main'), botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0, lastTurnOrdinal: 0 } },
   };
@@ -25,7 +25,7 @@ function turn(s: SyncState<FreezeExecution>, fields: Partial<Turn> = {}): Turn {
   const { threadId = mainThreadId('main'), ...rest } = fields;
   const thread = s.threads[threadId]!;
   const row: Turn = { id: 't1', root: 't1', botId: 'main', source: 'user', request: 'Work', hop: 0, status: 'processing', authority: 'owner', ...rest,
-    ...(fields.source === 'room_slot' ? {} : { threadId, ordinal: ++thread.lastTurnOrdinal }) };
+    threadId, ordinal: ++thread.lastTurnOrdinal };
   (s.turns as Record<string, Turn>)[row.id] = row;
   return row;
 }
@@ -93,38 +93,14 @@ describe('syncTurn', () => {
     expect([done.status, done.conclusion]).toEqual(['succeeded', 'succeeded']);
   });
 
-  it('#1446: a room Turn only lowers the template agentMemory, and a private Turn keeps it', () => {
-    const frozen = (agentMemory: FreezeExecution['payload']['agentMemory'], source: Turn['source']) => {
-      const s = state(), bot = s.team.bots.main!;
-      (s.team.bots as Record<string, typeof bot>).main = { ...bot, execution: { payload: agentMemory ? { agentMemory } : {} } };
-      s.team.seats.t1 = { id: 't1', roundId: 'round', botId: 'main', status: 'queued', released: false, late: false };
-      s.team.rounds.round = { id: 'round', root: 'root', roomId: 'r', input: '{}', seats: ['t1'], limit: 5, counts: { main: 1 }, closed: false };
-      s.team.rooms.r = { id: 'r', name: 'R', members: ['main'], mode: 'mention', announcement: '', visibleFrom: { main: 0 }, messages: [] };
-      const step = syncTurn(s, turn(s, { status: 'queued', source }), facts(), OPTIONS, () => {});
-      return (step as { input: { execution: FreezeExecution } }).input.execution.payload.agentMemory;
-    };
-    for (const [template, room] of [['read-write', 'read'], ['read-write-if-admitted', 'read-if-admitted'], [undefined, 'read-if-admitted'],
-      ['none', 'none'], ['read', 'read'], ['read-if-admitted', 'read-if-admitted']] as const) {
-      expect(frozen(template, 'room_slot')).toBe(room);
-      expect(frozen(template, 'user')).toBe(template);
-    }
-  });
 
   it('fails a retired Turn with the reason, an audit line and one report', () => {
     const reasons = [['result_retired', 'Turn result retired before sync: t1'], ['turn_retired', 'Turn identity retired: t1']] as const;
-    // #1393: a late seat is released but not terminal, so a retired Turn ends it as well.
-    const seats = [{ status: 'queued', released: false, late: false }, { status: 'late', released: true, late: true }] as const;
-    for (const [[reason, line], seat] of reasons.flatMap(r => seats.map(seat => [r, seat] as const))) {
-      const s = state(), row = turn(s, { status: 'queued', source: 'room_slot' }), out = published();
-      s.team.seats.t1 = { id: 't1', roundId: 'round', botId: 'main', ...seat };
-      s.team.rounds.round = { id: 'round', root: 'root', roomId: 'r', input: '{}', seats: ['t1'], limit: 5, counts: { main: 1 }, closed: false };
+    for (const [reason, line] of reasons) {
+      const s = state(), row = turn(s, { status: 'queued' }), out = published();
       expect(syncTurn(s, row, facts(undefined, false, reason), OPTIONS, out.publish)).toBeUndefined();
-      expect(s.team.seats.t1).toMatchObject({ status: 'failed', released: true, reason });
       expect([row.status, row.conclusion, row.reported, s.audit]).toEqual(['failed', 'failed', true, [line]]);
-      // #1393: the retired seat is terminal, and it was the root's last seat.
       expect(out.rows).toEqual([
-        ['room-seat:r:t1', { roomId: 'r', root: 'root', roundId: 'round', seatId: 't1', botId: 'main', status: 'failed', late: seat.late, reason }],
-        ['room-root:r:root', { roomId: 'r', root: 'root', seats: ['t1'] }],
         ['bot-turn:t1', expect.objectContaining({ reason })]]);
     }
   });

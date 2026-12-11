@@ -20,7 +20,6 @@ export { consumedThreadReports, defaultReportSummary, flushThreadReports, latest
   consumeRootReports, type MailboxState, type MailboxTurnState, type ThreadReport } from './mailbox.js';
 export { hostMessageDisposition } from './message.js';
 export { admitDeviceSlot, autonomousIntentIds, BOT_THREAD_CONCURRENCY, DEVICE_CONCURRENCY, MAIN_RESERVED_SLOTS, userFirst, type DispatchIntent } from './priority.js';
-export { advanceRoomSeats, seatTurn, type SeatFacts } from './rooms.js';
 export { DEVICE_NOT_BOUND, DEVICE_SWITCHING, OFFER_WAIT_MS, syncTurn, type ExecutionUsageFact, type SealedRoutineTemplate, type SyncFacts, type SyncOptions,
   type SyncRefusal, type SyncStep } from './sync.js';
 export { inactive, requireMain } from './team.js';

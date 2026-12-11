@@ -17,7 +17,7 @@ const table = (name: string) => `"${store().schema}".${name}`;
 const query = <T extends QueryResultRow = QueryResultRow>(text: string, values: unknown[]) => opened!.pool.query<T>(text, values).then(found => found.rows);
 
 /** A settled seed (`t1` concluded and reported, no question or card) with a bound device and the extra Turns. */
-async function scoped(...turns: Turn[]): Promise<string> {
+async function scoped(...turns: Omit<Turn, 'ordinal'>[]): Promise<string> {
   const scope = `tenant:${randomUUID()}`;
   await store().seed(scope, state => {
     seedCollaboration(state);
@@ -29,7 +29,7 @@ async function scoped(...turns: Turn[]): Promise<string> {
   await store().bindDevice(scope, 'device');
   return scope;
 }
-const turn = (id: string, fields: Partial<Turn> = {}): Turn =>
+const turn = (id: string, fields: Partial<Turn> = {}): Omit<Turn, 'ordinal'> =>
   ({ id, root: id, botId: 'main', threadId: mainThreadId('main'), source: 'user', request: id, hop: 0, status: 'processing', authority: 'owner', ...fields });
 const freeze = (scope: string, key: string, source: 'user' | 'routine' = 'user') => inSchema(opened!.pool, store().schema, async client => {
   await lockScope(client, storedKey(scope));
@@ -100,7 +100,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H intent compaction on real Postgre
     const scope = await settled();
     await store().seed(scope, state => {
       const thread = state.threads[mainThreadId('main')]!;
-      state.turns.k2 = turn('k2', { ordinal: ++thread.lastTurnOrdinal });
+      state.turns.k2 = { ...turn('k2'), ordinal: ++thread.lastTurnOrdinal };
     });
     await freeze(scope, 'k2');
     await conclude(scope, 'k2');

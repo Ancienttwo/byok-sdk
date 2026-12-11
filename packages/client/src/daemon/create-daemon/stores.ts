@@ -10,7 +10,6 @@ import { StoragePressure } from '../retention/pressure.js';
 import type { RuntimeAdapter } from '../../types.js';
 import { createPreparedToolSurfaceAssembler } from '../prepared-tool-surface.js';
 import { isAgentMemorySecureFilesystemAvailable } from '../agent-memory.js';
-import { LocalTeamWorkspace } from '../team-workspace.js';
 import { createDeviceCredentialStore, createDeviceMemberCustody } from '../device-credential-provider.js';
 import { DeviceMemberRecords } from '../device-member-custody.js';
 import type { DeviceMemberKeyring } from '../e2ee-keyring.js';
@@ -23,7 +22,7 @@ import { assertAgySessionStoreTtl } from './support.js';
  * operational bounds (Agent-home reader attempts, egress batching, presence
  * cadence, device-assertion audiences and TTL), then builds the store paths,
  * the storage budget and scratch root, the input-preparation limits and
- * prepared tool surface, the team workspace, the device store and the member
+ * prepared tool surface, the device store and the member
  * records.
  */
 export function composeDaemonStores(input: Pick<DaemonInputs & DaemonConfigScope, 'config' | 'overrides' | 'agentMemoryMcpEnabled' | 'resolveAgentMemoryFilesystemHelperBin' | 'toolsetRegistry' | 'agentMemoryDescribeBin'> & { adapters: readonly RuntimeAdapter[] }) {
@@ -73,7 +72,6 @@ export function composeDaemonStores(input: Pick<DaemonInputs & DaemonConfigScope
     ...(agentMemoryDescribeBin === undefined ? {} : { agentMemoryDescribe: agentMemoryDescribeBin }),
   });
 
-  const teamWorkspaces = new LocalTeamWorkspace(storeDir);
   const store = new DeviceStore(config.productId, storeDir, overrides.deviceCredentials === undefined ? createDeviceCredentialStore({
     productId: config.productId, storeDir, deviceCredentials: config.deviceCredentials, nativeAssetRoot: config.nativeAssetRoot,
   }) : overrides.deviceCredentials);
@@ -91,7 +89,7 @@ export function composeDaemonStores(input: Pick<DaemonInputs & DaemonConfigScope
   return {
     agentHomeReaderLimit, egressPolicy, egressBatcherOptions, presenceCadence, deviceAssertionAudiences,
     deviceAssertionTtlMs, storeDir, skillRegistry, storageConfig, retentionClock, scratchRoot, storagePressure,
-    inputPreparationLimits, preparedToolSurface, teamWorkspaces, store, memberRecords, sealIdentityOf,
+    inputPreparationLimits, preparedToolSurface, store, memberRecords, sealIdentityOf,
   };
 }
 

@@ -14,7 +14,7 @@ const ledgers: HostLedger[] = [];
 afterEach(() => { for (const ledger of ledgers.splice(0)) ledger.close(); });
 const conversation = { kind: 'direct', id: 'main' } as const;
 const incoming = (id = 'in1'): InboundMessage => ({ channel: 'fake', platformMessageId: id,
-  conversation, sender: { kind: 'human', id: 'owner' }, mentions: [], text: 'request',
+  conversation, sender: { kind: 'human', id: 'owner' }, text: 'request',
   replyRoute: { kind: 'reply', channel: 'fake', inboundId: id, token: `secret-${id}`, expiresAt: 200 } });
 function ledger() {
   const value = new HostLedger(':memory:', 'delivery-routing'); ledgers.push(value);
@@ -61,20 +61,27 @@ it('keeps a blocked root reply route until it resumes and replies', () => {
   });
 });
 
-it('closes a reply route after a blocked room seat is released', () => {
-  ledger().transaction(s => {
-    const state = stateOf(s.application), message = { ...incoming(), conversation: { kind: 'group', id: 'room' } as const };
-    state.team.rooms.room = { id: 'room', name: 'Room', members: ['main'], mode: 'mention', announcement: '', visibleFrom: { main: 0 }, messages: [] };
-    state.team.rounds.round = { id: 'round', root: 'round', roomId: 'room', input: '', seats: ['seat'], limit: 1, counts: { main: 1 }, closed: true };
-    state.team.seats.seat = { id: 'seat', roundId: 'round', botId: 'main', status: 'blocked', released: true, late: false };
-    const turn = addTurn(state, { id: 'seat', root: 'seat', botId: 'main', source: 'room_slot', request: 'request', hop: 0, authority: 'owner' });
-    turn.status = 'blocked';
-    rememberInbound(state, message, 'round');
-    expect(queueDelivery(s, state, turn, 'task', 'message', 'answer', 100)).toBeUndefined();
-    cleanReplyTokens(s, state, 100);
-    expect(state.channel!.inbounds[inboundKey(message)]!.reply?.token).toBeUndefined();
-  });
-});
+it.each([{ id: 'owner', kind: 'human' }, { id: 'other-bot', kind: 'bot' }] as const)(
+  'audits unsupported group input from a $kind',
+  async sender => {
+    const server = createByokServer({ productId: 'group-audit' });
+    const db = new HostLedger(':memory:', 'product:group-audit', botLedgerOptions);
+    const bot = new BotCollaboration(server, db, {
+      botId: 'main', execution: template('unused-device'), connector: { start: () => {} }, dreaming: false,
+    });
+    try {
+      const message = { ...incoming(), conversation: { kind: 'group', id: 'g1' } as const, sender };
+      const before = bot.snapshot();
+      expect(await bot.receive(message)).toEqual({ kind: 'group_unsupported' });
+      const after = bot.snapshot();
+      expect(after.audit).toHaveLength(before.audit.length + 1);
+      expect(after.turns).toEqual(before.turns);
+      expect(after.channel).toEqual(before.channel);
+    } finally {
+      await bot.close(); await server.close(); db.close();
+    }
+  },
+);
 
 it('replaces a filtered inbound when the same message is admitted', () => {
   ledger().transaction(s => {

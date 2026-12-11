@@ -157,7 +157,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       // `session_start` instead of from an observation. It is the one entry
       // that makes the installed `McpServerPool` open a real connection during
       // this smoke; a host toolset server stays unopened until it is called.
-      byokagentteam: { command: process.execPath, args: [fixtureServer, 'relay_probe', reservedServerCwdMarker] },
+      byokagentmessage: { command: process.execPath, args: [fixtureServer, 'sdk_reserved_probe', reservedServerCwdMarker] },
     },
     observation: {
       fixture: {
@@ -257,12 +257,6 @@ await runtime.dispose();
   assert.equal(todoStartup.stderr, '');
   assert.equal(requests, 0);
   console.log('[release-pack] installed Node private todo bundle and nine locale assets loaded; warnings=0; requests=0');
-
-  const operatorStartup = spawnSync(process.execPath, [path.join(clientRoot, 'dist/bin/byok-agent.js'), '__byok_pi_team_operator'],
-    {cwd:dir,env:startupEnv,encoding:'utf8',timeout:15_000});
-  assert.equal(operatorStartup.status, 78, operatorStartup.stderr || String(operatorStartup.error));
-  assert.match(operatorStartup.stderr, /^byok-pi-team-operator: exactly one --config-digest=<sha256> is required\n$/);
-  console.log('[release-pack] installed Node official CLI operator entry reached its exact usage refusal; sessions=0; attested=false');
 
 
   // Capture the actual installed adapter after the explicit resource phase.
@@ -476,7 +470,7 @@ await runtime.dispose();
     assert.equal(observed.status,0,observed.stderr||String(observed.error));
     const activeTools=JSON.parse(await readFile(toolsMarker,'utf8'));
     assert.ok(activeTools.includes('mcp__fixture__echo'),`registered tools: ${activeTools.join(', ')}`);
-    assert.ok(activeTools.includes('relay_probe'),`reserved helper tool missing: ${activeTools.join(', ')}`);
+    assert.ok(activeTools.includes('sdk_reserved_probe'),`reserved helper tool missing: ${activeTools.join(', ')}`);
     assert.ok(!activeTools.includes('mcp'),'the retired MCP proxy tool must not be registered');
     assert.ok(!activeTools.includes('mcpScript'),'the retired mcpScript tool must not be registered');
     assert.equal(requests,0);

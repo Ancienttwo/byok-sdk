@@ -15,7 +15,7 @@ it('A delegates to B on the same device: queued -> running -> answered, one repl
   const offer = t.host().snapshot().schemas[root]!;
   // Security: a normal Bot schema on main lists peer Bot ids only, and offers no management.
   expect(offer.properties!.delegate!.items!.properties!.to!.enum).toEqual(['main', b]);
-  for (const kind of ['create_bot', 'update_bot', 'delete_bot', 'create_room', 'update_room', 'team_note']) expect(offer.properties).not.toHaveProperty(kind);
+  for (const kind of ['create_bot', 'update_bot', 'delete_bot', 'team_note']) expect(offer.properties).not.toHaveProperty(kind);
   await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Check the numbers "Q3"\n' }] });
   const rootTask = t.taskOf(root);
   const d = t.delegationOf(rootTask);

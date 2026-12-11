@@ -3557,11 +3557,8 @@ cover what the K7 subset cannot express (ADR-057 D5, ADR-064 D4):
   item repeats the `(messageRef, emoji)` pair of an earlier one.
 - `duplicate-id`: a `cancel_routine` `routineId` or `cancel_delegation`
   `delegationId` repeats an earlier one.
-- `duplicate-member`: a member repeats within `room_call`, `create_room`, or
-  `update_room`; `admin-not-member`: a `create_room` `admin` is outside its
-  `members`.
 - `empty-update`: an `update_routine` item with neither `schedule` nor
-  `prompt`, or an `update_room` item that changes no field.
+  `prompt`.
 - `schedule-invalid`, `schedule-unreachable`, `schedule-beyond-horizon`,
   `tz-invalid`: a `create_routine` or `update_routine` `schedule` refused by
   `checkRoutineSchedule`.

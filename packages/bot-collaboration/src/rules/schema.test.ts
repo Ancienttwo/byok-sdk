@@ -6,29 +6,6 @@ import { applyDraftChoices, COORDINATOR_SYSTEM_PROMPT, DEFAULT_CONFIRMABLE, DRAF
 import { addMainThread, addThread, mainThreadId, ownerThreadId, routineThreadId, THREAD_OVERVIEW_MAX, type ThreadOverviewMeta } from './threads';
 import { watchThreadId } from './watches';
 
-type RoomAction = { items: { properties: { members: { items: { enum: string[] } }; admin: { enum: string[] } } } };
-
-/** The member and admin ids of the room actions in an owner Main Bot Turn's schema. */
-function roomIds(external: boolean) {
-  const bot = (id: string, mainBot: boolean) => ({ id, name: id, role: 'Helper', mainBot, archived: false, readyRevision: '1' });
-  const state = {
-    team: { bots: { main: bot('main', true), helper: bot('helper', false) }, notes: [], homeOperations: [], rounds: {}, seats: {},
-      rooms: { r1: { id: 'r1', name: 'Room', members: ['main', 'helper'], mode: 'mention', announcement: '', messages: [] } },
-      ...(external ? { external: { revision: 1 } } : {}) },
-    turns: {}, budgets: {}, delegations: {}, batches: {}, replies: {}, threads: {},
-  };
-  addMainThread(state, 'main', 0);
-  const turn = addTurn(state as never, { id: 't1', root: 't1', source: 'user', request: 'Make a room', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' });
-  const { properties } = outcomeSchema('main', state as unknown as ContextState, turn) as { properties: Record<string, RoomAction> };
-  return Object.fromEntries((['create_room', 'update_room'] as const).map(action => [action, {
-    members: properties[action]!.items.properties.members.items.enum, admin: properties[action]!.items.properties.admin.enum }]));
-}
-
-it('#3021: owner Main Bot room actions offer only existing Bots as members in both local and external team modes', () => {
-  const current = { members: ['main', 'helper'], admin: ['main', 'helper'] };
-  expect(roomIds(true)).toEqual({ create_room: current, update_room: current });
-  expect(roomIds(false)).toEqual({ create_room: current, update_room: current });
-});
 
 it('ADR-057 D2 / #881: splits coordinator and executor prompts, narrows per role, and keeps SYSTEM_PROMPT_MAX bounding both', () => {
   expect(COORDINATOR_SYSTEM_PROMPT).toContain("You are the owner's coordinator (main thread)");
@@ -77,7 +54,7 @@ it('ADR-057 D2 / #881: splits coordinator and executor prompts, narrows per role
 
 it('#953: never offers update_routine for a sealed routine, and still offers cancel_routine', () => {
   const state = { team: { bots: { main: { id: 'main', name: 'Main', role: 'Owner', mainBot: true, archived: false, readyRevision: '1' } }, notes: [],
-    homeOperations: [], rounds: {}, seats: {}, rooms: {} }, delegations: {}, replies: {} } as unknown as ContextState;
+    homeOperations: [] }, delegations: {}, replies: {} } as unknown as ContextState;
   const plain = { id: 'plain-1', owner: 'main', lifecycle: 'active' }, sealed = { id: 'sealed-1', owner: 'main', lifecycle: 'active', definition: { sealed: true as const } };
   const actions = (routines: object[]) => outcomeSchema('main', state, undefined, ['default'], routines as never).properties as Record<string, unknown>;
   const both = actions([plain, sealed]);
@@ -137,9 +114,9 @@ it('replaces items.enum on top-level string-enum array properties and narrows op
   // Validate empty vs non-empty against the frozen executor outcome schema.
   const work = ownerThreadId('main', 'work');
   const state = { team: { bots: { main: { id: 'main', name: 'Main', role: 'Owner', mainBot: true, archived: false, readyRevision: '1' } }, notes: [],
-    homeOperations: [], rounds: {}, seats: {}, rooms: {} }, delegations: {}, replies: {}, turns: {},
+    homeOperations: [] }, delegations: {}, replies: {}, turns: {},
     threads: { [work]: { id: work, botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 0, lastTurnOrdinal: 0 } } } as unknown as ContextState;
-  const turn: Turn = { id: 't1', root: 't1', botId: 'main', threadId: work, source: 'user', request: 'Make a Bot', hop: 0, status: 'queued', authority: 'owner' };
+  const turn: Turn = { id: 't1', root: 't1', botId: 'main', threadId: work, ordinal: 1, source: 'user', request: 'Make a Bot', hop: 0, status: 'queued', authority: 'owner' };
   const schema = outcomeSchema('main', state, turn, ['default'], [], multiOffer, undefined, { create_bot: { model: ['pi'], tools: [] } });
   const baseDraft = { model: 'pi', requiredTags: ['a'], notes: [], numbers: [] };
   expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema }, {
@@ -179,9 +156,9 @@ it.each<[string, unknown, string]>([
 it('ADR-058 D2: an executor Turn schema takes the choices in the confirmable_action draft, and keeps the static enum without them', () => {
   const work = ownerThreadId('main', 'work');
   const state = { team: { bots: { main: { id: 'main', name: 'Main', role: 'Owner', mainBot: true, archived: false, readyRevision: '1' } }, notes: [],
-    homeOperations: [], rounds: {}, seats: {}, rooms: {} }, delegations: {}, replies: {}, turns: {},
+    homeOperations: [] }, delegations: {}, replies: {}, turns: {},
     threads: { [work]: { id: work, botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 0, lastTurnOrdinal: 0 } } } as unknown as ContextState;
-  const turn: Turn = { id: 't1', root: 't1', botId: 'main', threadId: work, source: 'user', request: 'Open', hop: 0, status: 'queued', authority: 'owner' };
+  const turn: Turn = { id: 't1', root: 't1', botId: 'main', threadId: work, ordinal: 1, source: 'user', request: 'Open', hop: 0, status: 'queued', authority: 'owner' };
   const basedOn = (choices?: DraftChoices) => outcomeSchema('main', state, turn, ['default'], [], BROWSER_OFFER, undefined, choices)
     .properties!.confirmable_action!.items!.oneOf![0]!.properties!.draft!.properties!.basedOn!.enum;
   expect(basedOn({ browser_run: { basedOn: ['obs-7', 'fresh'] } })).toEqual(['obs-7', 'fresh']);
@@ -192,7 +169,7 @@ it('ADR-058 D2: an executor Turn schema takes the choices in the confirmable_act
 it('ADR-057 D2 / D5: composes role-specific v4 schemas for main, executor threads, and watch hits', () => {
   const bot = (id: string, mainBot: boolean) => ({ id, name: id, role: 'Member', mainBot, archived: false, readyRevision: '1' });
   const state = {
-    team: { bots: { main: bot('main', true), peer: bot('peer', false) }, notes: [], homeOperations: [], rounds: {}, seats: {}, rooms: {} },
+    team: { bots: { main: bot('main', true), peer: bot('peer', false) }, notes: [], homeOperations: [] },
     delegations: {}, replies: {}, turns: {}, budgets: {}, threads: {},
   };
   addMainThread(state, 'main', 0);
@@ -219,7 +196,7 @@ it('ADR-057 D2 / D5: composes role-specific v4 schemas for main, executor thread
   expect(mainProps).not.toHaveProperty('create_bot');
   expect(mainProps).not.toHaveProperty('update_bot');
   expect(mainProps).not.toHaveProperty('delete_bot');
-  expect(mainProps).toHaveProperty('create_room');
+  expect(mainProps).toHaveProperty('team_note');
   expect(mainProps).toHaveProperty('team_note');
   expect(mainProps).toHaveProperty('create_routine');
 
@@ -262,7 +239,7 @@ it('ADR-057 D2 / D5: composes role-specific v4 schemas for main, executor thread
 
 it('ADR-057 D7 R5: shared thread-overview enum caps at 16 with needs_you threads prioritized first', () => {
   const state = {
-    team: { bots: { main: { id: 'main', name: 'Main', role: 'Owner', mainBot: true, archived: false, readyRevision: '1' } }, notes: [], homeOperations: [], rounds: {}, seats: {}, rooms: {} },
+    team: { bots: { main: { id: 'main', name: 'Main', role: 'Owner', mainBot: true, archived: false, readyRevision: '1' } }, notes: [], homeOperations: [] },
     delegations: {}, replies: {}, turns: {}, budgets: {}, threads: {},
   };
   addMainThread(state, 'main', 0);

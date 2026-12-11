@@ -18,7 +18,7 @@ function setup(spentDurationMs = 0, policy: RootBudgetPolicy = { maxDurationMs: 
   state.budgets.root!.spentDurationMs = spentDurationMs;
   const emit = (_id: string, _value: Json) => {};
   const apply = (turn: Turn, task: string, to: string[], now = 0) => applyDelegate(state, turn, task,
-    { delegate: to.map(target => ({ to: target, title: 'Task', request: `Ask ${target}` })) }, false, now, emit, (_kind, work) => work(), auto, policy);
+    { delegate: to.map(target => ({ to: target, title: 'Task', request: `Ask ${target}` })) }, now, emit, (_kind, work) => work(), auto, policy);
   return { state, root, emit, apply, policy };
 }
 /** B ran, reply_pending without a Host record, then no verdict for uncertainAfterMs (§3.3, §8.3). */

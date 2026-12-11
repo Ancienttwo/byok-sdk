@@ -17,7 +17,6 @@ import { commitCommand, type CommandPorts, type CommandState } from './rules/com
 import { botTurnInstruction } from './rules/context.js';
 import { outcomeSchema, type ContextState } from './rules/schema.js';
 import { syncTurn, type SyncFacts, type SyncOptions, type SyncState } from './rules/sync.js';
-import { advanceRoomSeats, ROOM_GRACE_MS, roomInput, type RoomsState } from './rules/rooms.js';
 import { collaborationDue } from './rules/due.js';
 import type { AutonomyGate } from './rules/autonomy.js';
 import { watchThreadId } from './rules/watches.js';
@@ -44,7 +43,7 @@ function makeState(...extraBots: string[]): FullRuleState {
   const bots: FullRuleState['team']['bots'] = { main: makeBot('main', true) };
   for (const id of extraBots) (bots as Record<string, ReturnType<typeof makeBot>>)[id] = makeBot(id, false);
   const state: FullRuleState = {
-    team: { bots, rooms: {}, rounds: {}, seats: {}, roots: {}, notes: [], homeOperations: [] },
+    team: { bots, notes: [], homeOperations: [] },
     threads: {}, threadViews: {}, reactions: {},
     turns: {}, budgets: {}, delegations: {}, batches: {}, replies: {},
     schemas: {}, questions: {}, cards: {}, rejected: [], audit: [], sequence: 0,
@@ -249,20 +248,10 @@ export function threadLifecycleVectors({ describe, it, expect }: VectorTestApi, 
         const s7 = makeState('peer');
         const origin = addTurn(s7, { id: 'o7', root: 'o7', source: 'user', request: 'ask', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' });
         s7.budgets.o7!.spentDurationMs = DEFAULT_ROOT_MAX_DURATION_MS;
-        applyDelegate(s7, origin, 'task-7', { delegate: [{ to: 'peer', title: 'P', request: 'work' }] }, false, 7_000, () => {}, (_a, w) => w(), AUTO, DEFAULT_ROOT_BUDGET);
+        applyDelegate(s7, origin, 'task-7', { delegate: [{ to: 'peer', title: 'P', request: 'work' }] }, 7_000, () => {}, (_a, w) => w(), AUTO, DEFAULT_ROOT_BUDGET);
         const deliveryReply = s7.turns[hash(['bot_reply', 'task-7'])]!;
         expect(deliveryReply).toMatchObject({ status: 'delivered', conclusion: 'delivered', endSeq: 1, endedAt: 7_000 });
 
-        // 8. advanceRoomSeats cancelling seat without intent
-        const s8 = makeState();
-        (s8.team as unknown as RoomsState).rooms.r = { id: 'r', name: 'R', members: ['main'], mode: 'mention', announcement: '', visibleFrom: { main: 0 }, messages: [] };
-        const roundId = roomInput(s8.team as unknown as RoomsState, 'k', 'r', 'hi', ['main'], () => {});
-        advanceRoomSeats(s8, {}, 0, (id, botId, request) => {
-          addTurn(s8, { id, root: id, source: 'room_slot', request, botId, hop: 0, authority: 'bot' });
-        }, () => {});
-        const seatId = s8.team.rounds[roundId]!.seats[0]!;
-        advanceRoomSeats(s8, {}, ROOM_GRACE_MS, () => {}, () => {});
-        expect(s8.turns[seatId]).toMatchObject({ conclusion: 'expired', endSeq: 1, endedAt: ROOM_GRACE_MS });
       });
     });
 
@@ -645,12 +634,12 @@ export function threadLifecycleVectors({ describe, it, expect }: VectorTestApi, 
           let cur = addTurn(state, { id: `start-${t}`, root, source: 'thread_open', request: 'go', botId: 'main', threadId: threads[t]!, hop: 0, authority: 'owner' });
           for (let step = 0; step < 4; step++) {
             const taskId = `task-${t}-${step}`;
-            applyDelegate(state, cur, taskId, { delegate: [{ to: 'main', title: 'Cont', request: `s${step}` }] }, false, 10, () => {}, (_a, w) => w(), AUTO);
+            applyDelegate(state, cur, taskId, { delegate: [{ to: 'main', title: 'Cont', request: `s${step}` }] }, 10, () => {}, (_a, w) => w(), AUTO);
             cur = state.turns[hash([taskId, 'delegate', 0])]!;
           }
           // 5th continuation on the same thread refuses with per-thread limit 4.
           const errors: string[] = [];
-          applyDelegate(state, cur, `task-${t}-over`, { delegate: [{ to: 'main', title: 'Cont', request: 'over' }] }, false, 10, () => {},
+          applyDelegate(state, cur, `task-${t}-over`, { delegate: [{ to: 'main', title: 'Cont', request: 'over' }] }, 10, () => {},
             (_a, w) => { try { w(); } catch (e) { errors.push((e as Error).message); } }, AUTO);
           expect(errors).toEqual(['Continuation budget is 4']);
         }
@@ -659,7 +648,7 @@ export function threadLifecycleVectors({ describe, it, expect }: VectorTestApi, 
         // 5th thread under the SAME root tries its 1st continuation -> hits root cap 16!
         const fifth = addTurn(state, { id: 'start-4', root, source: 'thread_open', request: 'go', botId: 'main', threadId: threads[4]!, hop: 0, authority: 'owner' });
         const rootErrors: string[] = [];
-        applyDelegate(state, fifth, 'task-4-0', { delegate: [{ to: 'main', title: 'Cont', request: 'over root' }] }, false, 10, () => {},
+        applyDelegate(state, fifth, 'task-4-0', { delegate: [{ to: 'main', title: 'Cont', request: 'over root' }] }, 10, () => {},
           (_a, w) => { try { w(); } catch (e) { rootErrors.push((e as Error).message); } }, AUTO);
         expect(rootErrors).toEqual(['Root continuation budget is 16']);
 
@@ -699,20 +688,20 @@ export function threadLifecycleVectors({ describe, it, expect }: VectorTestApi, 
         expect(rootBudgetExhausted(state, 'r1', DEFAULT_ROOT_BUDGET, 10_000)).toBe(false);
 
         // Cost cap triggers budget_exhausted even when duration is far under 2 h.
-        applyDelegate(state, origin, 'task-cost', { delegate: [{ to: 'peer', title: 'Costly', request: 'run' }] }, false, 10_000, () => {}, (_a, w) => w(), AUTO, { maxDurationMs: DEFAULT_ROOT_MAX_DURATION_MS, maxCost: 0.4 });
+        applyDelegate(state, origin, 'task-cost', { delegate: [{ to: 'peer', title: 'Costly', request: 'run' }] }, 10_000, () => {}, (_a, w) => w(), AUTO, { maxDurationMs: DEFAULT_ROOT_MAX_DURATION_MS, maxCost: 0.4 });
         expect(state.delegations[hash(['task-cost', 'delegate', 0])]).toMatchObject({ verdict: 'refused', reason: 'budget_exhausted' });
         expect(state.turns[hash(['bot_reply', 'task-cost'])]).toMatchObject({ status: 'delivered', conclusion: 'delivered' });
 
         // Hop limit 4 still enforced even when budget is completely fresh.
         const deep = addTurn(state, { id: 'deep', root: 'deep', source: 'thread_report', request: 'report', botId: 'main', threadId: mainId, hop: 4, authority: 'bot' });
-        applyDelegate(state, deep, 'task-hop', { delegate: [{ to: 'peer', title: 'Hop 5', request: 'loop' }] }, false, 10_000, () => {}, (_a, w) => w(), AUTO, DEFAULT_ROOT_BUDGET);
+        applyDelegate(state, deep, 'task-hop', { delegate: [{ to: 'peer', title: 'Hop 5', request: 'loop' }] }, 10_000, () => {}, (_a, w) => w(), AUTO, DEFAULT_ROOT_BUDGET);
         expect(state.delegations[hash(['task-hop', 'delegate', 0])]).toMatchObject({ verdict: 'refused', reason: 'hop_limit' });
         // Under fresh budget, hop_limit refusal report IS runnable (not delivery-only).
         expect(state.turns[hash(['bot_reply', 'task-hop'])]).toMatchObject({ status: 'queued', refusalReport: true });
 
         // In-flight accepted delegation still delivers runnable reply Turn even if rootBudget exhausts before it finishes.
         const inFlight = addTurn(state, { id: 'r2', root: 'r2', source: 'user', request: 'go', botId: 'main', threadId: mainId, hop: 0, authority: 'owner' });
-        applyDelegate(state, inFlight, 'task-ok', { delegate: [{ to: 'peer', title: 'OK', request: 'work' }] }, false, 10_000, () => {}, (_a, w) => w(), AUTO, { maxDurationMs: 5_000 });
+        applyDelegate(state, inFlight, 'task-ok', { delegate: [{ to: 'peer', title: 'OK', request: 'work' }] }, 10_000, () => {}, (_a, w) => w(), AUTO, { maxDurationMs: 5_000 });
         const d = state.delegations[hash(['task-ok', 'delegate', 0])]!;
         settleRootBudget(state, 'r2', 'exec-long', { durationMs: 10_000 });
         resolveDelegation(state as DelegationState, d, 'answered', 20_000, () => {}, undefined, 'peer-task', { maxDurationMs: 5_000 });

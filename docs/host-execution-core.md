@@ -567,7 +567,7 @@ owner before using `input`, `cancelDelegation` or `abandonDelegation`, or pass
 the verified principal supported by the example. Do not call K4 mutation APIs
 around the collaboration Host's serial consumer.
 
-A delegates through its `submit_result` outcome on a non-room `main` Turn, with
+A delegates through its `submit_result` outcome on a `main` Turn, with
 required `title` (at most 80 code points) and `request` (at most 1 000 code
 points). The Host freezes B's AgentRef and device from the team profile, opens a
 `delegation` worker thread on B titled `delegate.title`, creates B's
@@ -598,7 +598,7 @@ role. Three cancellation paths share the same durable arbitration: owner
 `cancelDelegation(id)` (`user_cancelled`), the initiating Bot cancelling its own
 open delegations in that thread via `cancel_delegation` (`initiator_cancelled`,
 requiring no Main Bot role), and Main Bot team-wide `cancel_delegation` in
-non-room owner-authority `main` Turns (`main_bot_cancelled`).
+owner-authority `main` Turns (`main_bot_cancelled`).
 
 The reference emits `delegation:<id>:<revision>`. Deduplicate by event id and
 keep the highest revision per delegation. Show target, request, status and
@@ -636,17 +636,16 @@ actions follow the per-tool `allow` / `ask` / `deny` permission policy and
 confirmation cards ([ADR-058](adr/ADR-0058-external-effect-tools.md)). `observe`
 remains an owner-selectable conservative mode: in `observe`, the outcome is
 still checked against its frozen schema, and autonomous Bot-initiated actions
-(autonomous `open_thread`, cross-Bot `delegate`, `create_routine` and seat
-`room_call`) are recorded once per `taskId` action as Suggested (would-do) rows
-without writing the thread, delegation, routine, wake or seat, while
+(autonomous `open_thread`, cross-Bot `delegate`, `create_routine` are recorded once per `taskId` action as Suggested (would-do) rows
+without writing the thread, delegation, routine or wake, while
 owner-input-triggered `open_thread`, `messageEgress`, `confirmable_action` and
 `ask_user` execute normally. Only the owner principal switches a Bot's autonomy
 mode. A switch applies to outcomes recorded after it and never replays a row.
 
 **Main Bot and Captain.** `mainBot` (`setMainBot`, `set_main_bot`,
 `requireMain`) keeps its team-management semantics: each Bot has its own
-persona, role and threads, and Main Bot only adds team management actions and
-team-wide delegation cancellation in non-room owner-authority `main` Turns. On
+persona, role and threads, and Main Bot only adds `team_note` and
+team-wide delegation cancellation in owner-authority `main` Turns. On
 first run, the Host creates one initial Bot named **Captain** as the Main Bot
 (renameable by the user), with no separate "default Bot" field.
 

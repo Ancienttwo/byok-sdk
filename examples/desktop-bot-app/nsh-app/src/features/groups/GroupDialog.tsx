@@ -6,7 +6,7 @@ import { createCommand } from "../conversation/command.ts";
 import { Button, Dialog, DialogFooter, DialogHeader, DialogTitle, Field, FieldDescription, FieldLabel, Input, Textarea } from "../../ui/index.ts";
 
 /**
- * The New Group and Edit Group dialog (ADR-0077), keyed by its sheet: each opening starts from the sheet's draft. A group
+ * The New Group and Edit Group dialog (ADR-0080), keyed by its sheet: each opening starts from the sheet's draft. A group
  * has a name and an announcement only: it has no members, any Bot can be called into a topic.
  */
 export function GroupDialog() {

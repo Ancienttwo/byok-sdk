@@ -296,7 +296,7 @@ export function resolveDelegation(state: DelegationState, d: Delegation, verdict
  * The accepted cross-Bot items form one batch (§3.5) subject to `rootBudget` (ADR-041 §6.2) and `HOP_LIMIT` (4).
  * #1229: an observing Bot records a cross-Bot item as would-do: no delegation row, no bot_request Turn.
  */
-export function applyDelegate(state: DelegationState, turn: Turn, taskId: string, outcome: BotTurnOutcome, seat: boolean,
+export function applyDelegate(state: DelegationState, turn: Turn, taskId: string, outcome: BotTurnOutcome,
   now: number, emit: Publish, accept: (action: string, work: () => void) => void, gate: AutonomyGate,
   rootBudget: RootBudgetPolicy = DEFAULT_ROOT_BUDGET): { successor: boolean } {
   let successor = false;
@@ -313,7 +313,7 @@ export function applyDelegate(state: DelegationState, turn: Turn, taskId: string
     const id = hash([taskId, 'delegate', index]);
     if (action.to === turn.botId) {
       accept('delegate', () => {
-        if (seat || main || turn.source === 'watch') {
+        if (main || turn.source === 'watch') {
           throw new Error(main ? 'Coordinator main Turn cannot self-continue' : 'This Turn cannot self-continue');
         }
         if (state.turns[id]) { successor = true; return; }
@@ -333,7 +333,7 @@ export function applyDelegate(state: DelegationState, turn: Turn, taskId: string
       return;
     }
     if (state.delegations[id]) return;
-    const roleRefusal = seat ? 'room_seat' : (!main || turn.source === 'watch') ? 'not_main_thread' : undefined;
+    const roleRefusal = !main || turn.source === 'watch' ? 'not_main_thread' : undefined;
     if (!roleRefusal && observes(gate)) { gate.record('delegate', index, json(action)); return; }
     const target = inactive(state.team.bots[action.to]);
     const row: Delegation = { id, root: turn.root, fromBotId: turn.botId, fromTurnId: turn.id, fromTaskId: taskId, index,
@@ -352,7 +352,7 @@ export function applyDelegate(state: DelegationState, turn: Turn, taskId: string
   }
   const batch: Batch = state.batches[taskId] = { id: taskId, delegationIds: rows.map(row => row.id) };
   for (const row of rows) {
-    if (row.verdict) state.rejected.push({ botId: turn.botId, ...(turn.threadId === undefined ? {} : { threadId: turn.threadId }), taskId, action: 'delegate', reason: row.reason! });
+    if (row.verdict) state.rejected.push({ botId: turn.botId, threadId: turn.threadId, taskId, action: 'delegate', reason: row.reason! });
   }
   for (const row of accepted) {
     const target = state.team.bots[row.toBotId]!;

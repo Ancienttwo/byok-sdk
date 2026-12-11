@@ -27,7 +27,7 @@ async function setup(rest: Partial<BotOptions> = {}): Promise<BotOptions> {
 const owner: Principal = { id: 'owner', kind: 'human' };
 const member: Principal = { id: 'im:member', kind: 'human' };
 const direct = (platformMessageId: string, sender: Principal | undefined, text = 'Hello'): InboundMessage =>
-  ({ channel: 'fake', platformMessageId, conversation: { kind: 'direct', id: 'main' }, sender, text, mentions: [] });
+  ({ channel: 'fake', platformMessageId, conversation: { kind: 'direct', id: 'main' }, sender, text });
 async function running(id: string) {
   await vi.waitFor(async () => { await bot.drain(); expect(fixture.adapter.sessions.has(bot.core.intent(id)?.taskId ?? '')).toBe(true); }, { timeout: 5000 });
   return fixture.adapter.sessions.get(bot.core.intent(id)!.taskId)!;

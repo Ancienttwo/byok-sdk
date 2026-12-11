@@ -12,7 +12,7 @@ const STORED_HISTORY = ['cards', 'questions', 'rejected', 'schemas', 'inputs', '
 function authority(): ContextState {
   const state: ContextState = {
     team: { bots: { main: { id: 'main', name: 'Main', role: 'Team owner', mainBot: true, archived: false, readyRevision: '1' } },
-      rooms: {}, rounds: {}, seats: {}, notes: [{ id: 'n1', text: 'Note' }], homeOperations: [] },
+      notes: [{ id: 'n1', text: 'Note' }], homeOperations: [] },
     delegations: {}, replies: {}, turns: {},
     threads: { thread: { id: 'thread', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0, lastTurnOrdinal: 0 } },
   };
@@ -22,7 +22,7 @@ function authority(): ContextState {
   } });
 }
 function turn(id: string, request: string, status: Turn['status'] = 'succeeded'): Turn {
-  return { id, root: id, botId: 'main', threadId: 'thread', source: 'user', request, hop: 0, status, authority: 'owner', ...(status === 'succeeded' ? { conclusion: 'succeeded' } : {}) };
+  return { id, root: id, botId: 'main', threadId: 'thread', ordinal: 1, source: 'user', request, hop: 0, status, authority: 'owner', ...(status === 'succeeded' ? { conclusion: 'succeeded' } : {}) };
 }
 const limits = { turnLimit: 100, contextMaxBytes: 32_768, instructionMaxBytes: 65_536 };
 
@@ -32,7 +32,7 @@ it('#606 acceptance 4: freezes the ContextPack from injected history, and reads 
     turns: [turn('t1', 'First'), turn('t2', 'Second'), current],
     cards: [{ id: 'c1', turnId: 't1', action: { action: 'send_message', summary: 'Send', draft: { text: 'hi' } }, state: 'pending', expiresAt: 10 }],
     questions: [{ id: 'q1', turnId: 't2', value: { question: 'Which?', answerKind: 'text' }, answer: 'This' }],
-    rejected: [{ botId: 'main', taskId: 'task', action: 'delegate', reason: 'hop_limit' }],
+    rejected: [{ threadId: 'thread', botId: 'main', taskId: 'task', action: 'delegate', reason: 'hop_limit' }],
   };
   const injected = structuredClone(history);
   const { context, instruction } = turnInstruction(authority(), history, current, limits);
@@ -64,7 +64,7 @@ it('informs only observing Bots about observe mode; default autonomy is auto', (
 it('ADR-057 D2 / D7: adds threads overview and provider summaries to main ContextPack, omits on executor, and trims summaries first under budget', () => {
   const state: ContextState = {
     team: { bots: { main: { id: 'main', name: 'Main', role: 'Coordinator', mainBot: true, archived: false, readyRevision: '1' } },
-      rooms: {}, rounds: {}, seats: {}, notes: [], homeOperations: [] },
+      notes: [], homeOperations: [] },
     delegations: {}, replies: {},
     threads: {
       mainT: { id: 'mainT', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0, lastTurnOrdinal: 1 },
@@ -188,7 +188,7 @@ it('#2751: shows the Bot\'s own past reactions briefly on the history message li
   expect(context.history.recent[1]!.lines[0]).toEqual({ speaker: 'user', text: 'Second message' });
 });
 
-it('#2707: prunes cross-Bot workspace resources/secrets across ordinary, bot_request and room_slot turns and fails closed on unknown policy', () => {
+it('#2707: prunes cross-Bot workspace resources/secrets across ordinary and bot_request turns and fails closed on unknown policy', () => {
   const mainSecretPath = '/Users/owner/private/main-scope';
   const peerSecretPath = '/Users/owner/private/peer-scope';
   const baseState: ContextState & BotHistoryState = {
@@ -211,15 +211,6 @@ it('#2707: prunes cross-Bot workspace resources/secrets across ordinary, bot_req
           },
         },
         plain: { id: 'plain', name: 'Plain', role: 'Helper', mainBot: false, archived: false, readyRevision: '1' },
-      },
-      rooms: {
-        room1: { id: 'room1', name: 'Desk', members: ['main', 'peer'], mode: 'mention', announcement: '', visibleFrom: { main: 0, peer: 0 }, messages: [] },
-      },
-      rounds: {
-        round1: { id: 'round1', root: 'r-root', roomId: 'room1', input: 'Discuss', seats: ['seat1'], limit: 4, counts: {}, closed: false },
-      },
-      seats: {
-        seat1: { id: 'seat1', roundId: 'round1', botId: 'peer', status: 'queued', released: false, late: false },
       },
       notes: [],
       homeOperations: [],
@@ -259,7 +250,7 @@ it('#2707: prunes cross-Bot workspace resources/secrets across ordinary, bot_req
 
   // Cross-Bot delegation Turn (`bot_request`): default 'omit' hides main's workspace from peer; 'name-only' exposes only { name, kind } and action names.
   const delegationTurn: Turn = {
-    id: 'del1', root: 't-root', botId: 'peer', threadId: 'del:del1', source: 'bot_request', request: 'Check filings',
+    id: 'del1', root: 't-root', botId: 'peer', threadId: 'del:del1', ordinal: 1, source: 'bot_request', request: 'Check filings',
     hop: 1, status: 'queued', authority: 'bot', delegationId: 'del1',
   };
   const delOmit = botTurnInstruction(baseState, delegationTurn, limits);
@@ -270,7 +261,7 @@ it('#2707: prunes cross-Bot workspace resources/secrets across ordinary, bot_req
     confirmableActions: ['send_message'],
   });
 
-  const delNameOnly = botTurnInstruction(baseState, delegationTurn, limits, [], undefined, undefined, undefined, undefined, undefined, 'name-only');
+  const delNameOnly = botTurnInstruction(baseState, delegationTurn, limits, [], undefined, undefined, undefined, undefined, 'name-only');
   expect(delNameOnly.context.roster.find(entry => entry.id === 'main')).toEqual({
     id: 'main', name: 'Main', role: 'Coordinator', mainBot: true,
     resources: [{ name: 'Portfolio', kind: 'folder' }],
@@ -278,23 +269,6 @@ it('#2707: prunes cross-Bot workspace resources/secrets across ordinary, bot_req
   });
   for (const leaked of [mainSecretPath, peerSecretPath, 'r-main', 'watchSecrets', 'MAIN_SECRET_KEY', 'PEER_SECRET_KEY']) {
     expect(delNameOnly.instruction).not.toContain(leaked);
-  }
-
-  // Room seat Turn (`room_slot`): enforces the same policy on roster.
-  const seatTurn: Turn = {
-    id: 'seat1', root: 'r-root', botId: 'peer', source: 'room_slot', request: 'Discuss', hop: 0, status: 'queued', authority: 'owner',
-  };
-  const seatOmit = botTurnInstruction(baseState, seatTurn, limits);
-  expect(seatOmit.context.roster.find(entry => entry.id === 'main')).toEqual({ id: 'main', name: 'Main', role: 'Coordinator', mainBot: true });
-  const seatNameOnly = botTurnInstruction(baseState, seatTurn, limits, [], undefined, undefined, undefined, undefined, undefined, 'name-only');
-  expect(seatNameOnly.context.roster.find(entry => entry.id === 'main')).toEqual({
-    id: 'main', name: 'Main', role: 'Coordinator', mainBot: true,
-    resources: [{ name: 'Portfolio', kind: 'folder' }],
-    confirmableActions: ['watch_create'],
-  });
-  for (const leaked of [mainSecretPath, peerSecretPath, 'watchSecrets', 'MAIN_SECRET_KEY', 'PEER_SECRET_KEY']) {
-    expect(seatOmit.instruction).not.toContain(leaked);
-    expect(seatNameOnly.instruction).not.toContain(leaked);
   }
 
   // Fail closed on invalid policy even when team.bots is empty.

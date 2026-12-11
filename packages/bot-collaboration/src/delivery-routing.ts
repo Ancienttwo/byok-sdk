@@ -26,22 +26,13 @@ export function channelState(state: CollaborationState): ChannelState {
   return state.channel ??= { inbounds: {}, pushRoutes: {}, deliveries: {} };
 }
 const sameConversation = (a: Conversation, b: Conversation): boolean => a.kind === b.kind && a.id === b.id;
-export function turnConversation(state: CollaborationState, turn: Turn): Conversation {
-  const seat = state.team.seats[turn.id];
-  return seat ? { kind: 'group', id: state.team.rounds[seat.roundId]!.roomId } : { kind: 'direct', id: turn.botId };
-}
-function turnRoot(state: CollaborationState, turn: Turn): string {
-  const seat = state.team.seats[turn.id];
-  return seat ? state.team.rounds[seat.roundId]!.root : turn.root;
-}
+function turnConversation(turn: Turn): Conversation { return { kind: 'direct', id: turn.botId }; }
 function rootOpen(ledger: IntentConclusions, state: CollaborationState, root: string, conversation: Conversation): boolean {
-  return Object.values(state.turns).some(turn => turnRoot(state, turn) === root && sameConversation(turnConversation(state, turn), conversation)
-    && !turn.conclusion && !ledger.intents[hash(turnIntentKey(turn))]?.conclusion && !['failed', 'delivered'].includes(turn.status)
-    && (turn.status !== 'blocked' || !state.team.seats[turn.id]))
+  return Object.values(state.turns).some(turn => turn.root === root && sameConversation(turnConversation(turn), conversation)
+    && !turn.conclusion && !ledger.intents[hash(turnIntentKey(turn))]?.conclusion && !['failed', 'delivered'].includes(turn.status))
     || Object.values(state.inputBatches ?? {}).some(batch => batch.id === root && batch.state === 'open')
     || Object.values(state.mailbox?.reports ?? {}).some(report => report.root === root && report.consumedBy === undefined
-      && sameConversation({ kind: 'direct', id: report.botId }, conversation))
-    || Object.values(state.team.seats).some(seat => state.team.rounds[seat.roundId]?.root === root && !seat.released);
+      && sameConversation({ kind: 'direct', id: report.botId }, conversation));
 }
 /** Save with input admission, replacing a filtered row. Redelivery of an admitted input never refreshes its token. */
 export function rememberInbound(state: CollaborationState, message: InboundMessage, root: string): void {
@@ -112,7 +103,7 @@ export function queueNeedsYouNotice(ledger: IntentConclusions, state: Collaborat
 }
 function queueMainDelivery(ledger: IntentConclusions, state: CollaborationState, turn: Turn, taskId: string, messageId: string, body: string, now: number,
   staged: boolean, notice?: ThreadNeedsYouNotice): Delivery | undefined {
-  const conversation = turnConversation(state, turn), root = turnRoot(state, turn);
+  const conversation = turnConversation(turn), root = turn.root;
   const inbound = Object.values(state.channel?.inbounds ?? {}).filter(row => row.root === root && sameConversation(row.conversation, conversation))
     .sort((a, b) => b.sequence - a.sequence)[0];
   if (inbound?.reply?.token && inbound.reply.expiresAt > now && rootOpen(ledger, state, root, conversation)) {

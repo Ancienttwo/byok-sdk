@@ -16,16 +16,16 @@ import { acceptDeliveryEcho, admitUserInput, applyHomeTerminal, applyManagement,
   SwitchExportError, type SwitchExportMark, SwitchImportedError, type SwitchReceipt, supersededDeliveryIds, syncHead, syncTail, type Turn, type TurnCancelResult,
   unknownDelivery, updateBot, updateDefinition, verified, verifySwitchExport, writeSnapshotBot, runDeadlineOf, supersedeWaitingRoutine,
   runtimeIdOf, threadChoices, threadHead, turnForIntent, turnRole, type BotProviderRuntimeAccess, type CardStart, type CheckedOffer } from '@byok-sdk/bot-collaboration/host-kit';
-import { addRoutineThread, addTurn, advanceRoomSeats, autoCloseIdleThreads, BOT_ACTIVE_THREADS_MAX, cardCallDue, cardRunning, type CardSettle, type CardSettleResult, checkReply, coalescePolicy, type CoalescePolicy, collaborationDue, commandBots, completeThreadCleanup, consumeRootReports,
+import { addRoutineThread, autoCloseIdleThreads, BOT_ACTIVE_THREADS_MAX, cardCallDue, cardRunning, type CardSettle, type CardSettleResult, checkReply, coalescePolicy, type CoalescePolicy, collaborationDue, commandBots, completeThreadCleanup, consumeRootReports,
   defaultReportSummary, delegationCancelAnswer, endCardRun, type DelegationTimers, flushThreadReports, hostIntentCancelAnswer, inactive, type InputFields,
-  type IntentCancelResult, isMainThread, observeDevices, readyThreadCleanups, recordThreadTurnReport, type ReplyCheck, replyCheckDue, reportCardDecisions, requireMain, rootBudgetPolicy, type RootBudgetPolicy, routineThreadId, seatTurn, settleCardCall, settleCardRun,
+  type IntentCancelResult, isMainThread, observeDevices, readyThreadCleanups, recordThreadTurnReport, type ReplyCheck, replyCheckDue, reportCardDecisions, requireMain, rootBudgetPolicy, type RootBudgetPolicy, routineThreadId, settleCardCall, settleCardRun,
   settleDelegations, settleThreadCleanups, startCardRun, stateThreadFacts, type SyncOptions, type SyncStep, syncTurn, type ThreadCleanupIntent, type ThreadStatus, threadStatus, turnCancelAnswer } from '@byok-sdk/bot-collaboration/rules';
 /** A K8 `update_routine` action. */
 type UpdateRoutineAction = Parameters<typeof updateDefinition>[2];
 import { activeBinding, beginSwitch, refusesHomeWrites, requireBound, switchRefusal, bindDevice, deviceRefusals, endSwitch, openSwitch, revokeDevice, DeviceSwitchRefusedError, type DeviceBinding } from './binding';
 import { acknowledgedTurnIds, decideCompaction, type IntentCompaction, type IntentCompactionInput } from './compaction';
 import { DDL, STORE_VERSION } from './ddl';
-import { cancelIntent, commandIntentFacts, currentIntent, deliverCancels, freezeIntent, intentConclusions, liveIntentKey, seatFacts, settleFacts, submittedIntents, syncFacts, turnIntents, writeSyncStep } from './intents';
+import { cancelIntent, commandIntentFacts, currentIntent, deliverCancels, freezeIntent, intentConclusions, liveIntentKey, settleFacts, submittedIntents, syncFacts, turnIntents, writeSyncStep } from './intents';
 import { syncDreamSlice } from './dreams';
 import { HostedStoreVersionError, inSchema, lockScope, refuseOldWouldDo, SCHEMA } from './transaction';
 import { decideMessage, messageCommandId, type AgentMessageInput, type HostedIntentMessageHandler, type MessageDecision } from './messages';
@@ -33,7 +33,7 @@ import { decideFinish, type HostedIntentHandler, type TaskEvidence } from './rec
 import { archivedRow, commitInStore, commitStored, decideRetention } from './retention';
 import { dueRoutine, hostedRoutineCommands, hostJobCommands, hostJobRowKey, loadSlice, planSlice, recordDue, switchDueVersions,
   writeSlice } from './routines';
-import { assemble, entryGroup, idOf, split, storedKey, type EntityKind, type EntryKind, type Split } from './layout';
+import { assemble, idOf, split, storedKey, type EntityKind, type EntryKind, type Split } from './layout';
 import { hostedSwitchContent, importMarkOf, writeSwitchRows, type SwitchImportMark } from './switch';
 
 export type Publish = (id: string, value: Json) => void;
@@ -228,17 +228,16 @@ export type HostJobOutcome = { summary: Json; unsupported: boolean } | { error: 
 export const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error)).slice(0, 1024);
 
 /**
- * Snapshots the Turn and room seat ids of `state` and the input count of each input batch. The returned function gives the
+ * Snapshots the Turn ids of `state` and the input count of each input batch. The returned function gives the
  * device of each Bot of a row that adds work since: a new Turn that is not concluded (a cancel concludes the Turn that it
- * seals), a new room seat, and a new input batch or one that took another input. In insertion order, once each. A row whose
+ * seals), a new input batch or one that took another input. In insertion order, once each. A row whose
  * Bot is not in the team is left to the rule that reads it.
  */
 function addedDevices(state: CollaborationState): () => string[] {
-  const turns = new Set(Object.keys(state.turns)), seats = new Set(Object.keys(state.team.seats));
+  const turns = new Set(Object.keys(state.turns));
   const inputs = new Map(Object.values(state.inputBatches ?? {}).map(batch => [batch.id, batch.inputIds.length]));
   return () => {
     const bots = [...Object.values(state.turns).filter(turn => !turns.has(turn.id) && !turn.conclusion).map(turn => turn.botId),
-      ...Object.values(state.team.seats).filter(seat => !seats.has(seat.id)).map(seat => seat.botId),
       ...Object.values(state.inputBatches ?? {}).filter(batch => inputs.get(batch.id) !== batch.inputIds.length).map(batch => batch.botId)];
     return [...new Set(bots.flatMap(botId => state.team.bots[botId] ? [state.team.bots[botId]!.execution.deviceId] : []))];
   };
@@ -260,7 +259,6 @@ async function openWork(client: PoolClient, scopeKey: string, state: Collaborati
     // A home write that was never sent is not work on the device: it moves with the exported state.
     homes: state.team.homeOperations.filter(op => op.status === 'pending' && op.sent && op.request.deviceId === deviceId).map(op => op.sequence) };
 }
-const releasedSeats = (state: CollaborationState) => Object.values(state.team.seats).filter(seat => seat.released).length;
 const EMPTY_FRAME = split(stateOf({})).frame;
 
 /**
@@ -338,7 +336,7 @@ export class HostedCollaborationStore {
    * Bot of the work that the commit added (see `addedDevices`) runs on a device with an active H binding, and throws
    * `DeviceBindingError` otherwise, so the commit rolls back. A frozen device passes that check: only the admission refuses
    * the freeze, so H and L refuse the same commands. It reads what the K8 rule produced, so H keeps no copy of the
-   * mention and seat selection.
+   * inbound classification.
    */
   commit(scope: string, request: CommitRequest<Command>, clock: () => number, options: { requireBinding?: boolean } = {}): Promise<CommitResult> {
     if (CALLBACK_KINDS.has(request.command.kind)) return Promise.reject(new CallbackCommandError(request.command.kind));
@@ -372,12 +370,11 @@ export class HostedCollaborationStore {
    * - `echo`: in one transaction under the scope lock, K8 `echoCandidates` and `acceptDeliveryEcho` settle the one delivery
    *   that the echo names, or an `unmatched_echo` audit line is written; then the reply tokens are cleaned. The delivery index
    *   follows the entity. An echo never creates input.
-   * - `owner_input` and `room_input`: the K8 `receive` command, under the command id `hash(['receive', inboundKey])`, so a
+   * - `owner_input`: the K8 `receive` command, under the command id `hash(['receive', inboundKey])`, so a
    *   redelivered event replays. With a channel, the store's `remember` port (K8 `rememberInbound`) keeps the inbound and its
    *   reply route.
-   * - `bot_background`: the K8 `room_input` command of a bot, with no mention.
    * - every other kind: an audit line only, one for each delivery.
-   * Returns the kind, and the Turn id of an input. The authenticated command entry calls it with the scope of its owner,
+   * Returns the kind and, for an admitted input, its Turn or open input batch id. The authenticated command entry calls it with the scope of its owner,
    * and with `identity` from the Host's configuration, never from the message.
    */
   async receive(scope: string, message: InboundMessage, identity: InboundIdentity, clock: () => number): Promise<{ kind: InboundClass; id?: string }> {
@@ -395,22 +392,13 @@ export class HostedCollaborationStore {
       });
       return { kind };
     }
-    if (kind === 'owner_input' || kind === 'room_input') {
-      const key = inboundKey(message), from = sender!.id;
-      const command: Command = kind === 'owner_input'
-        ? { kind: 'receive', inbound: kind, key, botId: conversation.id, request: message.text, sender: from }
-        : { kind: 'receive', inbound: kind, key, roomId: conversation.id, text: message.text, mentions: message.mentions, from };
+    if (kind === 'owner_input') {
+      const key = inboundKey(message);
+      const command: Command = { kind: 'receive', inbound: kind, key, botId: conversation.id, request: message.text, sender: sender!.id };
       // Input that reaches a device that is switching, or was switched to L, is refused (#957, #975). Input
       // for an unbound or revoked device is still taken and held by the sync (#956): the channel entry is not the command entry.
       const result = await this.commitWith(scope, { scope, commandId: hash(['receive', key]), command }, clock,
         state => ({ remember: this.channel ? (root: string) => rememberInbound(state, message, root) : undefined }), 'owner');
-      return { kind, id: turnOf(result) };
-    }
-    if (kind === 'bot_background') {
-      // R5: a bot message is room background. Its mention entities select no seat.
-      const key = inboundKey(message);
-      const result = await this.commitWith(scope, { scope, commandId: hash(['room_input', conversation.id, key]),
-        command: { kind: 'room_input', key, roomId: conversation.id, text: message.text, mentions: [], from: sender!.id } }, clock, undefined, 'owner');
       return { kind, id: turnOf(result) };
     }
     const who = verified(sender) ? ` ${sender.kind}:${sender.id}` : '';
@@ -428,7 +416,7 @@ export class HostedCollaborationStore {
   protected commitIn(scope: string, request: CommitRequest<Command>, clock: () => number, routines?: RoutineCommands): Promise<CommitResult> {
     const command = request.command;
     return this.commitWith(scope, request, clock, (_state, ports) => routines && command.kind === 'outcome'
-      ? { outcome: botOutcomePorts({ taskId: command.taskId, routines, manage: ports.manage(command.taskId), roomPosts: false,
+      ? { outcome: botOutcomePorts({ taskId: command.taskId, routines, manage: ports.manage(command.taskId),
         ...(ports.providerAvailable ? { providerAvailable: ports.providerAvailable } : {}),
         ...(ports.rootBudget ? { rootBudget: ports.rootBudget } : {}) }) } : {});
   }
@@ -545,7 +533,7 @@ export class HostedCollaborationStore {
         'SELECT body::text FROM dream_state WHERE scope = $1',
         'SELECT body::text FROM provider_state WHERE scope = $1',
         'SELECT kind, key, ordinal::text, body::text FROM entity WHERE scope = $1 ORDER BY kind, key',
-        'SELECT kind, owner, position::text, body::text FROM entry WHERE scope = $1 ORDER BY kind, owner, entry.position',
+        'SELECT kind, position::text, body::text FROM entry WHERE scope = $1 ORDER BY kind, entry.position',
         'SELECT key, ordinal::text, evidence, result::text, root FROM command WHERE scope = $1 ORDER BY key',
         'SELECT key, ordinal::text, kind, body::text FROM outbox WHERE scope = $1 ORDER BY key',
         `SELECT key, task_id, ordinal::text, agent, source, input::text, wait_until::text, submission, tries, next_at::text, last_error,
@@ -579,8 +567,8 @@ export class HostedCollaborationStore {
    *
    * It runs to a fixed point: while a round
    * froze, promoted or concluded an intent or an occurrence, delivered a cancel fact, added a Turn (the `bot_reply` of a
-   * batch join, or an `action_result`), or released a seat (a blocked or retired seat Turn), it reads the facts again and
-   * runs the Turns again. Each such step happens once per intent, occurrence, fact, join or seat, so the rounds end.
+   * batch join or an `action_result`), it reads the facts again and
+   * runs the Turns again. Each such step happens once per intent, occurrence, fact or join, so the rounds end.
    */
   async sync(scope: string, options: HostedSyncOptions): Promise<SyncResult> {
     if (this.coalesce) coalescePolicy(this.coalesce, options.limits.contextMaxBytes);
@@ -599,13 +587,6 @@ export class HostedCollaborationStore {
       let more = true;
       while (more) {
         syncHead(state, this.coalesce, options.now);
-        // As L's sync, the room step runs before the Turn steps, so a seat Turn that it adds freezes in this round. The K4
-        // cancel of a seat's admitted work is H's `cancelIntent`, as for a delegation cancel.
-        const seats = await seatFacts(client, scope, Object.keys(state.team.seats));
-        for (const seatId of advanceRoomSeats(state, seats, options.now, (id, botId, request) => addTurn(state, seatTurn(id, botId, request)), emit)) {
-          await cancelIntent(client, scope, seatId, options.now);
-        }
-        const released = releasedSeats(state);
         let facts = await syncFacts(client, scope, state, dreamHolds(slice.state));
         const hasIntent = (turnId: string) => facts.intent(turnId) !== undefined;
         const canDispatch = (botId: string) => {
@@ -704,8 +685,7 @@ export class HostedCollaborationStore {
           autoClosed = autoCloseIdleThreads(state, { intent: closeIntents.intent, submitted: id => submitted.has(id) }, options.now, emit);
           for (const turnId of autoClosed.cancel) await cancelIntent(client, scope, liveIntentKey(state.turns, turnId), options.now);
         }
-        // A Turn step can release a seat (a blocked seat Turn): the room step then runs again, so the next seat gets its Turn.
-        more = await deliverCancels(client, scope, state, options.now) || Object.keys(state.turns).length > turns || releasedSeats(state) > released
+        more = await deliverCancels(client, scope, state, options.now) || Object.keys(state.turns).length > turns
           || flushedBefore.length > 0 || flushedAfter.length > 0 || autoClosed.cancel.length > 0 || autoClosed.deliver || more;
       }
       await writeSlice(client, key, slice);
@@ -1321,9 +1301,9 @@ export class HostedCollaborationStore {
    * The drain of a device that H is switching away from (#957): its open work, and with `cancel` the cancel of each item
    * first. Open work is the
    * open intent rows that run on the device, and for the Bots on the device the Turns that are not concluded (held, queued,
-   * routine, delegation chain and seat Turns), the open input batches and the Agent home writes to the device that were
-   * sent and have no terminal readback. A home write that was never sent, and a room seat that has no Turn yet, are state,
-   * not execution: they move with the state export. A cancel is the K8 `cancel_turn` command for a Turn or a batch, and the
+   * routine and delegation chain Turns), the open input batches and the Agent home writes to the device that were
+   * sent and have no terminal readback. An unsent home write moves with the state export. A cancel uses K8
+   * `cancel_turn` for a Turn or a batch, and the
    * K4 cancel for an intent with no Turn. A tried intent concludes only from SDK evidence, so it stays open until the
    * reconciler concludes it. A sent home write is never cancelled: its readback settles it. The drain waits for nothing: the caller syncs the scope,
    * which concludes the cancelled Turns, and calls it again.
@@ -1738,12 +1718,11 @@ export class HostedCollaborationStore {
       rows.entities.get(row.kind)!.set(row.key, row.body);
       rows.ordinals.get(row.kind)!.set(row.key, Number(row.ordinal));
     }
-    const entries = await client.query<{ kind: EntryKind; owner: string; position: string; body: string }>(
-      'SELECT kind, owner, position::text, body::text FROM entry WHERE scope = $1 ORDER BY kind, owner, entry.position', [scopeKey]);
+    const entries = await client.query<{ kind: EntryKind; position: string; body: string }>(
+      'SELECT kind, position::text, body::text FROM entry WHERE scope = $1 ORDER BY kind, entry.position', [scopeKey]);
     for (const row of entries.rows) {
-      const group = entryGroup(row.kind, row.owner);
-      if (!rows.entries.has(group)) rows.entries.set(group, { kind: row.kind, owner: row.owner, bodies: [] });
-      const bodies = rows.entries.get(group)!.bodies;
+      if (!rows.entries.has(row.kind)) rows.entries.set(row.kind, []);
+      const bodies = rows.entries.get(row.kind)!;
       if (Number(row.position) !== bodies.length) throw new Error(`Stored ${row.kind} positions have a gap`);
       bodies.push(row.body);
     }
@@ -1780,13 +1759,12 @@ export class HostedCollaborationStore {
         else if (old.get(key) !== body) await client.query('UPDATE entity SET body = $4::json WHERE scope = $1 AND kind = $2 AND key = $3', [scopeKey, kind, key, body]);
       }
     }
-    for (const group of new Set([...before.entries.keys(), ...after.entries.keys()])) {
-      const { kind, owner } = (after.entries.get(group) ?? before.entries.get(group))!;
-      const old = before.entries.get(group)?.bodies ?? [], next = after.entries.get(group)?.bodies ?? [];
-      if (next.length < old.length) await client.query('DELETE FROM entry WHERE scope = $1 AND kind = $2 AND owner = $3 AND position >= $4', [scopeKey, kind, owner, next.length]);
+    for (const kind of new Set([...before.entries.keys(), ...after.entries.keys()])) {
+      const old = before.entries.get(kind) ?? [], next = after.entries.get(kind) ?? [];
+      if (next.length < old.length) await client.query('DELETE FROM entry WHERE scope = $1 AND kind = $2 AND position >= $3', [scopeKey, kind, next.length]);
       for (const [position, body] of next.entries()) {
-        if (position >= old.length) await client.query('INSERT INTO entry (scope, kind, owner, position, body) VALUES ($1, $2, $3, $4, $5::json)', [scopeKey, kind, owner, position, body]);
-        else if (old[position] !== body) await client.query('UPDATE entry SET body = $5::json WHERE scope = $1 AND kind = $2 AND owner = $3 AND position = $4', [scopeKey, kind, owner, position, body]);
+        if (position >= old.length) await client.query('INSERT INTO entry (scope, kind, position, body) VALUES ($1, $2, $3, $4::json)', [scopeKey, kind, position, body]);
+        else if (old[position] !== body) await client.query('UPDATE entry SET body = $4::json WHERE scope = $1 AND kind = $2 AND position = $3', [scopeKey, kind, position, body]);
       }
     }
     for (const [key, record] of after.commands) {
@@ -1865,8 +1843,7 @@ export class HostedCollaborationStore {
    * operation is the authority and the fence.
    */
   private async indexHomes(client: PoolClient, scopeKey: string, before: Split, after: Split, now: number | undefined): Promise<void> {
-    const group = entryGroup('home_operation', '');
-    const parse = (split: Split) => new Map((split.entries.get(group)?.bodies ?? []).map(body => {
+    const parse = (split: Split) => new Map((split.entries.get('home_operation') ?? []).map(body => {
       const op = JSON.parse(body) as HomeOperation;
       return [op.sequence, op] as const;
     }));
@@ -1977,4 +1954,3 @@ async function switchRecords(client: PoolClient, key: string): Promise<{ exporte
   return { ...(row.exported == null ? {} : { exported: exportMarkOf(row.exported) }),
     ...(row.imported == null ? {} : { imported: importMarkOf(row.imported) }) };
 }
-

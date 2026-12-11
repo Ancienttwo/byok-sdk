@@ -19,9 +19,9 @@ export function json(value: unknown): Json { return JSON.parse(JSON.stringify(va
  * Root inheritance (ADR-057 D1): `user`, `answer`, `routine`, `watch`, `bot_request` and owner forwards start a new root;
  * `continuation`, `bot_reply`, `action_result`, `thread_open`, `thread_message`, `thread_report` and Bot forwards inherit root.
  */
-export type TurnSource = 'user' | 'continuation' | 'answer' | 'action_result' | 'routine' | 'room_slot' | 'bot_request' | 'bot_reply'
+export type TurnSource = 'user' | 'continuation' | 'answer' | 'action_result' | 'routine' | 'bot_request' | 'bot_reply'
   | 'thread_open' | 'thread_message' | 'thread_report' | 'forward' | 'watch';
-export const TURN_SOURCES: readonly TurnSource[] = ['user', 'continuation', 'answer', 'action_result', 'routine', 'room_slot', 'bot_request',
+export const TURN_SOURCES: readonly TurnSource[] = ['user', 'continuation', 'answer', 'action_result', 'routine', 'bot_request',
   'bot_reply', 'thread_open', 'thread_message', 'thread_report', 'forward', 'watch'];
 /** Structured failure fact captured from a terminal `task.fail` envelope (ADR-057 D9 / ADR-064). */
 export interface TurnFailure {
@@ -41,13 +41,10 @@ export interface Turn {
   /** The provider template bound to the frozen execution. Retargeting the thread cannot change it. */
   provider?: string;
   id: string; root: string; botId: string;
-  /**
-   * ADR-057 D1: the thread of this Turn, set at insert and never changed. Absent exactly on a room seat Turn: room speech is
-   * not in a thread.
-   */
-  threadId?: string;
-  /** Absolute 1-based position in the thread, assigned at insert. Room seats have no thread ordinal. */
-  readonly ordinal?: number;
+  /** ADR-057 D1: the thread of this Turn, set at insert and never changed. */
+  threadId: string;
+  /** Absolute 1-based position in the thread, assigned at insert. */
+  readonly ordinal: number;
   source: TurnSource;
   request: string; images?: readonly InputImageBlobRef[]; hop: number; status: 'queued' | 'processing' | 'succeeded' | 'failed' | 'blocked' | 'delivered';
   /** Set at insert and never changed. Absent counts as `bot`: only `owner` turns can manage the team. */
@@ -82,7 +79,7 @@ export interface Turn {
    * ran out of quota. Each resubmission runs under its own derived K4 intent key.
    */
   accountRetries?: number;
-  /** History mode: the hash of the injected history that this Turn's offer froze (#739 Q4b), or of a seat's injected room messages (#883). */
+  /** History mode: the hash of the injected history that this Turn's offer froze (#739 Q4b). */
   historyDigest?: string;
   /**
    * A sealed routine Turn (#953): the occurrence's routine version, whose member-sealed template is the whole instruction.
@@ -149,10 +146,10 @@ export interface Card {
 /** `closed`: the owner closed the question's thread before an answer (D4a). A later answer refuses with `thread_closed`. */
 export interface Question { id: string; turnId: string; value: AskUserAction; answer?: string; closed?: true }
 /**
- * A refused action. `threadId` is the thread of the Turn that proposed it (absent for a room seat): only the next Turn of
+ * A refused action. `threadId` is the thread of the Turn that proposed it: only the next Turn of
  * the same thread consumes it (D4).
  */
-export interface Rejection { botId: string; threadId?: string; taskId: string; action: string; reason: string; consumedBy?: string }
+export interface Rejection { botId: string; threadId: string; taskId: string; action: string; reason: string; consumedBy?: string }
 /**
  * Per root (ADR-057 D5, ADR-041 §6.2).
  * - `continuation`: root total self-continuations (<= 16); `threadContinuations`: per-thread self-continuations (<= 4).
@@ -175,8 +172,7 @@ export function newBudget(): Budget { return { continuation: 0, thread: 0, threa
 export interface TurnsState extends CoalesceState, Pick<ThreadsState, 'threads'> { turns: Record<string, Turn>; budgets: Record<string, Budget> }
 export interface TurnFields {
   id: string; root: string; source: Turn['source']; request: string; images?: readonly InputImageBlobRef[]; botId: string; hop: number; authority: Authority;
-  /** Required on every Turn but a room seat (D1). */
-  threadId?: string;
+  threadId: string;
   delegationId?: string; replies?: ReplyEntry[]; refusalReport?: boolean; inputIds?: string[]; sealedRoutine?: SealedRoutineRef;
   forwardedFrom?: MessageRef;
 }
@@ -190,7 +186,7 @@ export function stampTurnEnded(state: { sequence: number }, turn: Turn, now: num
 }
 /**
  * Idempotent by id. Hop, authority and thread come from the caller; nothing resets them.
- * A new Turn first seals its thread's open input batch (or all open batches of its Bot for a room seat), keeping arrival order.
+ * A new Turn first seals its thread's open input batch, keeping arrival order.
  */
 export function addTurn(state: TurnsState, fields: TurnFields): Turn {
   const turn = validateInputImages(fields);
@@ -205,13 +201,12 @@ export function addBatchTurns(state: TurnsState, sealed: readonly BatchTurn[]): 
 function insertTurn(state: TurnsState, fields: TurnFields): Turn {
   const existing = state.turns[fields.id];
   if (existing) return existing;
-  // D1: a Turn belongs to one thread of its own Bot, and only a room seat has none.
-  if ((fields.source === 'room_slot') !== (fields.threadId === undefined)) throw new Error('Every Turn but a room seat names its thread');
-  const thread = fields.threadId === undefined ? undefined : state.threads[fields.threadId];
-  if (fields.threadId !== undefined && thread?.botId !== fields.botId) throw new Error('A Turn belongs to a thread of its own Bot');
+  // D1: a Turn belongs to one thread of its own Bot.
+  const thread = state.threads[fields.threadId];
+  if (thread?.botId !== fields.botId) throw new Error('A Turn belongs to a thread of its own Bot');
   // D4a: a closed thread takes no new Turn.
-  if (thread?.state === 'closed') throw new ThreadError('thread_closed', 'The thread is closed');
-  state.turns[fields.id] = { ...fields, status: 'queued', ...(thread && { ordinal: ++thread.lastTurnOrdinal }) };
+  if (thread.state === 'closed') throw new ThreadError('thread_closed', 'The thread is closed');
+  state.turns[fields.id] = { ...fields, status: 'queued', ordinal: ++thread.lastTurnOrdinal };
   state.budgets[fields.root] ??= newBudget();
   return state.turns[fields.id]!;
 }

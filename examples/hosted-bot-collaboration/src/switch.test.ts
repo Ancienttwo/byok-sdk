@@ -118,7 +118,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H owner switch on real Postgres (#9
     await expect(store().commit(scope, { scope, commandId: randomUUID(), command: input }, clock, { requireBinding: true }))
       .rejects.toEqual(switching('L', 2));
     const owner: InboundMessage = { channel: 'fake', platformMessageId: 'in1', conversation: { kind: 'direct', id: 'main' },
-      sender: { id: 'owner', kind: 'human' }, text: 'Do it', mentions: [] };
+      sender: { id: 'owner', kind: 'human' }, text: 'Do it' };
     await expect(store().receive(scope, owner, IDENTITY, clock)).rejects.toEqual(switching('L', 2));
     await expect(store().enqueueHostIntent(scope, { key: 'h1', source: 'user', execution: template('device'), waitUntil: VECTOR_NOW + 60_000 },
       'job', clock)).rejects.toEqual(switching('L', 2));
@@ -133,13 +133,11 @@ describe.skipIf(POSTGRES_URL === undefined)('H owner switch on real Postgres (#9
 
   it('refuses each command that K8 commandBots says reaches the frozen device, as L admits, and replays one accepted before', async () => {
     const scope = `tenant:${randomUUID()}`;
-    // Room r1 has the Main Bot on the frozen device and a helper on another bound device.
     await store().seed(scope, state => {
       seedCollaboration(state);
       Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
       state.questions.q2 = { id: 'q2', turnId: 't1', value: { question: 'Again?', answerKind: 'text' } };
       withMainThread(state, 'helper'); state.team.bots.helper = { ...state.team.bots.main!, id: 'helper', name: 'Helper', mainBot: false, execution: template('other', 'helper') };
-      state.team.rooms.r1 = { id: 'r1', name: 'R', members: ['main', 'helper'], mode: 'mention', announcement: '', visibleFrom: {}, messages: [] };
     });
     await store().bindDevice(scope, 'device');
     await store().bindDevice(scope, 'other');
@@ -150,19 +148,11 @@ describe.skipIf(POSTGRES_URL === undefined)('H owner switch on real Postgres (#9
     const frozen = await store().dump(scope);
     // The check runs after the replay lookup, so the answer accepted before the freeze returns its first result.
     expect(await commit('a2', { kind: 'answer', questionId: 'q2', answer: 'Yes' })).toEqual(answered);
-    const room = (mentions: string[]): Command => ({ kind: 'room_input', key: randomUUID(), roomId: 'r1', text: 'Go', mentions, from: 'owner' });
-    const group = (sender: InboundMessage['sender']): InboundMessage => ({ channel: 'fake', platformMessageId: randomUUID(),
-      conversation: { kind: 'group', id: 'r1' }, sender, text: 'Go', mentions: ['helper'] });
     for (const work of [
       () => commit(randomUUID(), { kind: 'answer', questionId: 'q1', answer: 'Yes' }),
       () => commit(randomUUID(), { kind: 'answer', questionId: 'q1', answer: 'Yes' }, false),
       // A decision adds its action_result Turn and its connector call in the sync, not in the commit.
       () => commit(randomUUID(), { kind: 'decide', cardId: 'c1', decision: 'confirmed' }),
-      // Room input refuses while any Bot member is frozen, whichever members it mentions.
-      () => commit(randomUUID(), room(['helper'])),
-      () => commit(randomUUID(), room([]), false),
-      () => store().receive(scope, group({ id: 'alice', kind: 'human' }), IDENTITY, clock),
-      () => store().receive(scope, group({ id: 'other-bot', kind: 'bot' }), IDENTITY, clock),
     ]) await expect(work()).rejects.toEqual(switching('L', 2));
     expect(await store().dump(scope)).toBe(frozen);
   });

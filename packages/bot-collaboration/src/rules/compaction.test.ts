@@ -2,13 +2,12 @@ import { expect, it } from 'vitest';
 import { compactVeto, type CompactFacts } from './compaction';
 import type { Turn } from './turn';
 import type { AcceptedReply, Delegation } from './delegation';
-import type { Seat } from './rooms';
 import { addMainThread, type ThreadsState } from './threads';
 
 // #793 S8: the one compact veto of L and H, on plain rows and store facts.
 function rows() {
   const state = { threads: {} as ThreadsState['threads'], turns: {} as Record<string, Turn>, delegations: {} as Record<string, Delegation>,
-    team: { seats: {} as Record<string, Seat> }, replies: {} as Record<string, AcceptedReply> };
+    replies: {} as Record<string, AcceptedReply> };
   const thread = addMainThread(state, 'main', 0);
   const intents = new Set<string>(), receipts = new Map<string, { messageId: string; contentHash: string }>();
   const facts: CompactFacts = { hasIntent: turnId => intents.has(turnId), receipt: taskId => receipts.get(taskId) };
@@ -45,15 +44,6 @@ it('refuses a chain Turn or a cancel target of an unresolved delegation, and a l
   for (const key of ['chain', 'target', 'late']) expect(r.veto(key)).toBe('An unresolved delegation references the Turn');
   expect(r.veto('resolved')).toBeUndefined();
   expect(r.veto('cancelled')).toBeUndefined();
-});
-
-it('refuses the Turn of an unreleased room seat', () => {
-  const r = rows();
-  r.turn('seat'); r.turn('released');
-  r.state.team.seats.seat = { id: 'seat', roundId: 'round', botId: 'main', status: 'post', released: false, late: false };
-  r.state.team.seats.released = { id: 'released', roundId: 'round', botId: 'main', status: 'post', released: true, late: false };
-  expect(r.veto('seat')).toBe('The room seat of the Turn is not released');
-  expect(r.veto('released')).toBeUndefined();
 });
 
 it('refuses a reply whose receipt the store does not hold, and a delegated reply body before its verdict', () => {

@@ -53,7 +53,7 @@ export async function readMcpContextFile(file: string): Promise<SdkReservedMcpCo
 export function sdkReservedHelperArgumentCount(kind: SdkReservedHelperKind): number | undefined {
   switch (kind) {
     case 'agent-message-mcp': case 'agent-result-mcp': case 'agent-memory-mcp': case 'mcp-hub': return 1;
-    case 'agent-memory-describe': case 'agent-team-mcp': return 0;
+    case 'agent-memory-describe': return 0;
     case 'pi-rpc': case 'pi-prepared': case 'pi-durable': return undefined;
   }
 }

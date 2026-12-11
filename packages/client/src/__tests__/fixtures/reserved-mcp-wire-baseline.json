@@ -41,26 +41,6 @@
         "{\"jsonrpc\":\"2.0\",\"id\":5,\"error\":{\"code\":-32602,\"message\":\"unknown Agent memory tool\"}}",
         "{\"jsonrpc\":\"2.0\",\"id\":6,\"error\":{\"code\":-32601,\"message\":\"unknown method: totally/unknown\"}}"
       ]
-    },
-    "byok-agent-team-mcp": {
-      "steps": [
-        "initialize",
-        "notifications/initialized",
-        "tools/list",
-        "ping",
-        "tools/call happy",
-        "tools/call fault",
-        "unknown method"
-      ],
-      "responses": [
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"byok-agent-team-mcp\",\"version\":\"0.0.1\"}}}",
-        null,
-        "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[{\"name\":\"post_team_message\",\"description\":\"Post one broadcast message as this exact leased team member. Sender and workspace are daemon-owned.\",\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"body\"],\"properties\":{\"body\":{\"type\":\"string\"},\"contentType\":{\"type\":\"string\"}}}},{\"name\":\"read_team_messages\",\"description\":\"Read ordered team messages visible to this exact leased member.\",\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"afterSeq\":{\"type\":\"integer\",\"minimum\":0}}}},{\"name\":\"ack_team_messages\",\"description\":\"Durably acknowledge messages through an already delivered sequence for this exact leased member.\",\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"throughSeq\"],\"properties\":{\"throughSeq\":{\"type\":\"integer\",\"minimum\":0}}}}]}}",
-        "{\"jsonrpc\":\"2.0\",\"id\":3,\"error\":{\"code\":-32601,\"message\":\"unknown method: ping\"}}",
-        "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"seq\\\":1}\"}]}}",
-        "{\"jsonrpc\":\"2.0\",\"id\":5,\"error\":{\"code\":-32602,\"message\":\"unknown team tool\"}}",
-        "{\"jsonrpc\":\"2.0\",\"id\":6,\"error\":{\"code\":-32601,\"message\":\"unknown method: totally/unknown\"}}"
-      ]
     }
   }
 }

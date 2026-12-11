@@ -1,8 +1,7 @@
 /**
  * T1: the three retained SDK-reserved MCP helpers' EMITTED WIRE BYTES, frozen.
  *
- * `byok-agent-message-mcp`, `byok-agent-memory-mcp` and
- * `byok-agent-team-mcp` are spawned as child processes by runtimes this SDK
+ * `byok-agent-message-mcp` and `byok-agent-memory-mcp` are spawned as child processes by runtimes this SDK
  * does not own (pi's and codex's MCP
  * config). Their contract with those runtimes is bytes on a pipe, not a
  * TypeScript signature, so the only regression that matters is a byte one.
@@ -34,7 +33,6 @@ import {
   serveAgentMemoryMcpOverStdio,
   AGENT_MEMORY_RECALL_TOOL_NAME,
 } from '../agent-memory/mcp-server';
-import { serveTeamMcpOverStdio, TEAM_POST_TOOL_NAME } from '../bin/team-mcp-server';
 import { serveAgentResultMcpOverStdio } from '../bin/agent-result-mcp-server';
 import { AGENT_MESSAGE_TOOL_NAME, AGENT_RESULT_TOOL_NAME } from '../sdk-reserved-mcp';
 
@@ -123,20 +121,6 @@ const SERVERS: readonly ServerCase[] = [
       { name: AGENT_MEMORY_RECALL_TOOL_NAME, arguments: { path: 'MEMORY.md' } },
       { name: 'some_other_tool', arguments: {} },
     ),
-  },
-  {
-    name: 'byok-agent-team-mcp',
-    serve: (stdin, stdout) =>
-      serveTeamMcpOverStdio({
-        deps: {
-          post: async () => ({ seq: 1 }),
-          read: async () => ({ messages: [] }),
-          ack: async () => ({ throughSeq: 1 }),
-        },
-        stdin,
-        stdout,
-      }),
-    steps: scriptFor({ name: TEAM_POST_TOOL_NAME, arguments: { body: 'hi' } }, { name: 'some_other_tool', arguments: {} }),
   },
 ];
 
@@ -237,10 +221,9 @@ async function captureAll(): Promise<WireBaseline> {
  *   array or a scalar had NO core to normalise it at base: each helper decided
  *   the shape itself. The agent-message helper tested the raw value and
  *   refused `null`, an array and a scalar alike with `-32602` `message input
- *   must be an object`; the memory and team helpers ran it through `record()`,
+ *   must be an object`; the memory helper ran it through `record()`,
  *   which yields `undefined` for all three, and answered `invalid()` with
- *   `memory tool input must be an object` / `team tool input must be an
- *   object`; the approval helper read `params.arguments ?? {}`, so `null`
+ *   `memory tool input must be an object`; the approval helper read `params.arguments ?? {}`, so `null`
  *   became `{}` while an array or a scalar passed through as-is, and in every
  *   one of those cases it EXECUTED the call. (The "reached the helper as
  *   `arguments: undefined`" wording describes the pre-fix CORE at `8b03014e`,

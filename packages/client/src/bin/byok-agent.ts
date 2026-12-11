@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-import { fileURLToPath } from 'node:url';
-import { PI_TEAM_OPERATOR_TOKEN } from './team-pi-operator-entry.js';
-import { runTeamPiRelayCommand } from './commands/team-pi-relay.js';
-import { runTeamRelayCommand } from './commands/team-relay.js';
 import { createDaemon, createServiceLifecycle, readServiceInstallationRecord, type ServiceLifecycle } from '../index.js';
 import { argValue, ConfigError, hasFlag, loadConfig, positionalArgs, resolveStoreDir } from './config.js';
 import { formatHaltRemedy } from '../diagnostics/format.js';
@@ -30,7 +26,6 @@ import { runStatusCommand } from './commands/status.js';
 import { runSupportBundleCommand } from './commands/support-bundle.js';
 import { runTasksFollowCommand, runTasksListCommand } from './commands/tasks.js';
 import { runToolsetsReloadCommand } from './commands/toolsets.js';
-import { runTeamCreateCommand, runTeamJoinCommand, runTeamListCommand, runTeamOpenCommand, runTeamWatchCommand } from './commands/team.js';
 import { runUnpairCommand } from './commands/unpair.js';
 import { runUpgradeFromCheckCommand, runUpgradeInstallationCommand, runUpgradeStatusCommand, runUpgradeStoreCheckCommand, UPGRADE_INSTALLATION_ACTIONS, type UpgradeInstallationAction } from './commands/upgrade.js';
 import { runVersionCommand } from './version.js';
@@ -107,14 +102,6 @@ function usage(exitCode = 1): never {
       '  byok-agent runtimes [--config <path>]',
       '  byok-agent tasks [--follow] [--config <path>]',
       '  byok-agent toolsets reload --config <path>',
-      '  byok-agent team list --config <path>',
-      '  byok-agent team create <workspace> --members <id,id> --config <path>',
-      '  byok-agent team join <workspace> --member <id> --config <path>   (prints MCP config)',
-      '  Private __byok_pi_team_operator dispatch is operator-only, non-attested; not a daemon/helper command.',
-      '  byok-agent team pi-relay <workspace> --bindings <private-absolute.json> --codex-bin <absolute> --max-notifications <1..100> --config <path>',
-      '  byok-agent team relay <workspace> --bindings <private-absolute.json> --codex-bin <absolute> --max-notifications <1..100> --config <path>',
-      '  byok-agent team watch <workspace> --config <path>',
-      '  byok-agent team open <workspace> --tmux-bin <absolute> [--session <name>] --config <path>',
       '  byok-agent unpair [--yes] [--force] [--config <path>]',
       '  byok-agent upgrade check --store [--json] [--config <path>]   (read-only; exit 2 when a store would be refused)',
       '  byok-agent upgrade check --from <version> [--json]   (breaking manifest entries since <version> and the @byok-sdk/* train; exit 2 when either needs action)',
@@ -181,13 +168,6 @@ function abortOnSignal(): AbortController {
 
 async function main(): Promise<void> {
   const [, , command, ...rest] = process.argv;
-
-  if (command === PI_TEAM_OPERATOR_TOKEN) {
-    // #700: Node's own undici loads before Pi's npm copy (see `loadNodeUndici` in `sdk-reserved-helper-command.ts`).
-    Reflect.get(globalThis, 'Headers');
-    await (await import('#byok-pi-runtime-host')).runPiTeamOperatorHost(rest);
-    return;
-  }
 
   if (command === '--version') {
     runVersionCommand();
@@ -276,42 +256,6 @@ async function main(): Promise<void> {
       process.exit(1);
     }
     return runToolsetsReloadCommand(loadConfig(configPath));
-  }
-
-  if (command === 'team') {
-    const [action, workspaceId, ...extra] = positionalArgs(rest, ['--members', '--member', '--tmux-bin', '--session', '--config', '--bindings', '--codex-bin', '--max-notifications']);
-    if (extra.length > 0) usage();
-    const configPath = configPathFrom(rest);
-    if (!configPath) { console.error('team commands require --config <path> or a BYOK_CONFIG env var'); process.exit(1); }
-    const config = loadConfig(configPath);
-    if (action === 'list' && workspaceId === undefined) return runTeamListCommand(config);
-    if (!workspaceId) usage();
-    if (action === 'create') {
-      const members = argValue(rest, '--members')?.split(',').filter(Boolean);
-      if (!members?.length) usage();
-      return runTeamCreateCommand(config, workspaceId, members);
-    }
-    if (action === 'join') {
-      const memberId = argValue(rest, '--member'); if (!memberId) usage();
-      return runTeamJoinCommand(config, workspaceId, memberId);
-    }
-    if (action === 'relay' || action === 'pi-relay') {
-      const bindingsFile = argValue(rest, '--bindings');
-      const codexBin = argValue(rest, '--codex-bin');
-      const budget = argValue(rest, '--max-notifications');
-      if (!bindingsFile || !codexBin || !budget || !/^[1-9][0-9]*$/u.test(budget)) usage();
-      const controller = abortOnSignal();
-      const relayInput = { config, workspaceId, bindingsFile, codexBin, maxNotifications: Number(budget), signal: controller.signal };
-      return action === 'pi-relay'
-        ? runTeamPiRelayCommand({ ...relayInput, operatorInvocation: { command: process.execPath, args: [fileURLToPath(import.meta.url), PI_TEAM_OPERATOR_TOKEN] } })
-        : runTeamRelayCommand(relayInput);
-    }
-    if (action === 'watch') { const controller = abortOnSignal(); return runTeamWatchCommand(config, workspaceId, controller.signal); }
-    if (action === 'open') {
-      const tmuxBin = argValue(rest, '--tmux-bin'); if (!tmuxBin) usage();
-      return runTeamOpenCommand({ config, configPath, workspaceId, tmuxBin, sessionName: argValue(rest, '--session') });
-    }
-    usage();
   }
 
   if (command === 'unpair') {

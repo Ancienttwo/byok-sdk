@@ -5,7 +5,7 @@ import { agentKey, canonical, fifoHeads, frozenInput, hash, isSealed, promoteOcc
   type Conclusion, type RetryPolicy, type ExecutionTemplate, type FrozenExecutionInput, type FrozenSubmitPort, type Intent, type IntentExecution, type Json } from '@byok-sdk/server/execution-core';
 import { clearFreshReaderSession, type CollaborationState, concludeRoutineTurn, DEVICE_CONCURRENCY, dreamIntentIds, executionStartedAt,
   failureOfTerminal, type IntentConclusions, memoryWarningOfTerminal, retryDeclinedResume, routineOccurrence, type Turn, turnIntentKey, usageOfExecution } from '@byok-sdk/bot-collaboration/host-kit';
-import { admitDeviceSlot, autonomousIntentIds, type DispatchIntent, type ExecutionUsageFact, mainThreadId, type SeatFacts, type settleDelegations, type SyncFacts, type SyncStep,
+import { admitDeviceSlot, autonomousIntentIds, type DispatchIntent, type ExecutionUsageFact, mainThreadId, type settleDelegations, type SyncFacts, type SyncStep,
   type TurnFailure, userFirst } from '@byok-sdk/bot-collaboration/rules';
 import { activeBinding, DeviceBindingError, deviceRefusals } from './binding';
 import { STORE_VERSION } from './ddl';
@@ -209,18 +209,6 @@ export async function commandIntentFacts(client: PoolClient, scope: string, turn
   const keys = storedTurnKeys(turns, Object.keys(turns));
   const { facts } = await loadIntentFacts(client, scope, [...keys.values()]);
   return { intent: id => facts.get(keys.get(id) ?? storedKey(id)) };
-}
-/**
- * The K8 room seat facts (#793 S6), from the intent rows of the seat Turns:
- * `admitted` when the seat Turn has an intent, `started` from the reconciliation's claim fact, and the conclusion.
- * The caller holds the scope lock.
- */
-export async function seatFacts(client: PoolClient, scope: string, seatIds: readonly string[]): Promise<Record<string, SeatFacts>> {
-  const { facts, started } = await loadIntentFacts(client, scope, seatIds.map(storedKey));
-  return Object.fromEntries(seatIds.map(id => {
-    const key = storedKey(id), row = facts.get(key);
-    return [id, { admitted: row !== undefined, started: started.has(key), ...(row?.conclusion ? { conclusion: row.conclusion } : {}) }];
-  }));
 }
 /**
  * The sync rule facts of these Turns, read in the sync transaction. `started` is the reconciliation's attempt fact

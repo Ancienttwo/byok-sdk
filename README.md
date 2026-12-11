@@ -247,7 +247,6 @@ Third-party dependencies and code-generation evidence follow static dependency e
 | `bin:byok-agent-memory-mcp` | Agent memory MCP helper | — | forbidden | 53621 B |
 | `bin:byok-agent-message-mcp` | Agent message MCP helper | — | forbidden | 53625 B |
 | `bin:byok-agent-result-mcp` | Task-bound structured outcome MCP helper | — | forbidden | 53621 B |
-| `bin:byok-agent-team-mcp` | Agent team MCP helper | — | forbidden | 53588 B |
 | `bin:byok-mcp-hub` | Task-bound MCP discovery and dispatch helper | `@modelcontextprotocol/client`, `@modelcontextprotocol/core`, `eventsource`, `eventsource-parser`, `pkce-challenge`, `zod` | allowed | 78474 B |
 | `bin:byok-pi-durable` | Pi durable launcher; host loads lazily | — | forbidden | 446 B |
 | `bin:byok-pi-prepared` | Pi prepared launcher; host loads lazily | — | forbidden | 517 B |

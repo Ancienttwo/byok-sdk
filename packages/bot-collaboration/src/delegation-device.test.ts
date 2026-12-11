@@ -17,7 +17,7 @@ function setup() {
     archived: false, revision: '1', readyRevision: '1', execution: template(id === 'a' ? 'local' : 'remote', id) }; addMainThread(state, id, 0); }
   const turn = addTurn(state, { id: 'root', root: 'root', source: 'user', request: 'Ask b', botId: 'a', threadId: mainThreadId('a'), hop: 0, authority: 'owner' });
   const events: string[] = [], emit = (id: string) => { events.push(id); };
-  applyDelegate(state, turn, 'task', { delegate: [{ to: 'b', title: 'Task', request: 'Check' }] }, false, 0, emit, (_kind, work) => work(), auto);
+  applyDelegate(state, turn, 'task', { delegate: [{ to: 'b', title: 'Task', request: 'Check' }] }, 0, emit, (_kind, work) => work(), auto);
   const d = state.delegations[hash(['task', 'delegate', 0])]!;
   const input = { key: d.id, source: 'bot' as const, execution: template('remote', 'b'), waitUntil: 300_000 };
   return { s, state, d, input, events, emit };

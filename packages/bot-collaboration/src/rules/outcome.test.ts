@@ -14,7 +14,7 @@ function setup(authority: 'owner' | 'bot', channel = true, thread: 'main' | 'own
     execution: { deviceId: 'device', payload: { agentRef: { agentId: id, profileRevision: '1' } } } });
   const state: OutcomeState & ContextState = {
     team: { bots: { main: makeBot('main', true), peer: makeBot('peer', false), third: makeBot('third', false) },
-      rooms: {}, rounds: {}, seats: {}, roots: {}, notes: [], homeOperations: [] },
+      notes: [], homeOperations: [] },
     turns: {}, budgets: {}, delegations: {}, batches: {}, replies: {}, rejected: [], audit: [], schemas: {}, cards: {}, questions: {}, threads: {}, threadViews: {}, reactions: {}, sequence: 0,
   };
   for (const id of ['main', 'peer', 'third']) addMainThread(state, id, 0);
