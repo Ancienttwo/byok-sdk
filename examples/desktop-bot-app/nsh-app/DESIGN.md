@@ -1405,3 +1405,10 @@ Mocks (light/dark): working, taking over for a sign-in, first import — project
   Settings › What Bots can do › Going online › Sign-ins from your browser, beside Clear browser data, which asks once)
   shows the first 8 other sites, then "n more sites ›". `nsh.json` grants `webview: { hosts: [], runtimeOrigin: true }`
   and nothing else of `webview`; `verifyCapabilitiesAgainstGolden` refuses a host, `input` or `media`.
+
+## 36. Notification sound and keep reminding (owner 2026-12-11, after Mira)
+
+Settings › General › Notifications, under "Notify me when something needs me": two switch rows, both disabled while notifications are off.
+
+- **Play a sound** (on): the system's notification sound; off sends the notification silently. The app ships no sound of its own.
+- **Keep reminding me until I'm back** (off): a new ask also asks for the window's attention until the owner opens the app. Its line names what happens on this computer: "The Dock icon keeps bouncing…" on macOS, "The taskbar button keeps flashing…" elsewhere. Quiet hours and the window being in front hold it like a notification (ADR-0069 D5).

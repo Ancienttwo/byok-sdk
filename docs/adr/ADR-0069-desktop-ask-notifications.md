@@ -35,7 +35,12 @@ ADR-055 D2 只让 `Notifications.setBadge` 用于角标，理由是应用内容�
 
 ### D4. 机械检查
 
-- `Notifications` 仍只出现在 `nsh-app/src/desktop.ts`，以不改名的导入出现；允许 `setBadge`、`requestPermission`、`show`、`on`。`close`、`closeAll`、`permission`、`nsh-extra` `Push` 和通知音效仍不用。`scripts/nsh.mjs` 的 `verify-bundle` 与 `scripts/nsh.test.mjs` 按此检查。
+- `Notifications` 仍只出现在 `nsh-app/src/desktop.ts`，以不改名的导入出现；允许 `setBadge`、`requestPermission`、`show`、`on`。`close`、`closeAll`、`permission`、`nsh-extra` `Push` 和应用自带的通知音效仍不用；`show` 只用系统的提示音，Owner 关掉「播放提示音」时传 `silent: true`（2026-12-11 修订，见 D5）。`scripts/nsh.mjs` 的 `verify-bundle` 与 `scripts/nsh.test.mjs` 按此检查。
+
+### D5. 提示音与一直提醒（2026-12-11 修订，Owner 参考 Mira 的通知设置）
+
+- 设置 › 通用 › 通知 加两个开关：「播放提示音」（默认开，关掉时通知静音）和「一直提醒，直到我回来」（默认关）。两者都在通知总开关关掉时停用，也都服从免打扰时段与「窗口在前台时不提醒」。
+- 「一直提醒」打开时，新的事项除了发通知，还调用主窗口的 `requestAttention({ critical: true })`：macOS 程序坞图标一直跳、Windows 任务栏按钮一直闪，直到 Owner 把应用带到前台。它不显示任何文字，不涉及 D2 的内容限制。NSH 的通知本身没有「常驻」选项（横幅还是提醒由系统设置决定），所以用这个代替。
 
 ## 3. 约束
 

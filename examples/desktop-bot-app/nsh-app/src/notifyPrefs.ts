@@ -1,17 +1,21 @@
 import { signal, Storage } from "nsh";
 
 /**
- * When the app may show a system notification (DESIGN.md §32, ADR-0069): on by default; quiet hours, when set, hold
- * every notification from `quietFrom` to `quietTo` (local hours, 0–23; the span may cross midnight). Kept on the device.
+ * When and how the app may show a system notification (DESIGN.md §32, ADR-0069): on by default, with the system's sound
+ * unless `sound` is off; `insist` also keeps the Dock icon (Windows: the taskbar button) asking until the owner comes
+ * back. Quiet hours, when set, hold every notification from `quietFrom` to `quietTo` (local hours, 0–23; the span may
+ * cross midnight). Kept on the device.
  */
 export interface NotifyPrefs {
   readonly enabled: boolean;
+  readonly sound: boolean;
+  readonly insist: boolean;
   readonly quiet: { readonly from: number; readonly to: number } | null;
 }
 
 const STORAGE_KEY = "notify-prefs";
 export const DEFAULT_QUIET = { from: 22, to: 8 } as const;
-const prefsSignal = signal<NotifyPrefs>({ enabled: true, quiet: null });
+const prefsSignal = signal<NotifyPrefs>({ enabled: true, sound: true, insist: false, quiet: null });
 
 export const notifyPrefs = (): NotifyPrefs => prefsSignal();
 
@@ -27,9 +31,11 @@ export async function loadNotifyPrefs(): Promise<void> {
   const saved = await Storage.getItem(STORAGE_KEY);
   if (saved === null) return;
   try {
-    const parsed = JSON.parse(saved) as { enabled?: unknown; quiet?: { from?: unknown; to?: unknown } | null };
+    const parsed = JSON.parse(saved) as { enabled?: unknown; sound?: unknown; insist?: unknown; quiet?: { from?: unknown; to?: unknown } | null };
     prefsSignal.set({
       enabled: parsed.enabled !== false,
+      sound: parsed.sound !== false,
+      insist: parsed.insist === true,
       quiet: parsed.quiet && hour(parsed.quiet.from) && hour(parsed.quiet.to) ? { from: parsed.quiet.from, to: parsed.quiet.to } : null,
     });
   } catch {
@@ -44,4 +50,12 @@ export function inQuietHours(prefs: NotifyPrefs, at: Date): boolean {
   const now = at.getHours();
   if (from === to) return true;
   return from < to ? now >= from && now < to : now >= from || now < to;
+}
+
+/** The system notification for one ask: who and which thread, the kind of ask, and the sound the owner chose (ADR-0069). */
+export function noticeOptions(
+  notice: { readonly key: string; readonly title: string; readonly body: string },
+  prefs: NotifyPrefs,
+): { id: string; title: string; body: string; silent: boolean } {
+  return { id: notice.key, title: notice.title, body: notice.body, silent: !prefs.sound };
 }
