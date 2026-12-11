@@ -16,8 +16,9 @@ appliesTo:
 > - 网页作品（ADR-0070）也在这里看（D7）。
 > - 网页直接做成面板顶栏的页签，不再多一行；× 只在选中的页签上；标题宽度分档（D5）。
 > - 导入卡片的网站列表要能搜索（D6）。
+> - 所有 Bot 共用一份浏览器资料（D1），修订 ADR-058 D4。
 >
-> **修订**：[ADR-052](./ADR-0052-desktop-native-ui-nsh-mixed.md) D2（`webview` 由永久禁止收窄为只给本机查看页）、[ADR-055](./ADR-0055-nsh-badge-and-clipboard-capabilities.md) D1（`capabilities` 集合加一项）、[ADR-058](./ADR-0058-external-effect-tools.md) D6 与「不采用的方案」中的实时推流、[ADR-0070](./ADR-0070-web-page-artifacts-mcp-apps.md) 的显示位置。四份 ADR 在同一提交里回链本 ADR。
+> **修订**：[ADR-052](./ADR-0052-desktop-native-ui-nsh-mixed.md) D2（`webview` 由永久禁止收窄为只给本机查看页）、[ADR-055](./ADR-0055-nsh-badge-and-clipboard-capabilities.md) D1（`capabilities` 集合加一项）、[ADR-058](./ADR-0058-external-effect-tools.md) D4（按 Bot 隔离资料）、D6 与「不采用的方案」中的实时推流、[ADR-0070](./ADR-0070-web-page-artifacts-mcp-apps.md) 的显示位置。四份 ADR 在同一提交里回链本 ADR。
 > **证据**：2026-12-11 Mac mini 小样，见 §6。
 
 ## 1. 背景
@@ -42,7 +43,9 @@ Claude 桌面版的做法（公开资料）：Electron 里嵌一个真正的 Chr
 
 - 上网的只有一个浏览器：Host 按 ADR-058 D1 自动安装的 Chrome for Testing，由效果执行进程里的 agent-browser 托管，Bot 照旧经 CDP 操作。
 - 面板显示的就是 Bot 正在用的那个页面，不另开第二个浏览器，也不同步两份登录状态。
-- 资料目录由 Host 决定，界面上不出现路径。所有 Bot 共用一份资料还是每个 Bot 一份，等 Owner 在 #3054 的决定卡上裁定；裁定前保持 ADR-058 的按 Bot 隔离。
+- **所有 Bot 共用一份浏览器资料**（Owner 2026-12-11 决定卡）：登录一次，所有 Bot 都能用；导入也只导一次。资料目录由 Host 决定（`<hostStorageRoot>/host/effects/browser/profile`），界面上不出现路径。这条修订 ADR-058 D4 的按 Bot 隔离。
+- 一个浏览器、多个页签：不同 Bot、不同线程各开自己的页签，可以并行；改写同一个页签的动作按序执行。页签记录是哪个 Bot、哪个线程打开的（D5 的头像）。
+- 需要另一个账号时，人在页签里退出再登录；不再靠「换一个 Bot」隔离账号。
 
 ### D2. NSH WebView 只显示 Host 的本机查看页
 
