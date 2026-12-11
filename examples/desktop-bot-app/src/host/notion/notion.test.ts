@@ -57,6 +57,7 @@ describe('Notion connector', () => {
     const uploads: string[] = [];
     let serverUrl = '';
     let pageCount = 0;
+    let gonePage: unknown;
     const server = await startFakeRemoteMcp({
       tools: ['notion-create-pages', 'notion-update-page', 'notion-create-file-upload'],
       callTool(request) {
@@ -68,7 +69,10 @@ describe('Notion connector', () => {
           }
           case 'notion-create-file-upload':
             return text({ upload_url: new URL('/upload', serverUrl).href, upload_headers: { 'x-upload-ticket': 'local' } });
-          case 'notion-update-page': return text({ page_id: request.arguments.page_id });
+          case 'notion-update-page':
+            return request.arguments.page_id === gonePage
+              ? { isError: true, content: [{ type: 'text', text: JSON.stringify({ code: 'object_not_found' }) }] }
+              : text({ page_id: request.arguments.page_id });
         }
       },
       upload(body, headers) {
@@ -120,6 +124,10 @@ describe('Notion connector', () => {
       expect(calls.at(-1)).toMatchObject({
         name: 'notion-update-page', arguments: { command: 'replace_content', page_id: first.pageId },
       });
+      gonePage = first.pageId;
+      const recreated = await handlers['notion.save'](report);
+      expect(recreated.pageId).toBe('notion-4');
+      expect(calls.at(-1)).toMatchObject({ name: 'notion-create-pages', arguments: { parent: { page_id: 'notion-2' } } });
 
       const page = { botId: 'b1', artifactKey: 'gone', kind: 'page' };
       const savedPage = await handlers['notion.save'](page);
@@ -131,7 +139,7 @@ describe('Notion connector', () => {
       expect(calls.at(-1)).toMatchObject({
         name: 'notion-update-page', arguments: { new_str: '<file source="file-upload://2" />', page_id: savedPage.pageId },
       });
-      expect((await handlers['notion.saved']({ botId: 'b1' })).map(row => row.pageId).sort()).toEqual(['notion-3', 'notion-4']);
+      expect((await handlers['notion.saved']({ botId: 'b1' })).map(row => row.pageId).sort()).toEqual(['notion-4', 'notion-5']);
       store.setBotConnector('b1', 'notion', true);
       expect(await handlers['notion.disconnect'](undefined)).toEqual({ state: 'none' });
       expect(server.revoked).toEqual(['refresh-1']);

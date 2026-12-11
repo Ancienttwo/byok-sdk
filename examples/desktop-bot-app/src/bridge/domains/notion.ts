@@ -30,7 +30,7 @@ export interface NotionAuthEvent {
 
 export interface NotionMethods {
   'notion.view': { params: undefined; result: NotionView };
-  'notion.connect': { params: { mode?: 'browser' | 'link' } | undefined; result: NotionView };
+  'notion.connect': { params: undefined; result: NotionView };
   'notion.cancel': { params: undefined; result: NotionView };
   'notion.disconnect': { params: undefined; result: NotionView };
   'notion.save': { params: NotionArtifactRef & { locale?: 'en' | 'zh' }; result: NotionSaved };

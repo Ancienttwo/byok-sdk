@@ -10,6 +10,9 @@ const CREATE_PAGE = 'notion-create-pages';
 const UPDATE_PAGE = 'notion-update-page';
 const CREATE_UPLOAD = 'notion-create-file-upload';
 
+/** Notion reports the target page as deleted, archived or not found. */
+export class NotionPageGoneError extends Error {}
+
 export class NotionApi {
   private constructor(private readonly client: McpRemoteClient, private readonly uploadOrigins: ReadonlySet<string>,
     private readonly tools: Awaited<ReturnType<McpRemoteClient['listTools']>>) {}
@@ -57,8 +60,13 @@ export class NotionApi {
     const toolDefinition = this.tools.find(tool => tool.name === name);
     if (toolDefinition === undefined) throw new Error(`Notion did not advertise ${name}`);
     const result = await this.client.callTool(name, args, { toolDefinition });
-    if (result.isError) throw new Error(`Notion refused ${name}`);
     const item = result.content[0];
+    if (result.isError) {
+      if (item?.type === 'text' && /object_not_found|archived/i.test(item.text)) {
+        throw new NotionPageGoneError(`Notion reports the page for ${name} is gone`);
+      }
+      throw new Error(`Notion refused ${name}`);
+    }
     if (item?.type !== 'text') throw new Error(`Notion returned no JSON result for ${name}`);
     return JSON.parse(item.text);
   }

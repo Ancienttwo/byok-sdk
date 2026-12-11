@@ -5,7 +5,6 @@ import type { HostDomain } from '../domains.ts';
 import type { NotionService } from './service.ts';
 
 const empty = z.never().nullish();
-const connect = z.strictObject({ mode: z.enum(['browser', 'link']).optional() }).nullish();
 const save = z.strictObject({
   botId: z.string().min(1),
   artifactKey: z.string().min(1),
@@ -25,7 +24,7 @@ export function createNotionDomain(notion: NotionService): HostDomain<NotionMeth
     close: () => notion.close(),
     handlers: {
       'notion.view': params => { parse(empty, params, 'notion.view'); return notion.view(); },
-      'notion.connect': params => notion.connect(parse(connect, params, 'notion.connect')?.mode ?? 'browser'),
+      'notion.connect': params => { parse(empty, params, 'notion.connect'); return notion.connect(); },
       'notion.cancel': params => { parse(empty, params, 'notion.cancel'); return notion.cancel(); },
       'notion.disconnect': params => { parse(empty, params, 'notion.disconnect'); return notion.disconnect(); },
       'notion.save': params => {

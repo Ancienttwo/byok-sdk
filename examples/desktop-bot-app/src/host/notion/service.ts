@@ -2,7 +2,7 @@ import type { McpAuthorizationEvent, McpRemoteOAuth } from '@byok-sdk/client';
 import type { NotionArtifactRef, NotionSaved, NotionView } from '../../bridge/domains/notion.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { HostStore } from '../store/store.ts';
-import { NotionApi } from './api.ts';
+import { NotionApi, NotionPageGoneError } from './api.ts';
 import { reportMarkdown } from './report-markdown.ts';
 
 export const NOTION_MCP_URL = 'https://mcp.notion.com/mcp';
@@ -37,7 +37,7 @@ export class NotionService {
     return { state: this.#active ? 'signing_in' : await this.options.oauth.status(this.options.serverUrl) };
   }
 
-  async connect(mode: 'browser' | 'link'): Promise<NotionView> {
+  async connect(): Promise<NotionView> {
     if (this.#active) return { state: 'signing_in' };
     const state = await this.options.oauth.status(this.options.serverUrl);
     if (this.#active) return { state: 'signing_in' };
@@ -52,7 +52,7 @@ export class NotionService {
           onProgress: event => {
             if (event.state === 'starting' || event.state === 'challenge') onAuth(event);
           },
-          openUrl: mode === 'browser' ? openUrl : () => {},
+          openUrl,
         });
         this.#active = undefined;
         onAuth(result);
@@ -111,24 +111,26 @@ export class NotionService {
           const api = await NotionApi.connect(client, new Set([new URL(serverUrl).origin, 'https://api.notion.com']));
           const content = 'html' in artifact ? await api.uploadHtml(ref.artifactKey, artifact.html) : artifact.markdown;
           const existing = store.notionSaved(ref.botId).find(row => row.kind === ref.kind && row.artifactKey === ref.artifactKey);
-          let pageId: string;
-          let url: string;
-          if (existing === undefined) {
-            let botPage = store.notionBotPage(ref.botId);
-            if (botPage === undefined) {
-              let root = store.notionRoot();
-              if (root === undefined) {
-                root = (await api.createPage(`${productName} ${locale === 'zh' ? '作品' : 'Artifacts'}`)).id;
-                store.setNotionRoot(root);
-              }
-              botPage = (await api.createPage(bot.name, undefined, root)).id;
-              store.setNotionBotPage(ref.botId, botPage);
+          if (existing !== undefined) {
+            try {
+              await api.replaceContent(existing.pageId, content);
+              return store.setNotionSaved(ref, { pageId: existing.pageId, url: existing.url });
+            } catch (error) {
+              // Deleted or archived on the user's side: save a fresh page and remap.
+              if (!(error instanceof NotionPageGoneError)) throw error;
             }
-            ({ id: pageId, url } = await api.createPage(artifact.title, content, botPage));
-          } else {
-            ({ pageId, url } = existing);
-            await api.replaceContent(pageId, content);
           }
+          let botPage = store.notionBotPage(ref.botId);
+          if (botPage === undefined) {
+            let root = store.notionRoot();
+            if (root === undefined) {
+              root = (await api.createPage(`${productName} ${locale === 'zh' ? '作品' : 'Artifacts'}`)).id;
+              store.setNotionRoot(root);
+            }
+            botPage = (await api.createPage(bot.name, undefined, root)).id;
+            store.setNotionBotPage(ref.botId, botPage);
+          }
+          const { id: pageId, url } = await api.createPage(artifact.title, content, botPage);
           return store.setNotionSaved(ref, { pageId, url });
         } finally {
           await client.close();
