@@ -1161,6 +1161,12 @@ export declare class BotCollaboration {
     wouldDoRecords(botId?: string): WouldDo[];
     inboundDispositions(): InboundDisposition[];
     setBotAutonomy(botId: string, autonomy: Autonomy, ...by: PrincipalArg): Promise<void>;
+    askFromTask(task: {
+        taskId: string;
+        turnId: string;
+        botId: string;
+        threadId: string;
+    }, reason: string): Promise<boolean>;
     answer(id: string, answer: string, ...by: PrincipalArg): Promise<void>;
     decide(id: string, decision: 'confirmed' | 'rejected', ...by: PrincipalArg): Promise<void>;
     routines(botId?: string): RoutineSummary[];

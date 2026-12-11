@@ -65,6 +65,15 @@ function formatAskUser(question: AskUserAction): string {
   });
   return [question.question, ...lines].join('\n');
 }
+export function recordAskUser(
+  state: Pick<OutcomeState, 'questions'>, turn: Turn, id: string, question: AskUserAction,
+  ports: Pick<OutcomePorts, 'publish' | 'deliver'>,
+): void {
+  state.questions[id] = { id, turnId: turn.id, value: question };
+  ports.publish(`question:${id}`, json(state.questions[id]));
+  ports.deliver?.(turn, `question:${id}`, formatAskUser(question));
+}
+
 /** `turnId` is the Turn of the K4 intent key; `taskId` is the task of the terminal. A refused action goes to `rejected`. */
 export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: string, document: unknown, ports: OutcomePorts): void {
   const turn = state.turns[turnId];
@@ -174,11 +183,7 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
     ports.deliver?.(turn, `card:${id}`, action.summary);
   });
   if (outcome.ask_user && !closed('ask_user')) {
-    const question = outcome.ask_user;
-    const id = hash([taskId, 'ask_user']);
-    state.questions[id] = { id, turnId: turn.id, value: question };
-    ports.publish(`question:${id}`, json(state.questions[id]));
-    ports.deliver?.(turn, `question:${id}`, formatAskUser(question));
+    recordAskUser(state, turn, hash([taskId, 'ask_user']), outcome.ask_user, ports);
   }
   // D5 / D7 / #2751: thread actions, reactions, resolve_thread, then delegation.
   applyOpenThread(state, turn, taskId, outcome, ports.now(), accept, gate, ports.providerAvailable, ports.threadRuntime);

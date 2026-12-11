@@ -110,6 +110,24 @@ describe('BrowserSession', () => {
     isError: false,
   });
 
+  it('selects the Host target and refuses before the backend action when the person took over', async () => {
+    const session = await openWindowsSession(({ name }) => {
+      if (name === BROWSER_TOOLS.tabSwitch || name === BROWSER_TOOLS.close) return okResult({});
+      throw new Error(`unexpected backend action: ${name}`);
+    });
+    try {
+      const result = await session.call('c1', BROWSER_TOOLS.getUrl, {}, [], {
+        ...allowAll, targetId: 'target-a',
+        beforeBrowserDispatch: async () => 'person_in_control',
+      });
+      expect(browserCalls.map(call => [call.name, call.args.tab])).toEqual([[BROWSER_TOOLS.tabSwitch, 'target-a']]);
+      expect(result).toMatchObject({
+        ok: false, code: 'person_in_control',
+        text: 'The person is using this page. Wait for them, or ask them in chat.',
+      });
+    } finally { await session.close(); }
+  });
+
   it('launches Chrome via get_url with a 60s launch budget before the first open and reuses the launched browser', async () => {
     let currentUrl = 'about:blank';
     const session = await openWindowsSession(({ name, args }) => {

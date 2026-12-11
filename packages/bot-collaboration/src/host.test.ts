@@ -139,6 +139,22 @@ it('runs submit_result -> self delegation -> confirmation -> connector -> action
   expect(Object.keys(fixture.ledger.snapshot().applied)).toHaveLength(3);
 });
 
+it('records a Host tool question on the active Turn before its outcome', async () => {
+  await setup();
+  const threadId = await workThread();
+  const turnId = await bot.input('browser', 'Open the page', { threadId });
+  await running(turnId);
+  const { taskId } = bot.core.intent(turnId)!;
+  const task = { botId: 'main', threadId, taskId, turnId };
+  expect(await bot.askFromTask(task, 'Sign in to continue')).toBe(true);
+  expect(await bot.askFromTask(task, 'Sign in to continue')).toBe(true);
+  expect(Object.values(bot.snapshot().questions)).toEqual([
+    { id: expect.any(String), turnId, value: { answerKind: 'text', question: 'Sign in to continue' } },
+  ]);
+  await finish(turnId);
+  expect(await bot.askFromTask(task, 'Sign in to continue')).toBe(false);
+});
+
 it('returns ask_user answers and keeps rejected and expired cards free of connector calls', async () => {
   let now = Date.now();
   const run = vi.fn(() => ({ ok: true }));

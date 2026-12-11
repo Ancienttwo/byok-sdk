@@ -25,6 +25,7 @@ import { delegationCancelAnswer, hostIntentCancelAnswer, HostIntentError, turnCa
 import { cardRunning, checkReply, collaborationDue, CONNECTOR_OUTCOME_UNKNOWN, endCardRun, replyCheckDue, reportCardDecisions, settleCardCall, settleCardRun,
   commandBots, type Command, type CommandPorts, type KeylessCommand, type ReplyCheck } from './rules/commands.js';
 import type { CommandRecord } from './rules/commit.js';
+import { recordAskUser } from './rules/outcome.js';
 import type { OutcomePorts } from './rules/outcome.js';
 import { hostMessageDisposition, type MessageDisposition } from './rules/message.js';
 import { claimCardRuns, CommitConflict, commitInLedger, commitInRows, retainInLedger, supersedeWaitingRoutine, syncTurnInLedger, terminalFailure, writeLedger, type CardConnector, type CardStart, type CommitResult } from './commit.js';
@@ -1189,6 +1190,34 @@ export class BotCollaboration {
       await this.process();
     });
   }
+  /** A Host-controlled tool can ask in its authenticated, still-active thread Turn. */
+  askFromTask(task: { taskId: string; turnId: string; botId: string; threadId: string }, reason: string): Promise<boolean> {
+    return this.exclusive(async () => {
+      const asked = this.write(s => {
+        const state = stateOf(s.application);
+        const turn = state.turns[task.turnId];
+        const thread = state.threads[task.threadId];
+        const intent = intentFor(s, task.turnId);
+        const delegation = turn?.delegationId === undefined ? undefined : state.delegations[turn.delegationId];
+        if (!turn || !thread || thread.state !== 'open' || turn.threadId !== thread.id
+          || turn.botId !== task.botId || turn.conclusion !== undefined || inactive(state.team.bots[task.botId])
+          || intent?.taskId !== task.taskId || intent.conclusion !== undefined || intent.cancelReason !== undefined
+          || delegation?.cancel || delegation?.verdict) return false;
+        const id = hash([task.taskId, 'host_ask_user', reason]);
+        const previous = state.questions[id];
+        if (previous) return previous.answer === undefined && !previous.closed;
+        const { deliver } = this.deliverPort(state, task.taskId);
+        recordAskUser(state, turn, id, { answerKind: 'text', question: reason }, {
+          publish: (key, value) => project(s, key, value),
+          ...(deliver ? { deliver: (owner, key, text) => deliver(owner, key, text, false) } : {}),
+        });
+        return true;
+      });
+      if (asked) this.schedulePass();
+      return asked;
+    });
+  }
+
   async answer(id: string, answer: string, ...by: PrincipalArg): Promise<void> {
     await this.exclusive(async () => {
       this.ownerOnly(by, 'answer', id);
