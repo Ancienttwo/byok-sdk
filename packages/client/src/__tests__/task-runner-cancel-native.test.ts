@@ -71,8 +71,8 @@ function alive(pid: number): boolean {
   }
 }
 async function setup(runtime: RuntimeId, scenario: string, {
-  holdStartupReceipt = false, ...overrides
-}: Partial<Pick<TaskRunnerDeps, 'startupTimeoutMs' | 'shutdownInterruptTimeoutMs'>> & { holdStartupReceipt?: boolean } = {}) {
+  holdStartupReceipt = false, interruptTimeoutMs = 60, ...overrides
+}: Partial<Pick<TaskRunnerDeps, 'startupTimeoutMs' | 'shutdownInterruptTimeoutMs'>> & { holdStartupReceipt?: boolean; interruptTimeoutMs?: number } = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'byok-t1-native-'));
   const tree = path.join(dir, 'tree.json');
   const traceFile = path.join(dir, 'trace');
@@ -106,8 +106,8 @@ async function setup(runtime: RuntimeId, scenario: string, {
   }
   for (const [name, value] of Object.entries({ T1_SCENARIO: scenario, T1_TREE: tree, T1_TRACE: traceFile, T1_GATE: gate, T1_RESULT_GATE: resultGate })) vi.stubEnv(name, value);
   const resolveBin = () => ({ command: fixture, source: 'path' as const });
-  const adapter: RuntimeAdapter = runtime === 'claude' ? new ClaudeAdapter({ resolveBin, interruptTimeoutMs: 60, spawnFn: timing.spawnFn })
-    : runtime === 'codex' ? new CodexAdapter({ resolveBin, interruptTimeoutMs: 60, spawnFn: timing.spawnFn })
+  const adapter: RuntimeAdapter = runtime === 'claude' ? new ClaudeAdapter({ resolveBin, interruptTimeoutMs, spawnFn: timing.spawnFn })
+    : runtime === 'codex' ? new CodexAdapter({ resolveBin, interruptTimeoutMs, spawnFn: timing.spawnFn })
     : new PiAdapter({
         resolveBin: () => ({ command: fixture, source: 'env' }),
         spawnFn: timing.spawnFn,
@@ -369,7 +369,11 @@ describe.each(['claude', 'codex', 'pi'] as const)('TaskRunner through native %s 
   });
 
   it('delivers Host cancellation across the daemon transport to the native tree and returns metering once', async () => {
-    const c = await setup(runtime, 'tool');
+    // The daemon's long-poll loop sleeps on setTimeout between empty polls, so a
+    // frozen clock can strand the queued cancel on the server. Keep real timers
+    // here and give the native ACK a deadline that load cannot beat; the 60ms
+    // deadline races stay covered by the runner-level cases in this suite.
+    const c = await setup(runtime, 'tool', { interruptTimeoutMs: 5_000 });
     const server = await TestServer.start();
     const daemon = createDaemonWithAdapters({ storage: { scratchRoot: testScratchRoot() },
       productName: 'T1 cancellation integration', productId: 't1-native-host', serverUrl: server.url,
@@ -384,7 +388,6 @@ describe.each(['claude', 'codex', 'pi'] as const)('TaskRunner through native %s 
       { taskId: 'host-task', seq: server.nextSeq() }));
     await server.waitFor(event => event.type === 'task.progress' && event.task_id === 'host-task'
       && event.payload.sealed === undefined && event.payload.events.some(event => event.type === 'tool_use'));
-    c.synchronizeInterruptClock();
     server.send(createEnvelope('task.cancel', { reason: 'Host stop' }, { taskId: 'host-task', seq: server.nextSeq() }));
     const terminal = await server.waitFor(event => event.type === 'task.cancelled' && event.task_id === 'host-task');
     expect(terminal).toMatchObject({ type: 'task.cancelled', payload: { usage: { runtime, promptTokens: 456, completionTokens: 29 } } });
