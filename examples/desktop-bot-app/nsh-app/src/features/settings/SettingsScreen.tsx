@@ -28,6 +28,7 @@ import { DreamingForm } from "./DreamingForm.tsx";
 import { AbilitiesPage } from "./AbilitiesPage.tsx";
 import { LanguageSetting } from "./LanguageSetting.tsx";
 import { McpPanel } from "./McpPanel.tsx";
+import { NotificationSetting } from "./NotificationSetting.tsx";
 import { PriceConventionSetting } from "./PriceConventionSetting.tsx";
 import { StartOverSection, UpdateSnapshot } from "./RecoverySections.tsx";
 import { ProvidersSection } from "./ProvidersSection.tsx";
@@ -133,6 +134,10 @@ export function SettingsScreen(props: SettingsScreenProps) {
               </Tabs>
             </Row>
             <PriceConventionSetting loadFailed={props.priceConventionLoadFailed ?? false} />
+          </Section>
+
+          <Section testID="settings-notifications" title={t("settings.notifications")}>
+            <NotificationSetting />
           </Section>
 
           <Section title={t("settings.startup")}>

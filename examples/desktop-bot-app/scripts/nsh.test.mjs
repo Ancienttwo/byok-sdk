@@ -492,7 +492,7 @@ test('verifyBundle rejects Gallery modules and text, openUrl outside src/links.t
     write('export {};', { 'src/components/markdown-view.tsx': markdown.replace('"report"', '"open"') });
     assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), /links="open" in src\/components\/markdown-view\.tsx/);
 
-    // ADR-055: the Copy button only writes the clipboard, and only the badge uses Notifications, each in its one module.
+    // ADR-055: the Copy button only writes the clipboard, and only desktop.ts uses Notifications, each in its one module.
     const copyButton = 'import { Clipboard } from "nsh";\nexport const copy = (text: string) => Clipboard.writeText(text);';
     const badge = 'import { Notifications } from "nsh";\nexport const badge = (n: number) => Notifications.setBadge(n);';
     write('export {};', { 'src/components/copy-button.tsx': copyButton, 'src/desktop.ts': badge });
@@ -506,7 +506,10 @@ test('verifyBundle rejects Gallery modules and text, openUrl outside src/links.t
     rejects({ 'src/components/copy-button.tsx': copyButton.replace('{ Clipboard }', '{ Clipboard as C }') }, /: Clipboard in src\/components\/copy-button\.tsx/);
     rejects({ 'src/components/copy-button.tsx': `${copyButton}\nexport const board = Clipboard;` }, /: Clipboard in src\/components\/copy-button\.tsx/);
     rejects({ 'src/store.ts': 'import * as nsh from "nsh";\nexport const x = nsh["Clipboard"];' }, /: Clipboard in src\/store\.ts/);
-    rejects({ 'src/desktop.ts': badge.replace('setBadge(n)', 'show({ id: "a", title: "b" })') }, /Notifications\.show in src\/desktop\.ts/);
+    // ADR-0069: desktop.ts may also show notifications; closing them all is not part of the grant.
+    write('export {};', { 'src/desktop.ts': badge.replace('setBadge(n)', 'show({ id: "a", title: "b" })') });
+    verifyBundle(bundle, { repoRoot: root, appDir: root });
+    rejects({ 'src/desktop.ts': badge.replace('setBadge(n)', 'closeAll()') }, /Notifications\.closeAll in src\/desktop\.ts/);
     rejects({ 'App.tsx': badge }, /import Notifications in App\.tsx/);
     write('export {};', { 'src/components/markdown-view.tsx': markdown.replace('"report"', '{mode}') });
     assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), /links prop without a static value/);

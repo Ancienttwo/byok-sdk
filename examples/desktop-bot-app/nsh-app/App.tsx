@@ -9,6 +9,7 @@ import {
   drawsWindowBackdrop,
   fitFirstWindow,
   installDesktopShell,
+  syncAskNotifications,
   syncDesktopChrome,
   type ApplicationMenuBuildOptions,
 } from "./src/desktop.ts";
@@ -22,6 +23,8 @@ import { HostStateScreen } from "./src/features/shell/HostStateScreen.tsx";
 import { LIVE_RECOVERY } from "./src/features/shell/RecoveryPanel.tsx";
 import { loadPaneWidths, PANE_LIMITS, paneWidths, setPaneWidths } from "./src/features/shell/paneWidths.ts";
 import { loadSnoozes } from "./src/features/threads/snooze.ts";
+import { askNotices } from "./src/features/threads/notices.ts";
+import { loadNotifyPrefs } from "./src/notifyPrefs.ts";
 import { ColumnHeader } from "./src/features/shell/ColumnHeader.tsx";
 import { ShellSidebar } from "./src/features/shell/ShellSidebar.tsx";
 import { BoardScreen } from "./src/features/threads/BoardScreen.tsx";
@@ -29,6 +32,7 @@ import { RoomScreen } from "./src/features/rooms/RoomScreen.tsx";
 import { errorText } from "./src/statusCopy.ts";
 import {
   boardShown,
+  boardView,
   chooseBot,
   clearSelectedContext,
   connectShell,
@@ -108,6 +112,7 @@ export function App() {
   const prices = resource(() => true, loadPriceConventionPreference);
   void loadPaneWidths();
   void loadSnoozes();
+  void loadNotifyPrefs();
   /** The shell (sidebar, page, inspector) shows: the Host runs and onboarding is done. */
   const shellShown = () => hostGate() === null && !onboardingPending() && !showOnboarding();
   const win = isAvailable ? currentWindow() : null;
@@ -234,6 +239,15 @@ export function App() {
     }
   };
 
+  /** What the inbox asks of the owner across every Bot (DESIGN.md §30), or null before the first board read. */
+  const inboxAsks = () => {
+    const view = boardView();
+    return view === undefined ? null : askNotices(view.groups.flatMap((group) => group.threads));
+  };
+  effect(() => {
+    syncAskNotifications(inboxAsks());
+  });
+
   /** The one source of the application menu, the tray and the in-window `…` menu (Shortcuts board, D15). */
   const menuOptions = (): ApplicationMenuBuildOptions => ({
     host: hostState(),
@@ -242,6 +256,11 @@ export function App() {
     recoveryBusy: isRecoveryBusy(),
     productName: brand.productName,
     pendingApprovals: totalPendingApprovals(),
+    asks: inboxAsks()?.length ?? 0,
+    onShowAsks: () => {
+      showMainWindow();
+      openBoard();
+    },
     bots: filteredBots().map(({ id, name }) => ({ id, name })),
     selectedBotId: centreBotId(),
     inspector: route().mode === "bots" ? inspector() : null,

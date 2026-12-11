@@ -71,19 +71,25 @@ const GALLERY_SOURCE_SEGMENT = 'src/features/gallery/';
 const LINKS_SOURCE = 'src/links.ts';
 /** ADR-055 D3: the one module that touches `Clipboard`, the Copy button, which only writes. */
 const CLIPBOARD_SOURCE = 'src/components/copy-button.tsx';
-/** ADR-055 D2: the one module that touches `Notifications`, next to the tray, which only sets the badge. */
-const BADGE_SOURCE = 'src/desktop.ts';
+/**
+ * ADR-055 D2, ADR-0069: the one module that touches `Notifications`, next to the tray: the badge, and system notifications
+ * of what needs the owner (ask permission, show, hear a press).
+ */
+const NOTIFY_SOURCE = 'src/desktop.ts';
 /**
  * The release-isolation findings a module may carry, by module (`isolationFindingsFromAst`): `openUrl` only behind the
  * `links.ts` allowlist (ADR-052 D2); `Clipboard` imported by name and only written, in the Copy button; `Notifications`
- * imported by name and only for the badge (ADR-055). Any other finding anywhere fails the bundle.
+ * imported by name, for the badge and the asks' notifications (ADR-055, ADR-0069). Any other finding anywhere fails the bundle.
  */
 const ALLOWED_ISOLATION_FINDINGS = new Map([
   ['openUrl', LINKS_SOURCE],
   ['import Clipboard', CLIPBOARD_SOURCE],
   ['Clipboard.writeText', CLIPBOARD_SOURCE],
-  ['import Notifications', BADGE_SOURCE],
-  ['Notifications.setBadge', BADGE_SOURCE],
+  ['import Notifications', NOTIFY_SOURCE],
+  ['Notifications.setBadge', NOTIFY_SOURCE],
+  ['Notifications.requestPermission', NOTIFY_SOURCE],
+  ['Notifications.show', NOTIFY_SOURCE],
+  ['Notifications.on', NOTIFY_SOURCE],
 ]);
 /** The `nsh` exports ADR-055 narrows to one use each: any other reach of them is a finding. */
 const NARROWED_NSH_EXPORTS = new Set(['Clipboard', 'Notifications']);
@@ -1071,8 +1077,8 @@ function releaseIsolationInputs(chunkPath, source, map, appDir) {
           assert.ok(
             ALLOWED_ISOLATION_FINDINGS.get(finding) === name,
             `Release isolation: ${finding} in ${entry} (${chunkPath}); only ${LINKS_SOURCE} may call openUrl, only `
-              + `${CLIPBOARD_SOURCE} may import Clipboard and call Clipboard.writeText, only ${BADGE_SOURCE} may import `
-              + 'Notifications and call Notifications.setBadge, and TextView links never "open"',
+              + `${CLIPBOARD_SOURCE} may import Clipboard and call Clipboard.writeText, only ${NOTIFY_SOURCE} may import `
+              + 'Notifications and call its setBadge, requestPermission, show and on, and TextView links never "open"',
           );
         }
       },
@@ -1174,7 +1180,7 @@ function runVerifyBundle(args) {
   const { files, totalMapSources } = verifyBundle(bundlePath);
   const runners = verifyReleaseRunners();
   console.log(
-    `verify-bundle OK (${bundlePath}: ${files.length} bundle/chunk file(s), ${totalMapSources} map sources and AST import/export/require specifiers clear of forbidden packages and Node builtins; no Gallery module or text, openUrl only in ${LINKS_SOURCE}, Clipboard.writeText only in ${CLIPBOARD_SOURCE}, Notifications.setBadge only in ${BADGE_SOURCE}, no links="open"; ${runners.files.length} release runner and app Rust files keep Policy::harden)`,
+    `verify-bundle OK (${bundlePath}: ${files.length} bundle/chunk file(s), ${totalMapSources} map sources and AST import/export/require specifiers clear of forbidden packages and Node builtins; no Gallery module or text, openUrl only in ${LINKS_SOURCE}, Clipboard.writeText only in ${CLIPBOARD_SOURCE}, Notifications only in ${NOTIFY_SOURCE}, no links="open"; ${runners.files.length} release runner and app Rust files keep Policy::harden)`,
   );
 }
 

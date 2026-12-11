@@ -1338,3 +1338,29 @@ Written with the code (`conversation/Starters.tsx`, `Composer.tsx`, `messageActi
 | More ideas | The three buttons re-render keyed by their text at once | Identical |
 | A starter fills the composer | Text swaps at once; the field takes the focus ring | Identical |
 | Drag / swipe / throw | None | N/A |
+
+## 32. Notifications, quiet hours and the menu-bar count (owner 2026-12-11, ADR-0069)
+
+Written with the code (`desktop.ts`, `notifyPrefs.ts`, `threads/notices.ts`, `settings/NotificationSetting.tsx`). Design
+board m3 in `/mnt/project-files/mira-borrow/`.
+
+- **System notifications.** Each new ask of §30's To handle (a question, a card, a step approval, another reason, a
+  thread that may be stuck) shows one notification while none of the app's windows is in front: the title is "Bot ·
+  thread", the body a fixed phrase for its kind ("Has a question for you", "Wants you to confirm a step", "Wants your OK
+  to go on", "Needs you", "No news for a while; it may be stuck"), never what the Bot wrote. Asks already waiting when
+  the app starts, and snoozed ones, stay quiet. Pressing a notification brings the window forward on that thread.
+  NSH's notifications carry no buttons, so nothing is decided from the notification itself.
+- **Settings › General › Notifications**: a `Switch` row "Notify me when something needs me" (on by default) whose
+  description says what a notification contains; a `Switch` row "Quiet hours" (off by default; disabled while
+  notifications are off), and while on, a "From [22:00] to [8:00]" row of two hour `Select`s. Kept on the device.
+- **Menu bar** (macOS): while anything waits, the tray icon has a title beside it, "2 need you"; a click on the icon
+  then opens the window on Summaries. The tray menu gains the line "2 things need you" above the approvals line.
+  Windows and Linux panels show the icon alone (NSH draws no title there) and the same menu line.
+- **Not yet**: a popover at the menu-bar icon listing the asks (NSH's "window at the icon") needs the `windows`
+  capability (ADR-052 D2); it waits for a check on a signed macOS build.
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Quiet hours row appears / leaves | Mounts at once under its switch | Identical |
+| Menu-bar title appears, changes or leaves | `Tray.set` on the next `board.view` read | Identical |
+| Drag / swipe / throw | None | N/A |
