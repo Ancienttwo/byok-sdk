@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { DriveSaved, DriveSaveTarget, DriveView } from '../../bridge/domains/drive.ts';
+import type { DrivePending, DriveSaved, DriveSaveTarget, DriveView } from '../../bridge/domains/drive.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import { parseHostExternalUrl } from '../external-url.ts';
 import { googleFailure } from '../google/oauth.ts';
@@ -45,6 +45,12 @@ export class DriveArtifacts {
     return this.#options.store.artifactsSaved('drive', botId);
   }
 
+  /** What the owner's app saves by itself next: nothing unless Drive is connected now. */
+  pending(): DrivePending[] {
+    const google = this.#options.google.view();
+    return google.state === 'connected' && google.services.drive ? this.#options.store.drivePending() : [];
+  }
+
   async save(botId: string, target: DriveSaveTarget): Promise<DriveSaved> {
     const { google, store, productName, renderPdf, externalOrigins } = this.#options;
     try {
@@ -67,7 +73,7 @@ export class DriveArtifacts {
         const { id, webViewLink } = file.parse(uploaded);
         const url = parseHostExternalUrl(webViewLink, externalOrigins);
         if (!url) throw new Error('Google Drive gave an invalid file link');
-        const saved = { key: target.key, kind: target.kind, url, savedAt: (this.#options.now ?? Date.now)() };
+        const saved = { key: target.key, kind: target.kind, rev: target.rev, url, savedAt: (this.#options.now ?? Date.now)() };
         store.recordArtifactSave('drive', botId, { ...saved, id });
         return saved;
       });

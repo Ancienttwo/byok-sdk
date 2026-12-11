@@ -1,5 +1,5 @@
 import { financeTables } from "fin-ui";
-import { cleanup, ErrorBoundary, Scroll, Text, View } from "nsh";
+import { cleanup, ErrorBoundary, Scroll, Text, View, type JSX } from "nsh";
 import brand from "../../../../../brand.config.ts";
 import type { ReportItem } from "../../../../../src/host/conversation/view.ts";
 import type { FinanceItem, HostItem } from "../../../../../src/widgets/types.ts";
@@ -10,7 +10,6 @@ import {
   setReportFilter,
   setReportTab,
   setWidgetDetailTab,
-  setWidgetDetailTechnical,
   widgetDetail,
   widgetDetailInInspector,
 } from "../../../store.ts";
@@ -18,12 +17,12 @@ import { FinanceBody } from "../finance/FinanceBody.tsx";
 import { REPORT_TABS } from "../reports/model.ts";
 import { ReportDetails } from "../reports/ReportDetails.tsx";
 import { ActionCard, actionItem, type ActionProps } from "./ActionCard.tsx";
-import { frameOf, isAction, isDrawn, isFinance, panelTabs, technicalDetails, type DrawnItem, type PanelTab } from "./catalog.ts";
+import { frameOf, isAction, isDrawn, isFinance, panelTabs, type DrawnItem, type PanelTab } from "./catalog.ts";
 import { dataTables, type DataTableModel } from "./data.ts";
 import { DataView } from "./DataTable.tsx";
 import { WidgetBody } from "./WidgetBody.tsx";
 import { UnsupportedCard, WidgetShell, type ExpandPanel } from "./WidgetShell.tsx";
-import { Button, Card, Collapsible, CollapsibleTrigger, Icon, Sheet, SheetContent, SheetHeader, SheetTitle, Tabs, TabsList, TabsTrigger } from "../../../ui/index.ts";
+import { Button, Icon, Sheet, SheetContent, SheetHeader, SheetTitle, Tabs, TabsList, TabsTrigger } from "../../../ui/index.ts";
 import { type PriceConvention } from "../../../components/index.ts";
 
 type ShownItem = FinanceItem | DrawnItem;
@@ -122,28 +121,29 @@ export interface WidgetDetailsProps {
   /** One of `panelTabs(item)`. The store keeps it, so "+N more" on a card can open the Data tab (ADR-053 Q18). */
   tab: PanelTab;
   onTabChange: (tab: PanelTab) => void;
-  /** Whether Technical details is open. */
-  technical: boolean;
-  onTechnicalChange: (open: boolean) => void;
   priceConvention?: PriceConvention;
+  /** The end of the header row: the inspector's Close. */
+  trailing?: JSX.Element;
 }
 
 /**
- * The detail panel's content: the widget's title and as-of line, a finance chart, the content as real tables, and
- * Technical details (#2694 D12: the widget id and rev, the component id, spec version and state). A chart that fails to
- * draw falls back to the same tables, as on the card (ADR-053 D7.8 `failed`).
+ * The detail panel's content: the widget's title and as-of line, a finance chart, and the content as real tables. A chart
+ * that fails to draw falls back to the same tables, as on the card (ADR-053 D7.8 `failed`).
  */
 export function WidgetDetails(props: WidgetDetailsProps) {
   const frame = () => frameOf(props.item);
   return (
     <View testID={props.testID} class="flex-1 gap-3">
-      <View class="gap-0.5">
-        <Text role="header" accessibilityLevel={3} class="text-base font-semibold text-foreground">
-          {frame().title}
-        </Text>
-        <If when={frame().meta !== ""}>
-          <Text class="text-xs text-muted-foreground">{frame().meta}</Text>
-        </If>
+      <View class="flex-row items-start gap-1">
+        <View class="flex-1 min-w-0 gap-0.5">
+          <Text role="header" accessibilityLevel={3} class="text-base font-semibold text-foreground">
+            {frame().title}
+          </Text>
+          <If when={frame().meta !== ""}>
+            <Text class="text-xs text-muted-foreground">{frame().meta}</Text>
+          </If>
+        </View>
+        {props.trailing}
       </View>
       <Tabs value={props.tab} onValueChange={(value) => props.onTabChange(value as PanelTab)}>
         <TabsList accessibilityLabel={t("widget.panel")}>
@@ -178,18 +178,6 @@ export function WidgetDetails(props: WidgetDetailsProps) {
           )}
         </If>
       </Scroll>
-      <Card size="xs">
-        <Collapsible
-          open={props.technical}
-          trigger={<CollapsibleTrigger testID="widget-technical" open={props.technical} onOpenChange={props.onTechnicalChange}>{t("widget.technical")}</CollapsibleTrigger>}
-        >
-          <View class="gap-2 border-t border-border pt-2">
-          <Each of={technicalDetails(props.item)}>
-            {(line) => <Text class="text-xs font-mono text-muted-foreground">{line()}</Text>}
-          </Each>
-          </View>
-        </Collapsible>
-      </Card>
     </View>
   );
 }
@@ -204,7 +192,7 @@ const panelTitle = (item: PanelItem) => t(isReport(item) ? "report.panel" : "wid
 const closeLabel = (item: PanelItem) => t(isReport(item) ? "report.closePanel" : "widget.closePanel");
 
 /** The detail panel bound to the store's one `widgetDetail()` (#2702 D11), for a widget or a report. */
-function StoredDetails(props: { testID: string; item: PanelItem }) {
+function StoredDetails(props: { testID: string; item: PanelItem; trailing?: JSX.Element }) {
   return (
     // A widget and a report have their own view: switching between them mounts the other.
     <Each of={[props.item]} key={(item) => item.kind}>
@@ -216,8 +204,7 @@ function StoredDetails(props: { testID: string; item: PanelItem }) {
             item={item() as ReportItem}
             tab={widgetDetail()?.tab ?? REPORT_TABS[0]!}
             onTabChange={setWidgetDetailTab}
-            technical={widgetDetail()?.technical === true}
-            onTechnicalChange={setWidgetDetailTechnical}
+            trailing={props.trailing}
             reportTabs={widgetDetail()?.reportTabs ?? {}}
             onReportTabChange={setReportTab}
             reportFilters={widgetDetail()?.reportFilters ?? {}}
@@ -230,8 +217,7 @@ function StoredDetails(props: { testID: string; item: PanelItem }) {
             item={item() as HostItem}
             tab={widgetDetail()?.tab ?? panelTabs(item() as HostItem)[0]!}
             onTabChange={setWidgetDetailTab}
-            technical={widgetDetail()?.technical === true}
-            onTechnicalChange={setWidgetDetailTechnical}
+            trailing={props.trailing}
             priceConvention={priceConventionOverride()}
           />
         )
@@ -280,21 +266,15 @@ export function WidgetDetailPane(props: { item: PanelItem }) {
       onFocusIn={() => noteWidgetDetailFocus(true)}
       onFocusOut={() => noteWidgetDetailFocus(false)}
     >
-      <View class="flex-row items-center justify-between gap-2">
-        <Text role="header" accessibilityLevel={2} class="text-xs font-semibold text-muted-foreground">
-          {panelTitle(props.item)}
-        </Text>
-        <Button
-          variant="ghost"
-          testID="widget-inspector-close"
-          size="icon-sm"
-          accessibilityLabel={closeLabel(props.item)}
-          onPress={closeWidgetDetail}
-        >
-          <Icon name="x" />
-        </Button>
-      </View>
-      <StoredDetails testID="widget-inspector-details" item={props.item} />
+      <StoredDetails
+        testID="widget-inspector-details"
+        item={props.item}
+        trailing={
+          <Button variant="ghost" testID="widget-inspector-close" size="icon-sm" accessibilityLabel={closeLabel(props.item)} onPress={closeWidgetDetail}>
+            <Icon name="x" />
+          </Button>
+        }
+      />
     </View>
   );
 }

@@ -8,7 +8,7 @@ import { EMPTY_ONEDRIVE } from './service.ts';
 const text = z.string().min(1);
 const target = z.discriminatedUnion('kind', [
   ...driveSaveTargets,
-  z.strictObject({ kind: z.literal('page_html'), key: text, title: text, html: text }),
+  z.strictObject({ kind: z.literal('page_html'), key: text, rev: z.number().int().min(1), title: text, html: text }),
 ]);
 const save = z.strictObject({ botId: text, target });
 const saved = z.strictObject({ botId: text });

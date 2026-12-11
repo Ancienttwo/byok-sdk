@@ -82,6 +82,7 @@ function watchShell(calls: Call[], current: () => WatchView | null, answer: (met
         if (method === "routine.list") return [];
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         if (method === "watch.view") return current();
+        if (method === "google.view") return { state: "unavailable", email: null, services: { drive: false }, login: null };
         return answer(method, params);
       },
     },

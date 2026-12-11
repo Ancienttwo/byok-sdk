@@ -23,9 +23,9 @@ const ROOT = '/v1.0/me/drive/special/approot';
 const OAUTH = '/common/oauth2/v2.0';
 const BOT = 'bot';
 const FOLDER = 'Writer & Editor';
-const CSV = { kind: 'report_table', title: 'Sales', key: 'sales:table', csv: 'name,total\nwork,15' } as const;
-const PAGE = { kind: 'page_html', title: 'Summary', key: 'page', html: '<!doctype html><p>Summary</p>' } as const;
-const PDF = { kind: 'report_pdf', title: 'Report', key: 'report', html: '<p>Report</p>' } as const;
+const CSV = { kind: 'report_table', title: 'Sales', key: 'sales:table', rev: 1, csv: 'name,total\nwork,15' } as const;
+const PAGE = { kind: 'page_html', title: 'Summary', key: 'page', rev: 1, html: '<!doctype html><p>Summary</p>' } as const;
+const PDF = { kind: 'report_pdf', title: 'Report', key: 'report', rev: 1, html: '<p>Report</p>' } as const;
 const DAY = { from: '2026-12-11T09:00:00+08:00', to: '2026-12-11T18:00:00+08:00' };
 const EVENT = {
   id: 'event-1', subject: 'Planning', isAllDay: false,

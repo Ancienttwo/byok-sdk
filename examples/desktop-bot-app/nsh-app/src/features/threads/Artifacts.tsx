@@ -5,6 +5,7 @@ import { bridgeErrorText } from "../../statusCopy.ts";
 import {
   botLibrary,
   claimArtifactFocus,
+  driveSavedFor,
   openArtifact,
   overviewLibraries,
   showInspectorTab,
@@ -300,6 +301,9 @@ function LibraryRow(props: { item: ArtifactItem; botId: string; threadId: string
     >
       <Icon name={props.item.kind === "report" ? "file-text" : "layout-dashboard"} class="text-muted-foreground" />
       <Text class="min-w-0 flex-1 text-sm text-foreground truncate">{tile().title}</Text>
+      <If when={driveSavedFor(props.botId, props.item.key) !== undefined}>
+        <Icon name="cloud-check" class="size-3.5 text-muted-foreground" accessibilityLabel={t("drive.inDrive")} />
+      </If>
       <Text class="shrink-0 text-xs text-muted-foreground">{tile().kind}</Text>
     </View>
   );

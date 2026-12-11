@@ -4,7 +4,7 @@ import { DRIVE_SAVE_KINDS, type DriveSaved, type DriveSaveTarget, type DriveView
 export const ONEDRIVE_SAVE_KINDS = [...DRIVE_SAVE_KINDS, 'page_html'] as const;
 export type OneDriveView = DriveView;
 export type OneDriveSaveTarget = DriveSaveTarget
-  | { readonly kind: 'page_html'; readonly key: string; readonly title: string; readonly html: string };
+  | { readonly kind: 'page_html'; readonly key: string; readonly rev: number; readonly title: string; readonly html: string };
 export interface OneDriveSaved extends Omit<DriveSaved, 'kind'> {
   readonly kind: OneDriveSaveTarget['kind'];
 }

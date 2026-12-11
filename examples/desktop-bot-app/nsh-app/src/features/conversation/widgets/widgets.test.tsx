@@ -27,17 +27,8 @@ function height(app: App, id: string): number {
 
 const notice = (app: App, id: string, text: string) => app.shows(`id:${id}-notice >> text:${text}`);
 
-/** Whether any shown text names a widget's id and rev: only the detail panel's Technical details may (#2694 D12). */
+/** Whether any shown text names a widget's id and rev: none does (#2694 D12, owner 2026-12-11). */
 const showsRevision = (app: App) => app.texts().some((text) => / · revision \d/.test(text));
-
-/** Opens the card's detail panel, reads its Technical details, and closes it again (the fixture is 1200 pt wide). */
-async function technicalDetails(app: App, id: string): Promise<string[]> {
-  await app.press(`id:widget-${id}-expand`);
-  await app.press("id:widget-technical");
-  const lines = app.texts().filter((text) => text.startsWith(`${id} · `) || / · spec v\d+ · /.test(text));
-  await app.press("id:widget-inspector-close");
-  return lines;
-}
 
 describe("read-only widget cards (ADR-053)", () => {
   test("each component draws its content and its as-of line, and its footer names no id or rev", async () => {
@@ -56,8 +47,6 @@ describe("read-only widget cards (ADR-053)", () => {
       for (const text of texts) expect(app.texts()).toContain(text);
       expect(showsRevision(app)).toBe(false);
     }
-    await show(app, "w25");
-    expect(app.layout("id:widget-w25-source")?.height ?? 0).toBeGreaterThan(0);
     await show(app, "ready table");
     expect(app.count("id:widget-w26 >> role:table")).toBe(1);
     expect(app.count("id:widget-w26 >> role:columnheader")).toBe(1);
@@ -127,15 +116,14 @@ describe("read-only widget cards (ADR-053)", () => {
     expect(height(app, "widget-w34")).toBe(card);
   });
 
-  test("a degraded finance card is drawn, counts the gaps in its snapshot and shows its source", async () => {
+  test("a degraded finance card is drawn and counts the gaps in its snapshot", async () => {
     const app = await launch();
     await show(app, "w06");
     expect(app.shows("text:Unsupported widget: relative_trend (spec version 1)")).toBe(false);
     expect(notice(app, "widget-w6", "Missing values: 3")).toBe(true);
     expect(app.texts()).toContain("HBLH · As of 2026-11-27");
-    expect(app.texts()).toContain("findata · get_relative_performance");
+    expect(app.texts()).not.toContain("findata · get_relative_performance");
     expect(showsRevision(app)).toBe(false);
-    expect(await technicalDetails(app, "w6")).toEqual(["w6 · revision 1", "relative_trend · spec v1 · degraded"]);
 
     // Only the bars' null fields are gaps (F2).
     await show(app, "price without volume");
@@ -211,10 +199,9 @@ describe("read-only widget cards (ADR-053)", () => {
     await app.press("id:next-rev");
     expect(app.shows("text:60%")).toBe(true);
     expect(height(app, "widget-w22")).toBe(before);
-    expect(await technicalDetails(app, "w22")).toEqual(["w22 · revision 2", "progress · spec v1 · ready"]);
   });
 
-  test("upgrade_required says what to do, and keeps the component id and spec version in Technical details", async () => {
+  test("upgrade_required says what to do, and names neither the component id nor the spec version", async () => {
     const app = await launch();
     const cases = [
       ["unknown component", "w99", "Widget", "hologram", 1],
@@ -230,10 +217,9 @@ describe("read-only widget cards (ADR-053)", () => {
       expect(app.count(`id:widget-${id} >> role:button`)).toBe(2);
       expect(app.shows(`id:widget-${id} >> text:${component}`)).toBe(false);
       expect(showsRevision(app)).toBe(false);
-      expect(await technicalDetails(app, id)).toEqual([
-        `${id} · revision 1`,
-        `${component} · spec v${version} · upgrade_required`,
-      ]);
+      await app.press(`id:widget-${id}-expand`);
+      expect(app.texts().some((text) => text.includes(`spec v${version}`))).toBe(false);
+      await app.press("id:widget-inspector-close");
     }
   });
 
@@ -329,18 +315,6 @@ describe("read-only widget cards (ADR-053)", () => {
     await app.waitFor("id:inspector >> id:widget-inspector-details");
     await app.waitFor("id:widget-sheet-details", { state: "gone" });
     expect(app.accessibility("id:widget-inspector-details >> role:tab[Data]")?.selected).toBe(true);
-  });
-
-  test("Technical details is a closed disclosure in the panel, and names the widget, rev, component, spec and state", async () => {
-    const app = await launch();
-    await show(app, "w04");
-    await app.press("label:Expand Close, moving averages and volume");
-    expect(app.accessibility("id:widget-technical")?.expanded).toBe(false);
-    expect(showsRevision(app)).toBe(false);
-    await app.press("role:button[Technical details]");
-    expect(app.accessibility("id:widget-technical")?.expanded).toBe(true);
-    expect(app.texts()).toContain("w4 · revision 1");
-    expect(app.texts()).toContain("price_trend · spec v1 · ready");
   });
 
   test("Expand on a finance card opens its Chart tab, and the Data tab holds its table", async () => {
@@ -507,7 +481,6 @@ describe("action widget cards (ADR-053 D7.5)", () => {
     await app.press("id:set-idle");
     expectState("✓ Submitted", false);
     await app.press("id:next-rev");
-    expect(await technicalDetails(app, "w20")).toEqual(["w20 · revision 2", "choice · spec v1 · ready"]);
     expectState("✓ Submitted", false);
   });
 
@@ -516,7 +489,6 @@ describe("action widget cards (ADR-053 D7.5)", () => {
     await show(app, "w20");
     await choose(app, FREQUENCY, "Monthly, first trading day");
     await app.press("id:next-rev");
-    expect(await technicalDetails(app, "w20")).toEqual(["w20 · revision 2", "choice · spec v1 · ready"]);
     expect(app.shows("text:Monthly, first trading day")).toBe(true);
     expect(app.enabled(FREQUENCY)).toBe(true);
     expect(app.enabled("id:widget-w20-submit")).toBe(true);
@@ -647,14 +619,12 @@ describe("the detail panel in the app's inspector (#2702 D11)", () => {
 
   /**
    * Expand, then the keyboard into the details: a press gives no control the focus, so Shift-Tab reaches the window's
-   * last stop, the panel's Technical details, and Space opens it, which shows that the focus is there.
+   * last stop, which is in the panel. What the shortcut does next shows that the focus was there.
    */
   async function focusInsideDetails(app: App): Promise<void> {
     await app.press("label:Expand Data connection");
     await app.waitFor("id:inspector >> id:widget-inspector-panel");
     await app.keyboard.press("shift+tab");
-    await app.keyboard.press("space");
-    expect(app.accessibility("id:widget-technical")?.expanded).toBe(true);
   }
 
   test("at 1200 pt mod+alt+i with the focus inside the details closes them and gives the focus back to Expand", async () => {

@@ -68,7 +68,7 @@ export class OneDriveArtifacts {
         if (uploaded === null) throw new Error('OneDrive returned no new file');
         const { id, webUrl } = uploaded;
         const url = this.#link(webUrl);
-        const saved = { key: target.key, kind: target.kind, url, savedAt: (this.options.now ?? Date.now)() };
+        const saved = { key: target.key, kind: target.kind, rev: target.rev, url, savedAt: (this.options.now ?? Date.now)() };
         store.recordArtifactSave('onedrive', botId, { ...saved, id });
         return saved;
       });

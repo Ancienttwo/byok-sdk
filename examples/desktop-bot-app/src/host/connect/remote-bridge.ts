@@ -59,6 +59,7 @@ const LOCAL_SETUP_HINTS = {
   'microsoft.view': 'settings.connectors', 'microsoft.connect': 'settings.connectors', 'microsoft.cancel': 'settings.connectors',
   'microsoft.disconnect': 'settings.connectors',
   'onedrive.view': 'settings.connectors', 'onedrive.save': 'settings.connectors', 'onedrive.saved': 'settings.connectors',
+  'drive.pending': 'settings.connectors',
   'usage.refresh': 'settings.usage',
   'watch.refresh': 'settings.connectors', 'watch.login': 'settings.connectors', 'watch.cancelLogin': 'settings.connectors',
   'watch.logout': 'settings.connectors', 'watch.connect': 'settings.connectors', 'watch.putSecret': 'settings.connectors',

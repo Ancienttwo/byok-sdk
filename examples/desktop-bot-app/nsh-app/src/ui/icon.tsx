@@ -19,6 +19,8 @@ import circleDotSvg from "../../assets/icons/circle-dot.svg";
 import circlePauseSvg from "../../assets/icons/circle-pause.svg";
 import circleXSvg from "../../assets/icons/circle-x.svg";
 import clockSvg from "../../assets/icons/clock.svg";
+import cloudCheckSvg from "../../assets/icons/cloud-check.svg";
+import downloadSvg from "../../assets/icons/download.svg";
 import copySvg from "../../assets/icons/copy.svg";
 import ellipsisSvg from "../../assets/icons/ellipsis.svg";
 import externalLinkSvg from "../../assets/icons/external-link.svg";
@@ -55,6 +57,7 @@ import panelLeftSvg from "../../assets/icons/panel-left.svg";
 import panelRightSvg from "../../assets/icons/panel-right.svg";
 import pencilSvg from "../../assets/icons/pencil.svg";
 import plugSvg from "../../assets/icons/plug.svg";
+import printerSvg from "../../assets/icons/printer.svg";
 import plusSvg from "../../assets/icons/plus.svg";
 import powerSvg from "../../assets/icons/power.svg";
 import refreshCwSvg from "../../assets/icons/refresh-cw.svg";
@@ -97,6 +100,8 @@ export type IconName =
   | "circle-pause"
   | "circle-x"
   | "clock"
+  | "cloud-check"
+  | "download"
   | "copy"
   | "ellipsis"
   | "external-link"
@@ -133,6 +138,7 @@ export type IconName =
   | "panel-right"
   | "pencil"
   | "plug"
+  | "printer"
   | "plus"
   | "power"
   | "refresh-cw"
@@ -171,6 +177,8 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "circle-pause": circlePauseSvg,
   "circle-x": circleXSvg,
   "clock": clockSvg,
+  "cloud-check": cloudCheckSvg,
+  download: downloadSvg,
   "copy": copySvg,
   "ellipsis": ellipsisSvg,
   "external-link": externalLinkSvg,
@@ -207,6 +215,7 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "panel-right": panelRightSvg,
   "pencil": pencilSvg,
   "plug": plugSvg,
+  "printer": printerSvg,
   "plus": plusSvg,
   "power": powerSvg,
   "refresh-cw": refreshCwSvg,

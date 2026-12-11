@@ -84,7 +84,6 @@ function StateList() {
 
 /** The full view outside the detail panel, at a width that holds two grid columns, or one that does not. */
 const wideTab = signal<PanelTab>("report");
-const wideTechnical = signal(false);
 const wideTabs = signal<Readonly<Record<string, string>>>({});
 const wideFilters = signal<Readonly<Record<string, string>>>({});
 
@@ -97,8 +96,6 @@ function Standalone(props: { width: string }) {
         item={READY.item}
         tab={wideTab()}
         onTabChange={(tab) => wideTab.set(tab)}
-        technical={wideTechnical()}
-        onTechnicalChange={(open) => wideTechnical.set(open)}
         reportTabs={wideTabs()}
         onReportTabChange={(tabsId, panelId) => wideTabs.update((tabs) => ({ ...tabs, [tabsId]: panelId }))}
         reportFilters={wideFilters()}

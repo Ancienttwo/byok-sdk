@@ -6,6 +6,7 @@ import { openAllowedExternalUrl } from "../../links.ts";
 import { botName, clearWatchAuth, hostReady, reloadWatchView, watchAuth, watchView } from "../../store.ts";
 import { CLOUDFLARE_LINK_ORIGINS, type WatchRowView, type WatchView } from "../../../../src/bridge/domains/watch.ts";
 import { Alert, AlertTitle, Badge, Button, DropdownMenu, DropdownMenuItem, Icon, Input, QrCode, Select, Spinner } from "../../ui/index.ts";
+import { ConnectorMark } from "./ConnectorMark.tsx";
 import { ErrorText } from "./SettingsLayout.tsx";
 import { CopyButton } from "../../components/copy-button.tsx";
 import { loadWatchImpactTranslations } from "./watchImpactCopy.ts";
@@ -241,9 +242,7 @@ function CloudflareRow(props: { view: WatchView; connected: Connected | null }) 
   };
   return (
     <View testID="watches-cloudflare" class="flex-row items-center gap-3 py-3">
-      <View accessibilityElementsHidden class="size-10 items-center justify-center rounded-lg bg-primary">
-        <Text class="text-sm font-semibold text-primary-foreground">CF</Text>
-      </View>
+      <ConnectorMark connector="cloudflare" size="default" />
       <View class="flex-1 min-w-0 gap-0.5">
         <Text class="text-sm font-medium text-foreground">{t("connectors.cloudflareTitle")}</Text>
         <Text testID="watches-cloudflare-description" class="text-xs text-muted-foreground">{description()}</Text>

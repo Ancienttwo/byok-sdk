@@ -5,7 +5,7 @@ import type { HostContext, HostDomain } from '../domains.ts';
 import { EMPTY_DRIVE } from './service.ts';
 
 const text = z.string().min(1);
-const artifact = { key: text, title: text };
+const artifact = { key: text, rev: z.number().int().min(1), title: text };
 export const driveSaveTargets = [
   z.strictObject({ kind: z.literal('report_pdf'), ...artifact, html: text }),
   z.strictObject({ kind: z.literal('report_table'), ...artifact, csv: z.string() }),
@@ -25,6 +25,10 @@ export async function createDriveDomain({ drive }: Pick<HostContext, 'drive'>): 
         if (!result.success) throw new BridgeError('invalid_params', 'drive.save needs { botId, target } with a report PDF or table');
         if (!drive) throw new BridgeError('drive_not_connected', 'Google Drive is unavailable in this app.');
         return drive.save(result.data.botId, result.data.target);
+      },
+      'drive.pending': params => {
+        if (params != null) throw new BridgeError('invalid_params', 'drive.pending takes no params');
+        return drive?.pending() ?? [];
       },
       'drive.saved': params => {
         const result = saved.safeParse(params);
