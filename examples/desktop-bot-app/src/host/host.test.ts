@@ -2095,7 +2095,7 @@ describe('desktop Host composition', () => {
       mockedSecretStore({ macosKeychainPath: '/private/tmp/explicit.keychain-db' });
       expect(capturedKeychains).toEqual([ciKeychain, '/private/tmp/explicit.keychain-db']);
 
-      const helperHost = { executable: process.execPath, entry: '/tmp/host.cjs' };
+      const helperHost = { mode: 'self-executable', executable: process.execPath, entry: '/tmp/host.cjs' } as const;
       expect(mockedLauncher(helperHost, root).macosKeychainPath).toBe(ciKeychain);
       expect(mockedLauncher(helperHost, root, { macosKeychainPath: '/private/tmp/explicit.keychain-db' }).macosKeychainPath)
         .toBe('/private/tmp/explicit.keychain-db');
