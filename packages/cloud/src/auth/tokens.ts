@@ -14,12 +14,8 @@
  * `node:crypto`).
  */
 import type { Clock } from '@byok-sdk/core';
-import {
-  base64UrlDecode,
-  base64UrlEncode,
-  type CryptoKeyLike,
-  type KeyUsageLike,
-} from '../crypto/web-crypto.js';
+import { hmacSha256Sign, hmacSha256Verify } from '@byok-sdk/core/crypto';
+import { base64UrlDecode, base64UrlEncode } from '../crypto/web-crypto.js';
 
 /** Access tokens are ~1h, matching the reference server (docs/protocol.md §6.1/§6.2). */
 export const ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
@@ -56,14 +52,9 @@ function encodeSegment(value: unknown): string {
  * stores use for TTLs).
  */
 export function createHmacTokenSigner(secret: Uint8Array, clock: Clock): TokenSigner {
-  async function signingKey(usage: KeyUsageLike): Promise<CryptoKeyLike> {
-    return globalThis.crypto.subtle.importKey('raw', secret, { name: 'HMAC', hash: 'SHA-256' }, false, [usage]);
-  }
-
   async function signature(signingInput: string): Promise<string> {
-    const key = await signingKey('sign');
-    const bytes = await globalThis.crypto.subtle.sign('HMAC', key, new TextEncoder().encode(signingInput));
-    return base64UrlEncode(new Uint8Array(bytes));
+    const bytes = await hmacSha256Sign(secret, new TextEncoder().encode(signingInput));
+    return base64UrlEncode(bytes);
   }
 
   return {
@@ -86,15 +77,9 @@ export function createHmacTokenSigner(secret: Uint8Array, clock: Clock): TokenSi
       if (parts.length !== 3) return undefined;
       const [header, payload, provided] = parts as [string, string, string];
 
-      const key = await signingKey('verify');
       const providedBytes = base64UrlDecode(provided);
       if (providedBytes === undefined) return undefined;
-      const ok = await globalThis.crypto.subtle.verify(
-        'HMAC',
-        key,
-        providedBytes,
-        new TextEncoder().encode(`${header}.${payload}`),
-      );
+      const ok = await hmacSha256Verify(secret, providedBytes, new TextEncoder().encode(`${header}.${payload}`));
       if (!ok) return undefined;
 
       const headerBytes = base64UrlDecode(header);

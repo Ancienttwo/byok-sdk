@@ -354,7 +354,7 @@ export class AuthManager {
         if (observedMachineId !== undefined && !/^[0-9a-f]{64}$/u.test(observedMachineId)) throw new PairingInputInvalidError('machineId');
         const attempt = await this.underEnrollmentGate(signal, () =>
           this.stagePairingAttempt(signal, pairingCode, replaceOtherStore, observedDeviceName, observedMachineId));
-        const devicePublicKey = publicKeyOfPrivateKeyPem(attempt.devicePrivateKeyPem);
+        const devicePublicKey = await publicKeyOfPrivateKeyPem(attempt.devicePrivateKeyPem);
         let outcome = await this.sendPairRequest(signal, pairingCode, attempt, devicePublicKey, attempt.expectedDeviceDigest);
         if (outcome.kind === 'conflict') {
           // Adopted only inside this invocation, never persisted: a later
@@ -373,7 +373,7 @@ export class AuthManager {
         const record: DeviceRecord = { ...metadata, devicePrivateKeyPem: attempt.devicePrivateKeyPem };
         // Everything written below is validated first: a record the entry
         // refuses must not leave a device.json naming it.
-        encodeEnrollmentEntry(record);
+        await encodeEnrollmentEntry(record);
         await this.underEnrollmentGate(signal, async () => {
           await this.assertOwnsAttempt(signal, attempt);
           // device.json is this store's pair-time binding and a non-secret
@@ -546,7 +546,7 @@ export class AuthManager {
       return parsed.data;
     });
     if (challenge === undefined) return undefined;
-    const signature = signNonce(importPrivateKeyPem(record.devicePrivateKeyPem), challenge.nonce);
+    const signature = await signNonce(await importPrivateKeyPem(record.devicePrivateKeyPem), challenge.nonce);
 
     return this.runRequest(signal, async (requestSignal) => {
       const sentAt = Date.now();
@@ -634,7 +634,7 @@ export class AuthManager {
       storeIdentity: this.opts.store.identity,
       deviceName: observedDeviceName,
       ...(observedMachineId === undefined ? {} : { machineId: observedMachineId }),
-      devicePrivateKeyPem: existing?.devicePrivateKeyPem ?? exportPrivateKeyPem(generateDeviceKeyPair().privateKey),
+      devicePrivateKeyPem: existing?.devicePrivateKeyPem ?? await exportPrivateKeyPem((await generateDeviceKeyPair()).privateKey),
       expectedDeviceDigest: current === undefined
         ? null
         : await pairDeviceDigest({ tenantId: current.tenantId, productId: this.opts.store.productId, deviceId: current.deviceId }),

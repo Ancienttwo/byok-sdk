@@ -1,7 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { BYOK_CHALLENGE_PATH, BYOK_TOKEN_PATH } from '@byok-sdk/protocol';
 import { AuthManager } from '../../daemon/auth-manager';
-import { exportPrivateKeyPem } from '../../daemon/device-keys';
 import { DeviceStore, type DeviceRecord } from '../../daemon/store';
 
 /**
@@ -39,7 +38,7 @@ export async function seedAuthHoldingToken(
   const keys = generateKeyPairSync('ed25519');
   const x = keys.publicKey.export({ format: 'jwk' }).x;
   if (x === undefined) throw new Error('test key has no public x coordinate');
-  await seedDeviceEnrollment(store, { ...identity, devicePrivateKeyPem: exportPrivateKeyPem(keys.privateKey), devicePublicKey: x });
+  await seedDeviceEnrollment(store, { ...identity, devicePrivateKeyPem: keys.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string, devicePublicKey: x });
   const auth = new AuthManager({ serverUrl, store });
   await auth.loadExisting();
   const realFetch = globalThis.fetch;

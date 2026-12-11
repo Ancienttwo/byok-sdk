@@ -25,13 +25,12 @@ import { z } from 'zod';
 import { canonicalizeJsonBytes } from '../attestation.js';
 import { CONTENT_HASH_PATTERN } from '../blob.js';
 import { safeParseTotal } from '../total-parse.js';
-import { webCryptoSubtle, type WebCryptoKey } from '../webcrypto.js';
+import { hmacSha256Verify } from '../webcrypto.js';
 import type { MemberKeyBundleV1 } from './member-bundle.js';
 import { MemberKeyBundleV1Schema } from './member-bundle.js';
 import {
   base64UrlBytes,
   concat,
-  copy,
   decodeBase64Url,
   encodeBase64Url,
   hmacSha256,
@@ -200,16 +199,6 @@ export async function verifyClientPairingMac(pv: Uint8Array, input: ClientPairin
   return hmacVerify(pv, () => clientPairingMacInput(input), mac);
 }
 
-/**
- * WebCrypto HMAC verify compares in constant time. Core's public
- * `WebCryptoSubtle` interface does not declare `verify`, so this module types
- * the same runtime object locally, as `primitives.ts` does for ECDSA.
- */
-interface HmacVerifySubtle {
-  importKey(format: 'raw', keyData: Bytes, algorithm: object, extractable: boolean, usages: string[]): Promise<WebCryptoKey>;
-  verify(algorithm: string, key: WebCryptoKey, signature: Bytes, data: Bytes): Promise<boolean>;
-}
-
 async function hmacVerify(key: Uint8Array, buildData: () => Bytes, mac: unknown): Promise<boolean> {
   const parsed = safeParseTotal(PairingMacSchema, mac);
   if (!parsed.success) return false;
@@ -219,7 +208,5 @@ async function hmacVerify(key: Uint8Array, buildData: () => Bytes, mac: unknown)
   } catch {
     return false;
   }
-  const subtle = webCryptoSubtle() as unknown as HmacVerifySubtle;
-  const hmacKey = await subtle.importKey('raw', copy(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-  return subtle.verify('HMAC', hmacKey, decodeBase64Url(parsed.data, 'mac'), data);
+  return hmacSha256Verify(key, decodeBase64Url(parsed.data, 'mac'), data);
 }

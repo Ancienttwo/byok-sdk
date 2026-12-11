@@ -29,12 +29,14 @@
         "packages/bot-collaboration/dist/index.d.ts"
       ],
       "bareImports": [
+        "#byok-core-errors",
         "#byok-mcp-server",
         "#byok-mcp-server-http",
         "#byok-runtime-detection",
         "#byok-runtime-environment",
         "@byok-sdk/client",
         "@byok-sdk/core",
+        "@byok-sdk/core/crypto",
         "@byok-sdk/core/provider-model",
         "@byok-sdk/core/sealed-payload",
         "@byok-sdk/core/sqlite-node",
@@ -178,6 +180,7 @@
         "packages/bot-collaboration/dist/host-kit.d.ts"
       ],
       "bareImports": [
+        "#byok-core-errors",
         "@byok-sdk/core",
         "@byok-sdk/core/sqlite-node",
         "@byok-sdk/protocol",
@@ -354,6 +357,7 @@
         "packages/bot-collaboration/dist/testing.d.ts"
       ],
       "bareImports": [
+        "#byok-core-errors",
         "#byok-embedded-blob-storage",
         "#byok-mcp-server",
         "#byok-mcp-server-http",
@@ -362,6 +366,7 @@
         "@byok-sdk/client",
         "@byok-sdk/cloud",
         "@byok-sdk/core",
+        "@byok-sdk/core/crypto",
         "@byok-sdk/core/provider-model",
         "@byok-sdk/core/sealed-payload",
         "@byok-sdk/core/sqlite-node",
@@ -527,11 +532,13 @@
         "packages/client/dist/index.d.ts"
       ],
       "bareImports": [
+        "#byok-core-errors",
         "#byok-mcp-server",
         "#byok-mcp-server-http",
         "#byok-runtime-detection",
         "#byok-runtime-environment",
         "@byok-sdk/core",
+        "@byok-sdk/core/crypto",
         "@byok-sdk/core/provider-model",
         "@byok-sdk/core/sealed-payload",
         "@byok-sdk/core/sqlite-node",
@@ -790,6 +797,7 @@
         "packages/client/dist/assertion-client/index.d.ts"
       ],
       "bareImports": [
+        "#byok-core-errors",
         "@byok-sdk/core",
         "@byok-sdk/core/system-tool",
         "fs",
@@ -1910,7 +1918,9 @@
         "packages/cloud/dist/index.d.ts"
       ],
       "bareImports": [
+        "#byok-core-errors",
         "@byok-sdk/core",
+        "@byok-sdk/core/crypto",
         "@byok-sdk/core/provider-model",
         "@byok-sdk/protocol",
         "@cfworker/json-schema",
@@ -1995,8 +2005,10 @@
         "packages/cloud-dataplane/dist/index.d.ts"
       ],
       "bareImports": [
+        "#byok-core-errors",
         "@byok-sdk/cloud",
         "@byok-sdk/core",
+        "@byok-sdk/core/crypto",
         "@byok-sdk/core/provider-model",
         "@byok-sdk/protocol",
         "@cfworker/json-schema",
@@ -2154,8 +2166,10 @@
         "packages/cloud-dataplane/dist/runtime.d.ts"
       ],
       "bareImports": [
+        "#byok-core-errors",
         "@byok-sdk/cloud",
         "@byok-sdk/core",
+        "@byok-sdk/core/crypto",
         "@byok-sdk/core/provider-model",
         "@byok-sdk/protocol",
         "@cfworker/json-schema",
@@ -2281,6 +2295,7 @@
         "packages/core/dist/index.d.ts"
       ],
       "bareImports": [
+        "#byok-core-errors",
         "zod"
       ],
       "lazyImports": [],
@@ -2312,11 +2327,46 @@
       ]
     }
   },
+  "@byok-sdk/core/crypto": {
+    "kind": "exports",
+    "policy": {
+      "purpose": "Single portable WebCrypto entry: one-shot HPKE, Ed25519, P-256 ECDSA/ECDH, HKDF, AES-GCM, HMAC",
+      "budgetBytes": 16000,
+      "zod": false,
+      "codegen": false,
+      "nodeBuiltins": {
+        "workspace": false,
+        "thirdParty": false
+      },
+      "thirdParty": []
+    },
+    "facts": {
+      "target": "packages/core/dist/crypto.js",
+      "conditions": [
+        "import"
+      ],
+      "types": [
+        "packages/core/dist/crypto.d.ts"
+      ],
+      "bareImports": [
+        "#byok-core-errors"
+      ],
+      "lazyImports": [],
+      "thirdParty": [],
+      "unavailableOptional": [],
+      "opaqueImports": [],
+      "nodeBuiltins": {
+        "workspace": [],
+        "thirdParty": []
+      },
+      "codegen": []
+    }
+  },
   "@byok-sdk/core/package.json": {
     "kind": "exports",
     "policy": {
       "purpose": "Package metadata",
-      "budgetBytes": 1965,
+      "budgetBytes": 2400,
       "zod": false,
       "codegen": false,
       "nodeBuiltins": {
@@ -2398,7 +2448,7 @@
         "packages/core/dist/sealed-payload/index.d.ts"
       ],
       "bareImports": [
-        "@byok-sdk/core",
+        "#byok-core-errors",
         "zod"
       ],
       "lazyImports": [],
@@ -2503,6 +2553,39 @@
       "codegen": []
     }
   },
+  "@byok-sdk/core#byok-core-errors": {
+    "kind": "imports",
+    "policy": {
+      "purpose": "Private error class identity shared across core entries without pulling zod into schema-free subpaths",
+      "budgetBytes": 6000,
+      "zod": false,
+      "codegen": false,
+      "nodeBuiltins": {
+        "workspace": false,
+        "thirdParty": false
+      },
+      "thirdParty": []
+    },
+    "facts": {
+      "target": "packages/core/dist/errors.js",
+      "conditions": [
+        "default"
+      ],
+      "types": [
+        "packages/core/dist/errors.d.ts"
+      ],
+      "bareImports": [],
+      "lazyImports": [],
+      "thirdParty": [],
+      "unavailableOptional": [],
+      "opaqueImports": [],
+      "nodeBuiltins": {
+        "workspace": [],
+        "thirdParty": []
+      },
+      "codegen": []
+    }
+  },
   "@byok-sdk/keys": {
     "kind": "exports",
     "policy": {
@@ -2527,7 +2610,9 @@
         "packages/keys/dist/index.d.ts"
       ],
       "bareImports": [
+        "#byok-core-errors",
         "@byok-sdk/core",
+        "@byok-sdk/core/crypto",
         "@byok-sdk/core/provider-model",
         "@byok-sdk/core/sqlite-node",
         "@byok-sdk/core/system-tool",
@@ -3015,9 +3100,11 @@
         "packages/server/dist/index.d.ts"
       ],
       "bareImports": [
+        "#byok-core-errors",
         "#byok-embedded-blob-storage",
         "@byok-sdk/cloud",
         "@byok-sdk/core",
+        "@byok-sdk/core/crypto",
         "@byok-sdk/core/provider-model",
         "@byok-sdk/core/sqlite-node",
         "@byok-sdk/protocol",
@@ -3106,6 +3193,7 @@
         "packages/server/dist/execution-core/index.d.ts"
       ],
       "bareImports": [
+        "#byok-core-errors",
         "@byok-sdk/core",
         "@byok-sdk/core/sqlite-node",
         "@byok-sdk/protocol",
@@ -3240,6 +3328,7 @@
         "packages/server/dist/embedded-blob-storage-contract.d.ts"
       ],
       "bareImports": [
+        "#byok-core-errors",
         "@byok-sdk/core",
         "@byok-sdk/protocol",
         "@cfworker/json-schema",
@@ -3301,8 +3390,10 @@
         "packages/ui-runtime/dist/index.d.ts"
       ],
       "bareImports": [
+        "#byok-core-errors",
         "@byok-sdk/cloud",
         "@byok-sdk/core",
+        "@byok-sdk/core/crypto",
         "@byok-sdk/core/provider-model",
         "@byok-sdk/protocol",
         "@cfworker/json-schema",
@@ -3373,7 +3464,7 @@
     "kind": "exports",
     "policy": {
       "purpose": "Watch Worker template for workerd: createWatchWorker, WatchHub, pull channels and signed vendor ingress",
-      "budgetBytes": 81553,
+      "budgetBytes": 105000,
       "zod": false,
       "codegen": false,
       "nodeBuiltins": {
@@ -3391,6 +3482,8 @@
         "packages/watch-worker/dist/index.d.ts"
       ],
       "bareImports": [
+        "#byok-core-errors",
+        "@byok-sdk/core/crypto",
         "@byok-sdk/protocol/watch"
       ],
       "lazyImports": [],
@@ -3478,7 +3571,7 @@
     "kind": "exports",
     "policy": {
       "purpose": "Package metadata",
-      "budgetBytes": 1735,
+      "budgetBytes": 1850,
       "zod": false,
       "codegen": false,
       "nodeBuiltins": {
@@ -3529,11 +3622,13 @@
       "conditions": [],
       "types": [],
       "bareImports": [
+        "#byok-core-errors",
         "#byok-mcp-server",
         "#byok-mcp-server-http",
         "#byok-runtime-detection",
         "#byok-runtime-environment",
         "@byok-sdk/core",
+        "@byok-sdk/core/crypto",
         "@byok-sdk/core/provider-model",
         "@byok-sdk/core/sealed-payload",
         "@byok-sdk/core/sqlite-node",
@@ -3988,6 +4083,7 @@
       "conditions": [],
       "types": [],
       "bareImports": [
+        "#byok-core-errors",
         "@byok-sdk/core",
         "@byok-sdk/core/provider-model",
         "@byok-sdk/core/sqlite-node",

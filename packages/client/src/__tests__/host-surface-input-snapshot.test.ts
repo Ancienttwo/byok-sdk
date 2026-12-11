@@ -14,7 +14,6 @@ import {
   type CreateStoredDeviceProofSignerOptions,
   type DeviceProofRequest,
 } from '../index';
-import { exportPrivateKeyPem } from '../daemon/device-keys';
 import { clearDeviceEnrollment, seedDeviceEnrollment } from './fixtures/device-enrollment';
 
 /**
@@ -46,7 +45,7 @@ async function pairedStore(): Promise<{ storeDir: string; identity: CreateStored
   await seedDeviceEnrollment(createTestDeviceStore(storeDir, undefined, PRODUCT), {
     deviceId: 'device-snapshot',
     tenantId: TENANT,
-    devicePrivateKeyPem: exportPrivateKeyPem(keys.privateKey),
+    devicePrivateKeyPem: keys.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string,
     devicePublicKey: x,
   });
   return { storeDir, identity: { tenantId: TENANT, deviceId: 'device-snapshot', proofKeyId: 'identity', proofKeyEpoch: 0 } };

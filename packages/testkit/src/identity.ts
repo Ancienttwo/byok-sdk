@@ -14,7 +14,8 @@
  * without an ASN.1/SPKI unwrap. Signatures are the raw 64-byte Ed25519
  * signature, base64url.
  */
-import { nonceSigningBytes } from '@byok-sdk/core';
+import { isCoreError, nonceSigningBytes } from '@byok-sdk/core';
+import { generateEd25519KeyPair, signEd25519 } from '@byok-sdk/core/crypto';
 
 /** Length of a base64url-encoded raw 32-byte Ed25519 public key, unpadded. */
 export const DEVICE_PUBLIC_KEY_LENGTH = 43;
@@ -44,42 +45,28 @@ function base64url(bytes: Uint8Array): string {
  * and a test that cannot leak a key cannot accidentally assert on one.
  */
 export async function createDeviceIdentity(): Promise<DeviceIdentity> {
-  const subtle = globalThis.crypto?.subtle;
-  if (subtle === undefined) {
+  let pair: Awaited<ReturnType<typeof generateEd25519KeyPair>>;
+  try {
+    pair = await generateEd25519KeyPair();
+  } catch (error) {
+    if (isCoreError(error, 'webcrypto_unavailable')) {
+      throw new Error(
+        '@byok-sdk/testkit needs WebCrypto: globalThis.crypto.subtle is unavailable in this runtime (Node >=24.15 or a Worker provides it).',
+      );
+    }
+    throw error;
+  }
+  if (pair.publicKeyBase64Url.length !== DEVICE_PUBLIC_KEY_LENGTH) {
     throw new Error(
-      '@byok-sdk/testkit needs WebCrypto: globalThis.crypto.subtle is unavailable in this runtime (Node >=24.15 or a Worker provides it).',
+      `Ed25519 public key JWK 'x' must be ${DEVICE_PUBLIC_KEY_LENGTH} base64url characters, got ${pair.publicKeyBase64Url}`,
     );
   }
 
-  const generated = await subtle.generateKey('Ed25519', false, ['sign', 'verify']);
-  // `generateKey` is typed as "a key or a key pair" because the algorithm decides
-  // which; Ed25519 is asymmetric, so narrow rather than assert.
-  if (!('privateKey' in generated)) {
-    throw new Error('WebCrypto returned a single key for Ed25519, expected a keypair');
-  }
-
-  const jwk = await subtle.exportKey('jwk', generated.publicKey);
-  const x = jwk.x;
-  if (typeof x !== 'string' || x.length !== DEVICE_PUBLIC_KEY_LENGTH) {
-    throw new Error(
-      `Ed25519 public key JWK 'x' must be ${DEVICE_PUBLIC_KEY_LENGTH} base64url characters, got ${String(x)}`,
-    );
-  }
-
-  const sign = async (message: Uint8Array): Promise<string> => {
-    // `BufferSource` in the DOM lib is `ArrayBufferView<ArrayBuffer>`; a
-    // Uint8Array over a SharedArrayBuffer is not one, so hand `subtle` the
-    // backing bytes explicitly rather than widening the parameter type.
-    const signature = await subtle.sign(
-      { name: 'Ed25519' },
-      generated.privateKey,
-      message.slice().buffer as ArrayBuffer,
-    );
-    return base64url(new Uint8Array(signature));
-  };
+  const sign = async (message: Uint8Array): Promise<string> =>
+    base64url(await signEd25519(pair.privateKey, message));
 
   return {
-    publicKeyBase64Url: x,
+    publicKeyBase64Url: pair.publicKeyBase64Url,
     sign,
     signNonce: (nonce) => sign(nonceSigningBytes(nonce)),
   };

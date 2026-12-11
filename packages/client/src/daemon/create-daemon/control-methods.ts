@@ -511,7 +511,7 @@ function deviceAssertionControlMethods(daemonScope: DaemonScope): ControlMethods
         throw new ControlError('revoked', 'this device has been revoked by the server; re-pair required');
       }
 
-      const minted = mintDeviceAssertion({
+      const minted = await mintDeviceAssertion({
         record,
         // `toHttpBase` is the one place a configured serverUrl is normalized
         // (path stripped), so the issuer ignores an operator-provided path
@@ -670,7 +670,7 @@ function taskAssertionControlMethods(daemonScope: DaemonScope): ControlMethods['
         throw new ControlError('revoked', 'this device has been revoked by the server; re-pair required');
       }
 
-      const minted = mintTaskAssertion({
+      const minted = await mintTaskAssertion({
         record,
         issuer: new URL(toHttpBase(config.serverUrl)).origin,
         productId: config.productId,
@@ -686,12 +686,8 @@ function taskAssertionControlMethods(daemonScope: DaemonScope): ControlMethods['
       });
 
       // Second registry read, after signing: the envelope is discarded, not
-      // returned, if the task's authority ended while it was being produced.
-      // Signing is synchronous today, so this cannot currently observe a
-      // change — it is the gate that keeps that true, because a signed
-      // envelope leaving this handler after a cancel would be exactly the
-      // failure AC11 names, and the cost of proving it cannot happen is one
-      // map lookup.
+      // returned, if the task's authority ended while WebCrypto Ed25519
+      // signing was awaiting completion (AC11).
       //
       // Read through the SAME `?? {status:'unknown'}` shape gate 8 uses. A
       // missing runner is an unknown token, not a revoked context: the two

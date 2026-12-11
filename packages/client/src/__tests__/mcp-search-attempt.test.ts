@@ -101,12 +101,13 @@ function setup(adapters: RuntimeAdapter[] = [new FixtureAdapter()], extra: Parti
     ...extra,
   });
   cleanup.push(() => runner.shutdownActiveTasks('test cleanup'));
-  const { publicKeyBase64Url, privateKey } = generateDeviceKeyPair();
+  const { publicKeyBase64Url, privateKey } = await generateDeviceKeyPair();
+  const devicePrivateKeyPem = await exportPrivateKeyPem(privateKey);
   const daemonState = {
     runner: runner as TaskRunner | undefined, shuttingDown: false,
     auth: { isRevoked: () => false, readCurrent: async () => ({
       deviceId: 'fixture-device', tenantId: 'fixture-tenant', devicePublicKey: publicKeyBase64Url,
-      devicePrivateKeyPem: exportPrivateKeyPem(privateKey),
+      devicePrivateKeyPem,
     }) },
   };
   const startControl = async () => {

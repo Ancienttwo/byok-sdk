@@ -1,49 +1,73 @@
-import { createPrivateKey, createPublicKey, generateKeyPairSync, sign as edSign, type KeyObject } from 'node:crypto';
 import { nonceSigningBytes } from '@byok-sdk/core';
+import {
+  deriveEd25519PublicKeyFromPkcs8,
+  exportEd25519PrivateKeyPkcs8,
+  generateEd25519KeyPair,
+  importEd25519PrivateKeyPkcs8,
+  signEd25519,
+  type WebCryptoKey,
+} from '@byok-sdk/core/crypto';
 
 /**
- * Device identity keypair (protocol §6): Ed25519, generated once on first
- * pair and reused across re-pairs (§6.3 — "a fresh device keypair is not
- * required" when re-pairing after revocation). The private key never
- * leaves this device; only the public key ever goes over the wire
- * (`PairRequest.devicePublicKey`).
+ * Device identity keypair (protocol §6): Ed25519 via WebCrypto
+ * (`@byok-sdk/core/crypto`), generated once on first pair and reused across
+ * re-pairs (§6.3 — "a fresh device keypair is not required" when re-pairing
+ * after revocation). The private key never leaves this device; only the public
+ * key ever goes over the wire (`PairRequest.devicePublicKey`).
  *
  * Encoding choice: an OKP (Ed25519) key's JWK `x` member is defined by
  * RFC 8037 as the raw 32-byte public key, base64url-encoded with no
  * padding — exactly "Ed25519 public key, base64url-encoded" per
  * docs/protocol.md §6.1, and avoids shipping an ASN.1/SPKI wrapper the
  * server would otherwise have to strip. Signatures are the raw 64-byte
- * Ed25519 signature (`crypto.sign(null, data, privateKey)` — Ed25519 needs
- * no digest algorithm), also base64url-encoded.
+ * Ed25519 signature, also base64url-encoded.
  */
 export interface DeviceKeyPair {
   publicKeyBase64Url: string;
-  privateKey: KeyObject;
+  privateKey: WebCryptoKey;
 }
 
-export function generateDeviceKeyPair(): DeviceKeyPair {
-  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-  return { publicKeyBase64Url: publicKeyToBase64Url(publicKey), privateKey };
+export async function generateDeviceKeyPair(): Promise<DeviceKeyPair> {
+  // Generated extractable only so `exportPrivateKeyPem` can hand PKCS8 bytes
+  // to OS credential custody (`DeviceCredentialStore`); every signing import
+  // below is non-extractable.
+  return generateEd25519KeyPair({ extractable: true });
 }
 
-function publicKeyToBase64Url(publicKey: KeyObject): string {
-  const jwk = publicKey.export({ format: 'jwk' }) as { x?: string };
-  if (!jwk.x) throw new Error('failed to export Ed25519 public key as JWK');
-  return jwk.x;
+export function formatPkcs8Pem(der: Uint8Array): string {
+  const base64 = Buffer.from(der).toString('base64');
+  const lines = base64.match(/.{1,64}/gu) ?? [];
+  return `-----BEGIN PRIVATE KEY-----\n${lines.join('\n')}\n-----END PRIVATE KEY-----\n`;
 }
 
-/** PKCS8 PEM — the on-disk storage form (0600 file under storeDir). OS keychain integration is deferred (tracked as a future roadmap item, not promised for any specific milestone). */
-export function exportPrivateKeyPem(privateKey: KeyObject): string {
-  return privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
+export function parsePkcs8Pem(pem: string): Buffer {
+  const match = /^-----BEGIN PRIVATE KEY-----\r?\n([A-Za-z0-9+/=\r\n]+?)\r?\n-----END PRIVATE KEY-----$/u.exec(pem.trim());
+  if (match === null) throw new Error('invalid PKCS8 PEM private key');
+  const compact = match[1]!.replace(/[\r\n]+/gu, '');
+  if (compact.length === 0 || compact.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(compact)) {
+    throw new Error('invalid PKCS8 PEM private key');
+  }
+  const der = Buffer.from(compact, 'base64');
+  if (der.toString('base64') !== compact) throw new Error('invalid PKCS8 PEM private key');
+  return der;
 }
 
-export function importPrivateKeyPem(pem: string): KeyObject {
-  return createPrivateKey(pem);
+/**
+ * PKCS8 PEM representation of the device private key. Custody lives in the OS
+ * credential store (`DeviceCredentialStore` encodes its 32-byte seed); no
+ * private key is stored as a plain file on disk.
+ */
+export async function exportPrivateKeyPem(privateKey: WebCryptoKey): Promise<string> {
+  return formatPkcs8Pem(await exportEd25519PrivateKeyPkcs8(privateKey));
+}
+
+export async function importPrivateKeyPem(pem: string): Promise<WebCryptoKey> {
+  return importEd25519PrivateKeyPkcs8(parsePkcs8Pem(pem));
 }
 
 /** The base64url public key of a PKCS8 PEM private key. */
-export function publicKeyOfPrivateKeyPem(pem: string): string {
-  return publicKeyToBase64Url(createPublicKey(createPrivateKey(pem)));
+export async function publicKeyOfPrivateKeyPem(pem: string): Promise<string> {
+  return deriveEd25519PublicKeyFromPkcs8(parsePkcs8Pem(pem));
 }
 
 /**
@@ -53,11 +77,9 @@ export function publicKeyOfPrivateKeyPem(pem: string): string {
  * stops a signature made for one of those from being replayable as a
  * token-renewal credential.
  *
- * The literal itself now lives in `@byok-sdk/core` (`src/pairing.ts`), which
- * the daemon, the hosted surface, and the reference server all already depend
- * on. It used to be three copies, each commented as byte-identical to the
- * others — an agreement that holds only until someone edits one of them.
- * Re-exported here so this module's public surface is unchanged.
+ * The literal itself lives in `@byok-sdk/core` (`src/pairing.ts`), which the
+ * daemon, the hosted surface, and the reference server all depend on.
+ * Re-exported here so this module's surface is unchanged.
  */
 export { NONCE_SIGNING_DOMAIN } from '@byok-sdk/core';
 
@@ -69,7 +91,7 @@ export { NONCE_SIGNING_DOMAIN } from '@byok-sdk/core';
  * domain-separated contract rejects the undomained form, so there is no variant
  * of this that omits the prefix.
  */
-export function signNonce(privateKey: KeyObject, nonce: string): string {
-  const signature = edSign(null, nonceSigningBytes(nonce), privateKey);
-  return signature.toString('base64url');
+export async function signNonce(privateKey: WebCryptoKey, nonce: string): Promise<string> {
+  const signature = await signEd25519(privateKey, nonceSigningBytes(nonce));
+  return Buffer.from(signature).toString('base64url');
 }

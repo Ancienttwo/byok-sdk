@@ -394,6 +394,7 @@
       "name": "@byok-sdk/watch-worker",
       "version": "0.52.0",
       "dependencies": {
+        "@byok-sdk/core": "workspace:*",
         "@byok-sdk/protocol": "workspace:*",
       },
       "devDependencies": {

@@ -93,12 +93,13 @@ const K8_RUNTIME = Object.freeze({ '@byok-sdk/client': 'workspace:*', [K8_CORE]:
 const K8_OPTIONAL_PEERS = Object.freeze(['@hono/node-server']);
 // ADR-059 D5/D12: the new public watch Worker template. A manifest that is new
 // in this change has no base to compare with, so its whole reviewed shape is
-// the check: the three built entries, the published files, @byok-sdk/protocol
-// as the one runtime edge, and the Cloudflare dev tools at the exact specs the
-// base lock already resolves (wrangler as cloud-dataplane declares it, and the
-// miniflare that wrangler pins). One-time: once a release that ships
-// watch-worker is the comparison base, its manifest exists there, every later
-// change takes the generic comparison below, and this admission is removed.
+// the check: the three built entries, the published files, @byok-sdk/core and
+// @byok-sdk/protocol as the runtime edges, and the Cloudflare dev tools at the
+// exact specs the base lock already resolves (wrangler as cloud-dataplane
+// declares it, and the miniflare that wrangler pins). One-time: once a release
+// that ships watch-worker is the comparison base, its manifest exists there,
+// every later change takes the generic comparison below, and this admission is
+// removed.
 const WATCH_WORKER = Object.freeze({ dir: 'packages/watch-worker', name: '@byok-sdk/watch-worker' });
 const WATCH_WORKER_SHAPE = Object.freeze({
   name: WATCH_WORKER.name, type: 'module', license: 'Apache-2.0',
@@ -117,7 +118,7 @@ const WATCH_WORKER_SHAPE = Object.freeze({
     build: 'rm -rf dist && tsup && tsc -p tsconfig.build.json', dev: 'rm -rf dist && tsup --watch',
     test: 'vitest run', 'test:watch': 'vitest', typecheck: 'tsc --noEmit', clean: 'rm -rf dist',
   },
-  dependencies: { '@byok-sdk/protocol': 'workspace:*' },
+  dependencies: { '@byok-sdk/core': 'workspace:*', '@byok-sdk/protocol': 'workspace:*' },
   devDependencies: { miniflare: '5.20261104.0-beta', wrangler: '4.158.0' },
 });
 function verifyNewWatchWorkerManifest(manifest, workspaceGraph) {
@@ -583,6 +584,18 @@ export function verifyReviewedContent(path, { base, cwd = process.cwd(), workspa
       && isDeepStrictEqual(after.exports?.['./provider-model'], providerModel)) {
       delete after.exports['./provider-model'];
       qualify.push('packages/core');
+    }
+    // #3081: admit the single portable WebCrypto entry on core and watch-worker's edge to it until the release containing them becomes the base.
+    const coreCrypto = { types: './dist/crypto.d.ts', import: './dist/crypto.js' };
+    if (path === 'packages/core/package.json' && !Object.hasOwn(before.exports ?? {}, './crypto')
+      && isDeepStrictEqual(after.exports?.['./crypto'], coreCrypto)) {
+      delete after.exports['./crypto'];
+      qualify.push('packages/core');
+    }
+    if (path === 'packages/watch-worker/package.json' && !Object.hasOwn(before.dependencies ?? {}, '@byok-sdk/core')
+      && after.dependencies?.['@byok-sdk/core'] === 'workspace:*') {
+      delete after.dependencies['@byok-sdk/core'];
+      qualify.push('packages/watch-worker');
     }
     // #2704: admit exactly protocol's report-layout entry and its test-only fixtures entry, and
     // ADR-059 D12 its watch entry, until the release containing them becomes the base.

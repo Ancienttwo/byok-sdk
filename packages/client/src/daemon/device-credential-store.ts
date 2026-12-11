@@ -1,10 +1,10 @@
 import { assertNoNulSpawnInput, spawnStartError } from '@byok-sdk/core/system-tool';
 import { runDeviceCommand, type DeviceCommandResult, type DeviceCommandRunner } from '../util/system-command.js';
-import { createHash, createPrivateKey } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { isTenantId } from '@byok-sdk/core';
 import { isPairingText, PAIR_REQUEST_DEVICE_NAME_MAX_LENGTH, PAIR_RESPONSE_DEVICE_ID_MAX_LENGTH } from '@byok-sdk/protocol';
-import { publicKeyOfPrivateKeyPem } from './device-keys.js';
+import { formatPkcs8Pem, parsePkcs8Pem, publicKeyOfPrivateKeyPem } from './device-keys.js';
 import {
   deleteWin32Credential,
   enqueueWin32CredentialCall,
@@ -274,7 +274,7 @@ const ED25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b657004220420', 'he
 function seedOf(devicePrivateKeyPem: string): string {
   let der: Buffer;
   try {
-    der = createPrivateKey(devicePrivateKeyPem).export({ format: 'der', type: 'pkcs8' });
+    der = parsePkcs8Pem(devicePrivateKeyPem);
   } catch {
     throw new DeviceCredentialStoreError('device private key is not an Ed25519 key');
   }
@@ -287,12 +287,12 @@ function seedOf(devicePrivateKeyPem: string): string {
 function privateKeyPemOf(seed: unknown): string {
   if (typeof seed !== 'string' || !BASE64URL_43.test(seed)) throw new DeviceCredentialStoreError('OS credential entry has an invalid device key');
   const der = Buffer.concat([ED25519_PKCS8_PREFIX, Buffer.from(seed, 'base64url')]);
-  return createPrivateKey({ key: der, format: 'der', type: 'pkcs8' }).export({ format: 'pem', type: 'pkcs8' }) as string;
+  return formatPkcs8Pem(der);
 }
 
-function storedRecord(record: DeviceRecord): object {
+async function storedRecord(record: DeviceRecord): Promise<object> {
   const deviceKey = seedOf(record.devicePrivateKeyPem);
-  if (publicKeyOfPrivateKeyPem(record.devicePrivateKeyPem) !== record.devicePublicKey) {
+  if (await publicKeyOfPrivateKeyPem(record.devicePrivateKeyPem) !== record.devicePublicKey) {
     throw new DeviceCredentialStoreError('device public key does not match its private key');
   }
   return { deviceId: record.deviceId, tenantId: record.tenantId, deviceKey };
@@ -304,10 +304,10 @@ function storedAttempt(attempt: PairingAttempt): object {
 }
 
 /** The asserts below check every field; a stored value that is not an object has no `deviceKey`. */
-function recordOfStored(value: unknown): DeviceRecord {
+async function recordOfStored(value: unknown): Promise<DeviceRecord> {
   const { deviceKey, ...fields } = Object(value) as Record<string, unknown>;
   const devicePrivateKeyPem = privateKeyPemOf(deviceKey);
-  const record = { ...fields, devicePublicKey: publicKeyOfPrivateKeyPem(devicePrivateKeyPem), devicePrivateKeyPem };
+  const record = { ...fields, devicePublicKey: await publicKeyOfPrivateKeyPem(devicePrivateKeyPem), devicePrivateKeyPem };
   assertRecord(record);
   return freezeRecord(record);
 }
@@ -319,17 +319,17 @@ function attemptOfStored(value: unknown): PairingAttempt {
   return freezeAttempt(attempt);
 }
 
-function encode(authority: DeviceCredentialAuthority): string {
+async function encode(authority: DeviceCredentialAuthority): Promise<string> {
   let stored: object;
   if (isEnrollmentWithAttempt(authority)) {
     assertEnrollmentWithAttempt(authority);
-    stored = { kind: authority.kind, record: storedRecord(authority.record), attempt: storedAttempt(authority.attempt) };
+    stored = { kind: authority.kind, record: await storedRecord(authority.record), attempt: storedAttempt(authority.attempt) };
   } else if (isPairingAttempt(authority)) {
     assertPairingAttempt(authority);
     stored = storedAttempt(authority);
   } else {
     assertRecord(authority);
-    stored = storedRecord(authority);
+    stored = await storedRecord(authority);
   }
   const encoded = Buffer.from(JSON.stringify(stored), 'utf8').toString('base64');
   const value = `${ENCODED_PREFIX}${encoded}`;
@@ -348,11 +348,11 @@ function encode(authority: DeviceCredentialAuthority): string {
  * {@link DeviceCredentialStoreError}. A pairing calls it before it writes
  * anything, whichever backend holds the enrollment.
  */
-export function encodeEnrollmentEntry(record: DeviceRecord): string {
+export async function encodeEnrollmentEntry(record: DeviceRecord): Promise<string> {
   return encode(record);
 }
 
-function decode(value: string): DeviceCredentialAuthority {
+async function decode(value: string): Promise<DeviceCredentialAuthority> {
   if (value.startsWith(LEGACY_ENCODED_PREFIX)) throw new DeviceCredentialLegacyEntryError();
   if (!value.startsWith(ENCODED_PREFIX)) {
     throw new DeviceCredentialStoreError('OS credential entry is not owned by this client credential store');
@@ -380,7 +380,7 @@ function decode(value: string): DeviceCredentialAuthority {
   }
   if (typeof parsed === 'object' && parsed !== null && (parsed as Partial<EnrollmentWithAttempt>).kind === 'enrollment-with-attempt-v2') {
     const { record, attempt } = parsed as { record?: unknown; attempt?: unknown };
-    return Object.freeze({ kind: 'enrollment-with-attempt-v2', record: recordOfStored(record), attempt: attemptOfStored(attempt) });
+    return Object.freeze({ kind: 'enrollment-with-attempt-v2', record: await recordOfStored(record), attempt: attemptOfStored(attempt) });
   }
   return recordOfStored(parsed);
 }
@@ -606,7 +606,7 @@ export class DeviceCredentialStore implements DeviceCredentialBackend {
   async savePairingAttempt(attempt: PairingAttempt, signal?: AbortSignal): Promise<void> {
     assertPairingAttempt(attempt);
     const record = await this.read(signal);
-    await this.#entry.replace(encode(record === undefined
+    await this.#entry.replace(await encode(record === undefined
       ? attempt : { kind: 'enrollment-with-attempt-v2', record, attempt }), signal);
   }
 
@@ -616,7 +616,7 @@ export class DeviceCredentialStore implements DeviceCredentialBackend {
   }
 
   async replace(record: DeviceRecord, signal?: AbortSignal): Promise<void> {
-    const encoded = encodeEnrollmentEntry(record);
+    const encoded = await encodeEnrollmentEntry(record);
     // An entry this store cannot decode is refused, never overwritten.
     await this.#readAuthority(signal);
     await this.#entry.replace(encoded, signal);
@@ -630,7 +630,7 @@ export class DeviceCredentialStore implements DeviceCredentialBackend {
   async clear(signal?: AbortSignal): Promise<boolean> {
     const before = await this.#entry.read(signal);
     if (before === undefined) return false;
-    if (!before.startsWith(LEGACY_ENCODED_PREFIX)) decode(before);
+    if (!before.startsWith(LEGACY_ENCODED_PREFIX)) await decode(before);
     await this.#entry.delete(signal);
     if ((await this.#entry.read(signal)) !== undefined) {
       throw new DeviceCredentialStoreError('operating-system credential provider reported deletion but device credentials remain');

@@ -7,9 +7,9 @@ import { createOwnedLineProcessSpawn } from '../../packages/client/src/runtime/o
 /** One Credential Manager round trip of the packaged Host, through its own native asset root. */
 async function credentialRoundTrip(nativeAssetRoot: string, storeDir: string): Promise<void> {
   const productId = `native-assets-sea-${process.pid}-${Date.now()}`;
-  const key = generateDeviceKeyPair();
+  const key = await generateDeviceKeyPair();
   const record = { deviceId: 'device-sea', tenantId: 'tenant-sea', devicePublicKey: key.publicKeyBase64Url,
-    devicePrivateKeyPem: exportPrivateKeyPem(key.privateKey) };
+    devicePrivateKeyPem: await exportPrivateKeyPem(key.privateKey) };
   const store = new DeviceCredentialStore({ productId, storeDir, nativeAssetRoot });
   try {
     const status = await readDeviceEnrollmentStatus({ productId, storeDir, nativeAssetRoot });

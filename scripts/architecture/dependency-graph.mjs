@@ -92,8 +92,9 @@ const allowed = {
   conformance: ['core', 'protocol', 'cloud', 'testkit'], testkit: ['core', 'protocol'],
   // K8 may read private SQLite snapshots through core (#2420). No package imports K8 (ADR-046 D4).
   'bot-collaboration': ['client', 'core', 'protocol', 'server'],
-  // ADR-059 D5: the watch Worker runs in the end user's account and reads only the watch contract in protocol.
-  'watch-worker': ['protocol'],
+  // ADR-059 D5: the watch Worker runs in the end user's account and reads only
+  // the watch contract in protocol and the zero-dep WebCrypto entry in core.
+  'watch-worker': ['core', 'protocol'],
 };
 export function packageDirection(from, to) {
   return from === to || allowed[from]?.includes(to) === true;
