@@ -2,12 +2,14 @@ import { z } from 'zod';
 import { CONTENT_HASH_RE } from './blob.js';
 import {
   AgentRefSchema,
-  ConfiguredToolsetsSchema,
   ProtocolVersionNumberSchema,
+  AgentHomeProjectionAgentRefSchema,
+} from './messages-common.js';
+import {
+  ConfiguredToolsetsSchema,
   HarnessInventorySchema,
   RuntimeUnavailableListSchema,
-  AgentHomeProjectionAgentRefSchema,
-} from './messages.js';
+} from './messages-conn.js';
 import {
   InputPreparationProfileIdSchema,
   InputPreparationPolicyRevisionSchema,

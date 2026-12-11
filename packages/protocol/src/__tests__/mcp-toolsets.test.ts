@@ -7,7 +7,7 @@ import {
   collidingMcpToolsetServerName,
   createEnvelope,
 } from '../index';
-import { ConnHelloPayloadSchema } from '../messages';
+import { ConnHelloPayloadSchema } from '../messages-conn';
 
 const AGENT_REF = { agentId: 'agent-1', profileRevision: 'rev-1' };
 const RESUME_SESSION = { mode: 'resume', sessionRef: 'session-1' } as const;

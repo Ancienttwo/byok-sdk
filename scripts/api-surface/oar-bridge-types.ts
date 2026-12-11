@@ -239,7 +239,7 @@ export type CheckAcpEnv = Assert<Equal<Readonly<Awaited<ReturnType<typeof buildR
 import type * as FailureBridge from '../../packages/client/src/runtime/oar-failure-runtime.js';
 import type { failureFromStatus as vendorFailureFromStatus } from '../../packages/client/vendor/oar/fac30a4/shared/failure-class.js';
 import type { FailureClass } from '../../packages/client/vendor/oar/fac30a4/contracts/failure.js';
-import type { RuntimeFailureClass } from '../../packages/protocol/src/messages.js';
+import type { RuntimeFailureClass } from '../../packages/protocol/src/index.js';
 
 export type CheckRuntimeFailureClass = Assert<Equal<RuntimeFailureClass, Exclude<FailureClass, 'model_refused'>>>;
 export type CheckFailureBridgeClass = Assert<Equal<FailureBridge.OarFailureClass, FailureClass>>;

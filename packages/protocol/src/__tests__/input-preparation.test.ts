@@ -24,7 +24,7 @@ import {
   parseMessage,
   type MessageType,
 } from '../index';
-import { TerminalPreparedObservationSchema } from '../messages';
+import { TerminalPreparedObservationSchema } from '../messages-task-terminal';
 
 const SOURCE = { revision: 'source-r42', digest: `sha256:${'c'.repeat(64)}` } as const;
 

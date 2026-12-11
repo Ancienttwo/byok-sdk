@@ -14,7 +14,8 @@ import {
   decodeEnvelope,
   parseMessage,
 } from '../index';
-import { ConnHelloPayloadSchema, HarnessInfoSchema, TaskCancelledPayloadSchema } from '../messages';
+import { ConnHelloPayloadSchema, HarnessInfoSchema } from '../messages-conn';
+import { TaskCancelledPayloadSchema } from '../messages-task-terminal';
 
 const PI_EXECUTOR = { id: 'pi' } as const;
 

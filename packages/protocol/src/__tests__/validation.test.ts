@@ -17,7 +17,7 @@ import {
   encodeEnvelope,
   parseMessage,
 } from '../index';
-import { TaskSteerPayloadSchema } from '../messages';
+import { TaskSteerPayloadSchema } from '../messages-task-lifecycle';
 
 describe('malformed payload rejection', () => {
   it.each([0, -1, 1, 2, 3, 4, 5, 6, 99])('rejects unsupported wire major %i at decode; the batch frame admits only a positive major', (v) => {
