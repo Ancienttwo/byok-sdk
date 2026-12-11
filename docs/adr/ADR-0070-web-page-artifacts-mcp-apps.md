@@ -7,7 +7,7 @@ appliesTo:
   - module.sdk.ui-runtime
 ---
 
-# ADR-0069：网页 Artifact
+# ADR-0070：网页 Artifact
 
 > **来源与追踪**：Owner 2026-12-11 问「有没有开源的类似 Claude Artifacts 的方案可以参考加到 Byok 里」。调研结论见本 ADR §1 与 §7。
 > **签核记录**：Owner 于 2026-12-11 裁定显示位置：**在默认浏览器中打开**，不在 NSH 内嵌 WebView，不放宽 [ADR-052](./ADR-0052-desktop-native-ui-nsh-mixed.md) D2。§6 的 O1–O4 待 Owner 裁定；裁定前本 ADR 只是草案，不进实现。

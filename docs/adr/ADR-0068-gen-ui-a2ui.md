@@ -390,7 +390,7 @@ S4 的内容：
 - bridge 上的流式渲染（D2 传快照）。
 - AiphaBee 定制版的目录与扩展点实现。
 - AstroZi 应用的接入细节。
-- A2UI MCP 目录的 `McpApp` 组件：它是 iframe 里的 HTML，NSH 不渲染。MCP Apps 内容由 [ADR-0069](./ADR-0069-web-page-artifacts-mcp-apps.md) 的网页 Artifact 在默认浏览器中承接。
+- A2UI MCP 目录的 `McpApp` 组件：它是 iframe 里的 HTML，NSH 不渲染。MCP Apps 内容由 [ADR-0070](./ADR-0070-web-page-artifacts-mcp-apps.md) 的网页 Artifact 在默认浏览器中承接。
 - gen-ui 的 Rust 宿主 SDK：A2UI 仓库没有 Rust 实现。
 - 不用 A2UI、直接抽出现有渲染层的方案：它是 D8 证伪后的退路，不是并行路线。
 
