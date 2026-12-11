@@ -110,14 +110,15 @@ describe("Bot settings › Files: folders and files (#2713)", () => {
     expect(calls.find((entry) => entry.method === "bot.addFile")!.params).toMatchObject({ botId: "writer", path: "/Users/me/link.md" });
   });
 
-  test("a new Bot reads none and says they come once it exists", async () => {
+  test("a new Bot reads none and shows no folders section before it exists", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: profileShell(calls, () => ({ supported: true, resources: [] })) });
     await app.waitFor("id:conv-bot-writer");
     await app.press("id:conv-new-bot");
     await app.waitFor("id:conv-profile");
     await app.press("id:conv-profile-tab-tools");
-    await app.waitFor("id:conv-profile-resources-later");
+    await app.wait(100);
+    expect(app.shows("id:conv-profile-resources-later")).toBe(false);
     expect(app.shows("id:conv-profile-resources-link")).toBe(false);
     expect(count(calls, "bot.resources")).toBe(0);
   });

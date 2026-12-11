@@ -15,7 +15,7 @@ import { Badge, Button, Card, Spinner, Switch, showAlertDialog } from "../../ui/
  * Pi model can take them, so on another model the list shows and nothing can be added. A change applies at once, not
  * with Done: the native picker hands the Host a path. A new Bot gets them once it exists.
  */
-export function BotResourcesPanel(props: { botId: string; creating: boolean; disabled: boolean }) {
+export function BotResourcesPanel(props: { botId: string; disabled: boolean }) {
   const command = createCommand();
   const view = () => botResourcesOf(props.botId);
   const canAdd = () => view()?.supported === true && !props.disabled && hostReady() && !command.busy();
@@ -25,7 +25,6 @@ export function BotResourcesPanel(props: { botId: string; creating: boolean; dis
   };
   return (
     <SheetSection testID="conv-profile-resources" title={t("resources.title")}>
-      <If when={!props.creating} else={<Text testID="conv-profile-resources-later" class="px-1 text-sm text-muted-foreground">{t("resources.afterCreate")}</Text>}>
         <If
           when={failure()}
           else={
@@ -67,7 +66,6 @@ export function BotResourcesPanel(props: { botId: string; creating: boolean; dis
                         {t("resources.addFile")}
                       </Button>
                     </View>
-                    <Text class="px-1 text-xs text-muted-foreground">{t("resources.hint")}</Text>
                   </If>
                 </View>
               )}
@@ -88,7 +86,6 @@ export function BotResourcesPanel(props: { botId: string; creating: boolean; dis
             <Text class="text-xs text-destructive">{command.error()}</Text>
           </View>
         </If>
-      </If>
     </SheetSection>
   );
 }
@@ -100,7 +97,6 @@ function ResourceRow(props: { botId: string; resource: BotResourceView; disabled
   const remove = async () => {
     const answer = await showAlertDialog({
       title: t(folder() ? "resources.confirmUnlink" : "resources.confirmRemove"),
-      description: t(folder() ? "resources.confirmUnlinkDetail" : "resources.confirmRemoveDetail", { name: props.resource.name }),
       actions: [
         { label: t("common.cancel"), role: "cancel", id: "cancel" },
         { label: t(folder() ? "resources.unlink" : "resources.remove"), role: "destructive", id: "remove" },
@@ -125,9 +121,6 @@ function ResourceRow(props: { botId: string; resource: BotResourceView; disabled
           <Badge testID={`${id()}-missing`} variant="warning">{t("resources.missing")}</Badge>
         </If>
       </View>
-      <Text testID={`${id()}-path`} class="text-xs text-muted-foreground truncate">
-        {props.resource.path}
-      </Text>
       <View class="flex-row items-center gap-2">
         <If when={folder()}>
           <View class="flex-1 min-w-0">

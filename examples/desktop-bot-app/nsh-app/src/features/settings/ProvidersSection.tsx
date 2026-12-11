@@ -167,7 +167,6 @@ export function ProvidersSection() {
               <Row
                 testID="providers-order"
                 label={t("providers.orderLabel")}
-                description={ownerOrdered(view()) ? t("providers.orderManualHint") : t("providers.orderAutoHint")}
               >
                 <Tabs
                   value={ownerOrdered(view()) ? "manual" : "auto"}
@@ -183,7 +182,6 @@ export function ProvidersSection() {
               </Row>
               <Row
                 label={t("providers.coordinatorLabel")}
-                description={view().configuration.coordinator === undefined ? t("providers.coordinatorUnset") : t("providers.coordinatorHint")}
               >
                 <Select
                   testID="providers-coordinator-select"
@@ -197,13 +195,13 @@ export function ProvidersSection() {
               </Row>
             </Section>
             <Section title={t("providers.workersList")} testID="providers-workers">
-              <If when={workers().length > 0} else={<Row testID="providers-none" description={t("providers.none")} label={t("providers.noneTitle")} />}>
+              <If when={workers().length > 0} else={<Row testID="providers-none" label={t("providers.noneTitle")} />}>
                 <Each of={workers()} key={(model) => model.id}>
                   {(model, index) => (
                     <Row
                       testID={`provider-${model().id}`}
                       label={ownerOrdered(view()) ? t("providers.rank", { rank: String(index() + 1), name: model().label }) : model().label}
-                      description={workerLine(model())}
+                      status={workerLine(model())}
                     >
                       <View class="flex-row flex-wrap items-center gap-2">
                         <If when={model().exhausted}>

@@ -1,19 +1,20 @@
 import { cleanup, effect, signal, Text, untracked, View, type ViewRef } from "nsh";
-import { formatDate, formatNumber, t, tCount } from "../../i18n.ts";
+import { formatDate, formatNumber, t } from "../../i18n.ts";
 import type { BotSubject, CardItem, CardSubject, WatchSubject } from "../../../../src/host/conversation/view.ts";
 import { BotAvatar } from "../../components/bot-avatar.tsx";
 import {
-  cancelCard, claimApprovalFocus, decideCard, detailsShown, hostReady, setDetailsShown,
+  cancelCard, claimApprovalFocus, decideCard, hostReady,
 } from "../../store.ts";
 import { createCommand } from "../conversation/command.ts";
 import {
   cardErrorText, cardTitle, conditionText, everyText, expiresText, phaseGlyph, phaseText, sourceText, windowText,
 } from "./copy.ts";
-import { Button, Card, Collapsible, CollapsibleTrigger } from "../../ui/index.ts";
+import { Button, Card } from "../../ui/index.ts";
 
 /**
  * A confirmation card in the transcript (DESIGN.md §26, ADR-058 D2, ADR-059 D9): everything the card would run, in
- * words, then the Bot's own note, the card's phase, and Decline / Confirm while it waits, Stop while it runs.
+ * words, then the Bot's own note, the card's phase, and Decline / Confirm while it waits, Stop while it runs. No
+ * explanatory or reassuring lines and no raw drafts or errors (owner 2026-12-11).
  * K8's `confirmed` is the one authority of the owner's yes: these buttons are the only way to give it.
  */
 export function ConfirmCard(props: { item: () => CardItem }) {
@@ -54,8 +55,7 @@ export function ConfirmCard(props: { item: () => CardItem }) {
         </View>
         <Subject subject={item().subject} testID={testID()} />
         <If when={item().summary.trim() !== ""}>
-          <View testID={`${testID()}-note`} class="gap-0.5 border-l-2 border-border pl-3">
-            <Text class="text-xs text-muted-foreground">{t("effects.card.botNote")}</Text>
+          <View testID={`${testID()}-note`} class="border-l-2 border-border pl-3">
             <Text class="text-sm text-foreground">{item().summary}</Text>
           </View>
         </If>
@@ -63,31 +63,10 @@ export function ConfirmCard(props: { item: () => CardItem }) {
           <Text testID={`${testID()}-phase`} class="text-xs text-muted-foreground">
             {`${phaseGlyph(item())} ${phaseText(item())}`}
           </Text>
-          <If when={pending() ? undoText(item()) : undefined}>
-            {(text) => <Text testID={`${testID()}-undo`} class="text-xs text-muted-foreground">{text()}</Text>}
-          </If>
           <If when={pending()}>
             <Text testID={`${testID()}-expires`} class="text-xs text-muted-foreground">{expiresText(item().expiresAt)}</Text>
           </If>
-          <If when={item().phase === "unknown" || (item().phase === "running" && item().subject.kind !== "watch")}>
-            <Text class="text-xs text-muted-foreground">{t("effects.card.mayHaveRun")}</Text>
-          </If>
         </View>
-        <If when={item().error}>
-          {(error) => (
-            <Collapsible
-              open={detailsShown(`card:${item().id}`)}
-              class="gap-1"
-              trigger={<CollapsibleTrigger testID={`${testID()}-details`} open={detailsShown(`card:${item().id}`)} onOpenChange={(open) => setDetailsShown(`card:${item().id}`, open)}>{t("conversation.technicalDetails")}</CollapsibleTrigger>}
-            >
-              <View class="gap-1 pl-6">
-              <View selectable>
-                <Text class="text-xs font-mono text-foreground">{error()}</Text>
-              </View>
-              </View>
-            </Collapsible>
-          )}
-        </If>
         <If when={command.error()}>
           {(message) => (
             <View testID={`${testID()}-error`} role="alert">
@@ -125,7 +104,6 @@ export function ConfirmCard(props: { item: () => CardItem }) {
               testID={`${testID()}-stop`}
               variant="outline"
               size="sm"
-              accessibilityHint={t("effects.card.stopHint")}
               loading={pressed() === "stop"}
               disabled={pressed() !== null || !hostReady()}
               onPress={() => run("stop", () => cancelCard(item().id))}
@@ -139,15 +117,6 @@ export function ConfirmCard(props: { item: () => CardItem }) {
   );
 }
 
-/** The Host's undoability while the card waits (#2847): nothing when the Host does not know. */
-function undoText(item: CardItem): string | undefined {
-  switch (item.undoability) {
-    case "undoable": return t("effects.card.undoable");
-    case "not-undoable": return t("effects.card.notUndoable");
-    case "unknown": return undefined;
-  }
-}
-
 /** The subject in words: what the card would do, from the Host's parsed draft. */
 function Subject(props: { subject: CardSubject; testID: string }) {
   return (
@@ -159,14 +128,7 @@ function Subject(props: { subject: CardSubject; testID: string }) {
         {(subject) => <BotFacts subject={subject()} testID={props.testID} />}
       </If>
       <If when={props.subject.kind === "secret" ? props.subject : undefined}>
-        {(subject) => <Text class="text-sm text-foreground">{t("effects.card.secret", { name: subject().name })}</Text>}
-      </If>
-      <If when={props.subject.kind === "other" ? props.subject : undefined}>
-        {(subject) => (
-          <View selectable>
-            <Text class="text-xs font-mono text-foreground">{JSON.stringify(subject().draft, null, 2)}</Text>
-          </View>
-        )}
+        {(subject) => <Text class="text-sm text-foreground">{subject().name}</Text>}
       </If>
     </View>
   );
@@ -208,7 +170,7 @@ function BotFacts(props: { subject: BotSubject; testID: string }) {
   );
 }
 
-/** A watch change (ADR-059 D9): its configuration, and for a create or update the dry run, the usage and D10's words. */
+/** A watch change (ADR-059 D9): its configuration, and for a create or update the dry run and a warning when it would use most of a free allowance. */
 function WatchFacts(props: { subject: WatchSubject; testID: string }) {
   const facts = () => ([
     [t("effects.watch.label.title"), props.subject.config.title],
@@ -219,7 +181,6 @@ function WatchFacts(props: { subject: WatchSubject; testID: string }) {
     [t("effects.watch.label.sustain"), formatNumber(props.subject.config.sustain)],
     [t("effects.watch.label.cooldown"), props.subject.config.cooldown],
   ] as const).filter((fact): fact is readonly [string, string] => fact[1] !== undefined);
-  const percent = (share: number) => formatNumber(share, { style: "percent", maximumFractionDigits: 1 });
   return (
     <View testID={`${props.testID}-watch`} class="gap-2">
       <View class="gap-1">
@@ -242,31 +203,9 @@ function WatchFacts(props: { subject: WatchSubject; testID: string }) {
             <If when={preview().nextCheckAt}>
               {(next) => <Text class="text-xs text-muted-foreground">{t("watch.nextCheck", { at: formatDate(next()) })}</Text>}
             </If>
-            <Text class="text-xs text-muted-foreground">
-              {t("watch.usage.projected", {
-                checks: formatNumber(preview().usage.checksPerDay),
-                writes: formatNumber(preview().usage.rowWritesPerDay),
-                share: percent(Math.max(preview().usage.share.durableObjectRowWrites, preview().usage.share.durableObjectRequests)),
-              })}
-            </Text>
             <If when={preview().usage.warn}>
               <Text class="text-xs text-warning">{t("watch.usage.warn")}</Text>
             </If>
-            <Text class="text-xs text-muted-foreground">{t("watch.disclaimer")}</Text>
-          </View>
-        )}
-      </If>
-      <If when={props.subject.preview && "pushPath" in props.subject.preview ? props.subject.preview : undefined}>
-        {(preview) => (
-          <View class="gap-1">
-            <Text class="text-xs text-foreground">
-              {t("effects.watch.pushEndpoint", { vendor: preview().vendor, path: preview().pushPath })}
-            </Text>
-            <Text class="text-xs text-muted-foreground">
-              {tCount("watch.usage.pushWatches", preview().usage.pushWatchCount)}
-            </Text>
-            <Text class="text-xs text-muted-foreground">{t("watch.pushDisclaimer")}</Text>
-            <Text class="text-xs text-muted-foreground">{t("watch.disclaimer")}</Text>
           </View>
         )}
       </If>

@@ -215,21 +215,19 @@ function WatchesBody(props: { view: WatchView }) {
   );
 }
 
-/** The Cloudflare row: its mark, what it is for or what is connected, and the one action that fits now. */
+/** The Cloudflare row: its mark, its name and what is connected, and the one action that fits now. */
 function CloudflareRow(props: { view: WatchView; connected: Connected | null }) {
   const auth = () => props.view.auth;
   const signingIn = () => props.view.login.status !== "idle";
   const description = () => {
     const current = props.connected;
     if (auth().status === "cli_missing") return t("watch.row.cliMissing");
-    if (current === null) return t("watch.row.benefit");
+    if (current === null) return "";
     const parts = [t("watch.row.connected")];
     const signedIn = auth().status === "signed_in" ? (auth() as SignedIn) : null;
     if (signedIn?.email !== undefined) parts.push(signedIn.email);
     const running = props.view.watches.filter((watch) => watch.state === "active").length;
     parts.push(tCount("watch.row.running", running));
-    const pushWatches = props.view.usage.projected.pushWatchCount;
-    if (pushWatches > 0) parts.push(tCount("watch.usage.pushWatches", pushWatches));
     const today = props.view.usage.today;
     if (today !== null) parts.push(t("watch.row.today", { share: percent(today.rowWrites / props.view.usage.freeTier.rowWritesPerDay) }));
     return parts.join(" · ");
@@ -246,7 +244,9 @@ function CloudflareRow(props: { view: WatchView; connected: Connected | null }) 
       </View>
       <View class="flex-1 min-w-0 gap-0.5">
         <Text class="text-sm font-medium text-foreground">{t("connectors.cloudflareTitle")}</Text>
-        <Text testID="watches-cloudflare-description" class="text-xs text-muted-foreground">{description()}</Text>
+        <If when={description()}>
+          {(line) => <Text testID="watches-cloudflare-description" class="text-xs text-muted-foreground">{line()}</Text>}
+        </If>
       </View>
       <If when={auth().status === "cli_missing"}>
         <Button testID="watches-check-again" variant="outline" size="sm" loading={busy()} onPress={() => void run(() => bridge.call("watch.refresh", undefined))}>
@@ -315,7 +315,6 @@ function SignInPanel(props: { verificationUrl: string; userCode: string }) {
       <QrCode testID="watches-signin-qr" text={props.verificationUrl} moduleSize={3} accessibilityLabel={t("watch.signIn.qr")} />
       <View class="flex-1 min-w-56 gap-2">
         <Text role="header" accessibilityLevel={3} class="text-sm font-semibold text-foreground">{t("watch.signIn.title")}</Text>
-        <Text class="text-xs text-muted-foreground">{t("watch.signIn.hint")}</Text>
         <View selectable>
           <Text testID="watches-signin-code" class="text-2xl font-mono font-semibold text-foreground">{props.userCode}</Text>
         </View>
@@ -396,7 +395,6 @@ function ConnectedBody(props: { view: WatchView; connection: Connected }) {
           <Alert variant="warning">
             <AlertTitle>{t("watch.upgradeNeeded")}</AlertTitle>
           </Alert>
-          <Text class="text-xs text-muted-foreground">{t("watch.upgradeDetail")}</Text>
           <If when={props.view.upgradeImpact}>
             {(impact) => <UpgradeImpactSection impact={impact()} />}
           </If>
@@ -417,7 +415,6 @@ function ConnectedBody(props: { view: WatchView; connection: Connected }) {
       </If>
       <If when={confirmingDisconnect()}>
         <View testID="watches-disconnect-detail" role="alert" class="gap-2">
-          <Text class="text-sm text-foreground">{t("watch.disconnectDetail")}</Text>
           <View class="flex-row flex-wrap items-center gap-2">
             <Button
               testID="watches-disconnect-confirm"
@@ -466,7 +463,6 @@ function PushEndpointsList(props: { view: WatchView }) {
             </View>
           )}
         </Each>
-        <Text testID="watches-push-disclaimer" class="text-xs text-muted-foreground">{t("watch.pushDisclaimer")}</Text>
       </View>
     </If>
   );

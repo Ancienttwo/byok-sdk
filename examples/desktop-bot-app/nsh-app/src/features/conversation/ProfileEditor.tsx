@@ -10,15 +10,13 @@ import {
   openSettings, setBotConnector,
 } from "../../store.ts";
 import type { BotConnectorView } from "../../../../src/bridge/domains/bot.ts";
-import { runtimeSignInNote } from "../settings/runtimeStatus.ts";
 import { agentPickerItems, choiceAvailability } from "./availability.ts";
 import { BotConnectorsPanel } from "./BotConnectorsPanel.tsx";
 import { BotMemoryPanel } from "./BotMemoryPanel.tsx";
-import { BotResourcesPanel } from "./BotResourcesPanel.tsx";
 import { BotSkillsPicker } from "./BotSkillsPicker.tsx";
 import { BotToolsPanel } from "./BotToolsPanel.tsx";
 import { createCommand } from "./command.ts";
-import { Badge, Button, Dialog, DialogHeader, DialogTitle, Field, FieldDescription, FieldLabel, Input, Select, type SelectOption, Spinner, Switch, Tabs, TabsList, TabsTrigger, Textarea } from "../../ui/index.ts";
+import { Badge, Button, Dialog, DialogHeader, DialogTitle, Field, FieldLabel, Input, Select, type SelectOption, Spinner, Switch, Tabs, TabsList, TabsTrigger, Textarea } from "../../ui/index.ts";
 
 export interface ProfileEditorProps {
   initial: BotProfile;
@@ -182,7 +180,6 @@ export function ProfileEditor(props: ProfileEditorProps) {
     const { status, selectable } = availability(model);
     return status === null || selectable ? undefined : { model, status };
   };
-  const signInNote = (runtime: string) => runtimeSignInNote(runtime);
   const complete = () => {
     const current = profile();
     // The persona is optional (#2704): an empty one gives the Bot no extra instructions.
@@ -290,7 +287,6 @@ export function ProfileEditor(props: ProfileEditorProps) {
                 />
               </Field>
             </View>
-            <Text class="text-xs text-muted-foreground">{t("profile.startFromHint")}</Text>
             <Field>
               <FieldLabel required>{t("profile.role")}</FieldLabel>
               <Input
@@ -300,7 +296,6 @@ export function ProfileEditor(props: ProfileEditorProps) {
                 value={profile().role}
                 onChange={(e) => edit({ role: e.value })}
               />
-              <FieldDescription>{t("profile.roleHint")}</FieldDescription>
             </Field>
             <Field>
               <FieldLabel>{t("profile.persona")}</FieldLabel>
@@ -340,7 +335,6 @@ export function ProfileEditor(props: ProfileEditorProps) {
                     {t("common.checkAgain")}
                   </Button>
                 </View>
-                <Text class="text-xs text-muted-foreground">{t("profile.agentHint")}</Text>
                 <If when={device() === undefined && deviceFailure() === null}>
                   <View class="flex-row flex-wrap items-center gap-2" accessibilityState={{ busy: true }}>
                     <Spinner />
@@ -356,7 +350,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
                 </If>
                 <If when={selectedNotice()}>
                   {(notice) => (
-                    <View testID="conv-profile-model-status" class="gap-1">
+                    <View testID="conv-profile-model-status">
                       <View class="flex-row flex-wrap items-center gap-2">
                         <Text class="text-xs text-foreground">{notice().model.label}</Text>
                         <Badge
@@ -367,12 +361,17 @@ export function ProfileEditor(props: ProfileEditorProps) {
                           {notice().status.symbol}
                           {notice().status.label}
                         </Badge>
+                        <If when={notice().status.key === "signed-out"}>
+                          <Button
+                            testID="conv-profile-model-signin"
+                            variant="link"
+                            size="xs"
+                            onPress={() => leave(() => openSettings(notice().model.runtime === "pi" ? "agents/pi" : "agents"))}
+                          >
+                            {t("agents.signInButton")}
+                          </Button>
+                        </If>
                       </View>
-                      <If when={notice().status.key === "signed-out"}>
-                        <Text testID="conv-profile-model-signin" class="text-xs text-muted-foreground">
-                          {signInNote(notice().model.runtime)}
-                        </Text>
-                      </If>
                     </View>
                   )}
                 </If>
@@ -394,7 +393,6 @@ export function ProfileEditor(props: ProfileEditorProps) {
                 disabled={command.busy()}
                 onChange={toggleAutonomy}
               />
-              <FieldDescription>{t(autonomy() === "auto" ? "autonomy.autoHint" : "autonomy.observeHint")}</FieldDescription>
             </Field>
           </View>
         </If>
@@ -443,7 +441,6 @@ export function ProfileEditor(props: ProfileEditorProps) {
               onRetry={refreshSkills}
               onLibrary={() => leave(() => openSettings("skills"))}
             />
-            <BotResourcesPanel botId={props.initial.id} creating disabled={command.busy()} />
           </View>
         </If>
       </Scroll>
@@ -454,9 +451,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
           </View>
         </If>
         <View class="flex-row flex-wrap items-center gap-2">
-          <View class="flex-1 min-w-0 flex-row items-center">
-            <Text testID="conv-profile-later" class="text-xs flex-1 min-w-0 text-muted-foreground">{t("profile.later")}</Text>
-          </View>
+          <View class="flex-1" />
           <Button testID="conv-profile-cancel" variant="secondary" disabled={command.busy()} onPress={close}>
             {t("common.cancel")}
           </Button>

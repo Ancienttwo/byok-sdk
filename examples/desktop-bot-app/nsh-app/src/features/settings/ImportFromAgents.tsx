@@ -72,7 +72,7 @@ export function ImportFromAgents(props: { onImported?: () => void }) {
   };
 
   const names = () => {
-    if (importable().length === 0) return t("tools.import.noneLine");
+    if (importable().length === 0) return "";
     const shown = importable().slice(0, 3).map((tool) => tool.name);
     return t(importable().length > shown.length ? "tools.import.namesMore" : "tools.import.names", { names: shown.join(t("tools.import.separator")) });
   };
@@ -89,7 +89,7 @@ export function ImportFromAgents(props: { onImported?: () => void }) {
                 ? t(plural("tools.import.title", importable().length), { agents: agentsLabel(importable()), count: formatNumber(importable().length) })
                 : t(plural("tools.import.titleNone", listed().length), { agents: agentsLabel(listed()), count: formatNumber(listed().length) })}
             </Text>
-            <Text class="text-xs text-muted-foreground">{names()}</Text>
+            <If when={names()}>{(line) => <Text class="text-xs text-muted-foreground">{line()}</Text>}</If>
           </View>
           <View class="flex-row items-center gap-2">
             <Button testID="settings-tools-import-view" variant="outline" size="sm" onPress={() => open.update((value) => !value)}>

@@ -81,11 +81,9 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     const app = await openBot(calls, host);
     await app.waitFor("id:conv-card-c1");
     expect(app.shows("text:Write a data key to your Worker")).toBe(true);
-    expect(app.shows("id:conv-card-c1-subject >> text:Write the data key FX_KEY from this device into your Cloudflare Worker. The value never passes through the Bot.")).toBe(true);
+    expect(app.shows("id:conv-card-c1-subject >> text:FX_KEY")).toBe(true);
     expect(app.shows("id:conv-card-c1-note >> text:Your FX source needs its key")).toBe(true);
     expect(app.shows("text:! Waiting for your confirmation")).toBe(true);
-    // Writing a data key replaces the Worker's value: the Host reports it as not undoable (#2847).
-    expect(app.shows("text:This can’t be undone.")).toBe(true);
     // Decline has the focus, so Return declines; Confirm takes a deliberate press.
     await app.keyboard.press("enter");
     await app.waitUntil(() => sent(calls, "thread.decideCard").length === 1);
@@ -97,29 +95,15 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     ]);
   });
 
-  test("a pending card says whether the Host can undo it; a settled card no longer does (#2847)", async () => {
-    for (const [undoability, words] of [["undoable", "This can be undone afterwards."], ["not-undoable", "This can’t be undone."]] as const) {
-      const pending: Host = {
-        items: [reply, card({ undoability })], effects: EMPTY_EFFECTS,
-        summary: mainSummary("w", { status: "needs_you", reason: { kind: "card", cardId: "c1", summary: "Pause the watch", undoability: "undoable" } }),
-      };
-      const app = await openBot([], pending);
-      await app.waitFor("id:conv-card-c1-undo");
-      expect(app.shows(`text:${words}`)).toBe(true);
-    }
-    const unknown: Host = {
-      items: [reply, card({ undoability: "unknown", subject: { kind: "other", action: "post_note", draft: { text: "hi" } } })], effects: EMPTY_EFFECTS,
+  test("a pending card is its title, subject and buttons: no undo line, no Bot-note label (owner 2026-12-11)", async () => {
+    const pending: Host = {
+      items: [reply, card({ undoability: "not-undoable" })], effects: EMPTY_EFFECTS,
       summary: mainSummary("w", { status: "needs_you", reason: { kind: "card", cardId: "c1", summary: "Pause the watch", undoability: "undoable" } }),
     };
-    const unsure = await openBot([], unknown);
-    await unsure.waitFor("id:conv-card-c1");
-    expect(unsure.shows("id:conv-card-c1-undo")).toBe(false);
-    const settled: Host = {
-      items: [reply, card({ undoability: "not-undoable", phase: "succeeded" })], effects: EMPTY_EFFECTS, summary: mainSummary("w"),
-    };
-    const app = await openBot([], settled);
+    const app = await openBot([], pending);
     await app.waitFor("id:conv-card-c1");
     expect(app.shows("id:conv-card-c1-undo")).toBe(false);
+    expect(app.shows("text:This can’t be undone.")).toBe(false);
   });
 
   test("a create_bot card shows the proposed Bot in plain words and Create confirms it (#3021)", async () => {
@@ -139,10 +123,9 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     expect(app.shows("text:Market Scout")).toBe(true);
     expect(app.shows("text:Watches US tech stocks")).toBe(true);
     expect(app.shows("text:Brief, numbers first, flags big moves.")).toBe(true);
-    for (const words of ["Claude Code", "Web search, FX rates", "None", "Off: it only suggests those steps, and you decide."]) {
+    for (const words of ["Claude Code", "Web search, FX rates", "None", "Off"]) {
       expect(app.shows(`id:conv-card-c1-bot >> text:${words}`)).toBe(true);
     }
-    expect(app.shows("text:This can be undone afterwards.")).toBe(true);
     expect(app.shows("text:Create")).toBe(true);
     await app.press("id:conv-card-c1-confirm");
     await app.waitUntil(() => sent(calls, "thread.decideCard").length === 1);
@@ -266,14 +249,14 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     expect(app.shows("text:Chrome for Testing")).toBe(false);
 
     // A failed download says so in plain words, and Try again installs again.
-    expect(app.shows("id:settings-effects-browser-status >> text:Couldn't get ready. Check your internet connection and try again.")).toBe(true);
+    expect(app.shows("id:settings-effects-browser-status >> text:Not ready")).toBe(true);
     await app.press("id:settings-effects-browser-status-retry");
     expect(sent(calls, "effects.retryInstall")).toEqual([{ backend: "browser" }]);
     await app.waitFor("id:settings-effects-browser-status >> text:Ready");
 
     // Computer use waits for Accessibility; Open Settings asks macOS, and the list follows what was allowed.
     await app.waitFor("id:settings-effects-access");
-    expect(app.shows("id:settings-effects-desktop-status >> text:One more step: allow Accessibility below.")).toBe(true);
+    expect(app.shows("id:settings-effects-desktop-status >> text:Needs Accessibility")).toBe(true);
     expect(app.shows("id:settings-effects-access-accessibility-needed")).toBe(true);
     await app.press("id:settings-effects-access-accessibility-open");
     await app.waitFor("id:settings-effects-access-accessibility-allowed");
@@ -319,14 +302,14 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     const app = await openBot(calls, host);
     await app.keyboard.press("mod+alt+3");
     await app.waitFor("id:effects-preview-p3-allow-screen");
-    expect(app.shows("text:No screenshot: allow Screen Recording so Preview can show one.")).toBe(true);
+    expect(app.shows("text:No screenshot")).toBe(true);
     await app.press("id:effects-preview-p3-allow-screen");
     await app.waitUntil(() => sent(calls, "shell.requestComputerAccess").length === 1);
     expect(sent(calls, "shell.requestComputerAccess")).toEqual([{ kind: "screenRecording" }]);
     await app.waitUntil(() => !app.shows("id:effects-preview-p3-no-shot"));
   });
 
-  test("a webhook push watch card shows its endpoint and push disclaimer without window or a fabricated reading (ADR-063 O3)", async () => {
+  test("a webhook push watch card shows what it watches, without endpoint, disclaimer, window or a fabricated reading (ADR-063 O3)", async () => {
     const calls: Call[] = [];
     const pushCard = card({
       id: "cw1",
@@ -372,8 +355,7 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     expect(app.shows("id:conv-card-cw1-watch >> text:Stripe payout (account acct_1)")).toBe(true);
     expect(app.shows("id:conv-card-cw1-watch >> text:Above 1,000 USD")).toBe(true);
     expect(app.shows("id:conv-card-cw1-watch >> text:On each push from the source")).toBe(true);
-    expect(app.shows("id:conv-card-cw1-watch >> text:Webhook push from stripe to /v1/push/stripe-hook")).toBe(true);
-    expect(app.shows("id:conv-card-cw1-watch >> text:1 webhook watch active (event-driven; excluded from the pull estimate).")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:/v1/push/stripe-hook")).toBe(false);
     expect(app.shows("id:conv-card-cw1-watch >> text:When")).toBe(false);
   });
 });

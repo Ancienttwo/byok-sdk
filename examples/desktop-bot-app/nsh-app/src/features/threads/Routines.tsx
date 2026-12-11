@@ -97,7 +97,6 @@ function RoutineRow(props: { routine: RoutineView }) {
   const end = async () => {
     const answer = await showAlertDialog({
       title: t("routines.confirmEnd"),
-      description: t("routines.confirmEndDetail", { title: props.routine.title }),
       actions: [
         { label: t("common.cancel"), role: "cancel", id: "cancel" },
         { label: t("routines.end"), role: "destructive", id: "end" },

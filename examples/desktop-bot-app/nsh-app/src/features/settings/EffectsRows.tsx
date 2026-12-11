@@ -48,7 +48,6 @@ export function KindRow(props: { kind: EffectsBackend; view: EffectsView }) {
     <Row testID={testID} start>
       <View class="flex-1 min-w-48 gap-1">
         <Text class="text-sm font-semibold text-foreground">{t(`effects.settings.${props.kind}.title`)}</Text>
-        <Text class="text-xs text-muted-foreground">{t(`effects.settings.${props.kind}.description`)}</Text>
         <If when={on()}>
           <ToolStatus
             testID={`${testID}-status`}
@@ -127,14 +126,11 @@ function AccessList(props: { access: ComputerAccess }) {
   };
   const item = (kind: "accessibility" | "screenRecording", required: boolean) => (
     <View testID={`settings-effects-access-${kind}`} class="min-h-11 flex-row flex-wrap items-center gap-2 px-3 py-2 border-t border-border first:border-t-0">
-      <View class="flex-1 min-w-40 gap-0.5">
-        <View class="flex-row items-center gap-2">
-          <Text class="text-sm text-foreground">{t(`effects.settings.access.${kind}`)}</Text>
-          <If when={!required}>
-            <Badge variant="secondary">{t("effects.settings.access.optional")}</Badge>
-          </If>
-        </View>
-        <Text class="text-xs text-muted-foreground">{t(`effects.settings.access.${kind}Why`)}</Text>
+      <View class="flex-1 min-w-40 flex-row items-center gap-2">
+        <Text class="text-sm text-foreground">{t(`effects.settings.access.${kind}`)}</Text>
+        <If when={!required}>
+          <Badge variant="secondary">{t("effects.settings.access.optional")}</Badge>
+        </If>
       </View>
       <If
         when={props.access[kind]}
@@ -166,12 +162,6 @@ function AccessList(props: { access: ComputerAccess }) {
         {item("accessibility", true)}
         {item("screenRecording", false)}
       </View>
-      <If when={!props.access.accessibility || !props.access.screenRecording}>
-        <Text class="text-xs text-muted-foreground">{t("effects.settings.access.hint")}</Text>
-      </If>
-      <If when={!props.access.screenRecording}>
-        <Text class="text-xs text-muted-foreground">{t("effects.settings.access.relaunch")}</Text>
-      </If>
       <If when={error()}>
         {(message) => (
           <View role="alert">

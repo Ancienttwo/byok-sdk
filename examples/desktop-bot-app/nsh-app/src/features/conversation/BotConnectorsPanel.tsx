@@ -1,13 +1,14 @@
 import { Text, View } from "nsh";
 import type { BotConnectorsView, BotConnectorView } from "../../../../src/bridge/domains/bot.ts";
-import { t, tCount } from "../../i18n.ts";
+import { t } from "../../i18n.ts";
 import { Button, Card, Spinner, Switch } from "../../ui/index.ts";
 import { SheetSection } from "./SheetSection.tsx";
 
 /**
  * The Connectors section of the Bot sheet's Tools tab (ADR-059 D14). A connector is connected once for the device in
- * Settings › Connectors; here the owner only turns each connected one on or off for this Bot, and Save applies it. A
- * connector that is not connected links to Settings instead of a switch.
+ * Settings › Connectors; here the owner only turns each connected one on or off for this Bot: on, the Bot uses it by
+ * itself; off, it does not (owner 2026-12-11). The row is the connector's name and its switch, nothing more. A connector
+ * that is not connected shows Connect instead of a switch.
  */
 export function BotConnectorsPanel(props: {
   view: BotConnectorsView | undefined;
@@ -75,15 +76,12 @@ function ConnectorRow(props: {
   const id = () => props.connector.id;
   const connected = () => props.connector.connection === "connected" || props.connector.connection === "upgrade_needed";
   return (
-    <View testID={`conv-connector-${id()}`} class="min-h-11 px-3 py-1.5 gap-0.5">
+    <View testID={`conv-connector-${id()}`} class="min-h-11 px-3 py-1.5 justify-center">
       <If
         when={connected()}
         else={
           <View class="flex-row items-center gap-3">
-            <View class="flex-1 min-w-0 gap-0.5">
-              <Text class="text-sm text-foreground">{t(`connectors.${id()}Title`)}</Text>
-              <Text class="text-xs text-muted-foreground">{t("connectors.notConnected")}</Text>
-            </View>
+            <Text class="flex-1 min-w-0 text-sm text-foreground">{t(`connectors.${id()}Title`)}</Text>
             <Button testID={`conv-connector-${id()}-connect`} variant="outline" size="sm" disabled={props.disabled} onPress={props.onConnect}>
               {t("connectors.connect")}
             </Button>
@@ -97,14 +95,6 @@ function ConnectorRow(props: {
           disabled={props.disabled}
           onChange={props.onToggle}
         />
-        <Text class="text-xs text-muted-foreground">
-          {t(props.enabled ? `connectors.${id()}On` : `connectors.${id()}Off`)}
-        </Text>
-        <If when={!props.enabled && props.connector.watches > 0}>
-          <Text testID={`conv-connector-${id()}-watches`} class="text-xs text-muted-foreground">
-            {tCount("connectors.keepsWatches", props.connector.watches)}
-          </Text>
-        </If>
       </If>
     </View>
   );

@@ -142,7 +142,6 @@ describe("AI accounts › who does the work (ADR-064 D3–D6, #2856 W7)", () => 
     expect(app.shows("text:1. Antigravity")).toBe(true);
     expect(app.shows("text:3. Codex")).toBe(true);
     expect(app.shows("text:Best for hard tasks · 40% of its allowance used")).toBe(true);
-    expect(app.shows("text:Each Bot talks with you on its own AI. Pick one only to use the same AI for every Bot.")).toBe(true);
     expect(app.shows("text:Each Bot's own AI")).toBe(true);
     expect(app.shows("text:codex:gpt")).toBe(false);
 
@@ -194,7 +193,6 @@ describe("AI accounts › who does the work (ADR-064 D3–D6, #2856 W7)", () => 
     await app.waitUntil(() => saved().length === 1);
     expect(saved()[0]?.params.configuration.coordinator).toBe("claude:opus");
     await app.waitFor("text:Claude Code › opus");
-    expect(app.shows("text:It listens, suggests, then gives each task to one of the AIs below.")).toBe(true);
 
     await app.press("id:providers-coordinator-select");
     await app.press("role:option[Each Bot's own AI]");

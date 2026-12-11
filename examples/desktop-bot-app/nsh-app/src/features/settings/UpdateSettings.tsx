@@ -17,7 +17,7 @@ import {
 import { ReleasePageLink } from "./ReleasePageLink.tsx";
 import { Row, SettingsGroup } from "./SettingsLayout.tsx";
 import { recoveryFailureCode, UpdateFailureText } from "./UpdateFailure.tsx";
-import { Button, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Switch } from "../../ui/index.ts";
+import { Button, Dialog, DialogFooter, DialogHeader, DialogTitle, Switch } from "../../ui/index.ts";
 
 /**
  * Settings › Updates (Settings-Updates board, #2694 D7; settings review 2026-12-10): one row with this version, its
@@ -81,7 +81,6 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
               label={t("update.releasePage")}
               releasePageUrl={props.releasePageUrl}
               allowedOrigins={props.allowedOrigins}
-              fallback={<Text testID="update-manual-text" class="text-xs text-muted-foreground">{t("update.manual")}</Text>}
             />
           </If>
         </View>
@@ -148,7 +147,7 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
           </If>
         </View>
       </Row>
-      <Row label={t("update.auto")} description={t("update.autoDetail")}>
+      <Row label={t("update.auto")}>
         <Switch
           testID="update-auto-switch"
           accessibilityLabel={t("update.auto")}
@@ -173,9 +172,7 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
       >
         <DialogHeader>
           <DialogTitle>{t("update.confirmTitle")}</DialogTitle>
-          <DialogDescription>{t("update.confirmDetail", { version: available()?.version ?? "" })}</DialogDescription>
         </DialogHeader>
-        <Text class="text-xs text-muted-foreground">{t("update.confirmTasks")}</Text>
         <DialogFooter>
           <View class="flex-row flex-wrap items-center gap-2">
             <Button

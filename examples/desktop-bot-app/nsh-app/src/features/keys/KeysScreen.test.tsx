@@ -434,7 +434,6 @@ describe("KeysScreen (#2461 Slice 2)", () => {
     expect(app.shows("id:keys-remove-section")).toBe(false);
     await app.press("id:keys-stored-zai-old");
     await app.waitFor("id:keys-remove-btn");
-    expect(app.shows("text:Delete ZAI Old and its stored API key from this device.")).toBe(true);
 
     await app.press("id:keys-remove-btn");
     await app.waitFor("id:keys-remove-dialog");

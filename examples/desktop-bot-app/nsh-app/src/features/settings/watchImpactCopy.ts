@@ -18,9 +18,9 @@ const en = {
   "watch.upgradeImpact.reason.window_incompatible": "Check window falls outside the updated source sessions.",
   "watch.upgradeImpact.reason.config_invalid": "Watch configuration is invalid under this update.",
   "watch.upgradeImpact.reason.secret_missing": "Missing data key: %{secrets}",
-  "watch.upgradeImpact.reason.secret_not_in_worker": "Data key saved on this device, not yet written into the Worker: %{secrets}",
+  "watch.upgradeImpact.reason.secret_not_in_worker": "Data key not synced: %{secrets}",
   "watch.upgradeImpact.reason.calendar_expired": "Holiday table is expired under this update.",
-  "watch.upgradeImpact.reason.calendar_recovered": "Holiday table is renewed; checking will resume after updating.",
+  "watch.upgradeImpact.reason.calendar_recovered": "Holiday table renewed",
 };
 
 /** Feature-local watch upgrade impact translations for all app locales; types enforce identical key sets. */
@@ -43,9 +43,9 @@ export const watchImpactTranslations: Readonly<Record<RoleLocale, Record<keyof t
     "watch.upgradeImpact.reason.window_incompatible": "检查时段超出更新后的数据源交易时段。",
     "watch.upgradeImpact.reason.config_invalid": "监察配置在此更新下无效。",
     "watch.upgradeImpact.reason.secret_missing": "缺少数据密钥：%{secrets}",
-    "watch.upgradeImpact.reason.secret_not_in_worker": "数据密钥已存在本机，尚未写入 Worker：%{secrets}",
+    "watch.upgradeImpact.reason.secret_not_in_worker": "数据密钥未同步：%{secrets}",
     "watch.upgradeImpact.reason.calendar_expired": "此更新中的假日表已过期。",
-    "watch.upgradeImpact.reason.calendar_recovered": "假日表已更新，更新 Worker 后将恢复检查。",
+    "watch.upgradeImpact.reason.calendar_recovered": "假日表已更新",
   },
   "zh-Hant": {
     "watch.upgradeImpact.title": "對現有監察的影響",
@@ -64,9 +64,9 @@ export const watchImpactTranslations: Readonly<Record<RoleLocale, Record<keyof t
     "watch.upgradeImpact.reason.window_incompatible": "檢查時段超出更新後的資料來源交易時段。",
     "watch.upgradeImpact.reason.config_invalid": "監察設定在此更新下無效。",
     "watch.upgradeImpact.reason.secret_missing": "缺少資料密鑰：%{secrets}",
-    "watch.upgradeImpact.reason.secret_not_in_worker": "資料密鑰已存在本機，尚未寫入 Worker：%{secrets}",
+    "watch.upgradeImpact.reason.secret_not_in_worker": "資料密鑰未同步：%{secrets}",
     "watch.upgradeImpact.reason.calendar_expired": "此更新中的假日表已過期。",
-    "watch.upgradeImpact.reason.calendar_recovered": "假日表已更新，更新 Worker 後將恢復檢查。",
+    "watch.upgradeImpact.reason.calendar_recovered": "假日表已更新",
   },
 };
 

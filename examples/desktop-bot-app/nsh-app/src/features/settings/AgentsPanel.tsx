@@ -1,4 +1,3 @@
-import brand from "../../../../brand.config.ts";
 import { t } from "../../i18n.ts";
 import { effect, signal, Text, View } from "nsh";
 import { AGENT_SIGN_IN_ORIGINS, type AgentAccountView, type AgentRuntimeAccounts, type SignInView } from "../../../../src/bridge/domains/agents.ts";
@@ -13,10 +12,10 @@ import {
   runtimeStatusNeedsAttention,
   type RuntimeStatusMeta,
 } from "./runtimeStatus.ts";
-import { Row, SettingsGroup, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
+import { Row, SettingsGroup } from "./SettingsLayout.tsx";
 import { ImportProviders } from "./ImportProviders.tsx";
 import {
-  Avatar, Badge, Button, DropdownMenu, DropdownMenuItem, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Icon, Input, QrCode, showAlertDialog,
+  Avatar, Badge, Button, DropdownMenu, DropdownMenuItem, Empty, EmptyHeader, EmptyTitle, Icon, Input, QrCode, showAlertDialog,
 } from "../../ui/index.ts";
 
 export interface AgentsPanelProps {
@@ -73,18 +72,6 @@ function statusLine(runtime: RuntimeView, status: RuntimeStatusMeta, signIn: Sig
   return t("agents.signIn.notChecked", { agent });
 }
 
-function technicalFacts(runtimes: readonly RuntimeView[]): readonly DetailFact[] {
-  return runtimes.flatMap((runtime) => {
-    const name = runtimeDisplayName(runtime.id);
-    const fact = (label: string, value: string, mono = false): DetailFact => ({ label: `${name} · ${label}`, value, mono });
-    const facts: DetailFact[] = [fact(t("runtime.version"), runtime.version ?? "—")];
-    if (runtime.executablePath !== undefined) facts.push(fact(t("runtime.executable"), runtime.executablePath, true));
-    facts.push(fact(t("agents.fact.check"), runtimeOutcomeText(runtime)));
-    if (runtime.minimumVersion !== undefined) facts.push(fact(t("agents.fact.minimum"), runtime.minimumVersion));
-    return facts;
-  });
-}
-
 /**
  * A sign-in in progress (P-Accounts board): the AI's own login program opened the browser; for when it did not, the
  * link as a QR code for a phone, the one-time code, the link itself, and where the program asks for it, a field for the
@@ -119,7 +106,6 @@ function SignInPanel(props: { signIn: SignInView; testPrefix: string }) {
         <If when={props.signIn.url} else={<Text class="text-sm text-muted-foreground">{t("agents.signInPanel.starting")}</Text>}>
           {() => (
             <View class="gap-2.5">
-              <Text class="text-sm text-foreground">{t(props.signIn.userCode === undefined ? "agents.signInPanel.hintNoCode" : "agents.signInPanel.hint")}</Text>
               <If when={props.signIn.userCode}>
                 {(userCode) => (
                   <View selectable>
@@ -153,7 +139,6 @@ function SignInPanel(props: { signIn: SignInView; testPrefix: string }) {
         </View>
         <If when={props.signIn.needsCode === true && props.signIn.phase === "waiting"}>
           <View class="gap-1.5">
-            <Text class="text-xs text-muted-foreground">{t("agents.signInPanel.pasteHint")}</Text>
             <View class="flex-row items-center gap-2">
               <View class="flex-1 min-w-40">
                 <Input
@@ -339,9 +324,6 @@ function OtherAccounts(props: { entry: AgentRuntimeAccounts }) {
           </View>
         )}
       </If>
-      <If when={others().length > 0}>
-        <Text class="text-xs text-muted-foreground">{t("agents.account.switchHint")}</Text>
-      </If>
     </View>
   );
 }
@@ -368,7 +350,6 @@ function AccountRow(props: { runtime: string; account: AgentAccountView; number:
   const remove = async () => {
     const answer = await showAlertDialog({
       title: t("agents.account.confirmRemove", { name: name() }),
-      description: t("agents.account.confirmRemoveDetail"),
       actions: [
         { label: t("common.cancel"), role: "cancel", id: "cancel" },
         { label: t("agents.account.remove"), role: "destructive", id: "remove" },
@@ -458,7 +439,6 @@ export function AgentsPanel(props: AgentsPanelProps) {
           <Empty>
             <EmptyHeader>
               <EmptyTitle>{t("runtime.empty")}</EmptyTitle>
-              <EmptyDescription>{t("runtime.emptyDetail")}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         </If>
@@ -477,7 +457,7 @@ export function AgentsPanel(props: AgentsPanelProps) {
         </SettingsGroup>
       </If>
       <SettingsGroup>
-        <Row label={t("agents.keysRow")} description={t("agents.piDescription")} testID="settings-agents-pi-row">
+        <Row label={t("agents.keysRow")} testID="settings-agents-pi-row">
           <Button testID="settings-agents-pi" variant="outline" size="sm" onPress={() => openSettings("agents/pi")}>
             {t("agents.keysOpen")}
             <Icon name="chevron-right" />
@@ -485,10 +465,6 @@ export function AgentsPanel(props: AgentsPanelProps) {
         </Row>
         <ImportProviders />
       </SettingsGroup>
-      <If when={clis().length > 0}>
-        <TechnicalDetails id="agents" testID="settings-agents-details" facts={technicalFacts(clis())} />
-      </If>
-      <Text class="text-xs text-muted-foreground">{t("agents.neverReads", { product: brand.productName })}</Text>
     </View>
   );
 }

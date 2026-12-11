@@ -170,7 +170,7 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
         if (method === "watch.connect") {
           return new Promise((resolve) =>
             setTimeout(() => {
-              shownWhileConnecting = app.shows("text:Setting up your Worker. This can take up to a minute…");
+              shownWhileConnecting = app.shows("text:Deploying…");
               resolve(null);
             }, 50),
           );
@@ -288,7 +288,7 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
       }),
     );
     await app.waitFor("id:watches-interrupted");
-    expect(app.shows("text:Setting up didn't finish, so a Worker named byok-watch-1b2ecef6742da418 may be left in your Cloudflare account. Delete it there if you see it, then clear this to start again.")).toBe(true);
+    expect(app.shows("text:Setup didn’t finish")).toBe(true);
     expect(app.shows("id:watches-connect")).toBe(false);
     await app.press("id:watches-clear");
     await app.waitFor("id:watches-connect");
@@ -459,8 +459,7 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
     );
     await app.waitFor("id:watches-push-endpoints");
     expect(app.shows("id:watches-push-endpoint-stripe-hook >> text:https://byok-watch-abc.example.workers.dev/v1/push/stripe-hook")).toBe(true);
-    expect(app.shows("id:watches-push-disclaimer")).toBe(true);
-    expect(app.texts().some((text) => text.includes("2 webhook watches active (event-driven; excluded from the pull estimate)."))).toBe(true);
+    expect(app.shows("id:watches-push-disclaimer")).toBe(false);
     expect(app.shows("id:watches-secret-STRIPE_SECRET_OLD >> text:Rotation")).toBe(true);
 
     calls.length = 0;
@@ -485,7 +484,6 @@ describe("Edit Bot › Tools › Connectors (ADR-059 D14)", () => {
     expect(app.shows("text:Cloudflare price alerts")).toBe(true);
     expect(calls.filter((call) => call.method === "bot.connectors")).toEqual([{ method: "bot.connectors", params: { botId: BOT.id } }]);
     expect(app.accessibility("id:conv-connector-cloudflare-switch")?.checked).toBe("false");
-    expect(app.shows("text:Its 2 watches keep reporting. Pause or remove them in Settings › Connectors.")).toBe(true);
     await app.press("id:conv-connector-cloudflare-switch");
     await app.waitUntil(() => app.accessibility("id:conv-connector-cloudflare-switch")?.checked === "true");
     expect(app.shows("id:conv-connector-cloudflare-watches")).toBe(false);

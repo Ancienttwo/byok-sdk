@@ -100,7 +100,6 @@ const memoryTabSignal = signal<{ readonly botId: string | null; readonly view: M
 /** The toolset shown in Settings › MCP's detail pane; null shows the first one the registry lists. */
 const settingsToolsetSignal = signal<string | null>(null);
 /** The open Technical details disclosures of the settings pages, by key (`device`, `agent:<id>`, `mcp:<id>`). */
-const settingsDetailsSignal = signal<ReadonlySet<string>>(new Set());
 const windowWidthSignal = signal(0);
 const botQuerySignal = signal("");
 const botSearchRequestsSignal = signal(0);
@@ -1744,19 +1743,6 @@ export const settingsToolset = () => settingsToolsetSignal();
 /** Shows toolset `id` in Settings › MCP's detail pane. */
 export function selectSettingsToolset(id: string | null): void {
   settingsToolsetSignal.set(id);
-}
-
-/** Whether the Technical details disclosure `key` of a settings page is open; it stays open across page switches. */
-export const settingsDetailsOpen = (key: string) => settingsDetailsSignal().has(key);
-
-/** Opens or closes the Technical details disclosure `key`. */
-export function setSettingsDetailsOpen(key: string, open: boolean): void {
-  settingsDetailsSignal.update((current) => {
-    const next = new Set(current);
-    if (open) next.add(key);
-    else next.delete(key);
-    return next;
-  });
 }
 
 /** Settings › MCP, as the Bot sheet's Manage MCP link opens it. */

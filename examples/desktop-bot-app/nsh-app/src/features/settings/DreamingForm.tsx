@@ -1,4 +1,3 @@
-import brand from "../../../../brand.config.ts";
 import { t } from "../../i18n.ts";
 import { errorText } from "../../statusCopy.ts";
 import { cleanup, signal, Text, untracked, View } from "nsh";
@@ -78,7 +77,7 @@ export function DreamingForm(props: {
 
   return (
     <View testID="settings-dreaming-form">
-      <Row label={t("dreaming.enabled")} description={t("dreaming.enabledDescription")}>
+      <Row label={t("dreaming.enabled")}>
         <Switch
           testID="settings-dreaming-switch"
           accessibilityLabel={t("dreaming.enabled")}
@@ -88,7 +87,7 @@ export function DreamingForm(props: {
         />
       </Row>
       <If when={value().enabled}>
-        <Row label={t("dreaming.models")} description={t("dreaming.modelsDescription")}>
+        <Row label={t("dreaming.models")}>
           <Select
             testID="settings-dreaming-model"
             accessibilityLabel={t("dreaming.models")}
@@ -109,8 +108,8 @@ export function DreamingForm(props: {
               {busy()
                 ? t("dreaming.saving")
                 : saved()
-                  ? t("dreaming.saved", { product: brand.productName })
-                  : t("dreaming.appliesOnRestart", { product: brand.productName })}
+                  ? t("dreaming.saved")
+                  : ""}
             </Text>
           }
         >

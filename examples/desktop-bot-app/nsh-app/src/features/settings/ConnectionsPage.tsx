@@ -16,7 +16,7 @@ export function ConnectionsPage() {
   const none = () => hostReady() && watchView() === null && connectView() !== undefined && connectView()?.account == null;
   return (
     <View testID="connections-page" class="gap-6">
-      <PageIntro text={hostReady() ? t("connectors.intro") : t("settings.wait")} />
+      <PageIntro text={hostReady() ? undefined : t("settings.wait")} />
       <If when={none()}>
         <Empty testID="connectors-none">
           <EmptyHeader>

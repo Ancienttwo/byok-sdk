@@ -22,7 +22,7 @@ export function LanguageSetting(props: { loadFailed: boolean }) {
 
   return (
     <View>
-      <Row label={t("language.label")} description={t("language.description")}>
+      <Row label={t("language.label")}>
         <Select
           testID="settings-language"
           accessibilityLabel={t("language.label")}

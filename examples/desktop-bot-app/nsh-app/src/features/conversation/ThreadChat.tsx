@@ -267,17 +267,10 @@ function ThreadRow(props: { current: ThreadView }) {
           <ProgressCount progress={thread().progress} testID="conv-thread-progress" />
         </View>
       </View>
-      <If when={facts().length > 0 || steps() > 0 || thread().providerReason !== undefined}>
+      <If when={facts().length > 0 || steps() > 0}>
         <View testID="conv-thread-facts" class="flex-row flex-wrap items-center gap-x-3 gap-y-1 pl-11 pr-4 pb-2">
           <If when={facts().length > 0}>
             <Text testID="conv-thread-facts-text" class="text-xs text-muted-foreground">{facts().join(" · ")}</Text>
-          </If>
-          <If when={thread().providerReason}>
-            {(why) => (
-              <Text testID="conv-thread-provider-reason" class="text-xs text-muted-foreground">
-                {t("threads.fact.providerReason", { reason: why() })}
-              </Text>
-            )}
           </If>
           <If when={steps() > 0}>
             <Button testID="conv-thread-preview" variant="link" size="sm" onPress={showEffectsPreview}>

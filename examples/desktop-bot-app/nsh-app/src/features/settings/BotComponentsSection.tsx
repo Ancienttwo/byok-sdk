@@ -46,13 +46,13 @@ export function BotComponentsSection() {
 
   return (
     <If when={items().length > 0}>
-      <Section testID="settings-bot-components" title={t("tools.installed.title")} help={[t("tools.installed.help")]}>
+      <Section testID="settings-bot-components" title={t("tools.installed.title")}>
         <Each of={items()} key={(item) => item.kind}>
           {(item) => (
             <Row
               testID={`settings-bot-components-${item().kind}`}
               label={t(`tools.install.kind.${item().kind}`)}
-              description={t("tools.installed.size", { size: diskText(item().bytes) })}
+              status={t("tools.installed.size", { size: diskText(item().bytes) })}
             >
               <Button
                 testID={`settings-bot-components-${item().kind}-remove`}

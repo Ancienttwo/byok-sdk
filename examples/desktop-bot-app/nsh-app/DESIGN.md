@@ -502,13 +502,11 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
   `activity.card(taskId).turnOrdinal`, the Turn's absolute 1-based position in its thread from K8 (#2847), absent for a
   room seat; then the latest steps of `activity.card(taskId)`'s
   timeline as short phrases ("Ran a command", "Edited a file"; consecutive equal steps fold into one line with `×N`),
-  a "Waiting for you to approve" line in `warning` while approvals wait, and "Show commands" (an inline `Collapsible`)
-  holding the commands' text. `taskId` is read from the latest view each time; it changes when K8 runs the Turn again.
-- **Approval card** (each `working.approvals[]` entry): a question title, what will happen and on which computer, that
-  approving covers this one request, then the entry's `undoability` from the Host (#2847): "It can be undone
-  afterwards." (`undoable`), "It can’t be undone." (`not-undoable`), or the interim "It can’t be undone from here."
-  (`unknown`, every runtime tool approval today), a "Technical details" disclosure (the request's
-  own summary, device id, task id), and "Don’t …" (reject) before the approve action. A `warning` 1 px outline marks it (`Card tone="warningOutline"`).
+  and a "Waiting for you to approve" line in `warning` while approvals wait. No commands, paths or ids (owner 2026-12-11,
+  「用 UI 说话」). `taskId` is read from the latest view each time; it changes when K8 runs the Turn again.
+- **Approval card** (each `working.approvals[]` entry): a question title, the request's own summary (what it approves,
+  three lines at most), and "Don’t …" (reject) before the approve action. No explanatory sentence, scope or undo line and
+  no technical details (owner 2026-12-11, 「用 UI 说话」). A `warning` 1 px outline marks it (`Card tone="warningOutline"`).
   The decision runs through the same store state and `activity.approve` / `activity.reject` call as the inspector's
   Activity card (`decision.ts`), without the inspector's extra OS alert: the card is the question.
 - **Composer** (owner 2026-12-07, boards P-Chat / P-ComposerPlus / P-ComposerSlash / P-ComposerAt): a wide surface
@@ -532,7 +530,6 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
 | New rows, a working row turning into an ended row or a reply | `List` keyed by the Host's item keys (§9); rows insert without enter animation; a row whose kind changes under the same key mounts its new renderer at once | Identical |
 | Elapsed time on the work card | Text replaced once a second by a store clock that runs only while a work card is mounted; `tabular-nums` keeps the width steady; not a live region, so screen readers are not interrupted | Identical (no animation; the text changes once a second) |
 | Step lines appearing or changing state (`◐` running → `✓` done / `✕` failed) | Instant text and glyph swap as `activity.card` reloads (with each `board.view` read, Host hint and decision); glyph plus phrase, never color alone | Identical |
-| "Show commands" / "Technical details" open and close | `Collapsible variant="inline"` (`Collapsible reveal={!reduceMotion()}`, `base` `duration-200`); the open state lives in the store per Turn / approval, so a recycled `List` cell keeps it | `reveal={false}`: opens and closes at once |
 | Approval card appears | Instant mount with its `warning` outline; the reject button takes the keyboard focus once per approval (not while the message field has it, so typing is never redirected), and a held Return can only reject | Identical |
 | Approve / reject running, refused, or decided | Both buttons disabled and the pressed one shows `Button loading`; a refusal shows `role="alert"` text in the card; the view and the cards reload, and a decided approval leaves the transcript at once | Spinner stops under `motion-reduce:`; states stay explicit in text |
 | Send ⇄ Stop | Instant swap of the round `Button` (`size="icon"`)'s glyph, fill and label in place (one button, so keyboard focus stays on it); `motion.press` on press; `loading` while a send or stop runs | Press scale and spinner off under `motion-reduce:`; label and glyph change at once |
@@ -601,17 +598,21 @@ Written before the P5 settings pages (`src/features/settings/*`, `src/features/k
 `src/features/shell/LoginItemControl.tsx`). It replaces the Settings rows of §10, §13 and §15 for layout; their
 command rules (reads on entry and on an explicit press only, Save waits for a read and the other way round, every
 updater call on a press) stay. Every page composes the same pieces from `SettingsLayout.tsx`: the page's serif title
-(`SettingsTitle`) at the top of its column, a page intro line with the page's actions, sections in the settings look (`settingsLook`,
-owner 2026-12-07: no boxes; a section is its title, then rows divided by hairlines with a hairline under the last,
-each row a title, one plain line and its control on the trailing side), help text under the section, `Alert` for every callout and
-"needs attention" item, and a `Technical details` `Collapsible` that holds every fact a person does not act on (ids,
-paths, revisions, hashes, version checks, clock skew). Copy never says Host, daemon, OAR, BYOK, precheck, verdict or sha256 outside Technical details;
-the app's name comes from `brand.productName` (`%{product}`).
+(`SettingsTitle`) at the top of its column, a `PageIntro` line holding only a short state ("Not running") and the page's
+actions, sections in the settings look (`settingsLook`, owner 2026-12-07: no boxes; a section is its title, then rows
+divided by hairlines with a hairline under the last, each row an icon or name, an optional short `status` and its control
+on the trailing side), and `Alert` for every callout and "needs attention" item.
+**「用 UI 说话」 (owner 2026-12-11, hard rule):** a control is icon + name + state. No description or help sentence under a
+row, section or dialog title, no page intro sentence, no disclaimers, no "On: … / Off: …" explanations (a switch on means
+the Bot does it by itself, off means the owner does it), no confirmation layer the owner did not ask for, and no facts a
+person does not act on (ids, paths, versions, revisions, hashes, clock skew, raw error codes): there is no Technical details
+disclosure. If a control needs a sentence to be understood, redesign it. Check a page's shots with every text covered.
+Copy never says Host, daemon, OAR, BYOK, precheck, verdict or sha256; the app's name comes from `brand.productName` (`%{product}`).
 
 - **Page column** (settings review 2026-12-10): every page starts on the same left edge, 64 pt right of the
   navigation, so switching pages never moves the content sideways; `pageWidth()` caps a column of rows at
   `max-w-3xl` and a card grid at `max-w-6xl`. The title bar above the page is empty (window drag only). No boxed
-  frames inside a page: Technical details is a disclosure above a hairline, not a card.
+  frames inside a page.
 
 - **Status glyphs** (StatusGlyphs board, `runtimeStatus.ts`): ✓ signed in, ▲ signed out, ? not checked, ◐ check timed
   out, ! untested version, ⊘ version blocked, ■ not installed, ✕ can't run, ▲ rejected during a turn. Only the statuses
@@ -619,23 +620,20 @@ the app's name comes from `brand.productName` (`%{product}`).
   rejected); the others use the `quiet` `Badge` (no fill, secondary text). Grok's "Sign-in held" is not shown until the
   Host projects it (#2694 D5).
 - **General**: Appearance (Language `Select`, Theme `Tabs`, market colors `Select`, #2694 D14) · Startup (open at
-  login `Switch` with one line on what it does) · Tidy memory at night (switch and which AI, each saved as it changes;
-  the status line says changes apply at the next start). No section carries help text or a Refresh: every row says what
-  it does in its own description.
+  login `Switch`) · Tidy memory at night (switch and which AI, each saved as it changes). No section carries help text
+  or a Refresh.
 - **Device**: two columns that wrap to one under the minimum width: Needs attention (first, only when an agent's status
   waits on the user or a health check fails; each item links to Settings › Agents with that agent selected) · This
-  device (status, tasks running, Technical details) · Agents on this device (glyph + label, Manage link) · Health checks
-  ("N of M checks passed", then each check that did not pass) · Diagnostics (export) · Start over: what the startup
-  screen's Start over does, then the folders earlier restores and start-overs put aside, each set under when it was
-  put aside with its paths selectable (`ShellView.aside`, #2704; only this advanced page shows paths), with no action.
-  Check again re-reads the device.
+  device (status, tasks running) · Agents on this device (glyph + name, Manage link) · Health checks
+  ("N of M checks passed", then each check that did not pass) · Diagnostics (export). Start over lives on the startup
+  screen only. Check again re-reads the device.
 - **AI accounts** (settings review 2026-12-10): one row per AI: avatar, name with its plan `Badge` ("Max"), the line
   of what the person can do now, its quota (one compact line per window: its name in the app's language, an `sm`
   `Progress` in the warning tone from 80%, when it resets; "5-hour limit", "Weekly limit" from `durationMs`, else the
   known Claude Code ids, the AI's own label only when the length is unknown; nothing for an AI whose quota was not read),
   then one button only where it is needed (Sign in, or Check again for an AI the app cannot run) and otherwise a ⋯ menu
   with Switch account and Check again (`checkAuth` read plus `usage.refresh`). A status `Badge` shows only when it is not
-  signed in. Then Add other models with an API key (opens `agents/pi`), Technical details, the plan section when the
+  signed in. Then Add other models with an API key (opens `agents/pi`), the plan section when the
   build has a meter (below), and Who does the work: How work is handed out (`Tabs`: Automatic drops every rank, so K8
   keeps its own order and the Bot picks by task and quota, ADR-064 D4; I'll order them ranks the AIs 1..n as they show,
   with ↑ ↓ per row), the AI you talk with (`Select`), and the AIs that do the work, each with a ⋯ menu (best for hard or
@@ -643,22 +641,21 @@ the app's name comes from `brand.productName` (`%{product}`).
 - **Copy** (`CopyButton`, the app's only clipboard write; it never reads the clipboard): an `outline` `sm` `Button`
   labelled "Copy", whose accessible label names what it copies ("Copy sign-in command"). The command stays selectable
   next to it. NSH reports a write as `written`, `failed` or `requested` (the platform does not say: Linux) and never
-  reads back, so the button says "✓ Copied" for 2 s only after `written`; `failed` or a refusal shows "Couldn't copy.
-  Select the text and copy it yourself." under the button as `role="alert"` text until the next press; `requested` leaves
+  reads back, so the button says "✓ Copied" for 2 s only after `written`; `failed` or a refusal shows "Couldn’t copy"
+  under the button as `role="alert"` text until the next press; `requested` leaves
   the button as it was. No Toast: the confirmation stays next to the control that caused it.
 - **Pi API keys**: breadcrumb Agents › Pi › API keys with Reload and Add key; the providers list on the left, the
   provider form on the right; the secret rules of ADR-052 D2 option A are unchanged.
 - **Skills** (Tools library): the catalog (search and category chips, no status filter; each card a small category
-  tile, title, publisher, two lines of description and its one action), then Added (each skill with its kind, who uses
-  it, status, Remove; hashes and check codes in Technical details), then one quiet line naming only the AIs that can't
+  tile, title, publisher, two lines of description and its one action), then Added (each skill with its name, who uses
+  it, status, Remove), then one quiet line naming only the AIs that can't
   use Bot skills yet (none when every AI can). Statuses: Found / Verified quiet `✓`; Folder missing danger `▲`; Can't be used
   danger `✕` (a broken skill blocks the Bots that use it, so it is coloured). There is no Locate action: the library has
   no call to repoint a folder, so a missing folder is removed and added again.
 - **MCP**: master/detail. Toolsets list with status, then the selected toolset's exposure, preapproved tools,
-  availability to Bots, users, Edit and Remove; servers, commands and revisions in Technical details. Add and Edit
+  availability to Bots, users, Edit and Remove (no servers, commands or revisions). Add and Edit
   replace the detail pane with the editor. Statuses: Ready quiet `●`; Not checked yet quiet `?`; Starting quiet `◐`;
-  Needs sign-in warning `▲`; Partly working warning `!`; Stopped working danger `✕`; Can't run here danger `⊘`. Under
-  the list, one muted line says Claude Code, Codex and Antigravity also use the tools added in their own apps.
+  Needs sign-in warning `▲`; Partly working warning `!`; Stopped working danger `✕`; Can't run here danger `⊘`.
   "Tools found" lists what the servers answered to `tools/list` the last time a task used the toolset (one server: its
   tools; more: each server's tools under its name), with how many and when (`observedTools`, #2704). It says what the
   servers listed, not whether the toolset is ready, so it never changes the status. Before a task uses the toolset, and
@@ -714,7 +711,6 @@ the app's name comes from `brand.productName` (`%{product}`).
 | Page entry and page switch | Instant mount at the top of the page scroll (§16); sections and rows have no enter animation | Identical |
 | Reads and Check again / Refresh / Reload | `Button loading` on the pressed action; content swaps in at once when the read lands; failures are `role="alert"` text in flow | Spinner stops under `motion-reduce:`; content and errors appear at once |
 | Master/detail selection (Agents, MCP, Pi API keys) | `Item` `motion.color` (`duration-100 ease-out`) on the selected `bg-sidebar-accent` row; the detail pane swaps at once; the selection lives in `store.ts` | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
-| Technical details open / close | `Collapsible` (`Collapsible reveal={!reduceMotion()}`); the open set lives in `store.ts` by key, so a page switch keeps it | `reveal={false}`: opens and closes at once |
 | Status changes (agents, health checks, skills, toolsets) | `Badge` swap: glyph + label, tint only for `warning` / `danger` | Instant swap; symbol and label always shown |
 | Copy pressed (Settings › Agents login command) | `Button` `outline` `sm` press (`motion.press`, `duration-150`, scale `0.97`); on `written` the label swaps in place to `✓ Copied` (same width class, no layout shift) inside a polite live region and swaps back after 2 s; a failure adds `role="alert"` text below without animation | `motion-reduce:` press scale `1.0`; label swap and alert text identical (no animation either way) |
 | Switches, segmented theme control, selects, checkboxes | Their `src/ui` motion (`switchThumb`, `Tabs` sliding thumb, `popupTransition`, checkbox wash) | Each control's own reduced-motion rule |
