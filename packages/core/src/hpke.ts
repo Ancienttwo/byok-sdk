@@ -18,12 +18,13 @@
  * Appendix A.3 conformance tests only; no public entry exports a reusable
  * encryption context.
  *
- * Self-implemented HPKE: RFC 9180 vectors and an independent `@hpke/core`
- * implementation interoperate in the test suite, which is not an audit. A
- * dedicated internal review ran during acceptance on 2026-09-28 (Codex
- * acceptance report sdk-1, PASS for RFC 9180 §4/§5/§7 and A.3.1); that is
- * an internal code review, not an external audit (see docs/spec.md;
- * TODO(#3082) tracks the external audit decision).
+ * Self-implemented HPKE: RFC 9180 vectors, Project Wycheproof ECDH P-256 and
+ * AES-GCM vectors, two-way `@hpke/core` and `rust-hpke` interop, and hardened
+ * NSH QuickJS (`Policy::harden`) parity run in CI, which is not a formal audit.
+ * A dedicated internal review ran during acceptance on 2026-09-28 (Codex
+ * acceptance report sdk-1, PASS for RFC 9180 §4/§5/§7 and A.3.1); an external
+ * audit covering `hpke.ts`, `sealed-payload/*`, and `@byok-sdk/core/direct-channel`
+ * is owner-approved to start once Phase 2 freezes (see docs/spec.md).
  */
 import { ByokCoreError } from './errors.js';
 import {

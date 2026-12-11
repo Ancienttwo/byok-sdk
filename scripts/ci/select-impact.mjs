@@ -955,6 +955,10 @@ export function selectImpact(paths, context = {}) {
       for (const family of helperPackFamilies) families.add(family);
       continue;
     }
+    if (dir === 'packages/core'
+      && /^tests\/rust-hpke-interop\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|src\/.+\.rs)$/.test(relative)) {
+      dirs.add(dir); continue;
+    }
     if (dir === 'examples/desktop-bot-app'
       && /^native\/byok-shell\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|build\.rs|(?:src|tests)\/.+\.rs)$/.test(relative)) {
       dirs.add(dir); continue;

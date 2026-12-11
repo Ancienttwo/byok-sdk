@@ -47,8 +47,15 @@ describe('HPKE under Bun', () => {
     const result = spawnSync(bun!, [probe], { encoding: 'utf8', timeout: 60_000 });
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
-    const report = JSON.parse(result.stdout.trim()) as { ok: boolean; runtime: string; encryptions: number };
-    expect(report).toMatchObject({ ok: true, encryptions: 6 });
+    const report = JSON.parse(result.stdout.trim()) as {
+      ok: boolean;
+      runtime: string;
+      encryptions: number;
+      wycheproofEcdh: number;
+      wycheproofAesGcm: number;
+      rustHpkeVectors: number;
+    };
+    expect(report).toMatchObject({ ok: true, encryptions: 6, wycheproofEcdh: 355, wycheproofAesGcm: 137, rustHpkeVectors: 4 });
     expect(report.runtime).toMatch(/^bun \d+\.\d+\.\d+/u);
   });
 });

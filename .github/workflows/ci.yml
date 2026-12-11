@@ -199,6 +199,37 @@ jobs:
           bun --revision
           sha256sum "$(command -v bun)"
           echo "BYOK_TEST_BUN_BIN=$(command -v bun)" >> "$GITHUB_ENV"
+      - name: Cache core HPKE interop oracles (rust-hpke and pinned NSH)
+        if: ${{ needs.select.outputs.build == 'true' && contains(fromJSON(needs.select.outputs.plan).dirs, 'packages/core') }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &core-hpke-cache-paths |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            packages/core/tests/rust-hpke-interop/target
+            _ops/nsh-pinned
+          key: core-hpke-oracles-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/core/tests/rust-hpke-interop/rust-toolchain.toml', 'packages/core/tests/rust-hpke-interop/Cargo.lock', 'examples/desktop-bot-app/scripts/nsh-pin.json') }}
+      - name: Setup Rust HPKE interop oracle
+        if: ${{ needs.select.outputs.build == 'true' && contains(fromJSON(needs.select.outputs.plan).dirs, 'packages/core') }}
+        working-directory: packages/core/tests/rust-hpke-interop
+        env:
+          CARGO_INCREMENTAL: '0'
+        run: &setup-rust-hpke-oracle |
+          toolchain="$(awk -F'"' '/^channel = / {print $2}' rust-toolchain.toml)"
+          rustup toolchain install "$toolchain" --profile minimal
+          cargo test --locked
+          bin="$(cargo build --locked --message-format=json | node -e "const lines=require('fs').readFileSync(0,'utf8').trim().split('\n'); let exe; for (const l of lines) { if (!l.trim()) continue; const m=JSON.parse(l); if (m.reason==='compiler-artifact' && m.target?.name==='byok-rust-hpke-interop' && m.executable) exe=m.executable; } if (!exe) process.exit(1); console.log(exe);")"
+          test -x "$bin"
+          echo "BYOK_RUST_HPKE_BIN=$bin" >> "$GITHUB_ENV"
+          echo "BYOK_REQUIRE_RUST_HPKE=1" >> "$GITHUB_ENV"
+      - name: Setup pinned NSH CLI for hardened QuickJS HPKE parity
+        if: ${{ needs.select.outputs.build == 'true' && contains(fromJSON(needs.select.outputs.plan).dirs, 'packages/core') }}
+        run: &setup-nsh-quickjs-cli |
+          nsh_bin="$(node examples/desktop-bot-app/scripts/nsh.mjs ensure | tail -n 1)"
+          test -x "$nsh_bin"
+          echo "BYOK_TEST_NSH_BIN=$nsh_bin" >> "$GITHUB_ENV"
+          echo "BYOK_REQUIRE_NSH=1" >> "$GITHUB_ENV"
       - name: Snapshot scoped test scratch directories
         if: needs.select.outputs.build == 'true'
         id: tmpdir-snapshot
@@ -321,6 +352,21 @@ jobs:
 
       - name: Typecheck
         run: bun run typecheck
+
+      - name: Cache core HPKE interop oracles (rust-hpke and pinned NSH)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *core-hpke-cache-paths
+          key: core-hpke-oracles-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/core/tests/rust-hpke-interop/rust-toolchain.toml', 'packages/core/tests/rust-hpke-interop/Cargo.lock', 'examples/desktop-bot-app/scripts/nsh-pin.json') }}
+
+      - name: Setup Rust HPKE interop oracle
+        working-directory: packages/core/tests/rust-hpke-interop
+        env:
+          CARGO_INCREMENTAL: '0'
+        run: *setup-rust-hpke-oracle
+
+      - name: Setup pinned NSH CLI for hardened QuickJS HPKE parity
+        run: *setup-nsh-quickjs-cli
 
       # Test suites create scratch dirs under a per-run root (vitest globalSetup,
       # scripts/vitest/tmp-root.mjs). Anything new matching byok-* in the real
