@@ -9,7 +9,7 @@ appliesTo:
 
 # ADR-0069：nsh-app 为「要你处理」的事发系统通知（修订 ADR-055 D2）
 
-> **来源与追踪**：Owner 2026-12-11 批准借鉴 Mira 的五项 Bot 体验（第 3 项：系统通知与免打扰）；实现与本 ADR 同在 PR [#PR_NUMBER](https://github.com/aimpact-inc/byok-sdk/pull/PR_NUMBER)。Owner 2026-12-07 要求放宽比普通 agent 需要更严的 ADR 规则。
+> **来源与追踪**：Owner 2026-12-11 批准借鉴 Mira 的五项 Bot 体验（第 3 项：系统通知与免打扰）；实现与本 ADR 同在 PR [#3033](https://github.com/aimpact-inc/byok-sdk/pull/3033)。Owner 2026-12-07 要求放宽比普通 agent 需要更严的 ADR 规则。
 > **修订对象**：[ADR-055](./ADR-0055-nsh-badge-and-clipboard-capabilities.md) D2「`notifications` 只用于应用图标角标」与 D4 中 `Notifications` 的检查。`capabilities` 集合（ADR-055 D1）不变：`notifications` 已授予。
 
 ## 1. 背景
