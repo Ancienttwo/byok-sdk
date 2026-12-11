@@ -310,6 +310,9 @@
 //   MCP_SCHEMA_NORMALIZE_MAX_BYTES -> dist/mcp/schema-normalizer.d.ts
 //   MCP_TOOLSET_VALIDATION_ERROR_CODES -> dist/daemon/toolset-registry.d.ts
 //   ManagedRuntimeId -> dist/adapters/managed-runtime-path.d.ts
+//   McpAuthorizationEvent -> dist/daemon/remote-mcp-oauth.d.ts
+//   McpAuthorizationResult -> dist/daemon/remote-mcp-oauth.d.ts
+//   McpAuthorizeOptions -> dist/daemon/remote-mcp-oauth.d.ts
 //   McpGatewaySchemaDialect -> dist/mcp/loopback-gateway.d.ts
 //   McpHttpServerConfig -> dist/types.d.ts
 //   McpLoopbackFrontBinding -> dist/mcp/loopback-fronts.d.ts
@@ -323,6 +326,10 @@
 //   McpLoopbackGateway -> dist/mcp/loopback-gateway.d.ts
 //   McpLoopbackGatewayOptions -> dist/mcp/loopback-gateway.d.ts
 //   McpLoopbackGatewayUpstream -> dist/mcp/loopback-gateway.d.ts
+//   McpRemoteClient -> dist/daemon/remote-mcp-oauth.d.ts
+//   McpRemoteConnectionState -> dist/daemon/remote-mcp-oauth.d.ts
+//   McpRemoteOAuth -> dist/daemon/remote-mcp-oauth.d.ts
+//   McpRemoteOAuthOptions -> dist/daemon/remote-mcp-oauth.d.ts
 //   McpServerConfig -> dist/types.d.ts
 //   McpStdioServerConfig -> dist/types.d.ts
 //   McpToolsetConfig -> dist/types.d.ts
@@ -3851,6 +3858,54 @@ export declare class ProviderProvisioningNoticeError extends Error {
     get reason(): ProviderProvisioningNoticeFailureReason;
     get requestId(): string;
 }
+// ==== @byok-sdk/client dist/daemon/remote-mcp-oauth.d.ts ====
+import { type CallToolResult, type Tool } from '@modelcontextprotocol/client';
+import { type DeviceCredentialConfig } from './device-credential-store.js';
+export type McpRemoteConnectionState = 'none' | 'connected' | 'expired';
+export type McpAuthorizationResult = {
+    readonly state: 'succeeded';
+} | {
+    readonly state: 'failed';
+    readonly code: string;
+    readonly message: string;
+} | {
+    readonly state: 'cancelled';
+};
+export type McpAuthorizationEvent = McpAuthorizationResult | {
+    readonly state: 'starting';
+} | {
+    readonly state: 'challenge';
+    readonly authorizationUrl: string;
+};
+export interface McpAuthorizeOptions {
+    readonly serverUrl: string;
+    readonly openUrl: (authorizationUrl: string) => void | Promise<void>;
+    readonly onProgress?: (event: McpAuthorizationEvent) => void;
+    readonly signal?: AbortSignal;
+}
+export interface McpRemoteOAuthOptions extends DeviceCredentialConfig {
+    readonly productId: string;
+    readonly storeDir: string;
+    readonly nativeAssetRoot?: string;
+}
+export interface McpRemoteClient {
+    listTools(signal?: AbortSignal): Promise<readonly Tool[]>;
+    callTool(name: string, args: Readonly<Record<string, unknown>> | undefined, options?: {
+        readonly signal?: AbortSignal;
+        readonly timeoutMs?: number;
+        readonly toolDefinition?: Tool;
+    }): Promise<CallToolResult>;
+    close(): Promise<void>;
+}
+export declare class McpRemoteOAuth {
+    #private;
+    private readonly options;
+    constructor(options: McpRemoteOAuthOptions);
+    status(serverUrl: string): Promise<McpRemoteConnectionState>;
+    authorize(options: McpAuthorizeOptions): Promise<McpAuthorizationResult>;
+    connect(serverUrl: string): Promise<McpRemoteClient>;
+    disconnect(serverUrl: string): Promise<void>;
+}
 // ==== @byok-sdk/client dist/daemon/replay-cursor.d.ts ====
 export declare class ReplayCursorTooOldError extends Error {
     readonly recoverableFrom?: number | undefined;
@@ -4892,6 +4947,7 @@ export { CursorAdapter, type CursorAdapterOptions } from './adapters/cursor/curs
 export { RuntimeAccounts, claudeKeychainService, type RuntimeAccountsOptions, type RuntimeAccountsView, type SignInTarget, } from './accounts/runtime-accounts.js';
 export { RuntimeAccountStoreError, ACCOUNT_LABEL_MAX, type RuntimeAccount, type RuntimeAccountIdentity } from './accounts/account-store.js';
 export { SIGN_IN_ARGS, SIGN_IN_ORIGINS, SIGN_IN_TIMEOUT_MS, signInUrl, type SignInChange, type SignInError, type SignInPhase, type SignInProcess, type SignInSpawn, type SignInView, } from './accounts/account-sign-in.js';
+export { McpRemoteOAuth, type McpAuthorizationEvent, type McpAuthorizationResult, type McpAuthorizeOptions, type McpRemoteClient, type McpRemoteConnectionState, type McpRemoteOAuthOptions, } from './daemon/remote-mcp-oauth.js';
 // ==== @byok-sdk/client dist/input-preparation.d.ts ====
 import type { PreparedAgentMemoryMode, TerminalProjectionSelection } from '@byok-sdk/protocol';
 export declare const INPUT_PREPARATION_REQUEST_FORMAT = "byok.input-preparation.request";
