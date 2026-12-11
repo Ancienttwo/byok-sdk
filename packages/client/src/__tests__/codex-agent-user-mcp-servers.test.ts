@@ -46,7 +46,8 @@ describe('withCodexUserMcpServersExcluded', () => {
           'probe.dotted': { enabled: false },
           byokagentmemory: TASK,
         },
-        features: { apps: false, plugins: false },
+        'features.apps': false,
+        'features.plugins': false,
       },
     });
   });
@@ -64,7 +65,7 @@ describe('withCodexUserMcpServersExcluded', () => {
   it('adds the features to an open with no config and no configured servers', () => {
     expect(withCodexUserMcpServersExcluded({ threadId: 't' }, codexUserMcpServerNames({ config: {} }, []))).toEqual({
       threadId: 't',
-      config: { mcp_servers: {}, features: { apps: false, plugins: false } },
+      config: { mcp_servers: {}, 'features.apps': false, 'features.plugins': false },
     });
   });
 

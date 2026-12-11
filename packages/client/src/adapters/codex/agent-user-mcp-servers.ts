@@ -25,7 +25,9 @@ export function withCodexUserMcpServersExcluded(params: JsonRecord, userServerNa
     config: {
       ...config,
       mcp_servers: { ...opened, ...Object.fromEntries(userServerNames.map(name => [name, { ...record(opened[name]), enabled: false }])) },
-      features: { ...record(config.features), apps: false, plugins: false },
+      // Dotted keys patch only these entries; a `features` table replaces every `-c features.*` CLI override in Codex's override layer.
+      'features.apps': false,
+      'features.plugins': false,
     },
   };
 }

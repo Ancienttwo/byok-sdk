@@ -395,7 +395,11 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       send({ id, error: { code: -32600, message: 'Invalid request: unknown variant `turbo`, expected one of `default`, `fast`, `flex`, `priority`' } });
       return;
     }
-    threadFeatures = params.config?.features ?? {};
+    threadFeatures = Object.fromEntries(
+      Object.entries(params.config ?? {})
+        .filter(([key]) => key.startsWith('features.'))
+        .map(([key, value]) => [key.slice('features.'.length), value]),
+    );
     // Session MCP servers arrive in the open's config; codex merges them into
     // the user's own config field by field.
     for (const [name, server] of Object.entries(params.config?.mcp_servers ?? {}))

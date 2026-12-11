@@ -22,6 +22,7 @@ import {
   startPreparedOperation,
   type PreparedOperationResources,
 } from './fixtures/prepared-operation';
+import { testExecutionScratch } from './fixtures/execution-scratch';
 import * as processTree from '../adapters/process-tree';
 import { observationOf } from './fixtures/mcp-observation';
 import { captureProcessIdentity, expectProcessNotLive } from './support/process-liveness';
@@ -1313,6 +1314,38 @@ describe('Codex persistent app-server adapter', () => {
     expect(overrideIndex).toBeGreaterThan(0);
     expect(overrideIndex).toBeLessThan(listenIndex);
     expect(args[overrideIndex - 1]).toBe('-c');
+    expect(args).not.toContain('features.omit_skill_descriptions=false');
+  });
+  it('disables features.omit_skill_descriptions when Host skills are staged', async () => {
+    const launches: string[][] = [];
+    const a = adapter({
+      spawnFn: ((command: string, args: string[], options: Parameters<typeof spawn>[2]) => {
+        launches.push([...args]);
+        return spawn(command, args, options);
+      }) as typeof spawn,
+    });
+    const scratch = await testExecutionScratch();
+    const skillDir = path.join(scratch.sdkDir, 'selected');
+    await fs.mkdir(skillDir);
+    await fs.writeFile(path.join(skillDir, 'SKILL.md'), '---\nname: selected\ndescription: Selected skill.\n---\nBody.\n');
+    try {
+      const resources = await ctx();
+      const s = await open(a, task, {
+        ...resources,
+        scratch,
+        skills: [{ id: 'selected', name: 'selected', description: 'Selected skill.', dir: skillDir }],
+      });
+      await turn(s);
+      expect(launches).toHaveLength(1);
+      const args = launches[0]!;
+      const listenIndex = args.indexOf('--listen');
+      const overrideIndex = args.indexOf('features.omit_skill_descriptions=false');
+      expect(overrideIndex).toBeGreaterThan(0);
+      expect(overrideIndex).toBeLessThan(listenIndex);
+      expect(args[overrideIndex - 1]).toBe('-c');
+    } finally {
+      await scratch.release();
+    }
   });
 });
 
@@ -1356,7 +1389,8 @@ describe('CodexAdapter agentUserMcpServers (#935)', () => {
     expect(open_).not.toHaveProperty('model');
     expect(open_.config).toEqual({
       mcp_servers: { gmail: { enabled: false }, 'notes.v2': { enabled: false }, host: { command: process.execPath, args: ['host-mcp.js'], enabled: true, enabled_tools: [] } },
-      features: { apps: false, plugins: false },
+      'features.apps': false,
+      'features.plugins': false,
     });
     expect(frames[3].params).toEqual({ threadId: 'fake-thread-1', detail: 'toolsAndAuthOnly' });
   });
