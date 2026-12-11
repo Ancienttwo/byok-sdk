@@ -58,12 +58,17 @@ describe(`wire v${PROTOCOL_VERSION} JSON Schema`, () => {
       type: 'object',
     });
 
-    const memberEntrySchema = z.toJSONSchema(E2eeMemberChainEntrySchema, WIRE_JSON_SCHEMA_OPTIONS) as {
+    const memberEntrySchema = z.toJSONSchema(E2eeMemberChainEntrySchema, WIRE_JSON_SCHEMA_OPTIONS) as unknown as {
       $schema: string;
-      properties: { subject: Record<string, unknown> };
+      properties: { subject: { $ref?: string; type?: string } };
+      $defs?: Record<string, Record<string, unknown>>;
     };
     expect(memberEntrySchema.$schema).toBe('https://json-schema.org/draft/2020-12/schema');
-    expect(memberEntrySchema.properties.subject).toEqual({ type: 'object' });
+    const subjectRef = memberEntrySchema.properties.subject.$ref;
+    const subjectDef = subjectRef?.startsWith('#/$defs/')
+      ? memberEntrySchema.$defs?.[subjectRef.slice('#/$defs/'.length)]
+      : memberEntrySchema.properties.subject;
+    expect(subjectDef).toEqual({ type: 'object' });
   });
 
   it('preserves input identity and object-only guards on the rewritten z.custom() schemas', () => {
