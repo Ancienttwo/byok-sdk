@@ -48,9 +48,10 @@ export function planOf(runtimeId: string): string | null {
 }
 
 /**
- * AI accounts (settings review 2026-12-10, ADR-065 D3): an AI's quota inside its own row, one compact line per window
- * (its name, a thin bar, when it resets), as its own app reports it, read on this computer and never sent anywhere.
- * Nothing shows when the quota was not read; a reached limit says so in words.
+ * AI accounts (settings review 2026-12-10, ADR-065 D3; Mira-style side by side, owner 2026-12-11): an AI's quota inside
+ * its own row, its windows side by side (5-hour beside weekly, more wrap below), each its name and share used, a thin
+ * bar and when it resets, as its own app reports it, read on this computer and never sent anywhere. Nothing shows when
+ * the quota was not read; a reached limit says so in words.
  */
 export function AgentUsage(props: { runtimeId: string }) {
   return (
@@ -60,9 +61,11 @@ export function AgentUsage(props: { runtimeId: string }) {
           <If when={usage().rateLimited}>
             <Text class="text-xs text-warning">{t("usage.rateLimited")}</Text>
           </If>
-          <Each of={usage().windows} key={(window) => window.id ?? window.label}>
-            {(window) => <WindowLine runtimeId={props.runtimeId} window={window()} />}
-          </Each>
+          <View class="flex-row flex-wrap gap-x-4 gap-y-2">
+            <Each of={usage().windows} key={(window) => window.id ?? window.label}>
+              {(window) => <WindowTile runtimeId={props.runtimeId} window={window()} />}
+            </Each>
+          </View>
           <If when={usage().credits?.balance}>
             {(balance) => <Text class="text-xs text-muted-foreground">{t("usage.credits", { balance: balance() })}</Text>}
           </If>
@@ -72,7 +75,7 @@ export function AgentUsage(props: { runtimeId: string }) {
   );
 }
 
-function WindowLine(props: { runtimeId: string; window: UsageWindow }) {
+function WindowTile(props: { runtimeId: string; window: UsageWindow }) {
   const name = () => {
     const scope = props.window.scope;
     const window = windowName(props.window);
@@ -86,17 +89,21 @@ function WindowLine(props: { runtimeId: string; window: UsageWindow }) {
     return resets === null ? used() : t("usage.usedAndReset", { used: used(), reset: resets });
   };
   return (
-    <View testID={`usage-window-${props.runtimeId}-${props.window.id ?? props.window.label}`} class="flex-row items-center gap-2">
-      <Text class="w-20 line-clamp-1 text-xs text-muted-foreground">{name()}</Text>
+    <View testID={`usage-window-${props.runtimeId}-${props.window.id ?? props.window.label}`} class="w-36 gap-1">
+      <View class="flex-row items-baseline gap-2">
+        <Text class="flex-1 min-w-0 line-clamp-1 text-xs text-muted-foreground">{name()}</Text>
+        <Text class={`text-xs font-medium tabular-nums ${ratio() >= 0.8 ? "text-warning" : "text-foreground"}`}>{percent(ratio())}</Text>
+      </View>
       <Progress
-        class="flex-1"
         size="sm"
         tone={ratio() >= 0.8 ? "warning" : "default"}
         value={Math.round(ratio() * 100)}
         accessibilityLabel={name()}
         valueText={valueText()}
       />
-      <Text class="w-24 line-clamp-1 text-xs tabular-nums text-muted-foreground">{reset() ?? used()}</Text>
+      <If when={reset()}>
+        {(text) => <Text class="line-clamp-1 text-xs tabular-nums text-muted-foreground">{text()}</Text>}
+      </If>
     </View>
   );
 }
