@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { canonical, hash } from '@byok-sdk/server/execution-core/canonical';
 import { frame, REPLY_META_MAX_BYTES } from './frame';
+import vectorsJson from './frame.vectors.json';
 import { mailboxDue, reportSummarySnapshot, THREAD_REPORT_DEBOUNCE_MS, type MailboxState, type ThreadReport } from './mailbox';
 
 /**
@@ -18,7 +18,7 @@ interface Vectors {
   debounceMs: number;
   due: { name: string; createdAt: number[]; dueAt: number }[];
 }
-const vectors = JSON.parse(readFileSync(new URL('./frame.vectors.json', import.meta.url), 'utf8')) as Vectors;
+const vectors = vectorsJson as unknown as Vectors;
 
 it('frames each vector exactly', () => {
   for (const v of vectors.frame) expect(frame(v.label, v.meta, v.body), v.name).toBe(v.expect);
