@@ -1,6 +1,7 @@
 import { describe, expect, open, test, type App } from "nsh/test";
 import nshConfig from "../../nsh.json";
 import trayIcon from "../../assets/tray/tray.png";
+import brand from "../../../brand.config.ts";
 import brandUi from "../../brand/ui.ts";
 import type { BoardView } from "../../../src/host/conversation/types.ts";
 import type { BotView, ConversationItem } from "../../../src/host/conversation/view.ts";
@@ -106,6 +107,8 @@ describe("app components on the kit", () => {
   });
 
   test("every Bot surface shows the brand avatar for preset Bots before and after rename and restart, and falls back to initials (#2983)", async () => {
+    const FIRST_ROLE_ID = brand.roles[0]!.id;
+    const UNMAPPED_ROLE_ID = brand.roles[1]?.id ?? `${FIRST_ROLE_ID}-unmapped`;
     const MODELS = [{ id: "claude", label: "Claude Code", runtime: "claude", mcpToolsets: true, skills: true, keyProfile: false, resources: true }];
     let writerBot: BotView = {
       id: "w",
@@ -113,7 +116,7 @@ describe("app components on the kit", () => {
       role: "Writes",
       persona: "Short.",
       model: "claude",
-      preset: "writer",
+      preset: FIRST_ROLE_ID,
       archived: false,
       state: "idle",
       pendingApprovals: 0,
@@ -136,7 +139,7 @@ describe("app components on the kit", () => {
       role: "Researches",
       persona: "Thorough.",
       model: "claude",
-      preset: "researcher",
+      preset: UNMAPPED_ROLE_ID,
       archived: false,
       state: "idle",
       pendingApprovals: 0,
@@ -214,7 +217,7 @@ describe("app components on the kit", () => {
             const bots = [writerBot, customBot, researcherBot];
             const base: BoardView = {
               bots,
-              roles: [{ id: "writer" }, { id: "researcher" }],
+              roles: brand.roles,
               models: MODELS,
               groups: [{ status: "working", threads: [THREAD_W, THREAD_C], total: 2 }],
               needsYou: 0,
@@ -321,7 +324,7 @@ describe("app components on the kit", () => {
     const renameParams = calls.filter((call) => call.method === "bot.save").at(-1)!.params;
     expect(renameParams).toMatchObject({ id: "w", name: "Chief Editor" });
     expect("preset" in renameParams).toBe(false);
-    expect(writerBot.preset).toBe("writer");
+    expect(writerBot.preset).toBe(FIRST_ROLE_ID);
 
     // Immediately after rename (before restart): returning to All reloads board.view and every surface keeps the brand picture.
     await branded.press("id:shell-all");
@@ -342,8 +345,8 @@ describe("app components on the kit", () => {
     await restarted.press("id:shell-all");
     await assertSurfaces(restarted, { writerInitials: "CE", writerHasImage: false });
 
-    // Default brand (brand/ui.ts omits avatars): even a Bot with preset: "writer" falls back to initials on every surface.
-    const defaultBrand = await open("../../App.tsx", {
+    // Unbranded avatar configuration (brand/ui.ts omits avatars): even a Bot with a brand preset falls back to initials on every surface.
+    const defaultBrand = await open("./brandAvatarsNone.fixture.tsx", {
       platform: "macos",
       width: 1280,
       height: 900,

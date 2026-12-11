@@ -1,5 +1,9 @@
 import { describe, expect, open, test } from "nsh/test";
+import nshConfig from "../../nsh.json";
 import { DARK_TOKENS, LIGHT_TOKENS, type TokenMap } from "./resolved-tokens.fixture.ts";
+
+const UI_FONT_HANS = nshConfig.tailwind.fontFamily["ui-hans"];
+const UI_FONT_HANT = nshConfig.tailwind.fontFamily["ui-hant"];
 
 
 interface TokenSnapshot {
@@ -276,11 +280,11 @@ describe("the kit's theme (src/ui/README.md § Tokens)", () => {
     expect(fill("card")).toBe(DARK_TOKENS.card);
   });
 
-  test("sets UI text in Geist, then the Chinese sans of the app's language, on every OS (uiFont)", async () => {
+  test("sets UI text in the configured sans face, then the Chinese sans of the app's language, on every OS (uiFont)", async () => {
     for (const platform of ["windows", "macos"] as const) {
       const app = await open("./theme.fixture.tsx", { ...OPEN, platform, colorScheme: "light" });
-      expect(app.spanStyle("text:设置").fontFamily).toBe("Geist, PingFang SC, Microsoft YaHei UI, Noto Sans CJK SC");
-      expect(app.spanStyle("text:設定").fontFamily).toBe("Geist, PingFang TC, Microsoft JhengHei UI, Noto Sans CJK TC");
+      expect(app.spanStyle("text:设置").fontFamily).toBe(UI_FONT_HANS);
+      expect(app.spanStyle("text:設定").fontFamily).toBe(UI_FONT_HANT);
     }
   });
 

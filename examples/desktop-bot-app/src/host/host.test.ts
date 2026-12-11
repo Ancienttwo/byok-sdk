@@ -34,6 +34,7 @@ import { precheckHostStores } from './precheck.ts';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND } from '../recovery/protocol.ts';
 import { runRestoreCommand, runSnapshotCommand, runSnapshotStatusCommand, runStartFreshCommand, startFresh } from './recovery.ts';
 import { runDesktopHost, superviseHost, type DesktopHostExtensions, type HostArgvRoleContext } from './launch.ts';
+import brand from '../../brand.config.ts';
 import hostExtension from '../../extensions/host.ts';
 import { defaultReportExtensions } from './reports/defaults.ts';
 import { McpToolsetsController } from './settings/domain.ts';
@@ -485,8 +486,16 @@ describe('desktop Host composition', () => {
     await second.domains.handlers['keys.profilesChanged'](undefined);
     await second.domains.handlers['bot.save'](bot);
     // Every composed runtime is a choice whatever this machine's detection says, then the profile's Pi entry.
+    const brandModelOrder = Object.keys(brand.models);
+    const rank = (id: string) => {
+      const index = brandModelOrder.indexOf(id);
+      return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+    };
+    const expectedRuntimes = ['pi', 'claude', 'codex']
+      .sort((a, b) => rank(a) - rank(b))
+      .map(id => [id, Object.hasOwn(brand.models, id) ? (brand.models[id]?.label ?? id) : id, id]);
     expect((await second.domains.handlers['board.view']({ botId: null, threadId: null })).models.map(model => [model.id, model.label, model.runtime]))
-      .toEqual([['pi', 'Pi', 'pi'], ['claude', 'Claude Code', 'claude'], ['codex', 'Codex', 'codex'], ['pi:local', 'Local', 'pi']]);
+      .toEqual([...expectedRuntimes, ['pi:local', 'Local', 'pi']]);
     await second.close();
 
     // A server that no longer lists this device refuses the pairing; nothing re-pairs, and the window offers Start fresh.
