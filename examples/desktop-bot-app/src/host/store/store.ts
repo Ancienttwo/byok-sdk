@@ -20,7 +20,6 @@ import type { BaseItem, FinanceItem, HostItem, RenderWidgetResult, ReportToolOut
 import { buildWidgetItem } from '../../widgets/validate.ts';
 import { CLI_ARTIFACT_FORMATS, CLI_CONNECTORS, type CliConnectorId, type CliSaveParams } from '../../bridge/domains/cli-connectors.ts';
 import type { SavedRemote } from '../cli-connectors/vendors.ts';
-import { BOT_CONNECTORS } from './types.ts';
 import type {
   BotConnector, BotProfile, BotResource, BotRow, EffectShot, EffectShotOwner, InputEntry, PageCaller, PageRecord,
   ReportItemCopy, ReportItemId, ReportRecord, GroupProfile, GroupRow, Roster, TopicPostRecord, TopicRow, TopicBotRow,

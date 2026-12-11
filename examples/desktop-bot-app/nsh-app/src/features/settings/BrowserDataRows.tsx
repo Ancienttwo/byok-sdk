@@ -23,7 +23,7 @@ export function BrowserDataRows() {
   };
   return (
     <View class="gap-2">
-      <Row testID="settings-browser-import" label={t("browser.settings.import")} description={t("browser.settings.importHint")}>
+      <Row testID="settings-browser-import" label={t("browser.settings.import")}>
         <Button variant="outline" size="sm" testID="settings-browser-import-open" onPress={() => importing.set(!importing())}>
           {importing() ? t("browser.settings.importHide") : t("browser.settings.importOpen")}
         </Button>
@@ -34,7 +34,7 @@ export function BrowserDataRows() {
       <Row
         testID="settings-browser-clear"
         label={t("browser.settings.clear")}
-        description={cleared() ? t("browser.settings.cleared") : confirming() ? t("browser.settings.clearConfirmHint") : t("browser.settings.clearHint")}
+        status={cleared() ? t("browser.settings.cleared") : confirming() ? t("browser.settings.clearConfirmHint") : undefined}
       >
         <If
           when={confirming()}
