@@ -241,3 +241,4 @@ appliesTo:
 - D2「TSX VM 权限边界」、§3：`webview` 不再永久禁止，只允许 `"webview": { "hosts": [], "runtimeOrigin": true }`。`hosts` 为空，WebView 不能打开任何外部网站；每个 WebView 的 `allowOrigin` 只放行 Host 本次启动的回环查看页。`input`、`media` 不授予。集合本身仍以 [ADR-055](./ADR-0055-nsh-badge-and-clipboard-capabilities.md) §2 D1 为唯一来源。
 - 保护的不变量不变：Shell 进程不渲染、不解析外部网页内容。外部网页只以 Chrome 编码的 JPEG 帧出现，并在 WebView 自己的网页进程里解码（ADR-0073 D2）。
 - `process`、`fs`、`network`、`host` 仍永久禁止；signed package 与 release 隔离验收不变。
+- 外部链接：`openUrl` 仍只在 `nsh-app/src/links.ts` 调用。新增一个入口 `openShownPageInDefaultBrowser`，只给地址栏「用默认浏览器打开」用：人对正在看的网页按下，只放 `https:`，不查 `brand.externalOrigins`。模型写的链接照旧经 `openAllowedExternalUrl` 过白名单。

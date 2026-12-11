@@ -13,7 +13,11 @@
       ]
     },
     "notifications": true,
-    "clipboard": true
+    "clipboard": true,
+    "webview": {
+      "hosts": [],
+      "runtimeOrigin": true
+    }
   },
   "tailwind": {
     "fontFamily": {

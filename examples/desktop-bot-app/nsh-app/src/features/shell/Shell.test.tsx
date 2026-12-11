@@ -345,6 +345,67 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitFor("id:settings-page-general");
   });
 
+  test("web pages are tabs of the right panel's bar after Threads and Library, with ✕ on the selected one only (ADR-0073 D5)", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const page = (id: string, title: string, control: "bot" | "user" | "idle", opener: unknown) => ({
+      id, url: `https://${id}.example/report`, title, opener, control, clean: false,
+      canGoBack: true, canGoForward: false, needsYou: null, viewerUrl: `http://127.0.0.1:9482/view?tab=${id}&t=x`,
+    });
+    let tabs = [
+      page("p1", "Quarterly results", "bot", { kind: "bot", botId: "bot-a", threadId: "t1", threadTitle: "Research" }),
+      page("p2", "Docs", "idle", { kind: "user" }),
+    ];
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1440, height: 820,
+      modules: botShell(calls, [BOT_A, BOT_B], (method, params) => {
+        if (method === "browser.view") return { state: "ready", viewerOrigin: "http://127.0.0.1:9482", tabs, importOffered: false };
+        if (method === "browser.close") {
+          tabs = tabs.filter((tab) => tab.id !== params.tabId);
+          return null;
+        }
+        return null;
+      }),
+    });
+    await app.press("id:conv-bot-bot-a");
+    await app.press("id:inspector-toggle");
+    await app.waitFor("id:inspector-page-p1");
+    await app.waitFor("id:inspector-new-page");
+    // Threads shows: no page tab is selected, so none shows its ✕.
+    expect(app.shows("id:inspector-page-p1-close")).toBe(false);
+    expect(app.shows("id:inspector-page-p2-close")).toBe(false);
+
+    await app.press("id:inspector-page-p1");
+    await app.waitFor("id:browser-pane");
+    expect(app.accessibility("id:inspector-page-p1")?.selected).toBe(true);
+    expect(app.shows("id:inspector-page-p1-close")).toBe(true);
+    expect(app.shows("id:inspector-page-p2-close")).toBe(false);
+    await app.waitFor("text:p1.example");
+    // The Bot's thread works on it: Pause and Let me do it hand the page to the person.
+    await app.waitFor("id:browser-status-working");
+    await app.press("id:browser-take-over");
+    await app.waitUntil(() => calls.some((call) => call.method === "browser.setControl" && call.params.control === "user"));
+
+    // ✕ closes the page; the tab before it, else Threads, shows.
+    await app.press("id:inspector-page-p1-close");
+    await app.waitUntil(() => calls.some((call) => call.method === "browser.close" && call.params.tabId === "p1"));
+    await app.waitFor("id:inspector-page-p1", { state: "gone" });
+    expect(app.accessibility("id:inspector-page-p2")?.selected).toBe(true);
+  });
+
+  test("with the browser off there are no page tabs and no + (ADR-0073 D5)", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1440, height: 820,
+      modules: botShell(calls, [BOT_A, BOT_B], (method) =>
+        method === "browser.view" ? { state: "off", viewerOrigin: null, tabs: [], importOffered: true } : null),
+    });
+    await app.press("id:conv-bot-bot-a");
+    await app.press("id:inspector-toggle");
+    await app.waitUntil(() => calls.some((call) => call.method === "browser.view"));
+    await app.waitFor("id:inspector-tab-threads");
+    expect(app.shows("id:inspector-new-page")).toBe(false);
+  });
+
   test("the inspector is closed by default, toggles with its button and mod+alt+i, and switches tabs with mod+alt+1..3", async () => {
     const calls: { method: string; params: any }[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 820, modules: botShell(calls) });

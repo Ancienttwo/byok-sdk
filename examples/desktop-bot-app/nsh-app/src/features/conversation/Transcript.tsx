@@ -23,6 +23,7 @@ import { BotReactions } from "./Reactions.tsx";
 import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
 import { Button, Card, cn, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuItem, focusRing, Icon, Input, motion, Separator, SERIF } from "../../ui/index.ts";
 import { Bubble, copyText, MarkdownView } from "../../components/index.ts";
+import { openChatLink } from "../browser/state.ts";
 import { hideMessage, isHidden, loadHiddenMessages } from "./messageActions.ts";
 import { MessageMenu, type MessageMenuOwner } from "./MessageMenu.tsx";
 import { Starters } from "./Starters.tsx";
@@ -179,7 +180,7 @@ function QuotedPrompt(props: { item: () => PromptItem }) {
   return (
     <View testID={`conv-row-${props.item().key}`} class="gap-1 border-l-2 border-border pl-3">
       <Text class="text-xs text-muted-foreground">{promptLabel(props.item())}</Text>
-      <MarkdownView markdown={props.item().text} selectable />
+      <MarkdownView markdown={props.item().text} selectable onLinkPress={openChatLink} />
       <If when={props.item().forward?.note}>
         {(note) => <Text class="text-xs text-muted-foreground">{t("conversation.prompt.note", { note: note() })}</Text>}
       </If>
@@ -212,7 +213,7 @@ function BetweenThreadsPrompt(props: { item: () => PromptItem }) {
       <If when={open()}>
         {() => (
           <View testID={`conv-row-${props.item().key}-body`} class="gap-3 pb-1 pl-2">
-            <If when={props.item().reports} else={<MarkdownView markdown={props.item().text} selectable />}>
+            <If when={props.item().reports} else={<MarkdownView markdown={props.item().text} selectable onLinkPress={openChatLink} />}>
               {(reports) => <Each of={reports()} key={(report) => report.threadId}>{(report) => <ReportPart report={report()} />}</Each>}
             </If>
           </View>

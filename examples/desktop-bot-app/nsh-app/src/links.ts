@@ -36,3 +36,13 @@ export async function openAllowedExternalUrl(
   const result = await openUrl(allowed);
   return result.opened;
 }
+
+/**
+ * The address row's Open in default browser (ADR-0073 D5): the page the person is looking at, by their own press, in
+ * the system's default browser. Any `https:` page passes: the person sees the address and the page before pressing, so
+ * the origin list, which guards links the model wrote, does not apply. Nothing else calls it.
+ */
+export async function openShownPageInDefaultBrowser(target: string): Promise<boolean> {
+  if (!URL.canParse(target) || new URL(target).protocol !== "https:") return false;
+  return (await openUrl(new URL(target).href)).opened;
+}
