@@ -4,11 +4,12 @@ import {
   type AgentMessageInput, type BotExecutionTemplate, type BotOptions, type BotRuntimeAccess, type MessageServer,
   type ProviderConfiguration, type RoutineSummary, type TeamSnapshot, type WatchOptions,
 } from '@byok-sdk/bot-collaboration';
-import { DEFAULT_INSTRUCTION_MAX_BYTES, historyRowFromTurn, RetentionRefused, ROOM_CONTEXT_MESSAGES, stateOf, ThreadError, type CardStart, type ConfirmableSpec, type ContextTurn,
-  type MessageRef, type OutcomeOffer, type RoomMessage } from '@byok-sdk/bot-collaboration/host-kit';
+import { DEFAULT_INSTRUCTION_MAX_BYTES, historyRowFromTurn, RetentionRefused, ROOM_CONTEXT_MESSAGES, stateOf, ThreadError, type Autonomy, type CardStart, type ConfirmableSpec, type ContextTurn,
+  type DraftChoices, type MessageRef, type OutcomeOffer, type RoomMessage } from '@byok-sdk/bot-collaboration/host-kit';
 import { BOT_ACTIVE_THREADS_MAX } from '@byok-sdk/bot-collaboration/rules';
 import type { ByokServer, DueWake } from '@byok-sdk/server';
 import { HostLedger, type Json } from '@byok-sdk/server/execution-core';
+import { CREATE_BOT_BRANCH } from '../conversation/create-bot.ts';
 import type { HostStore } from '../store/store.ts';
 import type { TurnUsageSink } from '../usage/types.ts';
 import type { TaskOwner } from '../task-links.ts';
@@ -34,9 +35,9 @@ export const OWNER_PRINCIPAL = 'owner';
 /** The HostLedger tenant this Host opens its K8 ledger under. */
 export const k8LedgerTenant = (productId: string): string => `product:${productId}`;
 
-/** All Bot Turn actions except `confirmable_action`, which is offered only while watches are connected (ADR-059 D9). */
-const BASE_TURN_ACTIONS = [
-  'delegate', 'cancel_delegation', 'ask_user', 'create_routine', 'update_routine', 'cancel_routine',
+/** All Bot Turn actions offered on this Host (K8 places `confirmable_action` on executor thread Turns only). */
+const TURN_ACTIONS = [
+  'delegate', 'cancel_delegation', 'ask_user', 'confirmable_action', 'create_routine', 'update_routine', 'cancel_routine',
   'open_thread', 'message_thread', 'forward_to_thread', 'resolve_thread', 'retitle_thread', 'retarget_thread', 'react',
 ] as const satisfies readonly NonNullable<NonNullable<OutcomeOffer['actions']>['turn']>[number][];
 
@@ -83,6 +84,10 @@ export interface ConversationOptions {
   readonly timeZones: readonly string[];
   /** Watches (ADR-059), when this Host ships a watch Worker template. Absent: K8 has no watch section or branch. */
   readonly watches?: ConversationWatches;
+  /** Per-Bot draft enum choices evaluated on Turn freeze (fills `create_bot` model/tools/skills from the live catalog). */
+  readonly draftChoices: (botId: string) => DraftChoices;
+  /** Bot-roster connector chained after the watch connector to handle confirmed `create_bot` cards. */
+  readonly botCreator: (port: CardPort, conversation: () => Conversation) => (card: CardStart, signal: AbortSignal) => boolean;
   /** Signalled after outbox projections reach the store, so views reading it refresh. */
   readonly changed?: () => void;
   readonly now?: () => number;
@@ -91,7 +96,7 @@ export interface ConversationOptions {
 /** What the Host's watches add to K8: its `watches` option, the Host's own Cloudflare branches, and their connector. */
 export interface ConversationWatches {
   readonly options: WatchOptions;
-  /** While connected, K8 offers its `watch_*` branches, so the Turn actions include `confirmable_action` (ADR-059 D9). */
+  /** While connected, K8 adds its `watch_*` branches and the Host adds its Cloudflare branches (ADR-059 D9). */
   connected(): boolean;
   /** The Host's own branches beside K8's watch branches (`cloudflare_put_secret`). */
   confirmable(): readonly ConfirmableSpec[];
@@ -121,16 +126,14 @@ function teamSnapshot(roster: Roster): TeamSnapshot {
  * What K8 offers every Bot Turn of this Host. A Bot splits work into its own threads, forwards owner input between
  * them (ADR-057 D3, D4b), reacts to human inputs of the thread (ADR-057 §7), and schedules its own routines in the
  * device's zones; each occurrence is a Turn in the routine's own thread (#2713, ADR-057 D8). `confirmable_action`
- * comes only with connected watches (ADR-059 D9); browser and desktop tools run as MCP tools on reader Turns (ADR-058 D1).
+ * is always offered with the Host's `create_bot` branch (K8 places `confirmable_action` on executor thread Turns only);
+ * K8's `watch_*` branches and the Host's Cloudflare branches still join only while watches are connected (ADR-059 D9).
+ * Browser and desktop tools run as MCP tools on reader Turns (ADR-058 D1).
  */
 export function hostOffer(options: Pick<ConversationOptions, 'timeZones' | 'watches'>): OutcomeOffer {
-  // ADR-059 D9: while watches are connected K8 adds its `watch_*` branches, so `confirmable_action` is offered even with
-  // no Host branch of its own.
   const watching = options.watches?.connected() === true;
-  const confirmable = watching ? [...options.watches!.confirmable()] : [];
-  return confirmable.length || watching
-    ? { actions: { turn: [...BASE_TURN_ACTIONS, 'confirmable_action'] }, confirmable, timeZones: options.timeZones }
-    : { actions: { turn: [...BASE_TURN_ACTIONS] }, timeZones: options.timeZones };
+  const confirmable: ConfirmableSpec[] = [CREATE_BOT_BRANCH, ...(watching ? options.watches!.confirmable() : [])];
+  return { actions: { turn: [...TURN_ACTIONS] }, confirmable, timeZones: options.timeZones };
 }
 /** The Bot and Turn of a card, while its Bot is not archived. */
 function cardOwner(bot: BotCollaboration, cardId: string): { botId: string; turnId: string } | undefined {
@@ -182,26 +185,25 @@ export class Conversation {
         // needs room for it on top of K8's default bound.
         instructionMaxBytes: DEFAULT_INSTRUCTION_MAX_BYTES + HOST_INSTRUCTION_ALLOWANCE_BYTES,
         outcome: offer,
-        ...(options.watches ? {
-          connector: (() => {
-            const port: CardPort = {
-              owner: cardId => cardOwner(bound().bot, cardId),
-              settle: (cardId, outcome) => bound().bot.settleCard(cardId, outcome),
-            };
-            const watches = options.watches.connector(port);
-            return {
-              start: (card, signal) => {
-                if (!watches(card, signal)) throw new Error(`This Host has no connector for ${card.action}`);
-              },
-            } satisfies BotOptions['connector'];
-          })(),
-        } : {
-          connector: {
-            start: card => {
+        draftChoices: options.draftChoices,
+        connector: (() => {
+          const port: CardPort = {
+            owner: cardId => cardOwner(bound().bot, cardId),
+            settle: (cardId, outcome) => bound().bot.settleCard(cardId, outcome),
+          };
+          const chain = [
+            ...(options.watches ? [options.watches.connector(port)] : []),
+            options.botCreator(port, bound),
+          ];
+          return {
+            start: (card, signal) => {
+              for (const handler of chain) {
+                if (handler(card, signal)) return;
+              }
               throw new Error(`This Host has no connector for ${card.action}`);
             },
-          },
-        }),
+          } satisfies BotOptions['connector'];
+        })(),
         ...(options.watches ? { watches: options.watches.options } : {}),
         history: input => bound().history(input),
         roomHistory: input => bound().roomHistory(input),
@@ -326,6 +328,11 @@ export class Conversation {
       checkTeamSnapshot(teamSnapshot(candidate));
       if (prior?.model !== profile.model && !Object.hasOwn(this.models, profile.model)) throw new Error(`Unavailable model: ${profile.model}`);
     }));
+  }
+
+  /** Applies a Bot's autonomy under the owner principal (K8 `setBotAutonomy`). */
+  async setBotAutonomy(botId: string, autonomy: Autonomy): Promise<void> {
+    await this.bot.setBotAutonomy(botId, autonomy, { id: OWNER_PRINCIPAL, kind: 'human' });
   }
 
   /** K8's side of a widget call from one task: its Turn while K8 has committed no cancel and no end for it. */

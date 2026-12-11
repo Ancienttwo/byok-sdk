@@ -11,7 +11,7 @@ import type { BotActivity, ThreadCardRef, ThreadSummary } from '../threads/proje
 import type { CardItem } from './card-types.ts';
 
 export type { InlineApproval };
-export type { CardItem, CardPhase, CardSubject, WatchSubject } from './card-types.ts';
+export type { BotSubject, CardItem, CardLabelledId, CardPhase, CardSubject, WatchSubject } from './card-types.ts';
 
 /**
  * The conversation view model the Host projects for the renderer (#1499 s1.8). The store and K8 state are its only

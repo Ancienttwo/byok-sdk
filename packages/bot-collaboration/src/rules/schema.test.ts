@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { addTurn, type Turn } from './turn';
-import { BotTurnOutcomeSchemaError, PROVIDER_ENUM_MAX, type ResultSchema } from '@byok-sdk/protocol';
+import { BotTurnOutcomeSchemaError, BOT_TURN_OUTCOME_CONTRACT, PROVIDER_ENUM_MAX, validateResultOutcome, type ResultSchema } from '@byok-sdk/protocol';
 import { applyDraftChoices, COORDINATOR_SYSTEM_PROMPT, DEFAULT_CONFIRMABLE, DRAFT_CHOICE_MAX_LENGTH, DRAFT_CHOICE_VALUES_MAX, EXECUTOR_SYSTEM_PROMPT,
   outcomeOffer, outcomeSchema, SYSTEM_PROMPT, SYSTEM_PROMPT_MAX, systemPrompt, type ContextState, type DraftChoices } from './schema';
 import { addMainThread, addThread, mainThreadId, ownerThreadId, routineThreadId, THREAD_OVERVIEW_MAX, type ThreadOverviewMeta } from './threads';
@@ -106,7 +106,55 @@ it('ADR-058 D2: replaces only the named draft enums with the choices, and leaves
   expect(applyDraftChoices(BROWSER_OFFER, {})).toEqual(BROWSER_OFFER.confirmable);
   expect(applyDraftChoices(undefined, {})).toEqual(DEFAULT_CONFIRMABLE);
   const max = Array.from({ length: DRAFT_CHOICE_VALUES_MAX }, (_, n) => `${n}`.padEnd(DRAFT_CHOICE_MAX_LENGTH, 'x'));
-  expect(applyDraftChoices(BROWSER_OFFER, { browser_run: { basedOn: max as [string, ...string[]] } })[0]!.draft.properties!.basedOn!.enum).toEqual(max);
+  expect(applyDraftChoices(BROWSER_OFFER, { browser_run: { basedOn: max } })[0]!.draft.properties!.basedOn!.enum).toEqual(max);
+});
+
+it('replaces items.enum on top-level string-enum array properties and narrows optional-empty arrays to maxItems: 0', () => {
+  const multiDraft: ResultSchema = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['model', 'tools', 'requiredTags', 'notes', 'numbers'],
+    properties: {
+      model: { type: 'string', enum: ['default'] },
+      tools: { type: 'array', maxItems: 16, items: { type: 'string', enum: ['default'] } },
+      requiredTags: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'string', enum: ['a'] } },
+      notes: { type: 'array', maxItems: 4, items: { type: 'string', maxLength: 20 } },
+      numbers: { type: 'array', maxItems: 4, items: { enum: [1, 2] } },
+    },
+  };
+  const multiOffer = outcomeOffer({ confirmable: [{ action: 'create_bot', draft: multiDraft, runDeadlineMs: 15_000 }] });
+  const copy = structuredClone(multiOffer);
+
+  const [filled] = applyDraftChoices(multiOffer, { create_bot: { model: ['pi', 'claude'], tools: ['docs', 'search'] } });
+  expect(filled!.draft.properties!.model).toEqual({ type: 'string', enum: ['pi', 'claude'] });
+  expect(filled!.draft.properties!.tools).toEqual({ type: 'array', maxItems: 16, items: { type: 'string', enum: ['docs', 'search'] } });
+  expect(filled!.draft.properties!.requiredTags).toEqual(multiDraft.properties!.requiredTags);
+  expect(multiOffer).toEqual(copy);
+
+  const [emptyTools] = applyDraftChoices(multiOffer, { create_bot: { tools: [] } });
+  expect(emptyTools!.draft.properties!.tools).toEqual({ type: 'array', maxItems: 0, items: { type: 'string' } });
+
+  // Validate empty vs non-empty against the frozen executor outcome schema.
+  const work = ownerThreadId('main', 'work');
+  const state = { team: { bots: { main: { id: 'main', name: 'Main', role: 'Owner', mainBot: true, archived: false, readyRevision: '1' } }, notes: [],
+    homeOperations: [], rounds: {}, seats: {}, rooms: {} }, delegations: {}, replies: {}, turns: {},
+    threads: { [work]: { id: work, botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 0, lastTurnOrdinal: 0 } } } as unknown as ContextState;
+  const turn: Turn = { id: 't1', root: 't1', botId: 'main', threadId: work, source: 'user', request: 'Make a Bot', hop: 0, status: 'queued', authority: 'owner' };
+  const schema = outcomeSchema('main', state, turn, ['default'], [], multiOffer, undefined, { create_bot: { model: ['pi'], tools: [] } });
+  const baseDraft = { model: 'pi', requiredTags: ['a'], notes: [], numbers: [] };
+  expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema }, {
+    confirmable_action: [{ action: 'create_bot', summary: 'Create', draft: { ...baseDraft, tools: [] } }],
+  }).ok).toBe(true);
+  expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema }, {
+    confirmable_action: [{ action: 'create_bot', summary: 'Create', draft: { ...baseDraft, tools: ['default'] } }],
+  }).ok).toBe(false);
+
+  expect(() => applyDraftChoices(multiOffer, { create_bot: { requiredTags: [] } })).toThrow(`have 1 to ${DRAFT_CHOICE_VALUES_MAX} values`);
+  expect(() => applyDraftChoices(multiOffer, { create_bot: { notes: ['a'] } })).toThrow('The create_bot draft declares no top-level string enum notes');
+  expect(() => applyDraftChoices(multiOffer, { create_bot: { numbers: ['1'] } })).toThrow('The create_bot draft declares no top-level string enum numbers');
+  expect(() => applyDraftChoices(multiOffer, {
+    create_bot: { tools: Array.from({ length: DRAFT_CHOICE_VALUES_MAX + 1 }, (_, n) => `t${n}`) },
+  })).toThrow(`have 0 to ${DRAFT_CHOICE_VALUES_MAX} values`);
 });
 
 it.each<[string, unknown, string]>([

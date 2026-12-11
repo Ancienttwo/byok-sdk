@@ -8,7 +8,7 @@ import { canonical, HostLedger, type ExecutionServer } from '@byok-sdk/server/ex
 import { template } from './k4-fixtures.test-support';
 import { testProviderOptions } from './provider-options.test-support';
 import { addTurn, stateOf, type CollaborationState } from './model';
-import { CONFIRMABLE_MAX, DEFAULT_CONFIRMABLE, outcomeOffer, outcomeSchema, TIME_ZONES_MAX, type DraftChoices, type OutcomeOffer } from './schema';
+import { CONFIRMABLE_MAX, DEFAULT_CONFIRMABLE, DRAFT_CHOICE_MAX_LENGTH, DRAFT_CHOICE_VALUES_MAX, outcomeOffer, outcomeSchema, TIME_ZONES_MAX, type DraftChoices, type OutcomeOffer } from './schema';
 import { BotCollaboration, type BotOptions } from './host';
 import { botLedgerOptions } from './compaction';
 import { routineViews } from './routines.test-support';
@@ -154,6 +154,48 @@ it('keeps both bounds with the most confirmable actions on executor and worst-ca
   expect(protocol.resultOutcomeMaxBytes(mainSchema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);
 });
 
+it('keeps schema and draft bounds at DRAFT_CHOICE_VALUES_MAX (16) for single-select and multi-select choices', () => {
+  const { state, exec } = ownerState(true);
+  const maxValues = (prefix: string) =>
+    Array.from({ length: DRAFT_CHOICE_VALUES_MAX }, (_, n) => `${prefix}_${n}`.padEnd(DRAFT_CHOICE_MAX_LENGTH, 'x'));
+  const multiDraft: Schema = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['name', 'role', 'persona', 'model', 'tools', 'skills', 'autonomy'],
+    properties: {
+      name: { type: 'string', minLength: 1, maxLength: 40 },
+      role: { type: 'string', minLength: 1, maxLength: 80 },
+      persona: { type: 'string', minLength: 1, maxLength: 300 },
+      model: { type: 'string', enum: ['default'] },
+      tools: { type: 'array', maxItems: DRAFT_CHOICE_VALUES_MAX, items: { type: 'string', enum: ['default'] } },
+      skills: { type: 'array', maxItems: DRAFT_CHOICE_VALUES_MAX, items: { type: 'string', enum: ['default'] } },
+      autonomy: { type: 'string', enum: ['auto', 'observe'] },
+    },
+  };
+  const multiChoices: DraftChoices = {
+    create_bot: { model: maxValues('m'), tools: maxValues('t'), skills: maxValues('s') },
+  };
+  const createSchema = outcomeSchema('main', state, exec, ['default'], [], outcomeOffer({
+    confirmable: [{ action: 'create_bot', draft: multiDraft, runDeadlineMs: 15_000 }],
+  }), undefined, multiChoices);
+  expect(Buffer.byteLength(JSON.stringify(createSchema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
+  expect(protocol.resultOutcomeMaxBytes(createSchema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);
+  expect(protocol.resultOutcomeMaxBytes(createSchema.properties!.confirmable_action!.items!.properties!.draft!))
+    .toBeLessThanOrEqual(protocol.BOT_TURN_OUTCOME_LIMITS.confirmableDraftMaxBytes);
+
+  // Every branch at CONFIRMABLE_MAX carrying a maximal 16 x 64-byte choice enum still fits both bounds.
+  const singleChoiceDraft: Schema = {
+    type: 'object', additionalProperties: false, required: ['pick'], properties: { pick: { type: 'string', enum: ['default'] } },
+  };
+  const confirmable = Array.from({ length: CONFIRMABLE_MAX }, (_, n) => ({
+    action: `confirm_${n}`.padEnd(64, '_'), draft: singleChoiceDraft, runDeadlineMs: 60_000,
+  }));
+  const allChoices: DraftChoices = Object.fromEntries(confirmable.map(({ action }, n) => [action, { pick: maxValues(`b${n}`) }]));
+  const maxChoiceSchema = outcomeSchema('main', state, exec, ['default'], [], outcomeOffer({ confirmable }), undefined, allChoices);
+  expect(Buffer.byteLength(JSON.stringify(maxChoiceSchema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
+  expect(protocol.resultOutcomeMaxBytes(maxChoiceSchema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);
+});
+
 const server = {
   executions: { submit: async () => ({}) },
   tasks: { offer: async () => undefined, deviceTerminal: async () => undefined, attempt: async () => undefined, cancel: async () => undefined },
@@ -233,4 +275,23 @@ it('draftChoices that the offer cannot take fail the pass, and the Turn does not
   const work = await bot.openThread('main', { requestId: 'work', title: 'Work' });
   await expect(bot.input('k1', 'Open the page', { threadId: work })).rejects.toThrow('The browser_run draft declares no top-level string enum url');
   expect(bot.snapshot().schemas).toEqual({});
+});
+
+it('draftChoices fills multi-select string-enum array properties and narrows empty arrays on Turn freeze', async () => {
+  const draft: Schema = {
+    type: 'object', additionalProperties: false, required: ['tools'],
+    properties: { tools: { type: 'array', maxItems: 16, items: { type: 'string', enum: ['_'] } } },
+  };
+  let liveTools: string[] = [];
+  bot = open({ confirmable: [{ action: 'create_bot', draft, runDeadlineMs: 15_000 }] }, () => ({
+    create_bot: { tools: liveTools },
+  }));
+  const firstThread = await bot.openThread('main', { requestId: 't-empty', title: 'Empty' });
+  const first = await bot.input('k1', 'Create one', { threadId: firstThread });
+  liveTools = ['docs', 'search'];
+  const secondThread = await bot.openThread('main', { requestId: 't-full', title: 'Full' });
+  const second = await bot.input('k2', 'Create two', { threadId: secondThread });
+  const toolsOf = (turnId: string) => bot!.snapshot().schemas[turnId]!.properties!.confirmable_action!.items!.properties!.draft!.properties!.tools;
+  expect(toolsOf(first)).toEqual({ type: 'array', maxItems: 0, items: { type: 'string' } });
+  expect(toolsOf(second)).toEqual({ type: 'array', maxItems: 16, items: { type: 'string', enum: ['docs', 'search'] } });
 });

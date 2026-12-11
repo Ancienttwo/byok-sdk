@@ -4,6 +4,7 @@ import type { ModelProviderProfile } from '@byok-sdk/keys';
 import { MODEL_PROFILES } from '@byok-sdk/protocol';
 import { catalogEntryFor } from '../keys/catalog.ts';
 import { WIDGET_GUIDANCE, WIDGET_TOOLSET_ID } from '../widgets/protocol.ts';
+import { CREATE_BOT_GUIDANCE } from './create-bot-guidance.ts';
 
 /**
  * The Agent egress policy of this Host. The daemon consumes only an offer carrying exactly its configured policy, so
@@ -104,7 +105,11 @@ export function executionCatalog(
   const ordered = runnable.sort((a, b) => rank(a.id) - rank(b.id));
   const first = ordered[0];
   if (first === undefined) throw new Error('The Host composed no runtime adapter that takes a device-default selection');
-  const instruction = requiredToolsets.includes(WIDGET_TOOLSET_ID) ? `${brand.instruction}\n\n${WIDGET_GUIDANCE}` : brand.instruction;
+  const instruction = [
+    brand.instruction,
+    CREATE_BOT_GUIDANCE,
+    ...(requiredToolsets.includes(WIDGET_TOOLSET_ID) ? [WIDGET_GUIDANCE] : []),
+  ].join('\n\n');
   const template = (harnessId: string): BotExecutionTemplate => ({
     deviceId, agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'desktop' },
     payload: {

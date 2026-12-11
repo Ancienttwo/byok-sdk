@@ -126,7 +126,7 @@ async function openHost(options: Pick<HostCompositionOptions, 'reportExtensions'
   await handlers['settings.setProviders']({ configuration: {
     coordinator: 'pi', overlays: { pi: { classification: { tier: 'fast', capabilities: ['coding'] } } },
   } });
-  await handlers['bot.save'](WRITER);
+  await handlers['bot.save']({ ...WRITER, autonomy: 'auto' });
   const { threadId } = await handlers['thread.open']({ requestId: 'widgets', botId: WRITER.id, title: THREAD_TITLE, provider: 'pi' });
 
   // K8 reads task attempts too (`HostExecutionCore.reconcile`), so the hook takes only the widget service's read.

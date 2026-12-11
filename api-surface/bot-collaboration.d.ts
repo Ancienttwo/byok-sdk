@@ -2947,9 +2947,9 @@ export type CheckedOffer = OutcomeOffer & {
     readonly [checked]: true;
 };
 export declare function outcomeOffer(offer: OutcomeOffer): CheckedOffer;
-export declare const DRAFT_CHOICE_VALUES_MAX = 8;
+export declare const DRAFT_CHOICE_VALUES_MAX = 16;
 export declare const DRAFT_CHOICE_MAX_LENGTH = 64;
-export type DraftChoices = Readonly<Record<string, Readonly<Record<string, readonly [string, ...string[]]>>>>;
+export type DraftChoices = Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>;
 export declare function applyDraftChoices(offer: CheckedOffer | undefined, choices: DraftChoices): readonly ConfirmableSpec[];
 // support
 export interface ContextRoutine {

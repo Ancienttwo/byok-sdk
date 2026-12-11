@@ -139,6 +139,7 @@ describe("OnboardingScreen (#2547)", () => {
       persona: "Clear, short sentences. Ask when the audience is unclear.",
       model: "claude",
       preset: "writer",
+      autonomy: "auto",
     });
     expect(typeof savePayloads[0].id).toBe("string");
     expect(savePayloads[0].id.length).toBeGreaterThan(0);

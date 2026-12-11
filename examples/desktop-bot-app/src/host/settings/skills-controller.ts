@@ -147,6 +147,12 @@ export class SkillsController {
     return result;
   }
 
+  /** Verified skills currently committed for Bots, sorted by id, with their display names. */
+  verifiedSkills(): readonly { readonly id: string; readonly label: string }[] {
+    const names = new Map(this.committedStatus.skills.map(entry => [entry.id, entry.name]));
+    return Object.keys(this.current.verified).sort().map(id => ({ id, label: names.get(id) || id }));
+  }
+
   list(): Promise<SkillsLibraryView> {
     return this.exclusive(() => this.view());
   }
