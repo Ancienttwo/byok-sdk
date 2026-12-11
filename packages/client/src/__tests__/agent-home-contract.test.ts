@@ -10,13 +10,13 @@ import {
   AgentHomeBusyError,
   AgentHomeLeaseCorruptError,
   AgentHomeLeaseHeldError,
-  setAgentHomeLeaseFaultsForTests,
   AgentHomeLayout,
   AgentHomeResolutionError,
   AgentHomeLeaseManager,
   AgentHomeManager,
   validateAgentRef,
 } from '../agent-home';
+import { setAgentHomeLeaseFaultsForTests } from '../agent-home-lease-markers';
 import { acquirePathMutationGate, PathMutationGateBusyError } from '../util/path-mutation-gate';
 import { installTestLeaseWriterProbe } from './fixtures/runtime-env';
 import { outboundErrorMessage } from '../daemon/outbound-error';
