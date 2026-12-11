@@ -209,7 +209,7 @@ impl HostSupervisorConfig {
     }
 
     /// Registers the observer of the Host's push events other than `state` (`bridge::HOST_PUSH_EVENTS`, such as
-    /// `watch.auth`): each arrives as the Host's whole NDJSON object, in order, off the bridge reader thread.
+    /// `watch.auth`, `feishu.auth`, `dingtalk.auth`): each arrives as the Host's whole NDJSON object, in order, off the bridge reader thread.
     pub fn with_on_host_event<F>(mut self, on_event: F) -> Self
     where
         F: Fn(Value) + Send + Sync + 'static,

@@ -1,0 +1,224 @@
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { CliConnectorId, CliSaveParams } from '../../bridge/domains/cli-connectors.ts';
+import type { HostBridgeEvent } from '../../bridge/protocol.ts';
+import { createCliConnectorDomain, createCliConnectors } from './domain.ts';
+import pins from './pins.json' with { type: 'json' };
+import type { SavedRemote } from './vendors.ts';
+
+const fake = String.raw`const fs = require('node:fs');
+const path = require('node:path');
+const args = process.argv.slice(2);
+const lark = process.argv[1].endsWith('lark-cli');
+const prefix = path.dirname(lark ? process.env.LARKSUITE_CLI_CONFIG_DIR : process.env.DWS_CONFIG_DIR);
+const flag = name => path.join(prefix, name);
+const has = name => fs.existsSync(flag(name));
+const mark = name => fs.writeFileSync(flag(name), '');
+const json = data => console.log(JSON.stringify(data));
+const option = name => args[args.indexOf(name) + 1];
+const fail = () => { console.error('/private/local-path vendor command private-device'); process.exit(1); };
+const [area, verb] = args;
+fs.appendFileSync(flag('calls'), JSON.stringify(args) + '\n');
+if (area === 'auth' && verb === 'status') {
+  if (lark && !has('configured')) {
+    console.error(JSON.stringify({ok:false,error:{type:'config',subtype:'not_configured'}}));
+    process.exit(3);
+  }
+  if (lark) json({appId:'app1',identities:{user:has('signed-in')
+    ? {available:true,status:'ready',openId:'ou_owner'} : {available:false,status:'missing'}}});
+  else json(has('signed-in') ? {success:true,authenticated:true,corp_id:'corp1',user_id:'008'}
+    : {success:true,authenticated:false,message:'未登录'});
+} else if (area === 'profile' && verb === 'list') {
+  json({success:true,profiles:has('expired') ? [{isCurrent:true,status:'expired'}] : []});
+} else if (area === 'config' && verb === 'init') {
+  process.stderr.write('  https://open.feishu.cn/page/');
+  process.stderr.write('cli?user_code=CREATE-APP\n');
+  mark('configured');
+  json({appId:'app1',appSecret:'****',brand:'feishu'});
+} else if (area === 'auth' && verb === 'login') {
+  if (lark && args.includes('--no-wait')) {
+    json({verification_url:'https://accounts.feishu.cn/device?user_code=AUTH-CODE',device_code:'private-device',expires_in:120});
+  } else {
+    if (lark && option('--device-code') !== 'private-device') fail();
+    if (!lark) {
+      if (args.includes('--device')) {
+        console.error('  授权码: ABCD-5678');
+        console.error('  授权链接（已填入授权码）：\nhttps://login.dingtalk.com/device?code=ABCD-5678');
+      } else console.error('如果浏览器未自动打开，请手动访问:\n  https://login.dingtalk.com/oauth');
+      if (has('needs-admin')) {
+        console.error('⚠️  该组织尚未开启CLI数据访问权限');
+        process.exit(1);
+      }
+    }
+    const timer = setInterval(() => {
+      if (!has('continue')) return;
+      clearInterval(timer);
+      mark('signed-in');
+      json({ok:true,success:true});
+    }, 10);
+  }
+} else if (area === 'auth' && verb === 'logout') {
+  fs.rmSync(flag('signed-in'), {force:true});
+  fs.rmSync(flag('expired'), {force:true});
+  json({ok:true,loggedOut:true});
+} else if (area === 'docs' || area === 'doc') {
+  fs.writeFileSync(flag('document-body'), fs.readFileSync(0));
+  if (verb === '+update' && option(lark ? '--doc' : '--node') !== 'doc1') fail();
+  if (lark) json({ok:true,data:{document:{document_id:'doc1',url:'https://example.com/doc1'}}});
+  else json({ok:true,complete:true,data:{nodeId:'doc1',result:{docUrl:'https://example.com/doc1'}}});
+} else if (area === 'drive') {
+  fs.writeFileSync(flag('uploaded-body'), fs.readFileSync(option('--file')));
+  if (has('fail-upload')) fail();
+  const id = option(lark ? '--file-token' : '--node');
+  if (args.includes(lark ? '--file-token' : '--node') && id !== 'file1') fail();
+  if (lark) json({ok:true,data:{file_token:'file1',url:'https://example.com/file1'}});
+  else json({success:true,nodeId:'file1',file:{docUrl:'https://example.com/file1'}});
+} else if (area === 'im' || area === 'chat') {
+  if (lark) {
+    if (option('--as') !== 'bot' || option('--user-id') !== 'ou_owner') fail();
+    fs.writeFileSync(flag('message-body'), fs.readFileSync(0));
+    json({ok:true,data:{message_id:'om_1'}});
+  } else {
+    if (option('--as') !== 'user' || option('--user') !== '008' || option('--profile') !== 'corp1:008') fail();
+    fs.writeFileSync(flag('message-body'), args.find(x => x.startsWith('--text=')).slice(7));
+    json({ok:true,sendReceipt:{openTaskId:'task1'}});
+  }
+} else fail();
+`;
+
+const cleanups: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  while (cleanups.length) await cleanups.pop()!();
+});
+
+async function fixture(id: CliConnectorId) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'byok-cli-connector-'));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const pin = pins[id];
+  const prefix = path.join(root, 'host', 'tools', pin.binary);
+  const pkg = path.join(prefix, 'lib', 'node_modules', pin.package);
+  await mkdir(path.join(pkg, pin.nativeDirectory), { recursive: true });
+  await writeFile(path.join(pkg, 'package.json'), JSON.stringify({ version: pin.version }));
+  await writeFile(path.join(pkg, pin.nativeDirectory, pin.binary), `#!${process.execPath}\n${fake}`, { mode: 0o700 });
+  const events: HostBridgeEvent[] = [];
+  const artifactKey = (connector: string, account: string, artifact: Pick<CliSaveParams, 'artifactId' | 'format'>) =>
+    JSON.stringify([connector, account, artifact.artifactId, artifact.format]);
+  const mapping = new Map<string, SavedRemote>();
+  const cliConnectors = createCliConnectors(root, {
+    cliArtifactSave: (connector, account, artifact) => mapping.get(artifactKey(connector, account, artifact)),
+    putCliArtifactSave: (connector, account, artifact, remote) => { mapping.set(artifactKey(connector, account, artifact), remote); },
+  }, event => events.push(event));
+  const domain = await createCliConnectorDomain({ cliConnectors });
+  cleanups.push(() => domain.close!());
+  return {
+    root, events, domain,
+    mark: (name: string) => writeFile(path.join(prefix, name), ''),
+    read: (name: string) => readFile(path.join(prefix, name), 'utf8'),
+    calls: async () => (await readFile(path.join(prefix, 'calls'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as string[]),
+  };
+}
+
+// The installed Go executables use a native .exe on Windows, where a shebang fixture cannot stand in for one.
+describe.skipIf(process.platform === 'win32')('official CLI connectors', () => {
+  it('creates a Feishu app once, publishes the two challenges and reuses the app after logout', async () => {
+    const f = await fixture('feishu');
+    const h = f.domain.handlers;
+    expect(await h['feishu.view'](undefined)).toEqual({ state: 'none' });
+    expect(await h['feishu.connect'](undefined)).toEqual({ state: 'signing_in' });
+    await expect.poll(() => f.events.filter(event => event.event === 'feishu.auth' && event.auth.state === 'challenge')).toEqual([
+      { event: 'feishu.auth', auth: { state: 'challenge', step: 'create_app', mode: 'device-code', verificationUrl: 'https://open.feishu.cn/page/cli?user_code=CREATE-APP', userCode: 'CREATE-APP' } },
+      { event: 'feishu.auth', auth: { state: 'challenge', step: 'authorize', mode: 'device-code', verificationUrl: 'https://accounts.feishu.cn/device?user_code=AUTH-CODE', userCode: 'AUTH-CODE' } },
+    ]);
+    expect(JSON.stringify(await h['feishu.view'](undefined))).not.toContain('private-device');
+    await f.mark('continue');
+    await expect.poll(() => h['feishu.view'](undefined)).toEqual({ state: 'connected' });
+    expect(await h['feishu.disconnect'](undefined)).toEqual({ state: 'none' });
+    await h['feishu.connect'](undefined);
+    await expect.poll(() => h['feishu.view'](undefined)).toEqual({ state: 'connected' });
+    expect((await f.calls()).filter(args => args[0] === 'config')).toEqual([['config', 'init', '--new', '--brand', 'feishu', '--lang', 'en']]);
+  });
+
+  it('surfaces DingTalk device login and the vendor admin denial', async () => {
+    const f = await fixture('dingtalk');
+    await f.mark('needs-admin');
+    const h = f.domain.handlers;
+    await h['dingtalk.connect'](undefined);
+    await expect.poll(() => h['dingtalk.view'](undefined)).toMatchObject({ state: 'needs_admin' });
+    expect(f.events).toEqual([
+      { event: 'dingtalk.auth', auth: { state: 'starting', step: 'authorize', mode: 'device-code' } },
+      { event: 'dingtalk.auth', auth: { state: 'challenge', step: 'authorize', mode: 'device-code', verificationUrl: 'https://login.dingtalk.com/device?code=ABCD-5678', userCode: 'ABCD-5678' } },
+      { event: 'dingtalk.auth', auth: { state: 'needs_admin', step: 'authorize' } },
+    ]);
+    expect(await f.calls()).toContainEqual(['auth', 'login', '--device', '--no-browser', '--format', 'json']);
+  });
+
+  it('cancels browser polling and permits a fresh DingTalk sign-in', async () => {
+    const f = await fixture('dingtalk');
+    const h = f.domain.handlers;
+    await h['dingtalk.connect']({ mode: 'browser' });
+    await expect.poll(() => f.events.at(-1)).toEqual({
+      event: 'dingtalk.auth', auth: { state: 'challenge', step: 'authorize', mode: 'browser', verificationUrl: 'https://login.dingtalk.com/oauth' },
+    });
+    expect(await h['dingtalk.cancel'](undefined)).toEqual({ state: 'none' });
+    expect(f.events.at(-1)).toEqual({ event: 'dingtalk.auth', auth: { state: 'cancelled', step: 'authorize' } });
+    await f.mark('continue');
+    expect(await h['dingtalk.view'](undefined)).toEqual({ state: 'none' });
+    await h['dingtalk.connect']({ mode: 'browser' });
+    await expect.poll(() => h['dingtalk.view'](undefined)).toEqual({ state: 'connected' });
+    expect(await f.calls()).toContainEqual(['auth', 'login', '--format', 'json']);
+  });
+
+  it('reports an expired DingTalk profile on Host startup', async () => {
+    const f = await fixture('dingtalk');
+    await f.mark('expired');
+    expect(await f.domain.handlers['dingtalk.view'](undefined)).toEqual({ state: 'expired' });
+  });
+
+  it.each(['feishu', 'dingtalk'] as const)('saves and updates %s artifacts in place, then sends only to the signed-in user', async id => {
+    const f = await fixture(id);
+    await f.mark('configured');
+    await f.mark('signed-in');
+    const h = f.domain.handlers;
+    const payload = { artifactId: 'r1', format: 'markdown', title: 'Weekly report' } as const;
+    expect(await h[`${id}.saved`]({ artifactId: 'r1', format: 'markdown' })).toBeNull();
+    expect(await Promise.all([
+      h[`${id}.save`]({ ...payload, content: '# First' }),
+      h[`${id}.save`]({ ...payload, content: '# Second' }),
+    ])).toEqual([{ url: 'https://example.com/doc1' }, { url: 'https://example.com/doc1' }]);
+    expect(await f.read('document-body')).toBe('# Second');
+
+    const file = { artifactId: 'w2', format: id === 'feishu' ? 'html' : 'pdf', title: 'Page' } as const;
+    const bytes = file.format === 'html' ? '<!doctype html><p>Page</p>' : '%PDF-1.4\n%%EOF';
+    const content = file.format === 'html' ? bytes : Buffer.from(bytes).toString('base64');
+    expect(await h[`${id}.save`]({ ...file, content })).toEqual({ url: 'https://example.com/file1' });
+    expect(await h[`${id}.save`]({ ...file, content })).toEqual({ url: 'https://example.com/file1' });
+    expect(await f.read('uploaded-body')).toBe(bytes);
+    expect(await h[`${id}.saved`]({ artifactId: 'w2', format: file.format })).toEqual({ url: 'https://example.com/file1' });
+    expect(await readdir(path.join(f.root, 'host', 'connector-staging'))).toEqual([]);
+
+    const text = '@literal ![local](./file.png)';
+    expect(await h[`${id}.sendToSelf`]({ text })).toBeNull();
+    expect(await f.read('message-body')).toBe(text);
+    const calls = await f.calls();
+    expect(calls.filter(args => args[1] === '+create')).toHaveLength(1);
+    expect(calls.find(args => args[1] === '+update')).toContain('doc1');
+    expect(calls.filter(args => args[1] === '+upload').map(args => args.includes('file1'))).toEqual([false, true]);
+  });
+
+  it('returns a safe bridge error and cleans staging when upload fails', async () => {
+    const f = await fixture('feishu');
+    await f.mark('configured');
+    await f.mark('signed-in');
+    await f.mark('fail-upload');
+    const h = f.domain.handlers;
+    const artifact = { artifactId: 'w1', format: 'html' };
+    await expect(h['feishu.save']({ ...artifact, title: 'Page', content: '<p>body</p>' })).rejects.toMatchObject({
+      code: 'method_failed', message: 'The connector could not complete this request.',
+    });
+    expect(await h['feishu.saved'](artifact)).toBeNull();
+    expect(await readdir(path.join(f.root, 'host', 'connector-staging'))).toEqual([]);
+    expect(() => h['feishu.save']({ ...artifact, title: 'Page', path: '/test/private' })).toThrow('Invalid connector request.');
+  });
+});

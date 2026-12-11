@@ -1,0 +1,192 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import type {
+  CliAuthProgress, CliConnectionState, CliConnectorView, CliLoginMode, CliSaveParams,
+} from '../../bridge/domains/cli-connectors.ts';
+import type { managedCli } from './cli.ts';
+import { SignInExpiredError, type Account, type CliStatus, type ConnectorCli, type SavedRemote } from './vendors.ts';
+
+export interface ArtifactSaves {
+  get(account: string, artifact: Pick<CliSaveParams, 'artifactId' | 'format'>): SavedRemote | undefined;
+  put(account: string, artifact: Pick<CliSaveParams, 'artifactId' | 'format'>, remote: SavedRemote): void;
+}
+
+const STATUS_TIMEOUT = 15_000;
+const OPERATION_TIMEOUT = 360_000;
+const LOGIN_TIMEOUT = 600_000;
+
+export class CliConnectorService {
+  #state: CliConnectionState = 'none';
+  #auth: CliAuthProgress | undefined;
+  #login: { abort: AbortController; done: Promise<void> } | undefined;
+  #operations: Promise<unknown> = Promise.resolve();
+  #closing = new AbortController();
+
+  constructor(
+    private readonly cli: ReturnType<typeof managedCli>,
+    private readonly vendor: ConnectorCli,
+    private readonly artifacts: ArtifactSaves,
+    private readonly scratchRoot: string,
+    private readonly emit: (event: CliAuthProgress) => void,
+    private readonly shutdown?: AbortSignal,
+  ) {}
+
+  #signal(timeout: number): AbortSignal {
+    const deadline = AbortSignal.timeout(timeout);
+    const signals = [deadline, this.#closing.signal];
+    if (this.shutdown) signals.push(this.shutdown);
+    return AbortSignal.any(signals);
+  }
+
+  #view(): CliConnectorView {
+    return { state: this.#state, ...(this.#login && this.#auth ? { auth: this.#auth } : {}) };
+  }
+
+  #queue<T>(operation: () => Promise<T>): Promise<T> {
+    const next = this.#operations.then(operation);
+    this.#operations = next.catch(() => {});
+    return next;
+  }
+
+  async #status(signal: AbortSignal): Promise<CliStatus> {
+    signal.throwIfAborted();
+    return await this.cli.present() ? this.vendor.status(this.cli.run, signal) : { state: 'none' };
+  }
+
+  #observe(status: CliStatus): void {
+    if (status.state !== 'none' || this.#state !== 'needs_admin') this.#state = status.state;
+  }
+
+  view(): Promise<CliConnectorView> {
+    return this.#queue(async () => {
+      if (!this.#login) this.#observe(await this.#status(this.#signal(STATUS_TIMEOUT)));
+      return this.#view();
+    });
+  }
+
+  connect(mode: CliLoginMode): Promise<CliConnectorView> {
+    return this.#queue(async () => {
+      if (this.#login) return this.#view();
+      const previous = this.#state;
+      const abort = new AbortController();
+      const signal = AbortSignal.any([abort.signal, this.#signal(LOGIN_TIMEOUT)]);
+      signal.throwIfAborted();
+      const update = (event: CliAuthProgress) => {
+        this.#auth = event;
+        this.emit(event);
+      };
+      this.#state = 'signing_in';
+      const done = Promise.resolve().then(async () => {
+        try {
+          await this.cli.provision(signal);
+          let status = await this.#status(signal);
+          if (status.state !== 'connected') {
+            const outcome = await this.vendor.login(this.cli.run, status, mode, signal, event => {
+              this.#state = event.state === 'needs_admin' ? 'needs_admin' : 'signing_in';
+              update(event);
+            });
+            if (outcome === 'needs_admin') {
+              if (this.#state !== 'needs_admin') update({ state: 'needs_admin', step: 'authorize' });
+              this.#state = 'needs_admin';
+              return;
+            }
+            status = await this.#status(signal);
+          }
+          signal.throwIfAborted();
+          if (status.state !== 'connected') throw new Error('The CLI did not report a connected account');
+          this.#state = 'connected';
+          update({ state: 'succeeded', step: 'authorize' });
+        } catch (error) {
+          const step = this.#auth?.step ?? 'authorize';
+          const cancelled = abort.signal.aborted || this.#closing.signal.aborted || this.shutdown?.aborted;
+          const timedOut = error instanceof SignInExpiredError || (error instanceof DOMException && error.name === 'TimeoutError');
+          this.#state = this.#state === 'needs_admin' ? 'needs_admin' : previous;
+          if (cancelled) update({ state: 'cancelled', step });
+          else if (this.#state !== 'needs_admin') {
+            update({ state: 'failed', step, code: timedOut ? 'sign_in_expired' : 'sign_in_failed' });
+          }
+        } finally {
+          this.#auth = undefined;
+          this.#login = undefined;
+        }
+      });
+      this.#login = { abort, done };
+      return this.#view();
+    });
+  }
+
+  cancel(): Promise<CliConnectorView> {
+    return this.#queue(async () => {
+      this.#login?.abort.abort();
+      await this.#login?.done;
+      return this.#view();
+    });
+  }
+
+  disconnect(): Promise<CliConnectorView> {
+    return this.#queue(async () => {
+      this.#login?.abort.abort();
+      await this.#login?.done;
+      const signal = this.#signal(STATUS_TIMEOUT);
+      if ((await this.#status(signal)).state !== 'none') await this.vendor.logout(this.cli.run, signal);
+      this.#state = 'none';
+      return this.#view();
+    });
+  }
+
+  async #account(signal: AbortSignal): Promise<Account> {
+    if (this.#login) throw new Error('Finish connector sign-in before using this connection.');
+    const status = await this.#status(signal);
+    this.#observe(status);
+    if (status.state !== 'connected') throw new Error('Connect this account in Settings › Connections.');
+    return status.account;
+  }
+
+  saved(input: Pick<CliSaveParams, 'artifactId' | 'format'>): Promise<SavedRemote | undefined> {
+    return this.#queue(async () => {
+      if (this.#login) return undefined;
+      const status = await this.#status(this.#signal(STATUS_TIMEOUT));
+      this.#observe(status);
+      return status.state === 'connected' ? this.artifacts.get(status.account.key, input) : undefined;
+    });
+  }
+
+  save(input: CliSaveParams): Promise<SavedRemote> {
+    return this.#queue(async () => {
+      const signal = this.#signal(OPERATION_TIMEOUT);
+      const account = await this.#account(signal);
+      const existing = this.artifacts.get(account.key, input);
+      await mkdir(this.scratchRoot, { recursive: true, mode: 0o700 });
+      const cwd = await mkdtemp(path.join(this.scratchRoot, 'artifact-'));
+      try {
+        let remote: SavedRemote;
+        if (input.format === 'markdown') {
+          remote = await this.vendor.document(this.cli.run, account, input, existing, cwd, signal);
+        } else {
+          const name = `${input.title}.${input.format}`;
+          const file = `artifact.${input.format}`;
+          await writeFile(path.join(cwd, file), input.content, { encoding: input.format === 'pdf' ? 'base64' : 'utf8', mode: 0o600 });
+          remote = await this.vendor.upload(this.cli.run, account, file, name, existing, cwd, signal);
+        }
+        this.artifacts.put(account.key, input, remote);
+        return remote;
+      } finally {
+        await rm(cwd, { recursive: true, force: true });
+      }
+    });
+  }
+
+  sendToSelf(text: string): Promise<null> {
+    return this.#queue(async () => {
+      const signal = this.#signal(STATUS_TIMEOUT);
+      await this.vendor.send(this.cli.run, await this.#account(signal), text, signal);
+      return null;
+    });
+  }
+
+  async close(): Promise<void> {
+    this.#closing.abort();
+    await this.#login?.done;
+    await this.#operations;
+  }
+}

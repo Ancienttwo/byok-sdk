@@ -96,6 +96,14 @@ describe('desktop bridge', () => {
     expect(decodeHostMessage(encodeMessage(event).trim())).toEqual(event);
   });
 
+  it('forwards CLI connector auth pushes with their step', () => {
+    for (const event of ['feishu.auth', 'dingtalk.auth'] as const) {
+      const message: HostBridgeEvent = { event, auth: { state: 'starting', step: 'authorize', mode: 'device-code' } };
+      expect(decodeHostMessage(encodeMessage(message).trim())).toEqual(message);
+      expect(() => decodeHostMessage(JSON.stringify({ event, auth: { state: 'starting' } }))).toThrow(BridgeError);
+    }
+  });
+
   it('answers a domain method through the Host bridge; a refused param or a failing handler answers only that call', async () => {
     const input = new PassThrough();
     const output = new PassThrough();

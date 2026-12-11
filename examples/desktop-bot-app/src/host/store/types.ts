@@ -1,3 +1,4 @@
+import { CLI_CONNECTORS } from '../../bridge/domains/cli-connectors.ts';
 import type { Turn } from '@byok-sdk/bot-collaboration/host-kit';
 import type { JsonValue } from '@byok-sdk/core';
 import type { ReportPayload } from '@byok-sdk/protocol/report-layout';
@@ -40,7 +41,7 @@ export interface Roster {
  * A device-wide connection a Bot may be allowed to use (ADR-059 D14). The owner connects it once in Settings › Connectors;
  * each Bot's Profile only switches it on or off for that Bot.
  */
-export const BOT_CONNECTORS = ['cloudflare', 'google_drive'] as const;
+export const BOT_CONNECTORS = ['cloudflare', 'google_drive', ...CLI_CONNECTORS] as const;
 export type BotConnector = (typeof BOT_CONNECTORS)[number];
 
 export interface BotResource {

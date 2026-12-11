@@ -633,6 +633,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       effects,
       ...(watches ? { watches } : {}),
       changed,
+      onEvent: options.onEvent,
       onDraft: draft => remote?.emit({ kind: 'draft', ...draft }),
     }, googleConfig && (store => {
       const google = new GoogleConnection({
