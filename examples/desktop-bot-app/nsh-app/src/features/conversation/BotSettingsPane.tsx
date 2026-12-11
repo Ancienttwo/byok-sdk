@@ -307,6 +307,7 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
                 value={draft().role}
                 onChange={(event) => editText({ role: event.value })}
               />
+              <FieldDescription>{t("profile.roleHint")}</FieldDescription>
               <If when={draft().role.trim() === ""}>
                 <Text class="text-xs text-destructive">{t("botSettings.required")}</Text>
               </If>

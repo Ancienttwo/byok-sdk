@@ -1309,3 +1309,25 @@ answers what the Bots ask without opening each thread, and sees at once what the
 | `⋯` menu opens / closes | `DropdownMenu` popup (§24); counts as an overlay for Escape | `motion-reduce:transition-none` |
 | Receipt row status change | Icon and words swap in place; fixed row height | Identical; status never relies on colour alone |
 | Drag / swipe / throw | None | N/A |
+
+## 31. Starter tasks in an empty chat, and a Bot's job line (owner 2026-12-11)
+
+Written with the code (`conversation/Starters.tsx`, `Composer.tsx`, `messageActions.ts`, `BotSettingsPane.tsx`,
+`ProfileEditor.tsx`; `brand.config.ts`). Design board m4 in `/mnt/project-files/mira-borrow/`.
+
+- **Starter tasks.** Under the empty chat's serif line, a muted level-3 "Try handing me one of these"
+  with a `ghost` `xs` **More ideas** (`refresh-cw`) at its right, then three tasks, one `outline` button each (full
+  width, `sparkles` in `primary`, the task as plain text, wrapping). The tasks are the Bot's role preset's `starters`
+  (brand copy, one plain sentence each, six per preset); a Bot made without a preset, or from one the brand no longer
+  lists, gets the general six (`starters.generic.*`). More ideas shows the next three, wrapping round. A press puts the
+  task in that thread's composer, replacing its draft, and gives the field the focus; nothing is sent until the owner
+  sends it. They show in any empty thread and leave with the first message.
+- **Job** (职责, was Role): the field keeps its one-line placeholder and gains one `FieldDescription` under it, "Other
+  Bots, and your main Bot, read this line to decide what to hand to it." (the roster K8 gives each Bot carries it).
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Starter hover / press | `Button` `outline`, `motion.color`, `active:scale-[0.98]` | `motion-reduce:active:scale-100` |
+| More ideas | The three buttons re-render keyed by their text at once | Identical |
+| A starter fills the composer | Text swaps at once; the field takes the focus ring | Identical |
+| Drag / swipe / throw | None | N/A |

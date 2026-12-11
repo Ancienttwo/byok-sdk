@@ -25,6 +25,7 @@ import { Button, Card, cn, Dialog, DialogDescription, DialogFooter, DialogHeader
 import { Bubble, copyText, MarkdownView } from "../../components/index.ts";
 import { hideMessage, isHidden, loadHiddenMessages } from "./messageActions.ts";
 import { MessageMenu, type MessageMenuOwner } from "./MessageMenu.tsx";
+import { Starters } from "./Starters.tsx";
 
 type Item<K extends ConversationItem["kind"]> = Extract<ConversationItem, { kind: K }>;
 
@@ -616,9 +617,10 @@ export function Transcript(props: TranscriptProps) {
         initialScrollAtEnd
         maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 48 }}
         empty={
-          // The Claude app's new chat: one serif line above the composer, nothing else.
-          <View class="items-center px-4 pb-10">
+          // The Claude app's new chat: one serif line above the composer, then a few tasks to start from (§31).
+          <View class="items-center gap-6 px-4 pb-10">
             <Text class={`${SERIF} text-center text-2xl font-medium text-foreground`}>{t("conversation.noMessages")}</Text>
+            <Starters botId={props.botId} threadId={props.threadId} />
           </View>
         }
       >
