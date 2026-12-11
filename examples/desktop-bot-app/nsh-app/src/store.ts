@@ -18,7 +18,7 @@ import type {
 } from "../../src/bridge/domains/settings.ts";
 import type { ComputerAccess, ShellView } from "../../src/bridge/domains/shell.ts";
 import type { BotAutonomyView } from "../../src/host/autonomy/view.ts";
-import type { RoomSummary, RoomView } from "../../src/host/rooms/view.ts";
+import type { GroupSummary, GroupView, TopicView } from "../../src/host/groups/view.ts";
 import type { RoutineView } from "../../src/host/routines/view.ts";
 import type { CloudflareLoginEvent, WatchView } from "../../src/bridge/domains/watch.ts";
 import type { AgentAccountChange, AgentsView, SignInChange } from "../../src/bridge/domains/agents.ts";
@@ -159,15 +159,17 @@ const dreamingSavingSignal = signal(false);
 const routinesReloadSignal = signal(0);
 const autonomyReloadSignal = signal(0);
 const resourcesReloadSignal = signal(0);
-const roomsReloadSignal = signal(0);
-const roomRereadSignal = signal(0);
-let roomRereadTimer: ReturnType<typeof setTimeout> | undefined;
-/** The room the centre shows, or null; a room shows instead of All and of any Bot thread. */
-const selectedRoomIdSignal = signal<string | null>(null);
-/** The open room dialog: a new room, or the edit of one. */
-const roomSheetSignal = signal<RoomSheet | null>(null);
-/** The post being sent per room, so a retry after a lost reply reuses its action id and adds no second post. */
-const pendingRoomPosts = new Map<string, { readonly actionId: string; readonly text: string }>();
+const groupsReloadSignal = signal(0);
+const groupRereadSignal = signal(0);
+let groupRereadTimer: ReturnType<typeof setTimeout> | undefined;
+/** The group the centre shows, or null; a group shows instead of All and of any Bot thread. */
+const selectedGroupIdSignal = signal<string | null>(null);
+/** The group's topic the centre shows, or null for the group's topic list. */
+const selectedTopicIdSignal = signal<string | null>(null);
+/** The open group dialog: a new group, or the edit of one. */
+const groupSheetSignal = signal<GroupSheet | null>(null);
+/** The post being sent per group or topic, so a retry after a lost reply reuses its action id and adds no second post. */
+const pendingGroupPosts = new Map<string, { readonly actionId: string; readonly text: string }>();
 
 /**
  * The open New Bot sheet (#2699): a new, empty Bot under a UI-made id (one per sheet, so a retried Create is the same
@@ -273,13 +275,18 @@ function armBusyReread(busy: boolean): void {
 
 /**
  * The Bot the centre and the right panel are about: the selected one; over the overview, the Bot of the thread the right
- * panel shows (null while it lists every Bot's); null while a room shows.
+ * panel shows (null while it lists every Bot's); the same while a group shows.
  */
-export const selectedBotId = () =>
-  selectedRoomIdSignal() !== null ? null : boardShownSignal() ? overviewPanelBotSignal() : selectedBotIdSignal();
+export const selectedBotId = () => (allBotsPanel() ? overviewPanelBotSignal() : selectedBotIdSignal());
 
-/** The Bot whose `main` the centre shows: the selected one, unless the overview or a room shows. */
-export const centreBotId = () => (boardShownSignal() ? null : selectedBotId());
+/**
+ * The right panel is about every Bot: the overview or a group shows in the centre (ADR-0077). Its Threads and Library
+ * list every Bot's, and a thread opens there under ‹ Back while the centre stays.
+ */
+export const allBotsPanel = () => boardShownSignal() || selectedGroupIdSignal() !== null;
+
+/** The Bot whose `main` the centre shows: the selected one, unless the overview or a group shows. */
+export const centreBotId = () => (allBotsPanel() ? null : selectedBotId());
 
 /** The thread the right panel's Threads tab shows; null while it shows the list. */
 export const panelThreadId = () => panelThreadIdSignal();
@@ -287,7 +294,7 @@ export const panelThreadId = () => panelThreadIdSignal();
 /** The panel thread's conversation, as last read: undefined before its first read lands, null once the Bot no longer lists it. */
 export const panelThreadView = (): ThreadView | null | undefined => panelThreadViewSignal();
 
-/** The right panel's thread goes: another Bot, All or a room shows, so it and every document leave with it. */
+/** The right panel's thread goes: another Bot, All or a group shows, so it and every document leave with it. */
 function leavePanelThread(): void {
   panelThreadIdSignal.set(null);
   panelThreadViewSignal.set(undefined);
@@ -331,7 +338,7 @@ export const panelThreadRead = resource(
 export function selectBot(id: string | null): void {
   batch(() => {
     setSelectedBot(id);
-    selectedRoomIdSignal.set(null);
+    selectedGroupIdSignal.set(null);
     boardShownSignal.set(false);
   });
 }
@@ -341,7 +348,7 @@ export function openBoard(): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
     botSheetSignal.set(null);
-    selectedRoomIdSignal.set(null);
+    selectedGroupIdSignal.set(null);
     boardShownSignal.set(true);
     leavePanelThread();
     overviewPanelBotSignal.set(null);
@@ -354,8 +361,8 @@ function setOverviewPanelBot(botId: string | null): void {
   overviewPanelBotSignal.set(botId);
 }
 
-/** Whether the overview shows in the centre of Bots mode (no room). */
-const overviewShown = () => untracked(boardShownSignal) && untracked(selectedRoomIdSignal) === null;
+/** Whether the right panel is about every Bot (the overview or a group shows), read untracked. */
+const overviewShown = () => untracked(allBotsPanel);
 
 /**
  * Opens one thread of a Bot, from a thread row, a thread card, the activity pill or a sent `@` message: the centre
@@ -368,14 +375,14 @@ export function openThread(botId: string, threadId: string | null): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
     botSheetSignal.set(null);
-    // Over the overview a thread opens in the right panel and the centre stays (owner 2026-12-10); `main` is the Bot's page.
+    // Over the overview or a group a thread opens in the right panel and the centre stays (owner 2026-12-10); `main` is the Bot's page.
     if (panel && overviewShown()) {
       setOverviewPanelBot(botId);
       showPanelThread(threadId);
       return;
     }
     setSelectedBot(botId);
-    selectedRoomIdSignal.set(null);
+    selectedGroupIdSignal.set(null);
     boardShownSignal.set(false);
     if (panel) showPanelThread(threadId);
   });
@@ -1991,7 +1998,7 @@ export function openBotSheet(_request: BotSheetRequest): void {
     if (routeSignal().mode !== "bots" || showOnboarding()) navigate({ mode: "bots" });
     // The overview's panel thread belongs to no selected Bot, so it leaves with the overview.
     if (untracked(boardShownSignal)) leavePanelThread();
-    selectedRoomIdSignal.set(null);
+    selectedGroupIdSignal.set(null);
     boardShownSignal.set(false);
     botSheetSignal.set({ profile });
   });
@@ -2008,7 +2015,7 @@ export function openBotSettings(botId: string | null = untracked(selectedBotId),
   batch(() => {
     if (routeSignal().mode !== "bots" || showOnboarding()) navigate({ mode: "bots" });
     setSelectedBot(botId);
-    selectedRoomIdSignal.set(null);
+    selectedGroupIdSignal.set(null);
     boardShownSignal.set(false);
     if (section !== undefined) botSettingsSectionSignal.set(section);
     showInspectorTab("settings");
@@ -2027,7 +2034,7 @@ export function closeBotSheet(entry: BotSheet, saved: string | undefined): void 
     botSheetSignal.set(null);
     if (saved !== undefined && saved !== untracked(selectedBotId)) {
       setSelectedBot(saved);
-      selectedRoomIdSignal.set(null);
+      selectedGroupIdSignal.set(null);
       boardShownSignal.set(false);
     }
   });
@@ -2144,12 +2151,12 @@ export async function stopSelectedTurn(threadId?: string): Promise<void> {
   await runHeaderCommand("stop", () => cancelTurn(turnId));
 }
 
-// Scheduled routines, autonomy and rooms (#2713).
+// Scheduled routines, autonomy and groups (ADR-0077).
 
-/** The room dialog's draft: `creating` is a new room whose id the renderer made (reused on a retried save). */
-export interface RoomSheet {
+/** The group dialog's draft: `creating` is a new group whose id the renderer made (reused on a retried save). */
+export interface GroupSheet {
   readonly creating: boolean;
-  readonly room: { readonly id: string; readonly name: string; readonly members: readonly string[]; readonly announcement: string };
+  readonly group: { readonly id: string; readonly name: string; readonly announcement: string };
 }
 
 /**
@@ -2180,7 +2187,7 @@ export const overviewBots = (): readonly BotView[] => (boardView()?.bots ?? []).
  * when its source changes (`Object.is`), so a `board.view` read that lists the same Bots reads nothing again.
  */
 function overviewSource(reload: number): string | false {
-  if (!hostReady() || routeSignal().mode !== "bots" || !boardShownSignal() || selectedRoomIdSignal() !== null) return false;
+  if (!hostReady() || routeSignal().mode !== "bots" || !allBotsPanel()) return false;
   return JSON.stringify({ bots: overviewBots().map((bot) => bot.id), tick: stateHintCount() + overviewReloadSignal() + reload });
 }
 
@@ -2342,112 +2349,176 @@ export async function setBotFolderAccess(botId: string, resourceId: string, acce
   await resourceChange(() => bridge.call("bot.setFolderAccess", { botId, resourceId, access }));
 }
 
-/** The rooms of the sidebar, read while Bots mode shows, and again on each Host state hint and after a room change. */
-export const roomList = resource(
-  () => (hostReady() && routeSignal().mode === "bots" ? { tick: stateHintCount() + roomsReloadSignal() } : false),
-  async (): Promise<RoomSummary[]> => await bridge.call("room.list", undefined),
+/** The groups of the sidebar, read while Bots mode shows, and again on each Host state hint and after a group change. */
+export const groupList = resource(
+  () => (hostReady() && routeSignal().mode === "bots" ? { tick: stateHintCount() + groupsReloadSignal() } : false),
+  async (): Promise<GroupSummary[]> => await bridge.call("group.list", undefined),
 );
 
-/** The room the centre shows, or null. */
-export const selectedRoomId = () => selectedRoomIdSignal();
+/** The group the centre shows, or null. */
+export const selectedGroupId = () => selectedGroupIdSignal();
 
-/**
- * The selected room's `room.view`, again on each Host state hint and after a post, and every {@link BUSY_REREAD_MS}
- * while a member is replying. The value names its room.
- */
-export const roomRead = resource(
+/** The topic the centre shows, or null while the group's topic list shows. */
+export const selectedTopicId = () => selectedTopicIdSignal();
+
+/** Reads again after {@link BUSY_REREAD_MS} while a Bot works, so its reply shows without a state hint. */
+function rereadWhile(busy: boolean, aborted: boolean): void {
+  if (!aborted && busy) groupRereadTimer = setTimeout(() => groupRereadSignal.update((n) => n + 1), BUSY_REREAD_MS);
+}
+
+/** The selected group's `group.view` while its topic list shows. The value names its group. */
+export const groupRead = resource(
   () => {
-    const roomId = selectedRoomIdSignal();
-    return hostReady() && routeSignal().mode === "bots" && roomId !== null
-      ? { roomId, tick: stateHintCount() + roomsReloadSignal() + roomRereadSignal() }
+    const groupId = selectedGroupIdSignal();
+    return hostReady() && routeSignal().mode === "bots" && groupId !== null && selectedTopicIdSignal() === null
+      ? { groupId, tick: stateHintCount() + groupsReloadSignal() + groupRereadSignal() }
       : false;
   },
   async (source, info) => {
-    clearTimeout(roomRereadTimer);
-    const view = await bridge.call("room.view", { roomId: source.roomId });
-    if (!info.signal.aborted && view.replying.length > 0) {
-      roomRereadTimer = setTimeout(() => roomRereadSignal.update((n) => n + 1), BUSY_REREAD_MS);
-    }
-    return { roomId: source.roomId, view };
+    clearTimeout(groupRereadTimer);
+    const view = await bridge.call("group.view", { groupId: source.groupId });
+    rereadWhile(view.topics.some((topic) => topic.status === "working"), info.signal.aborted);
+    return { groupId: source.groupId, view };
   },
 );
 
-/** The selected room's view when the last read is its own. */
-export function selectedRoomView(): RoomView | undefined {
-  const read = roomRead();
-  return read !== undefined && read.roomId === selectedRoomIdSignal() ? read.view : undefined;
+/** The selected group's view when the last read is its own. */
+export function selectedGroupView(): GroupView | undefined {
+  const read = groupRead();
+  return read !== undefined && read.groupId === selectedGroupIdSignal() ? read.view : undefined;
 }
 
-/** Reads the rooms and the open room again (Retry, and after a change). */
-export function reloadRooms(): void {
-  roomsReloadSignal.update((n) => n + 1);
+/** The selected topic's `group.topic` (reading it marks its replies seen). The value names its topic. */
+export const topicRead = resource(
+  () => {
+    const topicId = selectedTopicIdSignal();
+    return hostReady() && routeSignal().mode === "bots" && selectedGroupIdSignal() !== null && topicId !== null
+      ? { topicId, tick: stateHintCount() + groupsReloadSignal() + groupRereadSignal() }
+      : false;
+  },
+  async (source, info) => {
+    clearTimeout(groupRereadTimer);
+    const view = await bridge.call("group.topic", { topicId: source.topicId });
+    rereadWhile(view.workers.some((worker) => worker.status === "working"), info.signal.aborted);
+    return { topicId: source.topicId, view };
+  },
+);
+
+/** The selected topic's view when the last read is its own. */
+export function selectedTopicView(): TopicView | undefined {
+  const read = topicRead();
+  return read !== undefined && read.topicId === selectedTopicIdSignal() ? read.view : undefined;
 }
 
-/** Shows one room in the centre: All and the Bot thread leave, and any Bot sheet closes. */
-export function openRoom(roomId: string): void {
+/** Reads the groups and the open group or topic again (Retry, and after a change). */
+export function reloadGroups(): void {
+  groupsReloadSignal.update((n) => n + 1);
+}
+
+/** Shows one group's topics in the centre: All or the Bot's page leaves, and any Bot sheet closes. */
+export function openGroup(groupId: string): void {
   batch(() => {
+    // From a Bot's page the panel's thread was that Bot's, so it leaves; over the overview or a group it stays.
+    if (!untracked(allBotsPanel)) {
+      leavePanelThread();
+      overviewPanelBotSignal.set(null);
+    }
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
     botSheetSignal.set(null);
     boardShownSignal.set(false);
-    selectedRoomIdSignal.set(roomId);
-    leavePanelThread();
+    selectedGroupIdSignal.set(groupId);
+    selectedTopicIdSignal.set(null);
   });
 }
 
-/** Posts the owner's message to a room; `mentions` are the members it addresses, or `all`. */
-export async function postToRoom(roomId: string, text: string, mentions: readonly string[] | "all"): Promise<void> {
-  const pending = pendingRoomPosts.get(roomId);
-  const post = pending !== undefined && pending.text === text ? pending : { actionId: crypto.randomUUID(), text };
-  pendingRoomPosts.set(roomId, post);
-  await bridge.call("room.send", { actionId: post.actionId, roomId, text, mentions: mentions === "all" ? "all" : [...mentions] });
-  if (pendingRoomPosts.get(roomId) === post) pendingRoomPosts.delete(roomId);
-  reloadRooms();
+/** Shows one topic of the selected group in the centre. */
+export function openTopic(topicId: string): void {
+  selectedTopicIdSignal.set(topicId);
 }
 
-/** The open room dialog, or null. */
-export const roomSheet = () => roomSheetSignal();
+/** Goes back from a topic to its group's topic list. */
+export function closeTopic(): void {
+  batch(() => {
+    selectedTopicIdSignal.set(null);
+    reloadGroups();
+  });
+}
 
-/** Opens the room dialog on a new room, or on the edit of a listed one. */
-export function openRoomSheet(request: { readonly mode: "new" } | { readonly mode: "edit"; readonly roomId: string }): void {
-  if (untracked(roomSheetSignal) !== null) return;
+/**
+ * Posts the owner's message: a new topic in a group, or a follow-up in a topic. `mentions` are the Bots it calls. Returns
+ * the topic; a new topic opens.
+ */
+export async function postToGroup(target: { readonly groupId: string } | { readonly topicId: string }, text: string, mentions: readonly string[]): Promise<string> {
+  const key = "groupId" in target ? `group:${target.groupId}` : `topic:${target.topicId}`;
+  const pending = pendingGroupPosts.get(key);
+  const post = pending !== undefined && pending.text === text ? pending : { actionId: crypto.randomUUID(), text };
+  pendingGroupPosts.set(key, post);
+  const { topicId } = await bridge.call("group.post", { actionId: post.actionId, text, mentions: [...mentions], ...target });
+  if (pendingGroupPosts.get(key) === post) pendingGroupPosts.delete(key);
+  batch(() => {
+    if ("groupId" in target && untracked(selectedGroupIdSignal) === target.groupId) selectedTopicIdSignal.set(topicId);
+    reloadGroups();
+  });
+  return topicId;
+}
+
+/** Pins or unpins a topic. */
+export async function pinTopic(topicId: string, pinned: boolean): Promise<void> {
+  await bridge.call("group.pinTopic", { topicId, pinned });
+  reloadGroups();
+}
+
+/** Archives a topic for good: the threads working it close, and the group's topic list shows. */
+export async function archiveTopic(topicId: string): Promise<void> {
+  await bridge.call("group.archiveTopic", { topicId });
+  batch(() => {
+    if (untracked(selectedTopicIdSignal) === topicId) selectedTopicIdSignal.set(null);
+    reloadGroups();
+  });
+}
+
+/** The open group dialog, or null. */
+export const groupSheet = () => groupSheetSignal();
+
+/** Opens the group dialog on a new group, or on the edit of a listed one. */
+export function openGroupSheet(request: { readonly mode: "new" } | { readonly mode: "edit"; readonly groupId: string }): void {
+  if (untracked(groupSheetSignal) !== null) return;
   if (request.mode === "new") {
-    roomSheetSignal.set({ creating: true, room: { id: crypto.randomUUID(), name: "", members: [], announcement: "" } });
+    groupSheetSignal.set({ creating: true, group: { id: crypto.randomUUID(), name: "", announcement: "" } });
     return;
   }
-  const room = untracked(() => roomList()?.find((candidate) => candidate.id === request.roomId));
-  if (room === undefined) return;
-  roomSheetSignal.set({
-    creating: false,
-    room: { id: room.id, name: room.name, members: room.members, announcement: room.announcement ?? "" },
-  });
+  const group = untracked(() => groupList()?.find((candidate) => candidate.id === request.groupId));
+  if (group === undefined) return;
+  groupSheetSignal.set({ creating: false, group: { id: group.id, name: group.name, announcement: group.announcement } });
 }
 
-/** Closes the room dialog `entry`; a saved new room shows in the centre. A replaced entry changes nothing. */
-export function closeRoomSheet(entry: RoomSheet, saved: boolean): void {
-  if (untracked(roomSheetSignal) !== entry) return;
+/** Closes the group dialog `entry`; a saved new group shows in the centre. A replaced entry changes nothing. */
+export function closeGroupSheet(entry: GroupSheet, saved: boolean): void {
+  if (untracked(groupSheetSignal) !== entry) return;
   batch(() => {
-    roomSheetSignal.set(null);
+    groupSheetSignal.set(null);
     if (saved) {
-      reloadRooms();
-      if (entry.creating) openRoom(entry.room.id);
+      reloadGroups();
+      if (entry.creating) openGroup(entry.group.id);
     }
   });
 }
 
-/** Saves the room dialog's room (`room.save`). */
-export async function saveRoom(room: BridgeMethods["room.save"]["params"]): Promise<null> {
-  return await bridge.call("room.save", room);
+/** Saves the group dialog's group (`group.save`). */
+export async function saveGroup(group: BridgeMethods["group.save"]["params"]): Promise<null> {
+  return await bridge.call("group.save", group);
 }
 
-/** Archives a room for good; All shows instead. */
-export async function archiveRoom(roomId: string): Promise<void> {
-  await bridge.call("room.archive", { id: roomId });
+/** Archives a group for good with its topics; All shows instead. */
+export async function archiveGroup(groupId: string): Promise<void> {
+  await bridge.call("group.archive", { id: groupId });
   batch(() => {
-    if (untracked(selectedRoomIdSignal) === roomId) {
-      selectedRoomIdSignal.set(null);
+    if (untracked(selectedGroupIdSignal) === groupId) {
+      selectedGroupIdSignal.set(null);
+      selectedTopicIdSignal.set(null);
       boardShownSignal.set(true);
     }
-    reloadRooms();
+    reloadGroups();
   });
 }
 
