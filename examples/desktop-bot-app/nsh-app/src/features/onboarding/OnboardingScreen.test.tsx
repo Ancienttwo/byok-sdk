@@ -306,7 +306,7 @@ describe("OnboardingScreen (#2547)", () => {
       effort: false,
       keyProfile: false,
       admitted: true,
-      effective: { status: "classified", baseSource: "sdk", routes: [], capabilities: [], enabled: true, unavailable: false },
+      effective: { status: "classified", baseSource: "sdk", routes: [], tier: { value: "deep", source: "sdk" }, capabilities: [], enabled: true, unavailable: false },
     });
     const providers: ProvidersView = {
       deviceId: "dev-1",
