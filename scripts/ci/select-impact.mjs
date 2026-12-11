@@ -79,6 +79,7 @@ export const workspaceGraph = {
       "@byok-sdk/client",
       "@byok-sdk/core",
       "@byok-sdk/keys",
+      "@byok-sdk/market-data",
       "@byok-sdk/protocol",
       "@byok-sdk/server",
       "@byok-sdk/watch-worker"
@@ -190,6 +191,10 @@ export const workspaceGraph = {
     "dependencies": [
       "@byok-sdk/core"
     ]
+  },
+  "packages/market-data": {
+    "name": "@byok-sdk/market-data",
+    "dependencies": []
   },
   "packages/protocol": {
     "name": "@byok-sdk/protocol",
@@ -553,6 +558,7 @@ const reviewedBuildConfigOwners = Object.freeze({
   'packages/client/tsup.sealed.config.ts': 'packages/client', // retired by #1589; a deleting PR still lists it
   'packages/cloud-dataplane/tsup.config.ts': 'packages/cloud-dataplane',
   'packages/cloud/tsup.config.ts': 'packages/cloud',
+  'packages/market-data/tsup.config.ts': 'packages/market-data',
   'packages/protocol/tsup.config.ts': 'packages/protocol',
   'packages/server/tsup.config.ts': 'packages/server',
   'packages/testkit/tsup.config.ts': 'packages/testkit',
@@ -739,6 +745,8 @@ export function selectImpact(paths, context = {}) {
       dirs.add('packages/client'); families.add('npm-release-pack'); families.add('packageability-smoke'); families.add('execution-recovery-native'); continue;
     }
     if (path === 'packages/keys/tsup.config.ts') { dirs.add('packages/keys'); families.add('npm-release-pack'); continue; }
+    // The live market-data smoke does not run in CI.
+    if (path === 'packages/market-data/scripts/smoke-live.ts') { dirs.add('packages/market-data'); continue; }
     // #654: the core sealed-payload subpath entry.
     if (path === 'packages/core/tsup.config.ts') { dirs.add('packages/core'); families.add('npm-release-pack'); continue; }
     if (path === 'scripts/keys/generate-pi-model-catalog.ts') { dirs.add('packages/keys'); dirs.add('packages/client'); continue; }
@@ -984,7 +992,7 @@ export function selectImpact(paths, context = {}) {
     if (/^examples\/desktop-bot-app\/scripts\/report-checks\/(?:[a-z-]+(?:\.test)?\.(?:ts|mjs)|scenarios\.json)$/.test(path)) { dirs.add(dir); continue; }
     if (/^examples\/service-upgrade\/(?:app-installer(?:\.test)?\.ts|upgrade-smoke\.mjs)$/.test(path)) { dirs.add(dir); continue; }
     if (path === 'examples/desktop-bot-app/scripts/package/appimage-runtime-notice.txt') { dirs.add(dir); continue; }
-    if (/^examples\/desktop-bot-app\/(?:brand\.config\.ts|src\/renderer\/index\.html|src\/renderer\/(?:[^/]+\/)*[^/]+\.css|assets\/tray\/(?:[A-Za-z0-9@-]+\.png|trayTemplate\.svg)|electron-builder\.config\.mjs|scripts\/package\/[a-z0-9-]+(?:\.test)?\.(?:mjs|ts|plist))$/.test(path)) { dirs.add(dir); continue; }
+    if (/^examples\/desktop-bot-app\/(?:brand\.config\.ts|src\/renderer\/index\.html|src\/host\/browser\/viewer\.html|src\/renderer\/(?:[^/]+\/)*[^/]+\.css|assets\/tray\/(?:[A-Za-z0-9@-]+\.png|trayTemplate\.svg)|electron-builder\.config\.mjs|scripts\/package\/[a-z0-9-]+(?:\.test)?\.(?:mjs|ts|plist))$/.test(path)) { dirs.add(dir); continue; }
     if (path === 'packages/client/src/__tests__/fixtures/native-sessions/pi-1.5.0.jsonl') {
       dirs.add('packages/client'); continue;
     }

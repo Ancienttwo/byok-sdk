@@ -156,7 +156,7 @@ test('release graph rejects dev-only declaration dependencies and off-train keys
 
   const aligned = runGraph(releaseVersion);
   assert.equal(aligned.status, 0, aligned.stderr);
-  assert.match(aligned.stdout, /\[release-graph\] OK: published set is exactly 9 packages at /);
+  assert.match(aligned.stdout, /\[release-graph\] OK: published set is exactly 10 packages at /);
 
   const missingCloud = runGraph(releaseVersion, undefined, true);
   assert.equal(missingCloud.status, 1);

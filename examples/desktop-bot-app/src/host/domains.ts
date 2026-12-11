@@ -9,7 +9,7 @@ import type { Daemon, DaemonConfig, RuntimeAdapter, SdkHelperHostConfig } from '
 import type { AgentMessageInput, BotCollaboration, BotRuntimeAccess, ProviderConfiguration } from '@byok-sdk/bot-collaboration';
 import type { ByokServer, DueWake } from '@byok-sdk/server';
 import { joinHandlers, type MethodHandlers, type MethodTable } from '../bridge/domain.ts';
-import { MAIN_METHODS, type HostMethods, type MainMethod } from '../bridge/protocol.ts';
+import { MAIN_METHODS, type HostMethods, type MainMethod, type HostBridgeEvent } from '../bridge/protocol.ts';
 import { createActivityDomain } from './activity/domain.ts';
 import { createAgentsDomain } from './agents/domain.ts';
 import { createToolsDomain } from './tools/domain.ts';
@@ -17,6 +17,7 @@ import { createEffectsDomain } from './effects/domain.ts';
 import { createConnectDomain, type ConnectOptions } from './connect/domain.ts';
 import type { DraftUpdate } from './conversation/view.ts';
 import { createUsageDomain } from './usage/domain.ts';
+import { createBrowserDomain } from './browser/domain.ts';
 import type { UsageOptions } from './usage/types.ts';
 import { createPermissionsDomain, type PermissionsStore } from './permissions/domain.ts';
 import type { ProductToolsetPolicy } from './permissions/product-toolsets.ts';
@@ -26,6 +27,7 @@ import { createGoogleDomain } from './google/domain.ts';
 import type { GoogleConnection } from './google/service.ts';
 import { createDriveDomain } from './drive/domain.ts';
 import type { DriveArtifacts } from './drive/service.ts';
+import { createCliConnectorDomain, createCliConnectors, type CliConnectors } from './cli-connectors/domain.ts';
 import { createWatchDomain } from './watch/domain.ts';
 import type { WatchService } from './watch/service.ts';
 import type { EffectsService } from './effects/service.ts';
@@ -103,6 +105,8 @@ export interface HostContext {
   changed(): void;
   /** The live revision of a draft followed by the conversation view. */
   onDraft?(draft: DraftUpdate): void;
+  onEvent?(event: HostBridgeEvent): void;
+  readonly cliConnectors: CliConnectors;
   /** The keys store's profiles: the keys domain reports custody receipts, the k8 domain builds its catalog from them. */
   readonly profiles: ProviderProfiles;
   readonly mcpToolsets: McpToolsetsController;
@@ -152,7 +156,7 @@ async function closeAll(domains: readonly { close?(): Promise<void> }[]): Promis
  * Host handler for a method main answers, refuses the composition.
  */
 export async function composeDomains(
-  host: Omit<HostContext, 'profiles' | 'tasks' | 'providers' | 'store' | 'google' | 'drive'>,
+  host: Omit<HostContext, 'profiles' | 'tasks' | 'providers' | 'store' | 'google' | 'drive' | 'cliConnectors'>,
   createGoogle?: (store: HostStore) => Required<Pick<HostContext, 'google' | 'drive'>>,
 ): Promise<ComposedDomains> {
   const store = HostStore.open(path.join(host.hostStorageRoot, 'host', 'store.sqlite'));
@@ -162,6 +166,7 @@ export async function composeDomains(
       ...host,
       ...createGoogle?.(store),
       store,
+      cliConnectors: createCliConnectors(host.hostStorageRoot, store, host.onEvent, host.shutdownSignal),
       profiles: new ProviderProfiles(keysDbPath(host.hostStorageRoot)),
       tasks: new TaskLinks(),
       providers: new LateProviders(),
@@ -172,6 +177,7 @@ export async function composeDomains(
       return domain.handlers;
     };
     const handlers: ComposedDomains['handlers'] = joinHandlers(
+      await open(createCliConnectorDomain),
       await open(createK8Domain),
       await open(createActivityDomain),
       await open(createSettingsDomain),
@@ -185,6 +191,7 @@ export async function composeDomains(
       await open(createPermissionsDomain),
       await open(createAgentsDomain),
       await open(createToolsDomain),
+      await open(createBrowserDomain),
     );
     const misplaced = MAIN_METHODS.find(name => Object.hasOwn(handlers, name));
     if (misplaced) throw new Error(`Bridge method ${misplaced} is answered by main, not the Host`);

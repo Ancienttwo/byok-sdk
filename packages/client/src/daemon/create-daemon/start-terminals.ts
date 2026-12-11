@@ -6,7 +6,7 @@ import type { AgentRef } from '../../agent-home.js';
 import { DAEMON_TASK_FAILURE } from '../task-failure.js';
 import { terminalIdentity } from '../terminal-identity.js';
 import type { SealedTasks } from '../sealed-task.js';
-import type { TaskRunnerDeps } from '../task-runner.js';
+import type { TaskRunnerDeps } from '../task-runner/deps.js';
 import type { OutboundSettlement } from '../connection-manager.js';
 import { resultReplyFailureFromState } from '../result-reply-failure.js';
 import type { DaemonScope } from './scope.js';

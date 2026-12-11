@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import type {
+  ReducerEventType,
+  TaskPhase,
+} from '../daemon/task-runner/state';
 import {
   TRANSITIONS,
   reduce,
   transitionTable,
-  type ReducerEventType,
-  type TaskPhase,
-} from '../daemon/task-runner/state';
+} from '../daemon/task-runner/reducer';
 import { ROW_FIXTURES, makeEvent, makeSnapshot } from './fixtures/task-runner-reducer';
 
 const EVENT_TYPES: readonly ReducerEventType[] = [

@@ -94,6 +94,7 @@ const allowed = {
   'bot-collaboration': ['client', 'core', 'protocol', 'server'],
   // ADR-059 D5: the watch Worker runs in the end user's account and reads only the watch contract in protocol.
   'watch-worker': ['protocol'],
+  'market-data': [],
 };
 export function packageDirection(from, to) {
   return from === to || allowed[from]?.includes(to) === true;

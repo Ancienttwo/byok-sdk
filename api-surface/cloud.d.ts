@@ -795,7 +795,7 @@ export declare const AgentExecutionInputSchema: z.ZodObject<{
         }, z.core.$strict>, z.ZodObject<{
             mode: z.ZodLiteral<"result-document">;
             contract: z.ZodString;
-            schema: z.ZodCustom<import("@byok-sdk/protocol").ResultSchema, import("@byok-sdk/protocol").ResultSchema>;
+            schema: z.ZodType<import("@byok-sdk/protocol").ResultSchema, import("@byok-sdk/protocol").ResultSchema, z.core.$ZodTypeInternals<import("@byok-sdk/protocol").ResultSchema, import("@byok-sdk/protocol").ResultSchema>>;
         }, z.core.$strict>], "mode">>>;
         limits: z.ZodOptional<z.ZodObject<{
             maxDurationMs: z.ZodOptional<z.ZodNumber>;
@@ -939,7 +939,7 @@ export declare const SealedAgentExecutionInputSchema: z.ZodObject<{
         }, z.core.$strict>, z.ZodObject<{
             mode: z.ZodLiteral<"result-document">;
             contract: z.ZodString;
-            schema: z.ZodCustom<import("@byok-sdk/protocol").ResultSchema, import("@byok-sdk/protocol").ResultSchema>;
+            schema: z.ZodType<import("@byok-sdk/protocol").ResultSchema, import("@byok-sdk/protocol").ResultSchema, z.core.$ZodTypeInternals<import("@byok-sdk/protocol").ResultSchema, import("@byok-sdk/protocol").ResultSchema>>;
         }, z.core.$strict>], "mode">>>;
         limits: z.ZodOptional<z.ZodObject<{
             maxDurationMs: z.ZodOptional<z.ZodNumber>;

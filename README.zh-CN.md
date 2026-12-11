@@ -68,7 +68,7 @@ npm exec --no -- byok-agent start --config device.json
 
 ## 软件包
 
-全部 9 个公开包均为 **0.52.0**。
+全部 10 个公开包均为 **0.52.0**。
 
 | 软件包 | 用途 |
 | --- | --- |
@@ -76,6 +76,7 @@ npm exec --no -- byok-agent start --config device.json
 | [`@byok-sdk/server`](packages/server/README.md) | 自托管 Hono 接口和 Host 执行 API |
 | [`@byok-sdk/cloud`](packages/cloud/README.md) | 托管设备 HTTP 处理器、共享协调内核与时间线折叠 |
 | [`@byok-sdk/cloud-dataplane`](packages/cloud-dataplane/README.md) | Postgres 存储、R2/S3 对象存储和数据库迁移 |
+| [`@byok-sdk/market-data`](packages/market-data/README.md) | 设备本地只读行情数据工具与金融快照 |
 | [`@byok-sdk/bot-collaboration`](packages/bot-collaboration/README.md) | K8 Bot 线程、任务委派、例行任务和监控协调 |
 | [`@byok-sdk/watch-worker`](packages/watch-worker/README.md) | 在用户的 Cloudflare 账户中定时检查数值，并记录触发结果 |
 | [`@byok-sdk/keys`](packages/keys/README.md) | 在设备本地管理模型服务商配置和托管凭证 |

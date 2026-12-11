@@ -1,0 +1,9 @@
+{
+  "schemaVersion": "archcontext.relation/v1",
+  "id": "relation.desktop.host-to-market-data",
+  "kind": "depends-on",
+  "source": "component.desktop.host",
+  "target": "module.sdk.market-data",
+  "synchrony": "synchronous",
+  "intent": "Run market data tools on the device and offer their fin-ui snapshots through direct tool observations."
+}

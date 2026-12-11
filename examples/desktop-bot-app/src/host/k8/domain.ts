@@ -27,7 +27,9 @@ import { composeReport, patchReport, readReport, ReportService } from '../report
 import { dreamingOption, settingsFile, settingsStore } from '../settings/store.ts';
 import type { ProviderExhaustionView, ProviderModelView, ProviderQuotaSummary, ProvidersView } from '../settings/types.ts';
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
-import { checkConnectorSwitch, connectorsParams, connectorsView, setConnectorParams } from '../connectors/view.ts';
+import { CLI_CONNECTORS } from '../../bridge/domains/cli-connectors.ts';
+import type { BotConnectorView } from '../../bridge/domains/bot.ts';
+import { checkConnectorSwitch, connectorsParams, connectorsView, driveConnection, setConnectorParams } from '../connectors/view.ts';
 import { TopicService } from '../groups/service.ts';
 import { groupProfile, idParam, pinParams, topicPost } from '../groups/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
@@ -80,6 +82,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   };
   try {
     catalog = catalogOf(await context.profiles.load());
+    for (const id of toolsets.defaultToolsetIds) store.initializeDefaultToolset(id);
     // The dreaming setting applies from this start on; a damaged settings file stops the Host here.
     const settings = await settingsStore(settingsFile(context.hostStorageRoot)).read();
     conversation = opened = await Conversation.open({
@@ -99,6 +102,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         store,
         models: () => catalog.choices,
         toolsets,
+        defaultToolsets: toolsets.defaultToolsetIds,
         skills,
         hasResources: botId => resources.has(botId),
         changed: context.changed,
@@ -116,6 +120,8 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       server: context.server,
       serverUrl: context.daemonConfig.serverUrl,
       activeTurn: (taskId, agentRef) => conversation.widgetCaller(taskId, agentRef).activeTurn(),
+      threadTitle: threadId => conversation.bot.snapshot().threads[threadId]?.title ?? null,
+      askPerson: (task, reason) => conversation.bot.askFromTask(task, reason),
     }, store.bots().filter(bot => bot.archived).map(bot => bot.id));
     // ADR-059 D6: the inbox reader starts once K8 can commit what it reads.
     await watches?.bind({
@@ -148,6 +154,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   const service = new ConversationService({
     conversation, store, server: context.server, brand, models: () => catalog.choices, changed: context.changed,
     onDraft: context.onDraft,
+    defaultToolsets: toolsets.defaultToolsetIds,
     agentHomes: agentHomesDir(context), checkToolsets: (ids, revision) => toolsets.checkBotToolsets(ids, revision),
     pendingApprovals: () => context.tasks.approvals(), archived: botId => effects.botArchived(botId),
     desktopQueueReason: threadId => effects.desktopQueueReason({ threadId }),
@@ -305,6 +312,17 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       return result;
     },
   });
+  const connectorConnections = async (botId: string): Promise<readonly Omit<BotConnectorView, 'enabled'>[]> => {
+    const cli = await Promise.all(CLI_CONNECTORS.map(async id => ({
+      id, connection: await context.cliConnectors[id].view().then(view => view.state, () => 'interrupted' as const),
+      watches: 0,
+    })));
+    return [
+      ...(watches ? [{ id: 'cloudflare' as const, connection: watches.view().connection.state, watches: conversation.bot.liveWatches(botId).length }] : []),
+      ...(google ? [{ id: 'google_drive' as const, connection: driveConnection(google.view()), watches: 0 }] : []),
+      ...cli,
+    ];
+  };
   const reportExtensions = context.reportExtensions(store);
   const reports = new ReportService({ store, extensions: reportExtensions, changed: () => service.changed() });
   const widgets = new WidgetService({
@@ -357,17 +375,18 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         service.changed();
         return result;
       },
-      'bot.connectors': params => {
+      'bot.connectors': async params => {
         const { botId } = connectorsParams(params);
-        return connectorsView(store, watches, google?.view(), botId, conversation.bot.liveWatches(botId).length);
+        return connectorsView(store, botId, await connectorConnections(botId));
       },
       // ADR-059 D14: K8 reads the switches with the watch facts at its next sync, so the Bot's next Turn has them.
-      'bot.setConnector': params => {
+      'bot.setConnector': async params => {
         const { botId, connector, enabled } = setConnectorParams(params);
-        checkConnectorSwitch(watches, google?.view(), connector, enabled);
+        const connections = await connectorConnections(botId);
+        checkConnectorSwitch(connector, connections.find(row => row.id === connector)?.connection, enabled);
         store.setBotConnector(botId, connector, enabled);
         service.changed();
-        return connectorsView(store, watches, google?.view(), botId, conversation.bot.liveWatches(botId).length);
+        return connectorsView(store, botId, connections);
       },
       'bot.setAutonomy': async params => {
         const { botId, autonomy } = autonomyParams(params);

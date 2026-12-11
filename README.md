@@ -76,7 +76,7 @@ In a second terminal, run `npm exec --no -- byok-agent status --config device.js
 
 ## Packages
 
-All nine public packages ship at **0.52.0**.
+All ten public packages ship at **0.52.0**.
 
 | Package | Role |
 | --- | --- |
@@ -84,6 +84,7 @@ All nine public packages ship at **0.52.0**.
 | [`@byok-sdk/server`](packages/server/README.md) | Self-hosted Hono façade and Host execution APIs |
 | [`@byok-sdk/cloud`](packages/cloud/README.md) | Hosted device HTTP handlers, shared coordination kernel, and timeline folds |
 | [`@byok-sdk/cloud-dataplane`](packages/cloud-dataplane/README.md) | Postgres stores, R2/S3 blob storage, and database migrations |
+| [`@byok-sdk/market-data`](packages/market-data/README.md) | Device-local read-only market data tools and finance snapshots |
 | [`@byok-sdk/bot-collaboration`](packages/bot-collaboration/README.md) | K8 Bot threads, delegation, routines, and watch coordination |
 | [`@byok-sdk/watch-worker`](packages/watch-worker/README.md) | Scheduled numeric watches and a hit inbox in the user's Cloudflare account |
 | [`@byok-sdk/keys`](packages/keys/README.md) | Device-local provider profiles and credential custody |
@@ -224,6 +225,8 @@ Third-party dependencies and code-generation evidence follow static dependency e
 | `@byok-sdk/keys/model-route` | Headless Pi model route: choices, linkage, field errors and submission | `zod` | allowed | 357535 B |
 | `@byok-sdk/keys/package.json` | Package metadata | — | forbidden | 1779 B |
 | `@byok-sdk/keys/pi-catalog` | Pinned pi-ai catalog lookup for pi_model | `zod` | allowed | 326782 B |
+| `@byok-sdk/market-data` | Device-local market data tools and validated finance snapshots | `@aimpact-inc/fin-ui-spec`, `stock-sdk`, `zod` | allowed | 32768 B |
+| `@byok-sdk/market-data/package.json` | Package version metadata | — | forbidden | 2048 B |
 | `@byok-sdk/protocol` | Wire schemas and codecs; codegen negative control | `@cfworker/json-schema`, `zod` | allowed | 188187 B |
 | `@byok-sdk/protocol/agent-memory` | Agent memory Host contract; schema-free | — | forbidden | 1560 B |
 | `@byok-sdk/protocol/constants` | Schema-free protocol values | — | forbidden | 11118 B |

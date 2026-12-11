@@ -1,6 +1,6 @@
 import { AgentEgressController } from '../../daemon/agent-egress-controller';
 import { DEFAULT_AGENT_EGRESS_POLICY } from '../../daemon/agent-egress-policy';
-import type { TaskRunnerDeps } from '../../daemon/task-runner';
+import type { TaskRunnerDeps } from '../../daemon/task-runner/deps';
 import { advertiseEveryDeviceFlag } from '../support/advertised-capabilities';
 
 /**

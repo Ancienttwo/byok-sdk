@@ -7,7 +7,6 @@ import type { BotConnectorView, BotConnectorsView } from '../../bridge/domains/b
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { HostStore } from '../store/store.ts';
 import { BOT_CONNECTORS, type BotConnector } from '../store/types.ts';
-import type { WatchService } from '../watch/service.ts';
 
 const record = (params: unknown): Record<string, unknown> =>
   typeof params === 'object' && params !== null && !Array.isArray(params) ? params as Record<string, unknown> : {};
@@ -31,29 +30,27 @@ export function setConnectorParams(params: unknown): { botId: string; connector:
   return { botId: value.botId, connector: value.connector as BotConnector, enabled: value.enabled };
 }
 
-function driveConnection(google: GoogleView): BotConnectorView['connection'] {
+/** The Bot switch's connection for Google Drive: connected only with the Drive grant. */
+export function driveConnection(google: GoogleView): BotConnectorView['connection'] {
   if (google.state === 'expired') return 'interrupted';
   return google.state === 'connected' && google.services.drive ? 'connected' : 'none';
 }
 
+/** Projects the device-wide connection states and the Bot's persisted switches. */
 export function connectorsView(
-  store: HostStore, watches: WatchService | undefined, google: GoogleView | undefined, botId: string, liveWatches: number,
+  store: HostStore,
+  botId: string,
+  connections: readonly Pick<BotConnectorView, 'id' | 'connection' | 'watches'>[],
 ): BotConnectorsView {
   const enabled = store.botConnectors(botId);
-  const connectors: BotConnectorView[] = [];
-  if (watches) connectors.push({ id: 'cloudflare', connection: watches.view().connection.state, enabled: enabled.includes('cloudflare'), watches: liveWatches });
-  if (google) connectors.push({ id: 'google_drive', connection: driveConnection(google), enabled: enabled.includes('google_drive'), watches: 0 });
-  return { connectors };
+  return { connectors: connections.map(connection => ({ ...connection, enabled: enabled.includes(connection.id) })) };
 }
 
+const CONNECTOR_NAMES: Record<BotConnector, string> = { cloudflare: 'Cloudflare', google_drive: 'Google Drive', feishu: 'Feishu', dingtalk: 'DingTalk' };
+
 /** Refuses to turn a connector on while the device has no connection for it; off is always allowed. */
-export function checkConnectorSwitch(
-  watches: WatchService | undefined, google: GoogleView | undefined, connector: BotConnector, enabled: boolean,
-): void {
-  if (!enabled) return;
-  const state = connector === 'cloudflare' ? watches?.view().connection.state : google && driveConnection(google);
-  if (state !== 'connected' && state !== 'upgrade_needed') {
-    const name = connector === 'cloudflare' ? 'Cloudflare' : 'Google Drive';
-    throw new BridgeError('invalid_params', `connector_not_connected: connect ${name} in Settings › Connectors first`);
+export function checkConnectorSwitch(connector: BotConnector, state: BotConnectorView['connection'] | undefined, enabled: boolean): void {
+  if (enabled && state !== 'connected' && state !== 'upgrade_needed') {
+    throw new BridgeError('invalid_params', `connector_not_connected: connect ${CONNECTOR_NAMES[connector]} in Settings › Connectors first`);
   }
 }

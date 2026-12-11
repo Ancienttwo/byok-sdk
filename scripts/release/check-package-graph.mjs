@@ -16,6 +16,7 @@ const dispatchPackages = [
   ['packages/server', '@byok-sdk/server'],
   ['packages/cloud', '@byok-sdk/cloud'],
   ['packages/cloud-dataplane', '@byok-sdk/cloud-dataplane'],
+  ['packages/market-data', '@byok-sdk/market-data'],
   ['packages/bot-collaboration', '@byok-sdk/bot-collaboration'],
   ['packages/watch-worker', '@byok-sdk/watch-worker'],
 ];

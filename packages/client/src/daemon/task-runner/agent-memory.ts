@@ -3,7 +3,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { RESIDENT_MEMORY_MAX_BYTES } from '@byok-sdk/protocol/constants';
-import { appendAgentMemoryHomeAudit, compareAndSwapAgentMemoryHomeFile, isAgentMemorySecureFilesystemAvailable, observeAgentMemoryHomeFile, snapshotAndProjectAgentMemory, type AgentMemoryTaskContext } from '../agent-memory.js';
+import { AgentMemoryService, appendAgentMemoryHomeAudit, compareAndSwapAgentMemoryHomeFile, isAgentMemorySecureFilesystemAvailable, observeAgentMemoryHomeFile, snapshotAndProjectAgentMemory, type AgentMemoryAuditWarning, type AgentMemoryTaskContext } from '../agent-memory.js';
 import type { AgentMemoryCommitHome } from '../agent-memory-commit.js';
 import { openAgentMemoryFilesystemHelper } from '../agent-memory-fs-helper.js';
 import type { ActiveTask } from './support.js';
@@ -214,4 +214,42 @@ export async function bindAgentMemoryFilesystem(this: TaskRunner, context: Agent
     });
   }
   return Object.freeze({ ...context, filesystem: await filesystem });
+}
+
+/** Authenticated control-socket entry used only by the SDK-owned memory MCP helper. */
+export async function recallAgentMemory(
+  this: TaskRunner,
+  input: { readonly contextToken: string; readonly path: string; readonly ifRevision?: string },
+): Promise<{ path: string; revision: string; content: string; auditWarning?: AgentMemoryAuditWarning }> {
+  return this['runMemoryOperation'](input.contextToken, 'read', (context) => new AgentMemoryService(context).recall(input));
+}
+
+/** Authenticated control-socket entry used only by the SDK-owned memory MCP helper. */
+export async function saveAgentMemory(
+  this: TaskRunner,
+  input: { readonly contextToken: string; readonly op: 'replace' | 'delete'; readonly path: string; readonly expectedRevision: string; readonly content?: string },
+): Promise<{ path: string; revision?: string; deleted: boolean }> {
+  return this['runMemoryOperation'](input.contextToken, 'write', (context) => new AgentMemoryService(context).save(input));
+}
+
+/** What `status().agentMemoryMcp` reports as `admitted`. */
+export function agentMemoryMcpAdmitted(this: TaskRunner): boolean {
+  return this['deps'].agentMemoryMcpBin !== undefined
+    && isAgentMemorySecureFilesystemAvailable(this['deps'].resolveAgentMemoryFilesystemHelperBin !== undefined);
+}
+
+export async function closeAgentMemoryFilesystem(this: TaskRunner, taskId: string): Promise<void> {
+  const filesystem = this['memoryFilesystemByTask'].get(taskId);
+  this['memoryFilesystemByTask'].delete(taskId);
+  if (filesystem === undefined) return;
+  await filesystem.then((authority) => authority.close()).catch(() => {});
+}
+
+export function revokeAgentMemoryContext(this: TaskRunner, taskId: string): void {
+  const token = this['memoryContextByTask'].get(taskId);
+  if (token !== undefined) this['memoryContextByToken'].delete(token);
+  this['memoryContextByTask'].delete(taskId);
+  this['memoryInFlightByTask'].delete(taskId);
+  this['memoryClosingTasks'].delete(taskId);
+  void this['closeAgentMemoryFilesystem'](taskId);
 }

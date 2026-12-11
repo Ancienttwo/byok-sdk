@@ -4,6 +4,17 @@
 
 Describe the product intent, users, workflows, acceptance scenarios, and constraints before implementation.
 
+## Device-local market data in Desktop Bot
+
+Desktop Bot offers Market data by default in each Bot's Tools settings. An
+owner can switch it off per Bot. A Bot already using all 16 toolset slots
+keeps its selections and can enable Market data after freeing a slot. The
+Host exposes the nine reads and
+calculations in [ADR-075](adr/ADR-0075-market-data-toolset.md) as a direct
+stdio toolset. The tools fetch delayed public market data on the device and
+return data dates from the provider. A finance widget reads a validated
+snapshot from the result of a tool called in the same task.
+
 ## Generic MCP server HTTP framing
 
 The SDK exposes a Host-mounted Streamable HTTP framing through
@@ -837,14 +848,14 @@ published and read back as `latest` on 2026-10-09 from the `v0.25.0` tag
 authority on what has shipped — read it back with `npm view @byok-sdk/core version`
 and `npm view @byok-sdk/keys version`.
 
-The public package set is exactly nine packages: the eight aligned train
+The public package set is exactly ten packages: the nine aligned train
 packages `@byok-sdk/core`, `@byok-sdk/protocol`, `@byok-sdk/client`,
 `@byok-sdk/server`, `@byok-sdk/cloud`, `@byok-sdk/cloud-dataplane`,
-`@byok-sdk/bot-collaboration` and `@byok-sdk/watch-worker`, plus
-`@byok-sdk/keys`. From 0.28.2 all of them carry the same version.
-`@byok-sdk/bot-collaboration` (K8, #1845, #1910) was first published in 0.42.0;
-the standalone timeline-fold package was folded into `@byok-sdk/cloud` and
-retired in #3071.
+`@byok-sdk/market-data`, `@byok-sdk/bot-collaboration` and
+`@byok-sdk/watch-worker`, plus `@byok-sdk/keys`. From 0.28.2 all of them
+carry the same version. `@byok-sdk/bot-collaboration` (K8, #1845, #1910)
+was first published in 0.42.0; the standalone timeline-fold package was
+folded into `@byok-sdk/cloud` and retired in #3071.
 `@byok-sdk/implementation-identity` is retired: the SDK no longer attests
 executables, and no later train publishes it. Every other workspace package is
 private. Starting with 0.21.0 the unscoped `byok-sdk` namespace umbrella is

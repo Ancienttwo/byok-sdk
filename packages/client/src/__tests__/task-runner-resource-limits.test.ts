@@ -5,16 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEnvelope, type Envelope } from '@byok-sdk/protocol';
 import { ApprovalRegistry } from '../daemon/approvals';
 import type { BlobResolver } from '../daemon/blob-client';
+import { TaskRunner } from '../daemon/task-runner';
+import type { TaskRunnerDeps } from '../daemon/task-runner/deps';
 import {
   DEFAULT_MAX_TASK_OUTPUT_BYTES,
-  TaskRunner,
-  type TaskRunnerDeps,
-} from '../daemon/task-runner';
-import {
   MAX_DURATION_EXCEEDED_REASON_PREFIX,
   MAX_OUTPUT_BYTES_EXCEEDED_REASON_PREFIX,
   ACTIVITY_INGRESS_EXCEEDED_REASON_PREFIX,
-} from '../daemon/task-runner/state';
+} from '../daemon/task-runner/constants';
 import { estimateEventBytes } from '../daemon/task-runner/support';
 import { StubRuntimeAdapter } from './fixtures/stub-adapter';
 import { testHarnesses, testIngressBudget, acceptClaimSettlement } from './fixtures/activity-ingress';

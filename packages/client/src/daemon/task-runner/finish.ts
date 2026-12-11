@@ -8,10 +8,11 @@
 // point registers its plan here before the selecting event is reduced.
 import { terminalIdentity } from '../terminal-identity.js';
 import { createEnvelope, type Envelope } from '@byok-sdk/protocol';
+import type { AgentRef } from '../../agent-home.js';
 import type { AgentHomeAccessMode } from '../../agent-home-readers.js';
 import { DAEMON_TASK_FAILURE } from '../task-failure.js';
 import type { ActiveTask, ClaimedAgentFailureContext } from './support.js';
-import { executionTerminalOf, errorMessage } from './support.js';
+import { executionTerminalOf, errorMessage, settledOrWithdrawn } from './support.js';
 import type { TaskRunner } from '../task-runner.js';
 import { hostFor, type TaskRunnerHost } from './host.js';
 import type { TerminalCause, TerminalKind } from './state.js';
@@ -536,4 +537,32 @@ export async function releasePreparationPin(this: TaskRunner, taskId: string): P
       `[byok/client] preparation pin for task ${taskId} could not be released: ${errorMessage(error)}`,
     );
   }
+}
+
+export async function waitForHomeProjectionFinalizations(
+  this: TaskRunner,
+  agentRef: AgentRef,
+  signal: AbortSignal,
+): Promise<void> {
+  const manager = this['deps'].agentHome;
+  if (manager === undefined) return;
+  const canonicalHome = await manager.layout.canonicalHomePath(agentRef);
+  if (this['stoppingOffers']) return;
+
+  const finishing: Promise<boolean>[] = [];
+  for (const access of ['memory-writer', 'memory-reader'] as const) {
+    const attempts = this['homeFinalizations'](canonicalHome, access);
+    if (manager.executionLeaseManager.activeAttemptCount(canonicalHome, access) > attempts.length) return;
+    finishing.push(...attempts);
+  }
+  // The last attempt can leave the registry before its group's base lease releases.
+  if (finishing.length > 0) await settledOrWithdrawn(finishing, signal);
+}
+
+export function finish(this: TaskRunner, taskId: string): Promise<boolean> {
+  const existing = this['finalizationAttempts'].get(taskId);
+  if (existing) return existing;
+  const attempt = this['finishOnce'](taskId).finally(() => this['finalizationAttempts'].delete(taskId));
+  this['finalizationAttempts'].set(taskId, attempt);
+  return attempt;
 }
