@@ -111,9 +111,10 @@ appliesTo:
   - `summary` 是回报生成时的文本快照（≤ 300 码位），独立保存，不依赖被引用 Turn 是否已被保留窗口回收。
   - `status_note` 不投入 inbox，也不起回报 Turn，只刷新 `main` 的线程总览。
 - **回报合并与消费（按 root 隔离）**：
-  - inbox 按 root 去抖 3 秒；
+  - inbox 按 root 去抖 3 秒，从该 root 最早一封待处理回报算起，后到的回报不顺延窗口；
   - 对每个 root，`main` 同时至多存在一个未派发的回报 Turn（`source: 'thread_report'`），去抖窗内或派发前到达的同 root 新回报并入它，并在该 root 下运行与计费；不同 root 的回报分别生成各自的回报 Turn（由 `main` 依次处理）；
   - owner 发往 `main` 的输入 Turn 只消费与自己同 root 的待处理回报，不再另起该 root 的回报 Turn；其他 root 的待处理回报在 `main` 的 `threads` 总览中作为只读上下文可见但不被消费，owner 输入 Turn 的动作只计在 owner 输入的 root 名下，其他 root 的回报仍各自按其 root 生成并执行自己的回报 Turn。
+- **帧与规则的唯一来源**：回报帧（`packages/bot-collaboration/src/rules/frame.ts`）和截断、去抖、id 规则（`rules/mailbox.ts`）以代码为准；`rules/frame.vectors.json` 是它们的共享向量，由 `frame.vectors.test.ts` 保证与代码一致。仓库外的实现（例如 flockbook 收件箱的 Rust 版）复制这份向量并跑同样的用例，不另写规格。这条限制保护「各实现产出的帧和去抖结果逐字节一致」的不变量；改规则时在同一 PR 改向量，下游重新复制即可。
 - **`main` → 线程**：
   - 转达协调指令或补充上下文用 `message_thread`（`bot` authority，后台 Turn）；
   - 转交 owner 原话用 `forward_to_thread`（整条引用转发，可附 `note`，保持 owner authority）。
