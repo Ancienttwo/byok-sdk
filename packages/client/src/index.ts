@@ -742,4 +742,4 @@ export {
   type McpRemoteClient,
   type McpRemoteConnectionState,
   type McpRemoteOAuthOptions,
-} from './mcp/remote-oauth.js';
+} from './daemon/remote-mcp-oauth.js';

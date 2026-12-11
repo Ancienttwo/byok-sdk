@@ -7,7 +7,7 @@ appliesTo:
   - component.sdk.client-execution
 ---
 
-# ADR-0074 Remote MCP with Streamable HTTP and OAuth
+# ADR-0076 Remote MCP with Streamable HTTP and OAuth
 
 The owner approved native public-client OAuth for Notion in [#3062](https://github.com/aimpact-inc/byok-sdk/issues/3062). The SDK's MCP client now supports authenticated Streamable HTTP alongside its explicitly configured stdio transport. Both transports use the same MCP client for negotiation, discovery, and tool calls. The per-task daemon toolset admission contract still owns which stdio processes a Bot may start and which environment each receives.
 

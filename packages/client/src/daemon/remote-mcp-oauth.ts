@@ -17,9 +17,9 @@ import {
   type Tool,
 } from '@modelcontextprotocol/client';
 import { z } from 'zod';
-import { OsCredentialEntry, type DeviceCredentialConfig } from '../daemon/device-credential-store.js';
-import { MCP_DEFAULT_REQUEST_TIMEOUT_MS, McpStdioClient } from './client.js';
-import { listenForMcpOAuthCallback } from './oauth-loopback.js';
+import { OsCredentialEntry, type DeviceCredentialConfig } from './device-credential-store.js';
+import { MCP_DEFAULT_REQUEST_TIMEOUT_MS, McpStdioClient } from '../mcp/client.js';
+import { listenForMcpOAuthCallback } from '../mcp/oauth-loopback.js';
 
 const AUTHORIZATION_TIMEOUT_MS = 5 * 60_000;
 const credentialSchema = z.object({

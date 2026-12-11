@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OsCredentialEntry } from '../daemon/device-credential-store.js';
 import { MCP_MAX_FRAME_BYTES } from '../mcp/frame-limit.js';
-import { McpRemoteOAuth, type McpAuthorizationEvent } from '../mcp/remote-oauth.js';
+import { McpRemoteOAuth, type McpAuthorizationEvent } from '../daemon/remote-mcp-oauth.js';
 import { startFakeRemoteMcp } from './fixtures/fake-remote-mcp.js';
 
 const remote = () => new McpRemoteOAuth({ productId: 'test', storeDir: '/unused' });
