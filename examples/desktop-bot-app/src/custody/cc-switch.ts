@@ -1,5 +1,5 @@
 /**
- * The owner's cc-switch providers, read by the custody child only (ADR-0070). cc-switch keeps every provider of every
+ * The owner's cc-switch providers, read by the custody child only (ADR-0071). cc-switch keeps every provider of every
  * AI it switches in one SQLite file, keys included, so this file is opened read-only, in this process, and what leaves
  * it is secret-free: a provider's name, address, model and whether it holds a key. The key itself is read again, by
  * id, only to store it in the owner's own key store.
@@ -98,7 +98,7 @@ export function readCcSwitch(db: string): ImportSources['ccSwitch'] {
 
 /**
  * The key of one cc-switch provider, with the address it was used at. An import stores it only for that same host
- * (ADR-0070 D2), so the key never reaches a server the owner did not already send it to.
+ * (ADR-0071 D2), so the key never reaches a server the owner did not already send it to.
  */
 export function ccSwitchKey(db: string, app: CcSwitchApp, id: string): { readonly key: string; readonly baseUrl: string } {
   const database = open(db);

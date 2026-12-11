@@ -57,7 +57,7 @@ async function openAiAccounts(modules: ReturnType<typeof shell>) {
   return app;
 }
 
-describe("AI accounts › bring in another app's setup (ADR-0070)", () => {
+describe("AI accounts › bring in another app's setup (ADR-0071)", () => {
   test("cc-switch: every provider with a key starts picked, sign-ins say why not, and Add sends only names, never a key", async () => {
     const calls: Call[] = [];
     const app = await openAiAccounts(shell(calls));

@@ -1,5 +1,5 @@
 /**
- * What an import offers (ADR-0070): each cc-switch provider and each Magpie model, as the keys change that would add it,
+ * What an import offers (ADR-0071): each cc-switch provider and each Magpie model, as the keys change that would add it,
  * or the reason it cannot come in. Pure, so the renderer shows exactly what custody will be asked to store.
  */
 import type { ProviderStatus } from '@byok-sdk/keys';

@@ -14,7 +14,7 @@ export const CUSTODY_COMMAND = 'byok-desktop-custody';
 export type CustodyChange =
   | { readonly op: 'configure'; readonly configuration: ProviderConfiguration; readonly secret?: string }
   | { readonly op: 'replace_secret'; readonly profileRef: string; readonly secret: string }
-  /** Writes a profile with a key custody reads from the owner's cc-switch provider (ADR-0070): no key crosses the bridge. */
+  /** Writes a profile with a key custody reads from the owner's cc-switch provider (ADR-0071): no key crosses the bridge. */
   | { readonly op: 'import'; readonly configuration: ProviderConfiguration; readonly source: ImportSource }
   /** Removes a provider profile and its key from the OS store together (#2840). It carries no secret. */
   | { readonly op: 'remove'; readonly profileRef: string }
@@ -36,7 +36,7 @@ export type CustodyStatusOf<C extends CustodyChange> = C extends { readonly op: 
 
 /**
  * `list` and `sources` carry nothing but their op: no secret goes in, and what comes out holds none. `sources` reads
- * the setups an owner has elsewhere (ADR-0070); custody reads them because cc-switch keeps keys beside the rest.
+ * the setups an owner has elsewhere (ADR-0071); custody reads them because cc-switch keeps keys beside the rest.
  */
 export type CustodyRequest = CustodyChange | { readonly op: 'list' } | { readonly op: 'sources' };
 

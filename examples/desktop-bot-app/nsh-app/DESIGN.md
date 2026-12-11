@@ -1367,7 +1367,7 @@ board m3 in `/mnt/project-files/mira-borrow/`.
 | Menu-bar title appears, changes or leaves | `Tray.set` on the next `board.view` read | Identical |
 | Drag / swipe / throw | None | N/A |
 
-## 33. Bring in another app's setup — cc-switch and Magpie (ADR-0070)
+## 33. Bring in another app's setup — cc-switch and Magpie (ADR-0071)
 
 Settings › AI accounts, in the group under the AI rows, after "Add other models with an API key" (owner 2026-12-11, after Mira's "Other ways"). Two plain rows, no cards, like every Settings row:
 
@@ -1375,10 +1375,10 @@ Settings › AI accounts, in the group under the AI rows, after "Add other model
 - **Magpie** · its state as the row's line: "Running on this computer · 12 models", "Magpie isn't running. Open it, then come back.", or, when it is not installed, what Magpie is. `Connect` shows only while it runs. Its dialog lists the gateway's chat models, none picked: Magpie can serve dozens, so the owner picks.
 - Both dialogs end with "This copies the setup once. Changes you make later in cc-switch don't carry over." and `Cancel` / `Add n`. After Add, the dialog closes and the row group says how many came in; the AI list below reloads.
 - The first import becomes the default AI only when no default exists yet.
-- There is no "Follow cc-switch" switch and no "Copy to another device" (ADR-0070 D1).
+- There is no "Follow cc-switch" switch and no "Copy to another device" (ADR-0071 D1).
 
 ## 34. First run picks, quota side by side, idle install (owner 2026-12-11, after Mira)
 
 - **First run.** "Choose where your Bots run" lists each AI found on this computer as a checkbox row: name, version or what to do, status badge. Every ready AI starts ticked. One ticked AI carries the `Default` badge; the others offer a quiet `Make default`. Unticking the default hands it to the next ticked AI. Continue names the default ("Continue with Codex"); an unticked AI is switched off for the Bots (its models' overlays `enabled: false`) before the Bots save. Under a rule, "Other ways to start" holds two ghost rows that leave first run for Settings › AI accounts without creating Bots: "Pi with your own key" and "Bring over a setup from cc-switch or Magpie" (§33).
 - **AI accounts quota.** An AI's windows sit side by side in its row, 5-hour beside weekly, more wrapping below. Each tile: the window's name with the share used on the right (warning colour from 80%), a thin bar, then when it resets.
-- **Updates.** With Update automatically on, a downloaded update installs by itself once the app has stayed out of the front for 10 minutes with no task running (ADR-0071); any return or task restarts the wait. The switch's line and the sidebar's ready notice say so in plain words. With the switch off, only `Restart and update` installs.
+- **Updates.** With Update automatically on, a downloaded update installs by itself once the app has stayed out of the front for 10 minutes with no task running (ADR-0072); any return or task restarts the wait. The switch's line and the sidebar's ready notice say so in plain words. With the switch off, only `Restart and update` installs.

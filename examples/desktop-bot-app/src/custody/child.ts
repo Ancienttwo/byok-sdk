@@ -94,7 +94,7 @@ export async function runCustody(
   input: Readable, keysDb: string, secretStore: SecretStore<ModelProviderSecretName>, ccSwitchDb: string = ccSwitchDbPath(),
 ): Promise<CustodyResult> {
   const request = await readRequest(input);
-  // ADR-0070: the owner's other setups are read here, the one process besides main that may hold a key.
+  // ADR-0071: the owner's other setups are read here, the one process besides main that may hold a key.
   if (request.op === 'sources') return { sources: { ccSwitch: readCcSwitch(ccSwitchDb) } };
   if (request.op === 'watch_credential') {
     // ADR-058 D7: only the Cloudflare custody role reads these entries; nothing here touches the provider keys store.
@@ -121,7 +121,7 @@ export async function runCustody(
         return { status: await registry.configure(request.configuration, request.secret) };
       }
       case 'import': {
-        // ADR-0070 D2: the key goes only to the host the owner already sent it to from cc-switch.
+        // ADR-0071 D2: the key goes only to the host the owner already sent it to from cc-switch.
         const { key, baseUrl } = ccSwitchKey(ccSwitchDb, request.source.app, request.source.id);
         if (hostOf(baseUrl) !== hostOf(request.configuration.base_url)) {
           throw new CustodyError('import_host_mismatch', 'An imported key is stored only for the server cc-switch sends it to.');

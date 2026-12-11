@@ -9,7 +9,7 @@ import { Button, Icon } from "../../ui/index.ts";
  * The sidebar's update notice (#2929), above Usage: once an update is downloaded and ready, its version and one
  * Restart and update press, which installs at once (the notice already says work in progress stops). An update the app
  * cannot install in place offers the brand's download page instead. With Update automatically on, the update also
- * installs by itself once the app is idle (ADR-0071); Settings › Updates shows the same update with its details.
+ * installs by itself once the app is idle (ADR-0072); Settings › Updates shows the same update with its details.
  */
 export function UpdateReadyNotice() {
   const update = () => updateView().update ?? null;

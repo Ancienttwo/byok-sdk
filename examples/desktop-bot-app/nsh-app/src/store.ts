@@ -2826,7 +2826,7 @@ export async function discardUpdate(): Promise<void> {
 
 /**
  * Installs the staged update: on the user's press, or from {@link idleInstall} while nobody is using the app and no task
- * runs (ADR-0071, revising ADR-052 D5). Never on quit.
+ * runs (ADR-0072, revising ADR-052 D5). Never on quit.
  */
 export async function installUpdate(): Promise<void> {
   await runUpdateStep("install", async (before) => {
@@ -2839,7 +2839,7 @@ export async function installUpdate(): Promise<void> {
 /** Automatic updates (#2929): the first round this long after start (at once when the switch turns on), then one every 4 hours. */
 export const AUTO_UPDATE_FIRST_MS = 30_000;
 export const AUTO_UPDATE_EVERY_MS = 4 * 60 * 60 * 1000;
-/** How long the app stays idle (in the background, no task running) before a staged update installs by itself (ADR-0071). */
+/** How long the app stays idle (in the background, no task running) before a staged update installs by itself (ADR-0072). */
 export const IDLE_INSTALL_MS = 10 * 60 * 1000;
 
 const autoUpdateSignal = signal<{ readonly on: boolean; readonly saveFailed: boolean }>({ on: false, saveFailed: false });
@@ -2862,7 +2862,7 @@ function scheduleAutoUpdate(inMs: number): void {
 /**
  * One automatic round: check the feed, then download and stage an update this app can install, while the Host keeps
  * running. It never installs: a press in the sidebar's ready notice or Settings › Updates does, or the idle install
- * (ADR-0071). A round skips while a step runs, an update is staged, the app quits or recovers, or an update failure
+ * (ADR-0072). A round skips while a step runs, an update is staged, the app quits or recovers, or an update failure
  * stopped the app, so it never clears what the Host state screen explains.
  */
 export async function runAutoUpdate(): Promise<void> {
@@ -2884,7 +2884,7 @@ export async function runAutoUpdate(): Promise<void> {
 }
 
 /**
- * Whether a staged update may install by itself now (ADR-0071): the switch is on, nobody is using the app (it is not the
+ * Whether a staged update may install by itself now (ADR-0072): the switch is on, nobody is using the app (it is not the
  * front app) and the Host runs with no task, so the restart interrupts nothing. Resumable state (threads waiting on the
  * user, routines) lives through the restart.
  */
