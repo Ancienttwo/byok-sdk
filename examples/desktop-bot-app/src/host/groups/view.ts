@@ -1,5 +1,5 @@
 /**
- * Group and topic views and params (ADR-0077). A group is a board of topics with no members; the Bots working a topic are
+ * Group and topic views and params (ADR-0080). A group is a board of topics with no members; the Bots working a topic are
  * the ones called into it. Each works it from its `main`, which opens threads for the work; statuses are K8's.
  */
 import { BridgeError } from '../../bridge/protocol.ts';

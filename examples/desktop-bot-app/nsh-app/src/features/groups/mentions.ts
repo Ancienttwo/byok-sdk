@@ -5,7 +5,7 @@ export interface MentionBot {
 }
 
 /**
- * The Bots a post calls (ADR-0077): `@<name>` calls the Bot of that name, the longest name first so `@Ann Lee` is not
+ * The Bots a post calls (ADR-0080): `@<name>` calls the Bot of that name, the longest name first so `@Ann Lee` is not
  * read as `@Ann`. Names match without case. A post that calls nobody goes to the Bots already on the topic, or else to
  * the Main Bot; the Host decides that.
  */

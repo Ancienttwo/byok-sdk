@@ -43,7 +43,7 @@ const nameOf = (id: string) => botName(id) ?? id;
 const callableBots = () => (boardView()?.bots ?? []).filter((bot) => !bot.archived).map((bot) => ({ id: bot.id, name: bot.name }));
 
 /**
- * One group in the centre (ADR-0077): a board of topics. The group list shows while no topic is open; a topic opens in
+ * One group in the centre (ADR-0080): a board of topics. The group list shows while no topic is open; a topic opens in
  * its place under ‹ Back. The right panel lists every Bot's threads, so a topic's thread opens there and the topic stays.
  */
 export function GroupScreen() {
