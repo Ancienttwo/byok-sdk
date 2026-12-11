@@ -1,60 +1,31 @@
-import { type ResultReplyFailure } from './result-reply-failure.js';
-import type { SkillRegistrySnapshot } from './skill-registry.js';
-import type { RuntimeTaskInput } from '../types.js';
-import type { ActivityIngress, InputImageBlobRef } from '@byok-sdk/protocol';
-import type { ExecutionScratch, ScratchRoot } from './retention/scratch.js';
-import type { TaskRuntimeOwnership } from './task-settlement.js';
-import { StartupOwnership } from './startup-ownership.js';
-import {
-  createEnvelope,
-  type AgentMessageContentType,
-  type AgentMessageDispositionPayload,
-  type AgentMessageEgressRequirement,
-  type AgentEgressPolicy,
-  type Envelope,
-  type ExecutionTarget,
-  type HarnessInfo,
-  type SealedDeclineCode,
-  type ClaimedExecutor,
-  type SteerRefusalReason,
-  type RuntimeId,
-  type TerminalInferenceUsage,
-  type TerminalPreparedObservation,
-  type TerminalAgentHomeProjection,
-  type TerminalAgentHomeMemoryChange,
-  type TerminalResidentMemoryOverLimit,
-  type TerminalProjectionSelection,
-  type TaskFailure,
-  type TaskOfferPlainPayload,
+import type {
+  ActivityIngress,
+  AgentMessageDispositionPayload,
+  AgentMessageEgressRequirement,
+  ClaimedExecutor,
+  Envelope,
+  ExecutionTarget,
+  InputImageBlobRef,
+  SealedDeclineCode,
+  SteerRefusalReason,
+  TaskFailure,
+  TerminalAgentHomeMemoryChange,
+  TerminalAgentHomeProjection,
+  TerminalInferenceUsage,
+  TerminalPreparedObservation,
+  TerminalProjectionSelection,
+  TerminalResidentMemoryOverLimit,
 } from '@byok-sdk/protocol';
-import {
-  type McpServerConfig,
-  type McpStdioServerConfig,
-  type RuntimeAdapter,
-} from '../types.js';
+import type { AgentRef } from '../agent-home.js';
+import type { AgentHomeAccessMode } from '../agent-home-readers.js';
 import type { McpLoopbackGateway } from '../mcp/loopback-gateway.js';
-import type { InputPreparationStore } from './input-preparation-store.js';
-import {
-  type InputPreparationRuntimeIdentityV1,
-  type InputPreparationBindingV1,
-} from '../input-preparation.js';
-import {
-  AgentHomeManager,
-  type AgentRef,
-} from '../agent-home.js';
-import {
-  type AgentHomeAccessMode,
-} from '../agent-home-readers.js';
-import {
-  AgentSessionHandoffStore,
-  type AgentTerminalCause,
-} from './agent-session-handoff-store.js';
-import {
-  type RuntimeDisposalStage,
-} from '../runtime-failure.js';
-import { type ApprovalDecision, type ApprovalKind, type ApprovalOrigin, type ApprovalRegistry } from './approvals.js';
-import type { BlobClient, BlobResolver } from './blob-client.js';
-import type { SealedTasks } from './sealed-task.js';
+import type { McpServerConfig, RuntimeTaskInput } from '../types.js';
+import type { AgentMemoryAuditWarning, AgentMemoryTaskContext } from './agent-memory.js';
+import type { AgentMemoryFilesystem } from './agent-memory-filesystem.js';
+import type { AgentMessageOutbox, AgentMessageOutboxRecord } from './agent-message-outbox.js';
+import type { AgentResultStore } from './agent-result-store.js';
+import type { AgentTerminalCause } from './agent-session-handoff-store.js';
+import type { ApprovalDecision, ApprovalKind, ApprovalOrigin } from './approvals.js';
 import type {
   AgentResultDescribeParams,
   AgentResultDescribeResult,
@@ -63,491 +34,138 @@ import type {
   TaskQueueWatermark,
 } from './control-protocol.js';
 import { DEFAULT_MAX_INLINE_EVENT_BYTES } from './event-spill.js';
-import { type ExecutionRecord } from './execution-record.js';
-import type { LocalAgentReleaseIdentity } from '../release-identity.js';
-import {
-  type ProgressBatcherOptions,
-} from './progress-batcher.js';
-import type { AgentEgressController } from './agent-egress-controller.js';
-import { AgentMessageOutbox, type AgentMessageOutboxRecord } from './agent-message-outbox.js';
-import { AgentResultStore } from './agent-result-store.js';
-import {
-  type McpToolsProbeOptions,
-} from './mcp-tools-probe.js';
-import {
-  type McpServerObservation,
-} from '../mcp/observation.js';
-import type { ResolvedAgentMemoryMcpBin } from './resolve-agent-memory-mcp-bin.js';
-type ResolvedAgentMessageMcpBin = ResolvedAgentMemoryMcpBin;
-import {
-  AgentMemoryService,
-  isAgentMemorySecureFilesystemAvailable,
-  type AgentMemoryAuditWarning,
-  type AgentMemoryHostedProjection,
-  type AgentMemoryTaskContext,
-} from './agent-memory.js';
-import type { AgentMemoryCommitStore } from './agent-memory-commit.js';
-import type { AgentMemoryFilesystem } from './agent-memory-filesystem.js';
-import type { ActiveTask, AgentResultContext, PendingMessageTask, ClaimedAgentFailureContext, PickResult, OfferPhaseContext, OfferRuntimeInput, HostToolsetContextEntry, McpHubAttempt, RuntimeRequirements } from './task-runner/support.js';
-import { offerSettlements, settledOrWithdrawn, trackOffer, taskTearingDown } from './task-runner/support.js';
-import { publishAgentMessage, describeAgentResult, submitAgentResult, recoverAgentMessageOutboxes, agentMessageOutbox, cancelRecoveredAgentMessage, activateAgentMessage, sendAgentMessageRecord, handleAgentMessageDisposition, agentResultStore } from './task-runner/agent-message.js';
-import { withAgentMessageMcp, withAgentResultMcp, withAgentMemoryMcp, withHostToolsetContext, resolveMcpServers, type ResolvedMcpServers } from './task-runner/mcp-contexts.js';
-import { activeMemoryContext, runMemoryOperation, quiesceAndSnapshotAgentMemory, bindAgentMemoryFilesystem } from './task-runner/agent-memory.js';
-import { stopAcceptingOffers, closeActiveSession, awaitActiveSessionClose, interruptBounded, teardownActiveTask, shutdownTask, armMaxDurationTimer, handleCancel, handleSteer, refuseSteer } from './task-runner/lifecycle.js';
-import { reserveOfferHome, admitOfferLimits, handleSealedOffer, declineSealedOffer, declineOfferMissingCapabilities } from './task-runner/offer-admission.js';
-import { prepareOfferRuntime, pickAdapter } from './task-runner/offer-runtime.js';
-import type { SearchRuntimeQualification } from './search-runtime-qualification.js';
-import type { McpToolsetRegistrySnapshot, RecordMcpToolsetObservedTools } from './toolset-registry.js';
-import { requestApproval, handleApprove, handleReject } from './task-runner/approvals.js';
-import { terminalInferenceUsagePayload, preparedObservationPayload, agentTerminalPayload, resolveStagedResult, persistAgentTerminalEvidence, measureReaderMemoryChange, retryAgentTerminalEvidence, reportAgentTerminalEvidenceFailure } from './task-runner/terminal-evidence.js';
-import { fail, failClaimedAgent, homeFinalizations, finishOnce, publishExecutionRecord, settleSemanticTerminal, releasePreparationPin, retryTerminalFinalization, type TerminalPlan } from './task-runner/finish.js';
-import { pump, publishSuccessfulCompletion, sendArtifact, reportArtifactError } from './task-runner/event-pump.js';
-import { handleOffer } from './task-runner/offer.js';
-import { hostFor } from './task-runner/host.js';
-import { OfferAdmissionTiming } from './task-runner/offer-admission-timing.js';
-import type { ToolAuthorizationDecision, ToolAuthorizationResolver, ToolReminder } from '../tool-authorization.js';
-import type { FileScopeAudit } from '../file-scope-guard.js';
+import type { ResultReplyFailure } from './result-reply-failure.js';
+import type { ExecutionScratch } from './retention/scratch.js';
+import { StartupOwnership } from './startup-ownership.js';
 import type { DaemonTaskMcpObservations } from './task-mcp-observations.js';
+import {
+  activeMemoryContext,
+  agentMemoryMcpAdmitted,
+  bindAgentMemoryFilesystem,
+  closeAgentMemoryFilesystem,
+  quiesceAndSnapshotAgentMemory,
+  recallAgentMemory,
+  revokeAgentMemoryContext,
+  runMemoryOperation,
+  saveAgentMemory,
+} from './task-runner/agent-memory.js';
+import {
+  activateAgentMessage,
+  agentMessageOutbox,
+  agentResultStore,
+  cancelRecoveredAgentMessage,
+  canPublishAgentMessage,
+  describeAgentResult,
+  handleAgentMessageDisposition,
+  hasPendingRecoveredAgentMessage,
+  publishAgentMessage,
+  recoverAgentMessageOutboxes,
+  recoveredAgentMessageState,
+  retryRecoveredAgentMessages,
+  revokeAgentMessageContext,
+  revokeAgentResultContext,
+  sendAgentMessageRecord,
+  submitAgentResult,
+} from './task-runner/agent-message.js';
+import {
+  handleApprove,
+  handleReject,
+  requestApproval,
+  resolveApprovalLocally,
+  sendApprovalResolved,
+} from './task-runner/approvals.js';
+import {
+  DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME,
+  DEFAULT_MAX_CONCURRENT_TASKS,
+  DEFAULT_MAX_TASK_OUTPUT_BYTES,
+} from './task-runner/constants.js';
+import type { AcceptedOfferPayload, HostToolsetContextLookup, TaskRunnerDeps } from './task-runner/deps.js';
+import { handleEnvelope } from './task-runner/envelope.js';
+import { publishSuccessfulCompletion, pump, reportArtifactError, sendArtifact } from './task-runner/event-pump.js';
+import {
+  fail,
+  failClaimedAgent,
+  finish,
+  finishOnce,
+  homeFinalizations,
+  publishExecutionRecord,
+  releasePreparationPin,
+  retryTerminalFinalization,
+  settleSemanticTerminal,
+  waitForHomeProjectionFinalizations,
+  type TerminalPlan,
+} from './task-runner/finish.js';
+import { hostFor } from './task-runner/host.js';
+import {
+  armMaxDurationTimer,
+  awaitActiveSessionClose,
+  closeActiveSession,
+  failActiveTaskForResourceLimit,
+  handleCancel,
+  handleSteer,
+  interruptBounded,
+  refuseSteer,
+  shutdownActiveTasks,
+  shutdownTask,
+  stopAcceptingOffers,
+  teardownActiveTask,
+} from './task-runner/lifecycle.js';
+import {
+  closeTaskMcpGateway,
+  deleteHostToolsetContexts,
+  hostToolsetContext,
+  isMcpHubContextActive,
+  resolveMcpServers,
+  revokeAllHostToolsetContexts,
+  revokeHostToolsetContexts,
+  revokeMcpHubContext,
+  withAgentMemoryMcp,
+  withAgentMessageMcp,
+  withAgentResultMcp,
+  withHostToolsetContext,
+  type ResolvedMcpServers,
+} from './task-runner/mcp-contexts.js';
+import type { OfferAdmissionTiming } from './task-runner/offer-admission-timing.js';
+import {
+  admitOfferLimits,
+  declineOfferMissingCapabilities,
+  declineSealedOffer,
+  handleSealedOffer,
+  reserveOfferHome,
+} from './task-runner/offer-admission.js';
+import { pickAdapter, prepareOfferRuntime } from './task-runner/offer-runtime.js';
+import { handleOffer } from './task-runner/offer.js';
+import type {
+  ActiveTask,
+  AgentResultContext,
+  ClaimedAgentFailureContext,
+  HostToolsetContextEntry,
+  McpHubAttempt,
+  OfferPhaseContext,
+  OfferRuntimeInput,
+  PendingMessageTask,
+  PickResult,
+  RuntimeRequirements,
+} from './task-runner/support.js';
+import {
+  agentTerminalPayload,
+  measureReaderMemoryChange,
+  persistAgentTerminalEvidence,
+  preparedObservationPayload,
+  reportAgentTerminalEvidenceFailure,
+  resolveStagedResult,
+  retryAgentTerminalEvidence,
+  terminalInferenceUsagePayload,
+} from './task-runner/terminal-evidence.js';
 
 /**
- * M5 batch-3 (workstream 2): default cap (64 MiB) on accumulated
- * (approximate) agent-event output bytes this daemon tolerates for a single
- * task before tearing it down as a resource-limit violation — see
- * `TaskRunnerDeps.maxTaskOutputBytes` and `DaemonConfig.maxTaskOutputBytes`
- * (`create-daemon.ts`) for the full contract, including the
- * zero/negative-is-a-config-error / `Number.POSITIVE_INFINITY`-is-the-real-
- * opt-out pin.
- */
-export const DEFAULT_MAX_TASK_OUTPUT_BYTES = 64 * 1024 * 1024;
-
-/**
- * Default number of `memory-reader` Attempts that may run concurrently in one
- * canonical Agent home. Readers are counted apart from the writer. A home has
- * at most one writer Attempt, fixed: the writer runs in the home itself, so a
- * second writer would co-write `MEMORY.md`, `notes/` and `.git`.
- */
-export const DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME = 8;
-
-/**
- * Default number of tasks one daemon runs at once, across every Agent home and
- * runtime: active tasks plus offers already admitted past this cap.
- */
-export const DEFAULT_MAX_CONCURRENT_TASKS = 16;
-
-export interface TaskRunnerDeps {
-  /** Present only when the device declared native-sessions. */
-  readonly nativeSessions?: { readonly sessionDir: string };
-  adapters: RuntimeAdapter[];
-  advertisedHarnesses: () => readonly HarnessInfo[];
-  /** The configuration directory of a managed runtime account (ADR-066); undefined when this device has no such account. */
-  accountConfigDir?: (runtime: string, accountId: string) => string | undefined;
-  runtimeAllowlist?: string[];
-  /**
-   * M5 batch-3 (workstream 1): auto-select priority order for `pickAdapter`'s
-   * no-explicit-runtime branch — see `DaemonConfig.runtimePreference`'s own
-   * doc comment (`create-daemon.ts`) for the full rationale behind this
-   * existing at all. Unset defaults to {@link DEFAULT_RUNTIME_PREFERENCE}
-   * (pi LAST, deliberately — product decision: pi is this SDK's fallback
-   * runtime, not its default). Independent of `runtimeAllowlist` above
-   * (which restricts WHICH runtimes are eligible at all) — this only orders
-   * the attempt sequence among whatever that allowlist, if set, already let
-   * through.
-   */
-  runtimePreference?: RuntimeId[];
-  /** One registry read per offer, including the exact definitions' revisions. */
-  getMcpToolsetSnapshot?: () => Pick<McpToolsetRegistrySnapshot, 'toolsets' | 'definitionRevisions'>;
-  /**
-   * Keeps each toolset's complete admission `tools/list` answer in the same
-   * registry `getMcpToolsetSnapshot` reads. The daemon sets both.
-   */
-  recordMcpToolsetObservedTools?: RecordMcpToolsetObservedTools;
-  getSkillSnapshot?: () => SkillRegistrySnapshot;
-  /**
-   * The prepared-Execution lane. Absent on a daemon with no `inputPreparation`
-   * section, and a prepared `task.offer` arriving there is declined by name
-   * rather than reinterpreted as an ordinary offer.
-   *
-   * It carries the durable store plus the three device facts a prepared
-   * admission compares against, resolved by the daemon that already owns them —
-   * never re-derived here, because a second derivation of the installed runtime
-   * identity or the operator's policy revision is a second opinion about the
-   * same configuration.
-   */
-  inputPreparationLane?: {
-    readonly store: InputPreparationStore;
-    readonly authorizeAgentMemory: (binding: InputPreparationBindingV1) => Promise<void>;
-    /**
-     * Await the store's open before the first record read.
-     *
-     * The prepared offer path is reachable on a freshly restarted daemon that
-     * has served no prepare/lookup/cancel call yet, and a store that was never
-     * opened holds an EMPTY map — which would make a perfectly good durable
-     * record answer `preparation_not_found`. This is the preparation service's
-     * own once-only `ensureOpen` latch, passed in rather than re-implemented:
-     * the replay that recovers the log stays the service's, so this lane adds
-     * no second open authority and no second replay path.
-     */
-    readonly open: () => Promise<void>;
-    /** The VERIFIED installed runtime/compiler identity every artifact is bound to. */
-    readonly runtime: InputPreparationRuntimeIdentityV1;
-    /** The operator's configured limits-policy revision currently in force. */
-    readonly policyRevision: string;
-
-  };
-  /** Agent offer authority. Absent, every offer is declined. */
-  agentHome?: AgentHomeManager;
-  /**
-   * How many `memory-reader` Attempts may run concurrently in ONE canonical
-   * Agent home — see `DaemonConfig.maxConcurrentReaderAttemptsPerAgentHome`'s
-   * own doc comment (`create-daemon.ts`) for the validated contract. Unset
-   * defaults to {@link DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME}.
-   * The writer limit is fixed at one.
-   */
-  maxConcurrentReaderAttemptsPerAgentHome?: number;
-  /**
-   * Device-wide task cap — see `DaemonConfig.maxConcurrentTasks`. Unset
-   * defaults to {@link DEFAULT_MAX_CONCURRENT_TASKS}.
-   */
-  maxConcurrentTasks?: number;
-  /** Wall-clock limit for an offer without `limits.maxDurationMs` — see `DaemonConfig.defaultMaxDurationMs`. */
-  defaultMaxDurationMs?: number;
-  /** Exact host-selected policy accepted by a `task.offer` that carries `egressPolicy`. */
-  agentEgressPolicy?: Readonly<AgentEgressPolicy>;
-  /** Latest-value activity lane and reliable spool for Agent egress offers. */
-  agentEgress?: AgentEgressController;
-  /** Durable exact-match Agent session handoff authority. */
-  agentSessionHandoffs?: AgentSessionHandoffStore;
-  deviceId: string;
-  send: (envelope: Envelope) => void;
-  awaitTerminalCommit?: (taskId: string) => Promise<void>;
-  /** Fsync the execution commitment before claim/runtime side effects. */
-  beforeClaim?: (taskId: string, runtime: string) => Promise<void>;
-  /**
-   * The cloud's outcome for the posted `task.claim` with this envelope id
-   * (#2294). Registered before the claim is sent; resolves `undefined` once
-   * `signal` aborts first. The runtime starts only after an accepted claim.
-   */
-  awaitClaimSettlement: (taskId: string, claimId: string, signal: AbortSignal) => Promise<
-    | { readonly outcome: 'accepted' | 'duplicate' }
-    | { readonly outcome: 'rejected'; readonly reason: string }
-    | undefined
-  >;
-  blobClient: BlobResolver;
-  /** Verified download service for the input-images lane. */
-  inputImages?: Pick<BlobClient, 'downloadBlob'>;
-  batcherOptions?: ProgressBatcherOptions;
-  /** Runtime ownership facts for `Daemon.whenTaskSettled`. */
-  runtimeOwnership?: TaskRuntimeOwnership;
-  /** Local-only evidence that a semantic terminal outcome could not yet release its runtime ownership. */
-  onRuntimeDisposalFailure?: (event: {
-    taskId: string;
-    runtimeId: string;
-    stage: RuntimeDisposalStage;
-    reason: string;
-  }) => void;
-  /**
-   * Local-only evidence that an offer-owned scratch release failed. Separate
-   * from {@link onRuntimeDisposalFailure}: that scratch is not the task's
-   * runtime, and a custom harness may itself be named `scratch`.
-   */
-  onOfferScratchDisposalFailure?: (event: { taskId: string; reason: string }) => void;
-  /**
-   * Local-only diagnostic: one {@link ExecutionRecord} per started execution,
-   * after the first terminal finalization attempt settles, including failure.
-   * It never changes the
-   * terminal, its retryability or any retry decision. A throwing callback is
-   * logged and ignored.
-   */
-  onExecutionRecord?: (record: ExecutionRecord) => void;
-  /**
-   * Local audit signal emitted only after bounded Agent-home terminal
-   * evidence retries are exhausted. The wire terminal still proceeds so a
-   * cloud task cannot remain Claimed/Running forever behind auxiliary local
-   * storage failure.
-   */
-  onAgentTerminalEvidenceFailure?: (event: {
-    taskId: string;
-    agentRef: AgentRef;
-    runtimeId: string;
-    cwd: string;
-    cause: AgentTerminalCause;
-    reason?: string;
-    attempts: number;
-    error: string;
-  }) => void;
-  /**
-   * M4 Phase 3: this daemon's control-socket identity + the shared registry
-   * backing the control socket's own `approvals.list`/`approvals.resolve`
-   * methods (`create-daemon.ts` constructs ONE `ApprovalRegistry` and passes
-   * the SAME instance here) — see `requestApproval`'s own doc comment for
-   * why `TaskRunner` needs a handle on all three. `storeDir`/`productId` are
-   * copied verbatim into every prepared operation's approval channel.
-   */
-  approvalRegistry: ApprovalRegistry;
-  storeDir: string;
-  scratchRoot: ScratchRoot;
-  productId: string;
-  /** Authenticated enrollment tenant projection; required by Agent message durability/recovery. */
-  tenantId?: string;
-  /**
-   * The already-resolved, process-immutable U4a Local Agent release identity.
-   * `TaskRunner` only consumes this value; it never creates, normalizes, or
-   * revalidates a second version authority. It remains optional for direct
-   * internal harnesses and old embedders: absence omits terminal usage rather
-   * than fabricating a client version.
-   */
-  localAgentRelease?: Readonly<LocalAgentReleaseIdentity>;
-  /** Default `requestApproval` timeout — see {@link DEFAULT_APPROVAL_TIMEOUT_MS}. */
-  approvalTimeoutMs?: number;
-  /**
-   * Called by `handleApprove`/`handleReject` when a decision names an
-   * approval that is not the one pending for its task (late, repeated or
-   * mistargeted) — an audit-only signal, never gating any task-state
-   * decision. `create-daemon.ts` wires this to
-   * `DaemonObserver.noteStaleApprovalDecision`, the same way every other
-   * locally-observable daemon event reaches the audit log/`tasks --follow`.
-   * Optional so a caller that doesn't care about this audit trail (e.g. a
-   * minimal test harness) isn't forced to supply one.
-   */
-  onStaleApprovalDecision?: (taskId: string, decision: ApprovalDecision, reason?: string) => void;
-  /**
-   * Finding F4 (cross-model adversarial review): operators had no way to
-   * ever learn a pending approval's `approvalId` short of reading raw
-   * audit-log JSON — `approve`/`reject` require one, but nothing surfaced
-   * it. Called synchronously from the approval dispatch effect, BEFORE
-   * `deps.send`'s own `task.await_approval` — `create-daemon.ts` wires this to
-   * `DaemonObserver.noteApprovalDispatched`, which stashes `approvalId`
-   * keyed by `taskId` so the observer's `task.await_approval` handling
-   * (triggered by that very `deps.send` call, synchronously, right after
-   * this) can attach it to the `awaiting-approval` `DaemonEvent` it emits
-   * (see `observer.ts`'s own doc comment). Optional so a minimal test
-   * harness that doesn't care about this audit-trail detail isn't forced
-   * to supply one — mirrors `onStaleApprovalDecision`'s own contract.
-   */
-  onApprovalDispatched?: (taskId: string, approvalId: string) => void;
-  /** `DaemonConfig.toolAuthorization`; absent means every task runs in `all`. */
-  toolAuthorization?: ToolAuthorizationResolver;
-  resolveOfferOptions?: import('./create-daemon.js').DaemonConfig['resolveOfferOptions'];
-  /** Host-reserved effects runner toolsets mounted on ordinary reader offers. */
-  readerToolsetDefaults?: readonly string[];
-  /** One high-risk tool call observed in an `all` task; local observability only. */
-  onToolReminder?: (reminder: ToolReminder) => void;
-  /** One classified auto-gate verdict, including silent allow; local observability only. */
-  onToolAuthorizationDecision?: (decision: ToolAuthorizationDecision) => void;
-  /**
-   * #1061 D12 local file-scope audit: one event per denial and one per Attempt
-   * that adopts a configured scope. Allow is never recorded.
-   */
-  onFileScopeAudit?: (event: FileScopeAudit) => void;
-  /** Overrides the bounded soft-interrupt window before authoritative `Session.close()` disposal begins. */
-  shutdownInterruptTimeoutMs?: number;
-  startupTimeoutMs?: number;
-  /**
-   * M5 batch-3 (workstream 2): overrides {@link DEFAULT_MAX_TASK_OUTPUT_BYTES}
-   * — see that constant's own doc comment and `DaemonConfig.maxTaskOutputBytes`
-   * (`create-daemon.ts`) for the full contract. Validated (rejecting
-   * zero/negative) at the `DaemonConfig` layer, not here — this seam trusts
-   * its caller, same as every other optional numeric override on this
-   * interface (`shutdownInterruptTimeoutMs`, `approvalTimeoutMs`).
-   */
-  maxTaskOutputBytes?: number;
-  artifactLimits?: { maxFileBytes: number; maxTaskBytes: number };
-  /**
-   * Per-event inline ceiling for `tool_use.input` / `tool_result.output` —
-   * see `DaemonConfig.maxInlineEventBytes` (`create-daemon.ts`) for the full
-   * contract and {@link DEFAULT_MAX_INLINE_EVENT_BYTES} for the default.
-   * Validated (positive safe integer, at least
-   * `MIN_MAX_INLINE_EVENT_BYTES`) at the `DaemonConfig` layer, not here —
-   * this seam trusts its caller, same as `maxTaskOutputBytes` above.
-   */
-  maxInlineEventBytes?: number;
-  /**
-   * The flags this daemon's current `conn.hello` advertises. Every `task.offer`
-   * is checked against them before it is opened or run: an offer that needs a
-   * flag missing here is declined non-retryably, whatever the sender admitted
-   * (`requiredReceiverCapabilities`). Read fresh at offer time, because a
-   * presence change or a capability declaration edits the advertisement.
-   */
-  advertisedCapabilities: () => readonly string[];
-  /**
-   * #654: opens sealed task input and seals sealed task output. Absent on a
-   * daemon that holds no scope key, which declines every sealed offer.
-   */
-  sealedTasks?: SealedTasks;
-  /**
-   * The server-advertised activity ingress (protocol v3), read fresh at each
-   * progress push. `create-daemon.ts` wires it to
-   * `ConnectionManager.getIngressBudget`. There is no default: a task only
-   * runs after an accepted handshake, which always carries one.
-   */
-  getIngressBudget: () => Readonly<ActivityIngress>;
-  /**
-   * Contract §8.1 / §8.3: is the task lane's capability gate in place right
-   * now — this daemon can sign, AND it has read a deployment declaration naming
-   * `host-mcp-task-context`?
-   *
-   * Read fresh at offer time:
-   * `create-daemon.ts` builds these deps before the declaration has been read.
-   *
-   * ABSENT MEANS UNAVAILABLE, not "assume yes". A runner with no way to ask
-   * whether the gate is open has not been told that it is, and §8.1 gives this
-   * lane zero fallback — so it mints no nonce, an MCP child's context path
-   * names no file, and a standalone run fails explicitly
-   * (§8.2(1)) instead of quietly reaching for some other identity.
-   */
-  hostTaskContextAvailable?: () => boolean;
-  /** Wait for the current deployment declaration before freezing host toolset env. */
-  prepareHostTaskContext?: (taskId: string, signal: AbortSignal) => Promise<void>;
-  /**
-   * S3b (L-002): a pre-claim veto on new offers, consulted once per offer
-   * immediately after the redelivery-dedup check and ahead of every other
-   * admission check in `handleOffer`.
-   *
-   * It exists for local storage pressure (architecture §12.7.2.1's hard
-   * watermark: "停止接收新的普通 task；仍允许 terminal/truth flush、删除、导出、
-   * doctor 与恢复操作"). Placing it here rather than deeper in `handleOffer`
-   * is what makes that split real: an offer never reaches adapter selection,
-   * workspace creation, or `task.claim`, so declining costs nothing on disk —
-   * while every path that FINISHES existing work runs through code this seam
-   * is not on, and keeps working.
-   *
-   * Synchronous, matching every other single-purpose callback on this
-   * interface. A decline is `retryable` by the guard's own decision — pressure
-   * is a property of THIS device at THIS moment, so a dispatcher re-routing
-   * the task elsewhere genuinely helps; a guard declining for a reason that
-   * will not change says so.
-   *
-   * Optional and absent by default: with no guard supplied, `handleOffer`
-   * behaves exactly as it did before this seam existed.
-   */
-  admissionGuard?: (offer: { readonly taskId: string; readonly payload: AcceptedOfferPayload }) => AdmissionGuardDecision;
-  /** Durable normal-turn result failure intent, before handing off a required reply. */
-  recordResultReplyFailure?(taskId: string, failure: ResultReplyFailure): Promise<void>;
-  recordAgentMessageAccepted?(taskId: string): Promise<void>;
-  recordDurableTransition?(taskId: string, leaseId: string, kind: string, ordinal: number): Promise<void>;
-  /** SDK-owned, task-scoped MCP helper. Required only for offers declaring messageEgress. */
-  agentMessageMcpBin?: Readonly<ResolvedAgentMessageMcpBin>;
-  /** SDK-owned, task-scoped `submit_result` helper. Required only for result-document offers. */
-  agentResultMcpBin?: Readonly<ResolvedAgentMessageMcpBin>;
-  /** Internal search launch and qualification, set only for SDK-built runtimes. */
-  mcpSearch?: SearchRuntimeQualification;
-  /** Pre-runtime handshake gate for the exact result helper config; same contract as `agentMessageMcpPreflight`. */
-  agentResultMcpPreflight?: (
-    server: Readonly<McpStdioServerConfig>,
-    env: Readonly<Record<string, string>>,
-  ) => Promise<void>;
-  /**
-   * Production pre-runtime executability/handshake gate for the exact message
-   * helper config. `env` is the same child environment the runtime
-   * gets (`RuntimeAdapter.runtimeEnvironment`), so the helper is proved under the environment
-   * it will actually run in.
-   */
-  agentMessageMcpPreflight?: (
-    server: Readonly<McpStdioServerConfig>,
-    env: Readonly<Record<string, string>>,
-  ) => Promise<void>;
-  /**
-   * Override the `initialize` + `tools/list` observation of a projected
-   * toolset MCP server. Defaults to the real handshake
-   * (`mcp-tools-probe.ts`); tests substitute a stub. It is deliberately NOT
-   * optional-with-no-default the way `agentMessageMcpPreflight` is: an adapter
-   * may only bind tools that were observed, so a runner with no observation at
-   * all would silently project toolsets the model can list and never call.
-   */
-  mcpToolsetToolsProbe?: (
-    serverName: string,
-    server: Readonly<McpServerConfig>,
-    options: McpToolsProbeOptions,
-  ) => Promise<McpServerObservation>;
-  /** SDK-owned MCP helper injected only into strict Agent tasks. */
-  agentMemoryMcpBin?: Readonly<ResolvedAgentMemoryMcpBin>;
-  /**
-   * `DaemonConfig.agentMemoryMcp`. `off` also drops the Agent memory guidance
-   * from the instruction, so the model gets no request to change `MEMORY.md`
-   * or `notes/`. Absent is `auto`.
-   */
-  agentMemoryMcp?: 'auto' | 'off';
-  /** SDK-owned task-free Agent-memory descriptor helper a preparation observes. */
-  agentMemoryDescribeBin?: Readonly<ResolvedAgentMemoryMcpBin>;
-  /** Resolve the verified SDK helper only when memory needs filesystem authority. */
-  resolveAgentMemoryFilesystemHelperBin?: () => string;
-  agentMemoryHelperAssetRoot?: string;
-  /** Present only with a proven strict backend: `agent-memory-commit-on-success` is declared exactly then. */
-  agentMemoryCommit?: AgentMemoryCommitStore;
-  /** Optional local-to-hosted redacted projection port. Omission is zero-network. */
-  agentMemoryHostedProjection?: AgentMemoryHostedProjection;
-}
-
-/** See {@link TaskRunnerDeps.admissionGuard}. */
-export type AdmissionGuardDecision =
-  | { readonly admit: true }
-  | { readonly admit: false; readonly reason: string; readonly retryable: boolean };
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-type AcceptedOfferPayload = TaskOfferPlainPayload;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-/**
- * What the daemon's `task_assertion.issue` handler learns about one token.
+ * Per-connection task orchestration facade: offer -> (decline | prepare -> seal ->
+ * claim -> prepared operation -> started) -> seq-ordered progress batches ->
+ * complete/fail/cancelled, plus approve/reject/cancel/steer handling.
  *
- * Three outcomes, not a nullable entry: the handler must answer
- * `context_revoked` and `context_token_invalid` differently, and neither may
- * ever be reachable by a caller reading fields off an entry it should not see.
- * Only the `active` case carries claims, and it carries exactly the three the
- * envelope binds.
- */
-export type HostToolsetContextLookup =
-  | { readonly status: 'active'; readonly taskId: string; readonly agentRef: AgentRef; readonly toolsetId: string }
-  | { readonly status: 'revoked' }
-  | { readonly status: 'unknown' };
-
-
-
-
-/**
- * Per-connection task orchestration: offer -> (decline | prepare -> seal ->
- * claim -> prepared operation -> started) -> seq-ordered progress batches -> complete/fail/
- * cancelled, plus approve/reject/cancel/steer handling.
- *
- * M1 rework (docs/protocol.md §3, §5, §10 — `packages/protocol` is frozen,
- * not editable here): pre-claim rejections (unknown/disallowed runtime)
- * now send `task.decline` and never
- * claim at all — `TASK_TRANSITIONS.Offered` gained a direct `-> Failed` edge
- * precisely so this no longer has to claim-then-fail. A successful claim is
- * followed by `task.started` only once the adapter session has actually
- * started (`task.claim` alone no longer implies `Running`). Cancellation
- * reports the explicit `task.cancelled` message instead of the old
- * `task.fail({reason:'cancelled'})` convention.
+ * Member implementations live by concern in `./task-runner/*.ts`; this class
+ * owns the per-runner registries and delegates each operation so test spies and
+ * internal `this['...']` member calls observe every boundary.
  */
 export class TaskRunner {
   private readonly tasks = new Map<string, ActiveTask>();
@@ -566,29 +184,8 @@ export class TaskRunner {
   private readonly memoryStartWaits = new Map<string, { readonly started: Promise<void>; readonly settle: () => void }>();
   private readonly memoryClosingTasks = new Set<string>();
   private readonly memoryFilesystemByTask = new Map<string, Promise<AgentMemoryFilesystem>>();
-  /**
-   * Contract §8.1: the host toolset context nonce registry — one entry
-   * per `(task, host toolset server)`, keyed by the opaque nonce the daemon
-   * wrote into that ONE server's private context file, named by its final argv
-   * element, and nowhere else.
-   *
-   * This map is the whole reason the task lane has authority at all. A device
-   * assertion deliberately carries no caller identity (see
-   * `device-assertion.ts`): under one UID every process can reach the control
-   * socket, so a "who asked" field would be synthesized. The nonce is different
-   * in kind — it is evidence, because the only way to hold one is to be the
-   * process the daemon spawned for this exact task and server. Every claim the
-   * task signer writes is read out of the entry here, never out of RPC params.
-   *
-   * Entries are RETAINED after revocation (`state: 'revoked'`) until the task's
-   * resources are cleaned up, so the refusal can be the precise
-   * `context_revoked` rather than collapsing into `context_token_invalid` the
-   * instant a task is cancelled. After cleanup the entry is deleted and the two
-   * refusals become indistinguishable on purpose — "this token is gone" must
-   * not be a probe for which tasks this device has run.
-   */
+  // Host toolset nonce registry (contract §8.1): entries stay revoked until task cleanup so refusals distinguish context_revoked from context_token_invalid.
   private readonly hostToolsetContextByToken = new Map<string, HostToolsetContextEntry>();
-  /** Per-task index over {@link hostToolsetContextByToken}, so one cancel revokes every server's nonce at once. */
   private readonly hostToolsetContextTokensByTask = new Map<string, Set<string>>();
   private readonly mcpHubContextByToken = new Map<string, McpHubAttempt>();
   private readonly mcpHubContextByTask = new Map<string, string>();
@@ -598,15 +195,7 @@ export class TaskRunner {
   private readonly recoveredMessageRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Retries resend one envelope id per record (#693); the cloud replays the disposition per arrival. */
   private readonly agentMessageEnvelopes = new WeakMap<AgentMessageOutboxRecord, Envelope>();
-  /**
-   * `taskId` -> the preparation record this Execution pinned.
-   *
-   * The pin is a durable single-consumer claim on already-counted tokens, so it
-   * is held for exactly as long as the Execution that took it can still be
-   * running — and released at ONE moment, the Execution's terminal. Not at
-   * claim, not at start, not when the session closes: GC must not collect a
-   * record whose bytes a live process may still be sending.
-   */
+  /** `taskId` -> pinned preparation record id; released only at the Execution's terminal. */
   private readonly preparationPinsByTask = new Map<string, string>();
   /** Task IDs inside handleOffer, used to drop a second delivery of the same offer. */
   private readonly inFlightOffers = new Set<string>();
@@ -620,17 +209,10 @@ export class TaskRunner {
   private readonly startupOwnership: StartupOwnership;
   /** Blob I/O before an offer becomes an active task still belongs to that offer's cancellation authority. */
   private readonly inFlightBlobAborts = new Map<string, AbortController>();
-  /**
-   * M4 Phase 2 (daemon control socket `shutdown` RPC): set once by
-   * {@link stopAcceptingOffers}, checked at the very top of `handleOffer` —
-   * see that method's own doc comment for why offers must stop being
-   * claimed BEFORE currently-active tasks are reported failed in
-   * {@link shutdownActiveTasks}, not after. Irreversible for this
-   * `TaskRunner` instance; a fresh one is constructed on the daemon's next
-   * `start()`.
-   */
+  private readonly finalizationAttempts = new Map<string, Promise<boolean>>();
+
   private get stoppingOffers(): boolean {
-    // #1099 S6: SH1 owns the gate; this is a derived read, not a second write.
+    // SH1 owns the gate; this is a derived read, not a second write.
     return !hostFor(this).runnerSnapshot().acceptingOffers;
   }
 
@@ -651,8 +233,7 @@ export class TaskRunner {
         this.revokeAgentResultContext(taskId);
         this.revokeAgentMemoryContext(taskId);
         this.deleteHostToolsetContexts(taskId);
-        // #1099 S4: SH5 records the successful startup disposal. A failed
-        // disposal never reaches here, so startup ownership stays retained.
+        // SH5 records the successful startup disposal; failed disposal retains startup ownership.
         void hostFor(this).dispatchOrReject({ type: 'startup.disposed', taskId, atMs: Date.now(), ok: true });
       },
       onDisposalFailure: (taskId, runtimeId, failure) => this.deps.onRuntimeDisposalFailure?.({
@@ -665,7 +246,6 @@ export class TaskRunner {
     return this.tasks.size + this.startupOwnership.count;
   }
 
-  /** M5 batch-3 (workstream 2): effective `maxTaskOutputBytes` cap for this daemon — see {@link DEFAULT_MAX_TASK_OUTPUT_BYTES}'s own doc comment. */
   private get maxTaskOutputBytes(): number {
     return this.deps.maxTaskOutputBytes ?? DEFAULT_MAX_TASK_OUTPUT_BYTES;
   }
@@ -674,32 +254,20 @@ export class TaskRunner {
     return this.deps.getIngressBudget();
   }
 
-  /** Effective per-event inline ceiling for this daemon — see `DaemonConfig.maxInlineEventBytes`. */
   private get maxInlineEventBytes(): number {
     return Math.min(this.deps.maxInlineEventBytes ?? DEFAULT_MAX_INLINE_EVENT_BYTES, this.ingressBudget.activityMaxBytes - 2);
   }
 
-  /** Effective per-canonical-Agent-home reader cap — see {@link DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME}. */
   private get maxConcurrentReaderAttemptsPerAgentHome(): number {
     return this.deps.maxConcurrentReaderAttemptsPerAgentHome
       ?? DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME;
   }
 
-  /** Effective device-wide task cap — see {@link DEFAULT_MAX_CONCURRENT_TASKS}. */
   private get maxConcurrentTasks(): number {
     return this.deps.maxConcurrentTasks ?? DEFAULT_MAX_CONCURRENT_TASKS;
   }
 
-  /**
-   * M4 Phase 4 (part B.3, observability): per-active-task queue watermarks
-   * for the control socket's `status` result — see
-   * `control-protocol.ts`'s `TaskQueueWatermark` doc comment for why this
-   * reflects the daemon's own progress-batcher backlog and in-flight
-   * approval count, not the adapter's own event-queue depth.
-   */
   getQueueWatermarks(): TaskQueueWatermark[] {
-    // #1099 S5: the reducer owns the approval pending/queue counts; the
-    // batcher backlog stays the adapter's own data-plane counter.
     const host = hostFor(this);
     return [...this.tasks.values()].map((active) => {
       const approval = host.current(active.taskId)?.approval;
@@ -711,7 +279,6 @@ export class TaskRunner {
     });
   }
 
-  /** Authenticated control-socket entry used only by the SDK-owned task MCP helper. */
   publishAgentMessage(input: {
     readonly contextToken: string;
     readonly body: string;
@@ -719,37 +286,22 @@ export class TaskRunner {
     return publishAgentMessage.call(this, input);
   }
 
-  /**
-   * Authenticated control-socket entry used only by the SDK result helper:
-   * the one tool it advertises, whose `inputSchema` is the offer's frozen
-   * result schema. Valid from injection (the helper preflight lists tools
-   * before the runtime starts) until `turn_end` or teardown revokes it.
-   */
   describeAgentResult(input: AgentResultDescribeParams): AgentResultDescribeResult {
     return describeAgentResult.call(this, input);
   }
 
-  /**
-   * Authenticated control-socket entry used only by the SDK result helper.
-   * Validates the raw outcome against the frozen schema, then stages the
-   * canonical snapshot durably before answering. `staged` is the only ack;
-   * delivery happens at `turn_end`. A rejected outcome stores nothing.
-   */
   submitAgentResult(input: AgentResultSubmitParams): Promise<AgentResultSubmitResult> {
     return submitAgentResult.call(this, input);
   }
 
-  /** Authenticated control-socket entry used only by the SDK-owned memory MCP helper. */
-  async recallAgentMemory(input: { readonly contextToken: string; readonly path: string; readonly ifRevision?: string }): Promise<{ path: string; revision: string; content: string; auditWarning?: AgentMemoryAuditWarning }> {
-    return this.runMemoryOperation(input.contextToken, 'read', (context) => new AgentMemoryService(context).recall(input));
+  recallAgentMemory(input: { readonly contextToken: string; readonly path: string; readonly ifRevision?: string }): Promise<{ path: string; revision: string; content: string; auditWarning?: AgentMemoryAuditWarning }> {
+    return recallAgentMemory.call(this, input);
   }
 
-  /** Authenticated control-socket entry used only by the SDK-owned memory MCP helper. */
-  async saveAgentMemory(input: { readonly contextToken: string; readonly op: 'replace' | 'delete'; readonly path: string; readonly expectedRevision: string; readonly content?: string }): Promise<{ path: string; revision?: string; deleted: boolean }> {
-    return this.runMemoryOperation(input.contextToken, 'write', (context) => new AgentMemoryService(context).save(input));
+  saveAgentMemory(input: { readonly contextToken: string; readonly op: 'replace' | 'delete'; readonly path: string; readonly expectedRevision: string; readonly content?: string }): Promise<{ path: string; revision?: string; deleted: boolean }> {
+    return saveAgentMemory.call(this, input);
   }
 
-  /** Restore activated, unaccepted message drafts before transport admission on daemon restart. */
   recoverAgentMessageOutboxes(agentsRoot: string, resultFailureTasks?: ReadonlyMap<string, { agentRef: AgentRef; contract: string }>, isCancelled?: (taskId: string) => Promise<boolean>): Promise<void> {
     return recoverAgentMessageOutboxes.call(this, agentsRoot, resultFailureTasks, isCancelled);
   }
@@ -758,11 +310,8 @@ export class TaskRunner {
     return agentMessageOutbox.call(this, homeDir);
   }
 
-  /** A recovery terminal must not close first-message admission before this durable draft has a disposition. */
   hasPendingRecoveredAgentMessage(taskId: string): boolean {
-    if (this.cancelledRecoveredMessages.has(taskId)) return false;
-    return this.recoveredMessageOutboxes.get(taskId)?.retryableRecords()
-      .some((record) => record.taskId === taskId && record.sessionRef !== undefined) === true;
+    return hasPendingRecoveredAgentMessage.call(this, taskId);
   }
 
   cancelRecoveredAgentMessage(taskId: string, persist: () => Promise<void>): Promise<void> {
@@ -770,24 +319,17 @@ export class TaskRunner {
   }
 
   recoveredAgentMessageState(taskId: string): 'pending' | 'held' | 'refused' | 'missing' {
-    return this.recoveredMessageOutboxes.get(taskId)?.recoveryState(taskId) ?? 'missing';
+    return recoveredAgentMessageState.call(this, taskId);
   }
 
-  /** Retry stable recovered records after a transport handshake/re-handshake. */
   retryRecoveredAgentMessages(): void {
-    for (const [taskId, outbox] of this.recoveredMessageOutboxes) {
-      const record = outbox.get(taskId);
-      if (record?.sessionRef !== undefined && this.hasPendingRecoveredAgentMessage(taskId)) this.sendAgentMessageRecord(outbox, record);
-    }
+    return retryRecoveredAgentMessages.call(this);
   }
 
   private canPublishAgentMessage(active: ActiveTask): boolean {
-    // S6: one derivation with taskTearingDown, including its missing-entry
-    // rule: a task the reducer no longer tracks is not publishable.
-    return this.tasks.get(active.taskId) === active && !taskTearingDown(this, active.taskId);
+    return canPublishAgentMessage.call(this, active);
   }
 
-  /** All authors and startup use the same queue-time and post-I/O authority check. */
   private activateAgentMessage(
     outbox: AgentMessageOutbox, taskId: string, sessionRef: string, isCurrent: () => boolean,
     wasSendAttempted?: () => boolean,
@@ -803,7 +345,6 @@ export class TaskRunner {
     return handleAgentMessageDisposition.call(this, taskId, disposition);
   }
 
-  /** M4 Phase 2: stop claiming any FUTURE `task.offer` — see `stoppingOffers`'s own doc comment. Idempotent. */
   stopAcceptingOffers(): void {
     return stopAcceptingOffers.call(this);
   }
@@ -820,68 +361,8 @@ export class TaskRunner {
     for (const task of this.tasks.values()) task.mcpObservations?.close();
   }
 
-  /**
-   * Shutdown of every currently ACTIVE task for the control socket's
-   * `shutdown` RPC. Soft interrupt remains bounded, but each task's
-   * authoritative close receipt must settle successfully. Reports `task.fail` rather than
-   * `task.cancelled` — these tasks aren't ending because the SERVER
-   * cancelled them, they're ending because this device is shutting down.
-   * `retryable: true` throughout: nothing about the task/policy itself was
-   * ever at fault, only this device's own availability right now.
-   *
-   * Snapshots `this.tasks` into a plain array up front rather than iterating
-   * the live `Map` — `finish()` (called per task below) deletes from that
-   * same map as each shutdown settles, and a snapshot avoids relying on
-   * "mutate while iterating" semantics being followed correctly here.
-   *
-   * Must be called AFTER {@link stopAcceptingOffers} and BEFORE the
-   * connection is closed: the caller (`create-daemon.ts`'s
-   * `performControlShutdown`) awaits this method to fully settle — every
-   * `task.fail` actually enqueued via `deps.send` — before it ever calls
-   * `stop()` (which closes the connection). Stopping offers first (rather
-   * than closing the connection first) is what prevents a new
-   * `task.offer` from being claimed in the window while these are being
-   * torn down.
-   *
-   * This ordering invariant is NOT just about `performControlShutdown`'s
-   * own internal statement order — it also depends on nothing ELSE
-   * closing the connection first. A real regression (gatekeeper-caught,
-   * fixed in `create-daemon.ts`/`bin/commands/start.ts`) had exactly that
-   * happen: `start.ts` used to wake up on the EARLIER `shutdown-requested`
-   * event (fired synchronously, before this method even calls
-   * `session.interrupt()`) and call `daemon.stop()` itself, racing ahead
-   * and closing the connection before this method's `task.fail` send ever
-   * reached the outbox drain. `start.ts` now waits for the LATER
-   * `shutdown-complete` event (emitted only after `performControlShutdown`'s
-   * own `stop()` call has already resolved), so it can no longer race
-   * ahead of this method — see `daemon-control-socket.test.ts`'s dedicated
-   * regression test for the exact scenario.
-   *
-   * `interruptTimeoutMs` caps each soft interrupt below the configured
-   * bound: a halted run passes its shutdown grace, so its tasks reach close
-   * and their `task.fail` is journaled within that grace (#1119).
-   */
-  async shutdownActiveTasks(reason: string, interruptTimeoutMs?: number): Promise<void> {
-    this.closeTaskMcpObservations();
-    // S6: SH3 records the drain and SH6 the completion. The task-level work
-    // stays here so each `shutdownTask` keeps its own X8 terminal receipt.
-    const host = hostFor(this);
-    const offers = offerSettlements.get(this);
-    if (offers?.size) await Promise.all(offers);
-    // `shutdownActiveTasks` is also used as a per-runner task cleanup by
-    // embedders/tests. Only a real shutdown (stopAcceptingOffers already
-    // reduced SH1) records the global shutdown state; otherwise a later offer
-    // on the same runner would be declined as "daemon is shutting down".
-    const announce = !host.runnerSnapshot().acceptingOffers;
-    // Start every shutdown terminal synchronously, before any dispatch can
-    // yield: a concurrent `task.cancel` must lose first-terminal-wins to the
-    // device's own shutdown fail (task-runner-cancel-native oracle).
-    const active = [...this.tasks.values()];
-    const terminations = active.map((task) => this.shutdownTask(task, reason, interruptTimeoutMs));
-    if (announce) await host.dispatch({ type: 'shutdown.drain', atMs: Date.now(), reason: reason });
-    await Promise.all(terminations);
-    await this.startupOwnership.disposeAll();
-    if (announce) await host.dispatch({ type: 'shutdown.completed', atMs: Date.now() });
+  shutdownActiveTasks(reason: string, interruptTimeoutMs?: number): Promise<void> {
+    return shutdownActiveTasks.call(this, reason, interruptTimeoutMs);
   }
 
   private closeActiveSession(active: ActiveTask): Promise<void> {
@@ -892,36 +373,6 @@ export class TaskRunner {
     return awaitActiveSessionClose.call(this, active);
   }
 
-  /**
-   * M5 batch-3 (workstream 2): the ONE shared per-task teardown sequence —
-   * "reuse the exact interrupt/teardown machinery `shutdownActiveTasks`
-   * uses, do not invent a second teardown path" applies to BOTH callers:
-   * graceful daemon shutdown ({@link shutdownTask}, `retryable: true`) and
-   * resource-limit enforcement ({@link failActiveTaskForResourceLimit},
-   * `retryable: false`, wall-clock `maxDurationMs` / output-cap
-   * `maxTaskOutputBytes`).
-   *
-   * Finding F5(a) (pre-existing, unchanged by this refactor):
-   * `session.interrupt()` is raced against `timeoutMs`
-   * ({@link DEFAULT_SHUTDOWN_INTERRUPT_TIMEOUT_MS}, overridable via
-   * `TaskRunnerDeps.shutdownInterruptTimeoutMs`) rather than awaited
-   * unconditionally, so a hung `interrupt()` (a misbehaving adapter) can
-   * never block `task.fail` from being sent at all.
-   *
-   * After the bounded soft interrupt, `finish()` always awaits the authoritative
-   * `Session.close()` receipt. A failed receipt retains active/Git ownership;
-   * shutdown surfaces the rejection while resource enforcement leaves local
-   * evidence for a later retry.
-   *
-   * Re-checks task identity (`this.tasks.get(...) === active`) immediately
-   * before sending `task.fail`: the interrupt race above has await
-   * points during which a DIFFERENT path (a racing `task.cancel`/
-   * `task.reject`, or the session completing normally on its own) may have
-   * already finished this exact task and sent its own terminal message.
-   * Sending a SECOND terminal message for an already-finished task would be
-   * a genuine protocol bug, not a benign race — mirrors `pump()`'s own
-   * identity-check guard for the same class of race.
-   */
   private interruptBounded(active: ActiveTask, drainEvents?: boolean, interruptTimeoutMs?: number): Promise<void> {
     return interruptBounded.call(this, active, drainEvents, interruptTimeoutMs);
   }
@@ -932,118 +383,25 @@ export class TaskRunner {
     return teardownActiveTask.call(this, active, reason, retryable, drainEvents, interruptTimeoutMs);
   }
 
-  /** Graceful-shutdown caller of {@link teardownActiveTask} — see `shutdownActiveTasks`'s own doc comment. `retryable: true`: nothing about the task/policy itself was ever at fault, only this device's own availability right now. */
   private shutdownTask(active: ActiveTask, reason: string, interruptTimeoutMs?: number): Promise<void> {
     return shutdownTask.call(this, active, reason, interruptTimeoutMs);
   }
 
-  /**
-   * M5 batch-3 (workstream 2): shared entry point for both resource-limit
-   * enforcers (wall-clock `maxDurationMs` — {@link armMaxDurationTimer} —
-   * and output-cap `maxTaskOutputBytes` — see `pump`). Looks the task up
-   * FRESH by id and no-ops if it's already gone — finished via any other
-   * path (normal completion, cancel, reject, daemon shutdown, or a
-   * DIFFERENT resource-limit trip already caught it first). `retryable:
-   * false` unconditionally: hitting a configured resource ceiling is never a
-   * transient/environmental failure a retry could fix — the same task under
-   * the same limits would just hit it again.
-   */
-  private async failActiveTaskForResourceLimit(taskId: string, reason: string, drainEvents = true): Promise<void> {
-    const active = this.tasks.get(taskId);
-    if (!active) return;
-    await this.teardownActiveTask(active, reason, false, drainEvents);
+  private failActiveTaskForResourceLimit(taskId: string, reason: string, drainEvents = true): Promise<void> {
+    return failActiveTaskForResourceLimit.call(this, taskId, reason, drainEvents);
   }
 
-  /**
-   * M5 batch-3 (workstream 2): daemon-authoritative wall-clock enforcement
-   * for `payload.limits.maxDurationMs` — previously accepted and silently
-   * ignored (see `handleOffer`'s own doc comment on the `limits.maxTokens`
-   * gate for the historical context this superseded). Armed once, at the
-   * moment this task is registered as active (`handleOffer`, still inside
-   * the synchronous construct -> register -> arm -> pump handoff — arming a
-   * timer is synchronous, `setTimeout` never invokes its callback in the
-   * same tick, so this doesn't reopen the race that handoff's own doc
-   * comment guards against). Cleared unconditionally in `finish()` so every
-   * terminal outcome leaves no dangling timer and can never double-fail an
-   * already-finished task — the fresh `this.tasks.get` lookup in
-   * `failActiveTaskForResourceLimit`/`teardownActiveTask`'s own identity
-   * re-check is the second, belt-and-suspenders layer of that same guarantee
-   * for the rare case the timer's callback was already scheduled before
-   * `finish()` had a chance to clear it.
-   */
   private armMaxDurationTimer(active: ActiveTask, maxDurationMs: number): void {
     return armMaxDurationTimer.call(this, active, maxDurationMs);
   }
 
-  async handleEnvelope(envelope: Envelope): Promise<void> {
-    switch (envelope.type) {
-      case 'task.offer': {
-        const admission = new OfferAdmissionTiming();
-        // The receiver half of the gates: checked on the wire payload, before
-        // a sealed offer is opened. #654: a sealed offer that cannot be opened
-        // is declined, not dropped, so the task does not wait for a timeout.
-        if (this.declineOfferMissingCapabilities(envelope, admission)) return;
-        await trackOffer(this, envelope.payload.sealing === undefined
-          ? this.handleOffer(envelope.task_id, envelope.payload, admission)
-          : this.handleSealedOffer(envelope, admission));
-        return;
-      }
-      case 'task.cancel':
-        await this.handleCancel(envelope.task_id, envelope.payload.reason);
-        return;
-      case 'task.steer': {
-        const taskId = envelope.task_id;
-        if (envelope.payload.sealed !== undefined) {
-          // #654: a sealed steer that cannot be opened is dropped.
-          if (this.deps.sealedTasks === undefined) {
-            console.error(
-              `[byok/client] inbound sealed task.steer for task ${taskId} rejected: this daemon does not open sealed task input — acked without retry; this envelope should have been gated server-side`,
-            );
-            return;
-          }
-          // A steer for a task that is not active is refused unopened: the
-          // refusal names the steer by id and carries no content.
-          if (!this.tasks.has(taskId)) {
-            await this.refuseSteer(taskId, envelope.id, 'task_not_active');
-            return;
-          }
-          await this.deps.sealedTasks.applySteer(envelope, (text, images) => this.handleSteer(taskId, envelope.id, text, images));
-          return;
-        }
-        // #654 §6.2: a task that seals its input takes no plaintext steer.
-        if (this.deps.sealedTasks?.sealsInput(taskId)) {
-          console.error(`[byok/client] plaintext task.steer for task ${taskId} dropped: the task seals its input`);
-          return;
-        }
-        await this.handleSteer(taskId, envelope.id, envelope.payload.text, envelope.payload.images);
-        return;
-      }
-      case 'task.approve':
-        await this.handleApprove(envelope.task_id, envelope.payload.approvalId);
-        return;
-      case 'task.reject':
-        await this.handleReject(envelope.task_id, envelope.payload.reason, envelope.payload.approvalId);
-        return;
-      case 'agent.message.disposition':
-        await this.handleAgentMessageDisposition(envelope.task_id, envelope.payload);
-        return;
-      default:
-        return; // conn.* and daemon->server-only types are handled elsewhere / not applicable
-    }
+  handleEnvelope(envelope: Envelope): Promise<void> {
+    return handleEnvelope.call(this, envelope);
   }
 
   private handleOffer(taskId: string, payload: AcceptedOfferPayload, admission: OfferAdmissionTiming): Promise<void> {
     const outcome = handleOffer.call(this, taskId, payload, admission);
-    // S3 consumes the reducer host only once the offer settles. A claimed
-    // task that became active keeps its state for the S4 claim/start/cancel
-    // slice; everything else (decline, throw, a claimed start that never
-    // registered) is archived here so a redelivery starts clean.
-    //
-    // A redelivered offer that bails at the guard above must not end the
-    // FIRST delivery's host state: that delivery is still in flight (for
-    // example parked in `inputPreparationLane.open()`) and S4 reads the
-    // state at the claim/start boundaries. `inFlightOffers` covers exactly
-    // that window, and is cleared before this finally runs for the owner.
+    // Archive non-active offer state once settled without disrupting an in-flight first delivery.
     void outcome
       .finally(() => {
         if (!this.tasks.has(taskId) && !this.startupOwnership.has(taskId) && !this.inFlightOffers.has(taskId)) {
@@ -1091,9 +449,7 @@ export class TaskRunner {
   }
 
   private revokeAgentResultContext(taskId: string): void {
-    const context = this.resultContextByTask.get(taskId);
-    if (context !== undefined) this.resultContextByToken.delete(context.token);
-    this.resultContextByTask.delete(taskId);
+    return revokeAgentResultContext.call(this, taskId);
   }
 
   private agentResultStore(homeDir: string): Promise<AgentResultStore> {
@@ -1101,40 +457,30 @@ export class TaskRunner {
   }
 
   private revokeAgentMessageContext(taskId: string): void {
-    const token = this.messageContextByTask.get(taskId);
-    if (token !== undefined) this.messageContextByToken.delete(token);
-    this.messageContextByTask.delete(taskId);
+    return revokeAgentMessageContext.call(this, taskId);
   }
 
-  /** What `status().agentMemoryMcp` reports as `admitted`. */
   private agentMemoryMcpAdmitted(): boolean {
-    return this.deps.agentMemoryMcpBin !== undefined
-      && isAgentMemorySecureFilesystemAvailable(this.deps.resolveAgentMemoryFilesystemHelperBin !== undefined);
+    return agentMemoryMcpAdmitted.call(this);
   }
 
-  /**
-   * Injected only after strict Agent admission; a host registry may never replace this reserved name.
-   * `toolList` `granted` makes the helper list only the tools `mode` grants. The prepared lane needs
-   * `complete`: its launch compares the helper's listing with the complete sealed descriptor.
-   */
   private withAgentMemoryMcp(
     existing: Readonly<Record<string, McpServerConfig>> | undefined,
     taskId: string,
     agentRef: AgentRef,
     mode: 'read' | 'read-write',
-    bin: {command: string; args: readonly string[]},
+    bin: { command: string; args: readonly string[] },
     toolList: 'granted' | 'complete',
     scratch: ExecutionScratch,
   ): Promise<Readonly<Record<string, McpServerConfig>>> {
     return withAgentMemoryMcp.call(this, existing, taskId, agentRef, mode, bin, toolList, scratch);
   }
 
-  /** Reconstruct all sensitive context from the active sealed task, never from MCP/model arguments. */
   private activeMemoryContext(contextToken: string): AgentMemoryTaskContext {
     return activeMemoryContext.call(this, contextToken);
   }
 
-  private runMemoryOperation<T>(contextToken: string, required: 'read'|'write', operation: (context: AgentMemoryTaskContext) => Promise<T>): Promise<T> {
+  private runMemoryOperation<T>(contextToken: string, required: 'read' | 'write', operation: (context: AgentMemoryTaskContext) => Promise<T>): Promise<T> {
     return (runMemoryOperation<T>).call(this, contextToken, required, operation);
   }
 
@@ -1146,37 +492,14 @@ export class TaskRunner {
     return bindAgentMemoryFilesystem.call(this, context);
   }
 
-  private async closeAgentMemoryFilesystem(taskId: string): Promise<void> {
-    const filesystem = this.memoryFilesystemByTask.get(taskId);
-    this.memoryFilesystemByTask.delete(taskId);
-    if (filesystem === undefined) return;
-    await filesystem.then((authority) => authority.close()).catch(() => {});
+  private closeAgentMemoryFilesystem(taskId: string): Promise<void> {
+    return closeAgentMemoryFilesystem.call(this, taskId);
   }
 
   private revokeAgentMemoryContext(taskId: string): void {
-    const token = this.memoryContextByTask.get(taskId);
-    if (token !== undefined) this.memoryContextByToken.delete(token);
-    this.memoryContextByTask.delete(taskId);
-    this.memoryInFlightByTask.delete(taskId);
-    this.memoryClosingTasks.delete(taskId);
-    void this.closeAgentMemoryFilesystem(taskId);
+    return revokeAgentMemoryContext.call(this, taskId);
   }
 
-  /**
-   * Contract §8.1: append a private context file's path to the argv of each
-   * host toolset server that declares taskContext and, where the device
-   * supports the lane, mint one nonce per declared server into that file.
-   *
-   * Only the SDK writes that file, which is what makes the nonce un-forgeable
-   * from configuration: a host-configured argument can name a file, but no
-   * file holds a nonce this method did not mint.
-   *
-   * No `agentRef` means no nonce, and therefore no task lane at all for this
-   * task. That is not a degradation to a device-only path — it is the envelope
-   * schema being honest: `byok-task-assertion-v1` REQUIRES the frozen offer's
-   * AgentRef, and a non-Agent offer has none to bind. Signing something weaker
-   * and calling it a task assertion is exactly the fallback §8.1 forbids.
-   */
   private withHostToolsetContext(
     resolved: Extract<ResolvedMcpServers, { ok: true }>,
     taskId: string,
@@ -1188,106 +511,39 @@ export class TaskRunner {
     return withHostToolsetContext.call(this, resolved, taskId, agentRef, scratch, prepared, search);
   }
 
-  /**
-   * Contract §8.2(1) / I12: the daemon's SECOND fail-closed layer — stop
-   * signing for this task, now.
-   *
-   * Called synchronously, before any `await`, from every point at which this
-   * device learns the task's authority is over: an accepted cancel, any
-   * semantic terminal, and shutdown. Entries are kept (not deleted) so the
-   * refusal stays the precise `context_revoked` until the task's resources are
-   * actually cleaned up.
-   *
-   * The honest limit, which belongs here as much as in the contract: the
-   * AUTHORITATIVE revocation point is the host's own cancel/End commit. This
-   * stops the daemon minting promptly; it does not recall an assertion already
-   * in a caller's hands, and the host's admission check remains the layer that
-   * refuses one.
-   */
   private closeTaskMcpGateway(taskId: string): void {
-    const gateway = this.mcpGatewaysByTask.get(taskId);
-    if (gateway === undefined) return;
-    this.mcpGatewaysByTask.delete(taskId);
-    void gateway.close().catch(() => {});
+    return closeTaskMcpGateway.call(this, taskId);
   }
 
   private revokeHostToolsetContexts(taskId: string): void {
-    this.revokeMcpHubContext(taskId);
-    this.closeTaskMcpGateway(taskId);
-    const tokens = this.hostToolsetContextTokensByTask.get(taskId);
-    if (tokens === undefined) return;
-    for (const token of tokens) {
-      const entry = this.hostToolsetContextByToken.get(token);
-      if (entry !== undefined) entry.state = 'revoked';
-    }
+    return revokeHostToolsetContexts.call(this, taskId);
   }
 
-  /** Shutdown (contract §8.2(1)): no task on this device keeps a mintable context across it. */
   private revokeAllHostToolsetContexts(): void {
-    for (const attempt of this.mcpHubContextByToken.values()) attempt.closeAuthorization();
-    this.mcpHubContextByToken.clear();
-    this.mcpHubContextByTask.clear();
-    for (const gateway of this.mcpGatewaysByTask.values()) void gateway.close().catch(() => {});
-    this.mcpGatewaysByTask.clear();
-    for (const entry of this.hostToolsetContextByToken.values()) entry.state = 'revoked';
+    return revokeAllHostToolsetContexts.call(this);
   }
 
-  /** Task resource cleanup: drop the entries entirely, after which the refusal is `context_token_invalid`. */
   private deleteHostToolsetContexts(taskId: string): void {
-    this.revokeMcpHubContext(taskId);
-    this.closeTaskMcpGateway(taskId);
-    const tokens = this.hostToolsetContextTokensByTask.get(taskId);
-    if (tokens === undefined) return;
-    for (const token of tokens) this.hostToolsetContextByToken.delete(token);
-    this.hostToolsetContextTokensByTask.delete(taskId);
+    return deleteHostToolsetContexts.call(this, taskId);
   }
 
-  /**
-   * The daemon's only view of the nonce registry (contract §8.2(1)).
-   *
-   * Returns the three claims the task envelope binds, or a refusal status —
-   * never the entry itself, and never the token back. The caller (the
-   * `task_assertion.issue` handler) may not add to, narrow, or substitute any
-   * of these values: they ARE the assertion's task/Agent/toolset identity.
-   */
   hostToolsetContext(contextToken: string): HostToolsetContextLookup {
-    const entry = this.hostToolsetContextByToken.get(contextToken);
-    if (entry === undefined) return { status: 'unknown' };
-    if (entry.state !== 'active') return { status: 'revoked' };
-    return { status: 'active', taskId: entry.taskId, agentRef: entry.agentRef, toolsetId: entry.toolsetId };
+    return hostToolsetContext.call(this, contextToken);
   }
 
   private revokeMcpHubContext(taskId: string): void {
-    const token = this.mcpHubContextByTask.get(taskId);
-    if (token !== undefined) {
-      this.mcpHubContextByToken.get(token)?.closeAuthorization();
-      this.mcpHubContextByToken.delete(token);
-    }
-    this.mcpHubContextByTask.delete(taskId);
+    return revokeMcpHubContext.call(this, taskId);
   }
 
-  /** Internal control socket proof. The token grants only this boolean read. */
   isMcpHubContextActive(token: string): boolean {
-    return this.mcpHubContextByToken.get(token)?.isActive() === true;
+    return isMcpHubContextActive.call(this, token);
   }
 
-  /** Protocol §7: an instruction too large to inline arrives as a `blobRef` — resolve it via the blob client rather than failing closed. */
   private async resolveInstruction(instruction: RuntimeTaskInput['instruction'], signal: AbortSignal): Promise<string> {
     if (typeof instruction === 'string') return instruction;
     return this.deps.blobClient.resolveInstruction(instruction.blobRef, { signal });
   }
 
-  /**
-   * Resolve every requested logical id locally and reject missing/colliding
-   * server authority before claim.
-   *
-   * `toolsetIdByServer` preserves the one fact the flattened `servers` map
-   * loses: which frozen-offer toolset each server belongs to. Contract §8.2's
-   * AR-2 fixes `toolsetId` as the wire's `toolset` field — a logical id from
-   * `requiredToolsets`, which is what the Host checks a task assertion's claim
-   * against. The server NAME is device-local configuration and would not match
-   * anything in the frozen offer, so the mapping has to survive this step.
-   */
   private resolveMcpServers(
     requiredToolsets: readonly string[],
     snapshot: ReturnType<NonNullable<TaskRunnerDeps['getMcpToolsetSnapshot']>> | undefined,
@@ -1303,37 +559,10 @@ export class TaskRunner {
     return publishSuccessfulCompletion.call(this, active, finalOutput, document);
   }
 
-  /**
-   * Protocol §7: an `artifact` `AgentEvent` only names a file the runtime
-   * wrote into the task workspace (`name`/`contentType` — it carries no
-   * content of its own); this reads it from disk and sends the actual
-   * `task.artifact` wire message — inline (base64) under 64KB, or via blob
-   * upload above that, with a sha-256 `contentHash`.
-   *
-   * Finding F7/N5: `name` is untrusted (it's whatever the runtime/agent
-   * reported — ultimately model-influenced) and used to be `path.join`'d
-   * onto `workspaceDir` with no check that the result stayed inside it, so
-   * `../../<anything>` (or an absolute `name`, which `path.resolve` accepts
-   * verbatim as the whole path) could read and exfiltrate an arbitrary file
-   * on the host as a task artifact. A later fix (`resolveArtifactPath`)
-   * closed the traversal case by realpath-checking containment, but still
-   * returned a path string that was reopened by pathname afterward — a
-   * check-then-use TOCTOU race letting the final component be swapped for
-   * an out-of-workspace symlink between the check and the read.
-   * `openArtifact` now opens the file (with `O_NOFOLLOW`) and verifies the
-   * resulting file descriptor directly; this reads from that same handle,
-   * never re-opening by pathname. Read/upload failures (including a
-   * rejected name or a blocked symlink swap) are also not silent: they
-   * surface as a loud `error` `AgentEvent` batched into `task.progress`,
-   * and are logged — the task itself can still reach `task.complete`
-   * normally, but the dropped artifact is now visible in the event stream
-   * rather than swallowed.
-   */
   private sendArtifact(active: ActiveTask, name: string, contentType: string): Promise<void> {
     return sendArtifact.call(this, active, name, contentType);
   }
 
-  /** Loud, non-silent artifact failure (finding F7): logged, and folded into this task's own progress stream as an `error` AgentEvent rather than swallowed — the task itself can still complete normally, but the omission is now visible. */
   private reportArtifactError(active: ActiveTask, name: string, reason: string): void {
     return reportArtifactError.call(this, active, name, reason);
   }
@@ -1342,120 +571,34 @@ export class TaskRunner {
     return handleCancel.call(this, taskId, reason);
   }
 
-  /**
-   * The server normally gates `task.steer` using the claimed runtime's
-   * capability. If a relay still sends one to a runtime declaring no
-   * steering channel, log and acknowledge it without calling the session.
-   * This keeps the inbound cursor from stalling on a permanent mismatch.
-   *
-   * A steering-capable session can throw {@link SteerUnsupportedError}, or a
-   * run failure of class `input_too_large`, to reject a particular steer
-   * without retry. Other errors propagate and keep the existing cursor stall
-   * and redelivery behavior.
-   *
-   * Every steer acknowledged without delivery (no active task, no steering
-   * channel, too large for the runtime) is reported as `task.steer_refused`.
-   */
   private handleSteer(taskId: string, steerMessageId: string, text: string, images?: readonly InputImageBlobRef[]): Promise<void> {
     return handleSteer.call(this, taskId, steerMessageId, text, images);
   }
 
-  /** Sends the `task.steer_refused` of the steer whose envelope id is `steerMessageId`. */
   private refuseSteer(taskId: string, steerMessageId: string, reason: SteerRefusalReason): Promise<void> {
     return refuseSteer.call(this, taskId, steerMessageId, reason);
   }
 
-  /**
-   * The one approval entry point: `RuntimeOperationStartInput.approvalChannel`
-   * is this method bound to its task, and the control socket's
-   * `approvals.request` calls it for custom adapters.
-   *
-   * Sends `task.await_approval` (protocol §5), registers a fresh entry in
-   * `deps.approvalRegistry`, and races it against `deps.approvalTimeoutMs`
-   * (default {@link DEFAULT_APPROVAL_TIMEOUT_MS}) — an unanswered request
-   * force-resolves as a fail-closed rejection once the deadline passes. The
-   * timeout and every decision (a wire `task.approve`/`task.reject` or a
-   * local `Daemon.approve`/`reject` via `handleApprove`/`handleReject`, the
-   * CLI's `approvals.resolve`, `finish()`'s cleanup, registry eviction)
-   * converge on `ApprovalRegistry.resolve()`: the first resolution wins.
-   *
-   * Fails closed immediately (no registry entry ever created) for a `taskId`
-   * that isn't currently active on this device — a stale/unknown/
-   * already-finished task has nothing to pause.
-   *
-   * Only ONE approval per task is DISPATCHED (registered +
-   * `task.await_approval` sent + its own timeout window running) at a time,
-   * so a decision always names exactly one pending id. A further concurrent
-   * call queues (FIFO, `TaskStateV1.approval.queue`, #1099 S5) and is
-   * dispatched — with its OWN approvalId and timeout window — once the
-   * dispatched one resolves (A4). Bounded by
-   * {@link MAX_PENDING_APPROVALS_PER_TASK}: a request arriving once this
-   * task's queue is full is rejected fail-closed immediately.
-   *
-   * Aborting `signal` withdraws the request wherever it is: a queued one
-   * leaves the queue undispatched, a dispatched one resolves as a rejection.
-   * Either way a later decision for it is stale.
-   */
   requestApproval(taskId: string, summary: string, signal?: AbortSignal, kind: ApprovalKind = 'task-terminal'): Promise<{ approved: boolean; reason?: string }> {
     return requestApproval.call(this, taskId, summary, signal, kind);
   }
 
-  /**
-   * Report a LOCALLY-resolved approval to the server immediately (see
-   * `messages.ts`'s doc comment on `TaskApprovalResolvedPayloadSchema`).
-   * Baseline since wire v4: every server reads it, and it is the server's
-   * only source for a local resolution.
-   *
-   * Ordering (verified by `task-runner-approval-resolved.test.ts`): this is
-   * called, and therefore `deps.send` pushes this envelope onto the outbox,
-   * SYNCHRONOUSLY from the `onResolve` callback above — strictly BEFORE the
-   * `resolve(...)` call on the very next line that unblocks whatever was
-   * awaiting `requestApproval()`'s promise (ultimately the custom adapter's
-   * paused runtime turn). Any further progress from the resumed session
-   * can only be produced AFTER that unblock, which needs at least one more
-   * microtask/event-loop turn — so `task.approval_resolved` is always queued
-   * ahead of it with no extra bookkeeping needed here.
-   */
   private sendApprovalResolved(taskId: string, approvalId: string, decision: ApprovalDecision): void {
-    const payload = { approvalId, decision, resolvedBy: 'local', at: new Date().toISOString() } as const;
-    this.deps.send(createEnvelope('task.approval_resolved', payload, { taskId }));
+    return sendApprovalResolved.call(this, taskId, approvalId, decision);
   }
 
-  /**
-   * Protocol §5: the server's own state already moved
-   * `AwaitApproval -> Running` before this best-effort notification arrives
-   * (§4). Resolving the registry entry hands the decision to the session
-   * that requested it.
-   */
   private handleApprove(taskId: string, approvalId: string, decidedBy: ApprovalOrigin = 'wire'): Promise<void> {
     return handleApprove.call(this, taskId, approvalId, decidedBy);
   }
 
-  /**
-   * Resolves the named approval. Its local kind decides whether rejection
-   * terminates the task or denies one tool call while the turn continues.
-   */
   private handleReject(taskId: string, reason: string | undefined, approvalId: string, decidedBy: ApprovalOrigin = 'wire'): Promise<void> {
     return handleReject.call(this, taskId, reason, approvalId, decidedBy);
   }
 
-  /**
-   * `Daemon.approve`/`reject`: decide the pending approval on this device
-   * through the same path as a wire decision, then report it to the server
-   * as `task.approval_resolved`, which is how a v4 server learns of a local
-   * decision. A stale `approvalId` changes and reports nothing.
-   */
   resolveApprovalLocally(taskId: string, approvalId: string, decision: ApprovalDecision, reason?: string): Promise<void> {
-    return decision === 'approve'
-      ? this.handleApprove(taskId, approvalId, 'in-process')
-      : this.handleReject(taskId, reason, approvalId, 'in-process');
+    return resolveApprovalLocally.call(this, taskId, approvalId, decision, reason);
   }
 
-  /**
-   * Opens a sealed offer, then runs the plaintext offer through every check of
-   * {@link handleOffer}. A server without `sealed-payload-v1` gets a plaintext
-   * decline before the open: the task's output could not be sent to it.
-   */
   private handleSealedOffer(envelope: Envelope, admission: OfferAdmissionTiming): Promise<void> {
     return handleSealedOffer.call(this, envelope, admission);
   }
@@ -1464,10 +607,6 @@ export class TaskRunner {
     return declineOfferMissingCapabilities.call(this, envelope, admission);
   }
 
-  /**
-   * Declines a sealed offer once, non-retryably, before any claim, with the
-   * closed code as both `reason` and `code` (#654 decisions 12c and 12d).
-   */
   private declineSealedOffer(taskId: string, admission: OfferAdmissionTiming, agentRef: AgentRef | undefined, code: SealedDeclineCode): void {
     return declineSealedOffer.call(this, taskId, admission, agentRef, code);
   }
@@ -1476,13 +615,6 @@ export class TaskRunner {
     return fail.call(this, taskId, reason, retryable, failure);
   }
 
-  /**
-   * Claimed Agent failures before ActiveTask registration still carry the
-   * exact AgentRef and normally have Agent-local, fsynced terminal evidence
-   * first. A bounded storage failure degrades observably but cannot strand
-   * the already-claimed cloud task forever; the exact terminal still goes on
-   * the wire and handleOffer's finally block releases the lease.
-   */
   private failClaimedAgent(
     taskId: string,
     reason: string,
@@ -1493,38 +625,14 @@ export class TaskRunner {
     return failClaimedAgent.call(this, taskId, reason, retryable, context, failure);
   }
 
-  /**
-   * Build the optional terminal observation from facts this running daemon
-   * actually has. No offered model-lane `target` is echoed here: it is a
-   * requested execution target, not an adapter-reported provider/model fact.
-   * The bundled adapter event contracts currently expose token observations
-   * (Codex and Claude) but no provider/model observation, so those keys stay
-   * absent. Pi reports one native usage observation per provider call
-   * (`adapters/pi/events.ts`), so its block carries the LAST call's figures —
-   * telemetry, exactly like the other runtimes' — and a Pi run that reported
-   * none omits the block rather than fabricating one from independently known
-   * runtime, elapsed duration, or Local Agent version.
-   *
-   * "Reported none" includes a last observation that carries NEITHER token
-   * count: Pi still emits a `usage` event for a call whose usage block was
-   * unreadable (so the prepared lane can count the call), and a terminal block
-   * built from it would be a usage observation with no usage in it.
-   */
   private terminalInferenceUsagePayload(active: ActiveTask): { usage?: TerminalInferenceUsage } {
     return terminalInferenceUsagePayload.call(this, active);
   }
 
-  /**
-   * The prepared-only terminal observation, present exactly on a prepared
-   * Execution that observed at least one provider call's prompt. It is
-   * evidence the Host checks its own budget ruling against, deliberately a
-   * separate field from the telemetry-only `usage` block.
-   */
   private preparedObservationPayload(active: ActiveTask): { preparedObservation?: TerminalPreparedObservation } {
     return preparedObservationPayload.call(this, active);
   }
 
-  /** Exact Agent identity projection for claim/terminal wire payloads. */
   private agentTerminalPayload(
     active: ActiveTask,
   ): {
@@ -1537,29 +645,12 @@ export class TaskRunner {
     return agentTerminalPayload.call(this, active);
   }
 
-  /**
-   * Wire v3 result channel, at `turn_end`: the one place a staged
-   * `submit_result` outcome becomes `task.complete.document`.
-   *
-   * `{deliver: true}` permits the reply lane, with either the staged outcome
-   * or a typed result failure to persist before handing off a required reply.
-   * A failure never becomes a completion document.
-   * `{deliver: false}` means this method has ALREADY reported `task.fail`
-   * (or the task was finished meanwhile by someone else); the caller returns.
-   *
-   * The result context is revoked first, so no new submit is accepted, and
-   * the read queues behind any stage already writing: the record read here is
-   * final. Offers without a result-document projection (`mode: 'none'`,
-   * message-only and legacy offers) never read the store and carry no
-   * document. Failure, cancel and interrupt paths never come here.
-   */
   private resolveStagedResult(
     active: ActiveTask,
   ): Promise<{ deliver: true; document?: unknown; failure?: ResultReplyFailure } | { deliver: false }> {
     return resolveStagedResult.call(this, active);
   }
 
-  /** Persist Agent terminal truth before wire when local storage is available. */
   private persistAgentTerminalEvidence(
     active: ActiveTask,
     cause: AgentTerminalCause,
@@ -1568,12 +659,6 @@ export class TaskRunner {
     return persistAgentTerminalEvidence.call(this, active, cause, reason);
   }
 
-  /**
-   * Memory-change evidence of a `memory-reader` Attempt (#317), measured once
-   * at its first terminal decision, before the terminal envelope is built.
-   * The execution lease is still held, so the overlap flag covers every
-   * writer that started before this point.
-   */
   private measureReaderMemoryChange(active: ActiveTask): Promise<void> {
     return measureReaderMemoryChange.call(this, active);
   }
@@ -1597,56 +682,25 @@ export class TaskRunner {
   }
 
   async retryTerminalFinalization(taskId: string): Promise<void> {
-    // S6: retry only the failed close/commit barrier with the same terminal
-    // token and bytes; if no terminal is pending this is a no-op.
     await retryTerminalFinalization.call(this, taskId);
   }
 
-  private readonly finalizationAttempts = new Map<string, Promise<boolean>>();
-
-  /**
-   * In-flight finalization attempts of this runner's Attempts that hold a
-   * lease of `homeAccess` on `canonicalHome` and are already finishing. See
-   * `reserveOfferHome` (#476): only these are worth waiting on; a finished
-   * Attempt without an in-flight attempt keeps its slot as a live holder.
-   */
   private homeFinalizations(canonicalHome: string, homeAccess: AgentHomeAccessMode): Promise<boolean>[] {
     return homeFinalizations.call(this, canonicalHome, homeAccess);
   }
 
-  async waitForHomeProjectionFinalizations(agentRef: AgentRef, signal: AbortSignal): Promise<void> {
-    const manager = this.deps.agentHome;
-    if (manager === undefined) return;
-    const canonicalHome = await manager.layout.canonicalHomePath(agentRef);
-    if (this.stoppingOffers) return;
-
-    const finishing: Promise<boolean>[] = [];
-    for (const access of ['memory-writer', 'memory-reader'] as const) {
-      const attempts = this.homeFinalizations(canonicalHome, access);
-      if (manager.executionLeaseManager.activeAttemptCount(canonicalHome, access) > attempts.length) return;
-      finishing.push(...attempts);
-    }
-    // The last attempt can leave the registry before its group's base lease releases.
-    if (finishing.length > 0) await settledOrWithdrawn(finishing, signal);
+  waitForHomeProjectionFinalizations(agentRef: AgentRef, signal: AbortSignal): Promise<void> {
+    return waitForHomeProjectionFinalizations.call(this, agentRef, signal);
   }
 
   private finish(taskId: string): Promise<boolean> {
-    const existing = this.finalizationAttempts.get(taskId);
-    if (existing) return existing;
-    const attempt = this.finishOnce(taskId).finally(() => this.finalizationAttempts.delete(taskId));
-    this.finalizationAttempts.set(taskId, attempt);
-    return attempt;
+    return finish.call(this, taskId);
   }
 
   private finishOnce(taskId: string, envelope?: Envelope): Promise<boolean> {
     return finishOnce.call(this, taskId, envelope);
   }
 
-  /**
-   * Once per execution, after `Session.close()` (so adapter counters are
-   * final) and the terminal commit. Synchronous and in memory: it cannot hold
-   * the terminal or the lease release, and a failure here is only logged.
-   */
   private publishExecutionRecord(active: ActiveTask, envelope?: Envelope): void {
     return publishExecutionRecord.call(this, active, envelope);
   }
@@ -1655,40 +709,10 @@ export class TaskRunner {
     return settleSemanticTerminal.call(this, active, plan);
   }
 
-  /**
-   * Release the preparation pin this Execution holds, if it took one.
-   *
-   * Best effort by design, and loudly: a pin that cannot be released costs
-   * retention, not correctness — the record stays uncollectable until an
-   * operator intervenes — whereas turning a release failure into a task-terminal
-   * would rewrite an already-established result for a reason the task itself had
-   * nothing to do with.
-   */
   private releasePreparationPin(taskId: string): Promise<void> {
     return releasePreparationPin.call(this, taskId);
   }
 
-  /**
-   * Selects which adapter runs this offer, gated on required capabilities
-   * (MCP toolsets, resume, dispatch selection and prepared input) and
-   * presence (`adapter.detect()`) — pre-claim,
-   * in both the explicit-runtime and auto-select branches.
-   *
-   * Explicit-runtime branch (`requestedRuntime` set): allowlist and
-   * known-adapter checks first, THEN the capability check, THEN presence. A
-   * capability mismatch here is a permanent characteristic of naming THIS
-   * runtime — `retryable: false`, the same class as "not in allowlist" /
-   * "unknown runtime" above it.
-   *
-   * Auto-select branch (`requestedRuntime` absent): candidates are ordered
-   * by `runtimePreference` (default {@link DEFAULT_RUNTIME_PREFERENCE}) —
-   * see `orderByPreference` — then walked in that order; a candidate without
-   * the required capability is skipped (not detected at all — capability is
-   * checked first, cheaper than a real subprocess probe). If NOTHING eligible
-   * is available, `retryable: true` — unlike the explicit branch, this is
-   * device-specific (which runtimes happen to be installed here), so a
-   * different device's installed runtime set might satisfy it.
-   */
   private pickAdapter(
     target: ExecutionTarget,
     requirements: RuntimeRequirements,

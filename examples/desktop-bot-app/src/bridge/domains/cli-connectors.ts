@@ -1,0 +1,56 @@
+import type { BridgeDomain } from '../domain.ts';
+
+export const CLI_CONNECTORS = ['feishu', 'dingtalk'] as const;
+export type CliConnectorId = (typeof CLI_CONNECTORS)[number];
+export type CliConnectionState = 'none' | 'signing_in' | 'connected' | 'needs_admin' | 'expired';
+export type CliLoginMode = 'device-code' | 'browser';
+export type CliLoginStep = 'create_app' | 'authorize';
+
+export type CliAuthProgress = { readonly step: CliLoginStep } & (
+  | { readonly state: 'starting'; readonly mode: CliLoginMode }
+  | { readonly state: 'challenge'; readonly mode: CliLoginMode; readonly verificationUrl: string; readonly userCode?: string }
+  | { readonly state: 'needs_admin' | 'succeeded' | 'cancelled' }
+  | { readonly state: 'failed'; readonly code: 'sign_in_failed' | 'sign_in_expired' }
+);
+
+export interface CliConnectorView {
+  readonly state: CliConnectionState;
+  readonly auth?: CliAuthProgress;
+}
+
+export const CLI_ARTIFACT_FORMATS = ['markdown', 'html', 'pdf'] as const;
+
+/** The owner-selected export. PDF content is base64. The artifact id is stable across revisions. */
+export interface CliSaveParams {
+  readonly artifactId: string;
+  readonly format: (typeof CLI_ARTIFACT_FORMATS)[number];
+  readonly title: string;
+  readonly content: string;
+}
+
+export interface CliSavedArtifact {
+  readonly url: string | null;
+}
+
+interface CliConnectorCalls {
+  view: { params: undefined; result: CliConnectorView };
+  connect: { params: { mode?: CliLoginMode } | undefined; result: CliConnectorView };
+  cancel: { params: undefined; result: CliConnectorView };
+  disconnect: { params: undefined; result: CliConnectorView };
+  save: { params: CliSaveParams; result: CliSavedArtifact };
+  saved: { params: Pick<CliSaveParams, 'artifactId' | 'format'>; result: CliSavedArtifact | null };
+  sendToSelf: { params: { text: string }; result: null };
+}
+
+export type CliConnectorMethods<Id extends CliConnectorId = CliConnectorId> = {
+  [Verb in keyof CliConnectorCalls as `${Id}.${Verb}`]: CliConnectorCalls[Verb];
+};
+
+const domain = <Id extends CliConnectorId>(id: Id) => ({
+  renderer: [`${id}.view`, `${id}.connect`, `${id}.cancel`, `${id}.disconnect`, `${id}.save`, `${id}.saved`, `${id}.sendToSelf`],
+  main: [],
+  shellToHost: [],
+} as const);
+
+export const FEISHU_DOMAIN = domain('feishu') satisfies BridgeDomain<CliConnectorMethods<'feishu'>>;
+export const DINGTALK_DOMAIN = domain('dingtalk') satisfies BridgeDomain<CliConnectorMethods<'dingtalk'>>;

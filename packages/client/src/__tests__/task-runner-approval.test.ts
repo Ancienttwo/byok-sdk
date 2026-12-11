@@ -5,14 +5,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { createEnvelope, type Envelope } from '@byok-sdk/protocol';
 import { ApprovalRegistry } from '../daemon/approvals';
 import type { BlobResolver } from '../daemon/blob-client';
-import {
-  TaskRunner,
-  type TaskRunnerDeps,
-} from '../daemon/task-runner';
+import { TaskRunner } from '../daemon/task-runner';
+import type { TaskRunnerDeps } from '../daemon/task-runner/deps';
 import {
   DEFAULT_APPROVAL_TIMEOUT_MS,
   MAX_PENDING_APPROVALS_PER_TASK,
-} from '../daemon/task-runner/state';
+} from '../daemon/task-runner/constants';
 import { StubRuntimeAdapter } from './fixtures/stub-adapter';
 import { testHarnesses, testIngressBudget, acceptClaimSettlement } from './fixtures/activity-ingress';
 import { FRESH_OFFER, freshOfferEgressDeps } from './fixtures/fresh-offer';

@@ -4,8 +4,10 @@ import { isTenantId } from '@byok-sdk/core';
 import { AgentRefSchema, type AgentRef } from '@byok-sdk/protocol';
 import {
   AGENT_HOME_INTERNAL_DIRECTORY, AgentHomeBusyError, AgentHomeLeaseHeldError, AgentHomeLeaseManager, AgentHomeLeaseMarkerMismatchError, AgentHomeManager,
-  agentHomeLeaseGuidance, releaseAgentHomeLeaseMarkers, stableAgentHomeOwnerId, type AgentHomeLeaseBlock, type AgentHomeLeaseMarkerName,
+  stableAgentHomeOwnerId, type AgentHomeLeaseBlock, type AgentHomeLeaseMarkerName,
 } from '../agent-home.js';
+import { agentHomeLeaseGuidance } from '../agent-home-lease-markers.js';
+import { releaseAgentHomeLeaseMarkers } from '../agent-home-lease-scan.js';
 import { connectControlClient } from '../daemon/control-client.js';
 import { acquireDaemonOwner, DaemonOwnerActiveError } from '../util/daemon-owner.js';
 import { OwnedProcessLedger, OwnedProcessResidueError } from '../daemon/owned-process-ledger.js';

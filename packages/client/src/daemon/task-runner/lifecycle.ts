@@ -9,9 +9,9 @@ import { RuntimeDisposalFailure, isRuntimeDisposalFailure, isRuntimeExecutionFai
 import { DAEMON_TASK_FAILURE } from '../task-failure.js';
 import { MAX_TIMER_DELAY_MS } from '../../util/timer-delay.js';
 import type { ActiveTask } from './support.js';
-import { raceSettleFirst, taskFinalizing, taskTerminalSelected } from './support.js';
+import { offerSettlements, raceSettleFirst, taskFinalizing, taskTerminalSelected } from './support.js';
 import type { TaskRunner } from '../task-runner.js';
-import { DEFAULT_SHUTDOWN_INTERRUPT_TIMEOUT_MS, MAX_DURATION_EXCEEDED_REASON_PREFIX } from './state.js';
+import { DEFAULT_SHUTDOWN_INTERRUPT_TIMEOUT_MS, MAX_DURATION_EXCEEDED_REASON_PREFIX } from './constants.js';
 import { hostFor } from './host.js';
 import { beginTerminal, drainApprovals, retryTerminalFinalization, terminalEffectsHost } from './finish.js';
 
@@ -364,4 +364,49 @@ export async function handleSteer(this: TaskRunner, taskId: string, steerMessage
     }
     throw err;
   }
+}
+
+/**
+ * Shutdown of every currently active task for the control socket's `shutdown` RPC.
+ * Soft interrupt remains bounded, while each task's authoritative close receipt must
+ * settle. Reports `task.fail` with `retryable: true` rather than `task.cancelled`.
+ * Must be called after `stopAcceptingOffers` and before the connection closes.
+ */
+export async function shutdownActiveTasks(this: TaskRunner, reason: string, interruptTimeoutMs?: number): Promise<void> {
+  this.closeTaskMcpObservations();
+  // S6: SH3 records the drain and SH6 the completion. The task-level work
+  // stays here so each `shutdownTask` keeps its own X8 terminal receipt.
+  const host = hostFor(this);
+  const offers = offerSettlements.get(this);
+  if (offers?.size) await Promise.all(offers);
+  // `shutdownActiveTasks` is also used as a per-runner task cleanup by
+  // embedders/tests. Only a real shutdown (stopAcceptingOffers already
+  // reduced SH1) records the global shutdown state; otherwise a later offer
+  // on the same runner would be declined as "daemon is shutting down".
+  const announce = !host.runnerSnapshot().acceptingOffers;
+  // Start every shutdown terminal synchronously, before any dispatch can
+  // yield: a concurrent `task.cancel` must lose first-terminal-wins to the
+  // device's own shutdown fail (task-runner-cancel-native oracle).
+  const active = [...this['tasks'].values()];
+  const terminations = active.map((task) => this['shutdownTask'](task, reason, interruptTimeoutMs));
+  if (announce) await host.dispatch({ type: 'shutdown.drain', atMs: Date.now(), reason: reason });
+  await Promise.all(terminations);
+  await this['startupOwnership'].disposeAll();
+  if (announce) await host.dispatch({ type: 'shutdown.completed', atMs: Date.now() });
+}
+
+/**
+ * Shared entry point for resource-limit enforcers (wall-clock `maxDurationMs`
+ * and output-cap `maxTaskOutputBytes`). Looks the task up fresh by id, no-ops
+ * if already gone, and tears it down with `retryable: false`.
+ */
+export async function failActiveTaskForResourceLimit(
+  this: TaskRunner,
+  taskId: string,
+  reason: string,
+  drainEvents = true,
+): Promise<void> {
+  const active = this['tasks'].get(taskId);
+  if (!active) return;
+  await this['teardownActiveTask'](active, reason, false, drainEvents);
 }

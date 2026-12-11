@@ -2714,6 +2714,96 @@
       ]
     }
   },
+  "@byok-sdk/market-data": {
+    "kind": "exports",
+    "policy": {
+      "purpose": "Device-local market data tools and validated finance snapshots",
+      "budgetBytes": 32768,
+      "zod": true,
+      "codegen": true,
+      "nodeBuiltins": {
+        "workspace": false,
+        "thirdParty": false
+      },
+      "thirdParty": [
+        "@aimpact-inc/fin-ui-spec",
+        "stock-sdk",
+        "zod"
+      ]
+    },
+    "facts": {
+      "target": "packages/market-data/dist/index.js",
+      "conditions": [
+        "import"
+      ],
+      "types": [
+        "packages/market-data/dist/index.d.ts"
+      ],
+      "bareImports": [
+        "@aimpact-inc/fin-ui-spec",
+        "stock-sdk",
+        "zod"
+      ],
+      "lazyImports": [],
+      "thirdParty": [
+        "@aimpact-inc/fin-ui-spec",
+        "stock-sdk",
+        "zod"
+      ],
+      "unavailableOptional": [],
+      "opaqueImports": [],
+      "nodeBuiltins": {
+        "workspace": [],
+        "thirdParty": []
+      },
+      "codegen": [
+        {
+          "file": "zod/v4/core/compile.js",
+          "line": 180,
+          "rule": "Function reference"
+        },
+        {
+          "file": "zod/v4/core/doc.js",
+          "line": 33,
+          "rule": "Function reference"
+        },
+        {
+          "file": "zod/v4/core/util.js",
+          "line": 228,
+          "rule": "Function reference"
+        }
+      ]
+    }
+  },
+  "@byok-sdk/market-data/package.json": {
+    "kind": "exports",
+    "policy": {
+      "purpose": "Package version metadata",
+      "budgetBytes": 2048,
+      "zod": false,
+      "codegen": false,
+      "nodeBuiltins": {
+        "workspace": false,
+        "thirdParty": false
+      },
+      "thirdParty": []
+    },
+    "facts": {
+      "target": "packages/market-data/package.json",
+      "conditions": [],
+      "types": [],
+      "bareImports": [],
+      "lazyImports": [],
+      "thirdParty": [],
+      "unavailableOptional": [],
+      "opaqueImports": [],
+      "nodeBuiltins": {
+        "workspace": [],
+        "thirdParty": []
+      },
+      "codegen": []
+    }
+  },
   "@byok-sdk/protocol": {
     "kind": "exports",
     "policy": {

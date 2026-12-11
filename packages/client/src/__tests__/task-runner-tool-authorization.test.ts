@@ -20,7 +20,8 @@ import { APPROVAL_REQUIRES_HOST, ApprovalRegistry, ApprovalRequiresHostError } f
 import { connectControlClient } from '../daemon/control-client';
 import { ControlError } from '../daemon/control-protocol';
 import type { BlobResolver } from '../daemon/blob-client';
-import { TaskRunner, type TaskRunnerDeps } from '../daemon/task-runner';
+import { TaskRunner } from '../daemon/task-runner';
+import type { TaskRunnerDeps } from '../daemon/task-runner/deps';
 import { McpToolsetRegistry } from '../daemon/toolset-registry';
 import { McpStdioClient } from '../mcp/client';
 import { StubRuntimeAdapter } from './fixtures/stub-adapter';

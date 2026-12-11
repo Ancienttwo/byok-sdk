@@ -8,7 +8,7 @@ appliesTo:
 ---
 # ADR-041: K8b Cross-Bot: Bot↔Bot delegation in Bot mode
 
-群聊引擎的下线及后续 Host 群组模型见 [ADR-0077](./ADR-0077-remove-rooms.md)。
+群聊引擎的下线及后续 Host 群组模型见 [ADR-0080](./ADR-0080-remove-rooms.md)。
 
 > **Origin**: PR [#542](https://github.com/Ancienttwo/byok-sdk/pull/542), issue [#540](https://github.com/Ancienttwo/byok-sdk/issues/540); X5/X6 in PR [#578](https://github.com/Ancienttwo/byok-sdk/pull/578) and PR [#579](https://github.com/Ancienttwo/byok-sdk/pull/579). The decisions are §12 Q1–Q12. The other sections are their context.
 > **Moved**: #1291 moved this file here from the retired plans directory (`2026-10-19-k8b-cross-bot.md`, title "K8b Cross-Bot: Bot↔Bot delegation in Bot mode (plan)"). The text is unchanged, except links to moved or removed files, which now point to the new path or to the PR that merged the removed file.

@@ -1,4 +1,4 @@
-import { DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME } from '../task-runner.js';
+import { DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME } from '../task-runner/constants.js';
 import { resolveAgentEgressPolicy } from '../agent-egress-policy.js';
 import type { ProgressBatcherOptions } from '../progress-batcher.js';
 import { resolveDaemonOperationalConfig } from './operational-config.js';

@@ -10,7 +10,6 @@
 import type { Envelope } from '@byok-sdk/protocol';
 import {
   createRunnerState,
-  reduce,
   type EffectEnvelope,
   type EffectKind,
   type ReducerEvent,
@@ -22,6 +21,7 @@ import {
   type TerminalCause,
   type TerminalKind,
 } from './state.js';
+import { reduce } from './reducer.js';
 import type { TaskRunner } from '../task-runner.js';
 
 /** Mutable per-offer facts the host keeps out of the serializable State. */

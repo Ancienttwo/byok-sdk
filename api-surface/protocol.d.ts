@@ -2556,7 +2556,7 @@ export declare const E2eeMemberChainEntrySchema: z.ZodObject<{
         "scope-policy": "scope-policy";
         shred: "shred";
     }>;
-    subject: z.ZodCustom<Readonly<Record<string, unknown>>, Readonly<Record<string, unknown>>>;
+    subject: z.ZodType<Readonly<Record<string, unknown>>, Readonly<Record<string, unknown>>, z.core.$ZodTypeInternals<Readonly<Record<string, unknown>>, Readonly<Record<string, unknown>>>>;
     signer: z.ZodString;
     sig: z.ZodString;
 }, z.core.$strict>;
@@ -2798,7 +2798,7 @@ export declare const HostOfferPlainPayloadSchema: z.ZodObject<{
     }, z.core.$strict>, z.ZodObject<{
         mode: z.ZodLiteral<"result-document">;
         contract: z.ZodString;
-        schema: z.ZodCustom<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>;
+        schema: z.ZodType<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema, z.core.$ZodTypeInternals<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>>;
     }, z.core.$strict>], "mode">>;
     limits: z.ZodOptional<z.ZodObject<{
         maxDurationMs: z.ZodOptional<z.ZodNumber>;
@@ -2932,7 +2932,7 @@ export declare const HostOfferSealedPayloadSchema: z.ZodObject<{
     }, z.core.$strict>, z.ZodObject<{
         mode: z.ZodLiteral<"result-document">;
         contract: z.ZodString;
-        schema: z.ZodCustom<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>;
+        schema: z.ZodType<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema, z.core.$ZodTypeInternals<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>>;
     }, z.core.$strict>], "mode">>;
     limits: z.ZodOptional<z.ZodObject<{
         maxDurationMs: z.ZodOptional<z.ZodNumber>;
@@ -3299,7 +3299,7 @@ export declare const InputPreparationCompletionRequestSchema: z.ZodDiscriminated
             }, z.core.$strict>, z.ZodObject<{
                 mode: z.ZodLiteral<"result-document">;
                 contract: z.ZodString;
-                schema: z.ZodCustom<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>;
+                schema: z.ZodType<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema, z.core.$ZodTypeInternals<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>>;
             }, z.core.$strict>], "mode">>;
             agentMemory: z.ZodEnum<{
                 none: "none";
@@ -3486,7 +3486,7 @@ export declare const InputPreparationReadbackSchema: z.ZodObject<{
             }, z.core.$strict>, z.ZodObject<{
                 mode: z.ZodLiteral<"result-document">;
                 contract: z.ZodString;
-                schema: z.ZodCustom<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>;
+                schema: z.ZodType<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema, z.core.$ZodTypeInternals<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>>;
             }, z.core.$strict>], "mode">>;
             agentMemory: z.ZodEnum<{
                 none: "none";
@@ -4126,7 +4126,7 @@ export declare const InputPreparationBindingSchema: z.ZodObject<{
     }, z.core.$strict>, z.ZodObject<{
         mode: z.ZodLiteral<"result-document">;
         contract: z.ZodString;
-        schema: z.ZodCustom<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>;
+        schema: z.ZodType<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema, z.core.$ZodTypeInternals<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>>;
     }, z.core.$strict>], "mode">>;
     agentMemory: z.ZodEnum<{
         none: "none";
@@ -4185,7 +4185,7 @@ export declare const InputPreparationReceiptSummarySchema: z.ZodObject<{
         }, z.core.$strict>, z.ZodObject<{
             mode: z.ZodLiteral<"result-document">;
             contract: z.ZodString;
-            schema: z.ZodCustom<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>;
+            schema: z.ZodType<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema, z.core.$ZodTypeInternals<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>>;
         }, z.core.$strict>], "mode">>;
         agentMemory: z.ZodEnum<{
             none: "none";
@@ -4881,7 +4881,7 @@ export declare const TaskOfferPlainPayloadSchema: z.ZodObject<{
     }, z.core.$strict>, z.ZodObject<{
         mode: z.ZodLiteral<"result-document">;
         contract: z.ZodString;
-        schema: z.ZodCustom<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>;
+        schema: z.ZodType<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema, z.core.$ZodTypeInternals<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>>;
     }, z.core.$strict>], "mode">>;
     limits: z.ZodOptional<z.ZodObject<{
         maxDurationMs: z.ZodOptional<z.ZodNumber>;
@@ -5015,7 +5015,7 @@ export declare const TaskOfferSealedPayloadSchema: z.ZodObject<{
     }, z.core.$strict>, z.ZodObject<{
         mode: z.ZodLiteral<"result-document">;
         contract: z.ZodString;
-        schema: z.ZodCustom<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>;
+        schema: z.ZodType<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema, z.core.$ZodTypeInternals<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>>;
     }, z.core.$strict>], "mode">>;
     limits: z.ZodOptional<z.ZodObject<{
         maxDurationMs: z.ZodOptional<z.ZodNumber>;
@@ -5196,7 +5196,7 @@ export declare const TaskOfferPayloadSchema: z.ZodUnion<readonly [z.ZodObject<{
     }, z.core.$strict>, z.ZodObject<{
         mode: z.ZodLiteral<"result-document">;
         contract: z.ZodString;
-        schema: z.ZodCustom<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>;
+        schema: z.ZodType<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema, z.core.$ZodTypeInternals<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>>;
     }, z.core.$strict>], "mode">>;
     limits: z.ZodOptional<z.ZodObject<{
         maxDurationMs: z.ZodOptional<z.ZodNumber>;
@@ -5328,7 +5328,7 @@ export declare const TaskOfferPayloadSchema: z.ZodUnion<readonly [z.ZodObject<{
     }, z.core.$strict>, z.ZodObject<{
         mode: z.ZodLiteral<"result-document">;
         contract: z.ZodString;
-        schema: z.ZodCustom<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>;
+        schema: z.ZodType<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema, z.core.$ZodTypeInternals<import("./result-schema.js").ResultSchema, import("./result-schema.js").ResultSchema>>;
     }, z.core.$strict>], "mode">>;
     limits: z.ZodOptional<z.ZodObject<{
         maxDurationMs: z.ZodOptional<z.ZodNumber>;
@@ -8728,7 +8728,7 @@ export declare const TerminalProjectionSelectionSchema: z.ZodDiscriminatedUnion<
 }, z.core.$strict>, z.ZodObject<{
     mode: z.ZodLiteral<"result-document">;
     contract: z.ZodString;
-    schema: z.ZodCustom<ResultSchema, ResultSchema>;
+    schema: z.ZodType<ResultSchema, ResultSchema, z.core.$ZodTypeInternals<ResultSchema, ResultSchema>>;
 }, z.core.$strict>], "mode">;
 export type TerminalProjectionSelection = z.infer<typeof TerminalProjectionSelectionSchema>;
 // ==== @byok-sdk/protocol dist/version.d.ts ====

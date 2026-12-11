@@ -97,6 +97,26 @@ const E2eeMemberRotateSubjectSchema = z.strictObject({
 });
 
 /**
+ * Preserves input identity (unlike `z.record`, which skips own `__proto__`
+ * keys) while staying representable under
+ * `z.toJSONSchema(..., { io: 'input', unrepresentable: 'throw' })`.
+ */
+const E2eeMemberChainSubjectSchema: z.ZodType<
+  Readonly<Record<string, unknown>>,
+  Readonly<Record<string, unknown>>
+> = z
+  .unknown()
+  .superRefine((value, ctx) => {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      ctx.addIssue({ code: 'custom', message: 'subject must be a JSON object' });
+    }
+  })
+  .meta({ type: 'object' }) as unknown as z.ZodType<
+  Readonly<Record<string, unknown>>,
+  Readonly<Record<string, unknown>>
+>;
+
+/**
  * One signed member chain entry. `subject` must be a JSON object; the Host
  * stores the entry as canonical JSON, which refuses any value outside JSON.
  * A `shred` subject must also be exactly `{ scopeId }`.
@@ -108,9 +128,7 @@ export const E2eeMemberChainEntrySchema = z
     seq: PositiveSafeIntegerSchema,
     prev: z.union([z.null(), z.string().regex(CONTENT_HASH_RE)]),
     op: z.enum(E2EE_MEMBER_CHAIN_OPS),
-    subject: z.custom<Readonly<Record<string, unknown>>>(
-      value => value !== null && typeof value === 'object' && !Array.isArray(value),
-    ),
+    subject: E2eeMemberChainSubjectSchema,
     signer: MemberIdSchema,
     sig: SignatureSchema,
   })

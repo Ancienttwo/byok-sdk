@@ -10,7 +10,7 @@ import { DAEMON_TASK_FAILURE } from '../task-failure.js';
 import type { TaskRunner } from '../task-runner.js';
 import { hostFor } from './host.js';
 import { beginTerminal } from './finish.js';
-import { agentMessageSealing, pendingCancelBeforeActive, taskMessageSendAttempted } from './support.js';
+import { agentMessageSealing, pendingCancelBeforeActive, taskMessageSendAttempted, taskTearingDown, type ActiveTask } from './support.js';
 import { successfulCompletionPlan } from './event-pump.js';
 
 export async function publishAgentMessage(this: TaskRunner, input: {
@@ -311,4 +311,41 @@ export function agentResultStore(this: TaskRunner, homeDir: string): Promise<Age
     if (this['resultStoresByHome'].get(homeDir) === opened) this['resultStoresByHome'].delete(homeDir);
   });
   return opened;
+}
+
+/** A recovery terminal must not close first-message admission before this durable draft has a disposition. */
+export function hasPendingRecoveredAgentMessage(this: TaskRunner, taskId: string): boolean {
+  if (this['cancelledRecoveredMessages'].has(taskId)) return false;
+  return this['recoveredMessageOutboxes'].get(taskId)?.retryableRecords()
+    .some((record) => record.taskId === taskId && record.sessionRef !== undefined) === true;
+}
+
+export function recoveredAgentMessageState(this: TaskRunner, taskId: string): 'pending' | 'held' | 'refused' | 'missing' {
+  return this['recoveredMessageOutboxes'].get(taskId)?.recoveryState(taskId) ?? 'missing';
+}
+
+/** Retry stable recovered records after a transport handshake/re-handshake. */
+export function retryRecoveredAgentMessages(this: TaskRunner): void {
+  for (const [taskId, outbox] of this['recoveredMessageOutboxes']) {
+    const record = outbox.get(taskId);
+    if (record?.sessionRef !== undefined && this.hasPendingRecoveredAgentMessage(taskId)) this['sendAgentMessageRecord'](outbox, record);
+  }
+}
+
+export function canPublishAgentMessage(this: TaskRunner, active: ActiveTask): boolean {
+  // S6: one derivation with taskTearingDown, including its missing-entry
+  // rule: a task the reducer no longer tracks is not publishable.
+  return this['tasks'].get(active.taskId) === active && !taskTearingDown(this, active.taskId);
+}
+
+export function revokeAgentResultContext(this: TaskRunner, taskId: string): void {
+  const context = this['resultContextByTask'].get(taskId);
+  if (context !== undefined) this['resultContextByToken'].delete(context.token);
+  this['resultContextByTask'].delete(taskId);
+}
+
+export function revokeAgentMessageContext(this: TaskRunner, taskId: string): void {
+  const token = this['messageContextByTask'].get(taskId);
+  if (token !== undefined) this['messageContextByToken'].delete(token);
+  this['messageContextByTask'].delete(taskId);
 }

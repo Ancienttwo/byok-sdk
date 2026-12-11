@@ -1,7 +1,8 @@
 import { inspectServiceLogs } from '../lifecycle/service-log.js';
 import { serviceLogDir } from '../daemon/host-layout.js';
 import { createDaemonScratch } from '../daemon/retention/scratch.js';
-import { AgentHomeResolutionError, ensureDirectoryNoSymlink, scanAgentHomeLeaseMarkers, stableAgentHomeOwnerId, type AgentHomeLeaseScan } from '../agent-home.js';
+import { AgentHomeResolutionError, ensureDirectoryNoSymlink, stableAgentHomeOwnerId } from '../agent-home.js';
+import { scanAgentHomeLeaseMarkers, type AgentHomeLeaseScan } from '../agent-home-lease-scan.js';
 import type { DiagnosticCheck, DiagnosticsSnapshot } from './types.js';
 import { RUNTIME_DETECTION_FAILURE_KINDS, type RuntimeDetectResult } from '../types.js';
 import { createHash, randomUUID } from 'node:crypto';

@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.json",
+  "lib": ["ES2022", "DOM"],
+  "include": ["src", "tests", "scripts"]
+}

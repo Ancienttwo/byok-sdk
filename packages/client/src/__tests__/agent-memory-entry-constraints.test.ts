@@ -120,7 +120,14 @@ describe('the embedded agent-memory entry module graph', () => {
     // credential surface comes along. Inert here like the rest of this tail.
     // #2396: mcp-server/index.ts imports call-frame.ts to encode tool results;
     // its only import is a type from the already-reachable dispatch.ts.
+    // #3096: agent-home.ts splits its internal filesystem, lease-marker,
+    // execution-lease, and projection helpers into sibling modules. All four
+    // remain inert on this entry and add no external import or runtime code.
     expect(GRAPH.modules).toEqual([
+      'agent-home-execution.ts',
+      'agent-home-fs.ts',
+      'agent-home-lease-markers.ts',
+      'agent-home-projection.ts',
       'agent-home-readers.ts',
       'agent-home-writer.ts',
       'agent-home.ts',

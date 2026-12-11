@@ -15,7 +15,8 @@ import { startToolAuthorizationIpc } from '../../tool-authorization-ipc.js';
 import { atomicWriteFile } from '../../util/atomic-write.js';
 import type { ExecutionScratch } from '../retention/scratch.js';
 import { freshHostToolsetContextToken, taskTearingDown, type AgentResultContext, type McpHubAttempt } from './support.js';
-import type { TaskRunner, TaskRunnerDeps } from '../task-runner.js';
+import type { TaskRunner } from '../task-runner.js';
+import type { HostToolsetContextLookup, TaskRunnerDeps } from './deps.js';
 
 /**
  * One server's context, in the Execution's SDK directory: private to this user
@@ -299,4 +300,87 @@ export function resolveMcpServers(
     definitionRevisions: Object.freeze(definitions),
     ...(Object.keys(approvals).length > 0 ? { mcpToolApprovals: Object.freeze(approvals) } : {}),
   };
+}
+
+export function closeTaskMcpGateway(this: TaskRunner, taskId: string): void {
+  const gateway = this['mcpGatewaysByTask'].get(taskId);
+  if (gateway === undefined) return;
+  this['mcpGatewaysByTask'].delete(taskId);
+  void gateway.close().catch(() => {});
+}
+
+/**
+ * Contract §8.2(1) / I12: the daemon's SECOND fail-closed layer — stop
+ * signing for this task, now.
+ *
+ * Called synchronously, before any `await`, from every point at which this
+ * device learns the task's authority is over: an accepted cancel, any
+ * semantic terminal, and shutdown. Entries are kept (not deleted) so the
+ * refusal stays the precise `context_revoked` until the task's resources are
+ * actually cleaned up.
+ *
+ * The honest limit, which belongs here as much as in the contract: the
+ * AUTHORITATIVE revocation point is the host's own cancel/End commit. This
+ * stops the daemon minting promptly; it does not recall an assertion already
+ * in a caller's hands, and the host's admission check remains the layer that
+ * refuses one.
+ */
+export function revokeHostToolsetContexts(this: TaskRunner, taskId: string): void {
+  this['revokeMcpHubContext'](taskId);
+  this['closeTaskMcpGateway'](taskId);
+  const tokens = this['hostToolsetContextTokensByTask'].get(taskId);
+  if (tokens === undefined) return;
+  for (const token of tokens) {
+    const entry = this['hostToolsetContextByToken'].get(token);
+    if (entry !== undefined) entry.state = 'revoked';
+  }
+}
+
+/** Shutdown (contract §8.2(1)): no task on this device keeps a mintable context across it. */
+export function revokeAllHostToolsetContexts(this: TaskRunner): void {
+  for (const attempt of this['mcpHubContextByToken'].values()) attempt.closeAuthorization();
+  this['mcpHubContextByToken'].clear();
+  this['mcpHubContextByTask'].clear();
+  for (const gateway of this['mcpGatewaysByTask'].values()) void gateway.close().catch(() => {});
+  this['mcpGatewaysByTask'].clear();
+  for (const entry of this['hostToolsetContextByToken'].values()) entry.state = 'revoked';
+}
+
+/** Task resource cleanup: drop the entries entirely, after which the refusal is `context_token_invalid`. */
+export function deleteHostToolsetContexts(this: TaskRunner, taskId: string): void {
+  this['revokeMcpHubContext'](taskId);
+  this['closeTaskMcpGateway'](taskId);
+  const tokens = this['hostToolsetContextTokensByTask'].get(taskId);
+  if (tokens === undefined) return;
+  for (const token of tokens) this['hostToolsetContextByToken'].delete(token);
+  this['hostToolsetContextTokensByTask'].delete(taskId);
+}
+
+/**
+ * The daemon's only view of the nonce registry (contract §8.2(1)).
+ *
+ * Returns the three claims the task envelope binds, or a refusal status —
+ * never the entry itself, and never the token back. The caller (the
+ * `task_assertion.issue` handler) may not add to, narrow, or substitute any
+ * of these values: they ARE the assertion's task/Agent/toolset identity.
+ */
+export function hostToolsetContext(this: TaskRunner, contextToken: string): HostToolsetContextLookup {
+  const entry = this['hostToolsetContextByToken'].get(contextToken);
+  if (entry === undefined) return { status: 'unknown' };
+  if (entry.state !== 'active') return { status: 'revoked' };
+  return { status: 'active', taskId: entry.taskId, agentRef: entry.agentRef, toolsetId: entry.toolsetId };
+}
+
+export function revokeMcpHubContext(this: TaskRunner, taskId: string): void {
+  const token = this['mcpHubContextByTask'].get(taskId);
+  if (token !== undefined) {
+    this['mcpHubContextByToken'].get(token)?.closeAuthorization();
+    this['mcpHubContextByToken'].delete(token);
+  }
+  this['mcpHubContextByTask'].delete(taskId);
+}
+
+/** Internal control socket proof. The token grants only this boolean read. */
+export function isMcpHubContextActive(this: TaskRunner, token: string): boolean {
+  return this['mcpHubContextByToken'].get(token)?.isActive() === true;
 }

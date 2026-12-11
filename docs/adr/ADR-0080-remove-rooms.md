@@ -6,7 +6,7 @@ appliesTo:
   - capability.sdk.sdk-root
 ---
 
-# ADR-0077：封存群聊引擎
+# ADR-0080：封存群聊引擎
 
 追踪 [#3048](https://github.com/aimpact-inc/byok-sdk/issues/3048)。
 

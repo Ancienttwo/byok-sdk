@@ -77,6 +77,7 @@
         "@byok-sdk/client": "workspace:*",
         "@byok-sdk/core": "workspace:*",
         "@byok-sdk/keys": "workspace:*",
+        "@byok-sdk/market-data": "workspace:*",
         "@byok-sdk/protocol": "workspace:*",
         "@byok-sdk/server": "workspace:*",
         "@byok-sdk/ui-runtime": "workspace:*",
@@ -347,6 +348,15 @@
         "koffi": "3.3.7",
       },
     },
+    "packages/market-data": {
+      "name": "@byok-sdk/market-data",
+      "version": "0.52.0",
+      "dependencies": {
+        "@aimpact-inc/fin-ui-spec": "0.2.1",
+        "stock-sdk": "2.5.0",
+        "zod": "^4.6.6",
+      },
+    },
     "packages/protocol": {
       "name": "@byok-sdk/protocol",
       "version": "0.52.0",
@@ -413,6 +423,7 @@
     "@earendil-works/pi-telemetry": "1.9.1",
     "@earendil-works/pi-tui": "1.9.1",
     "cross-spawn": "7.1.2",
+    "css-what": "8.1.0",
     "glob": "14.0.6",
     "minimatch": "11.0.10",
     "undici": "8.12.4",
@@ -504,6 +515,8 @@
     "@byok-sdk/example-service-upgrade": ["@byok-sdk/example-service-upgrade@workspace:examples/service-upgrade"],
 
     "@byok-sdk/keys": ["@byok-sdk/keys@workspace:packages/keys"],
+
+    "@byok-sdk/market-data": ["@byok-sdk/market-data@workspace:packages/market-data"],
 
     "@byok-sdk/protocol": ["@byok-sdk/protocol@workspace:packages/protocol"],
 
@@ -1055,7 +1068,7 @@
 
     "css-select": ["css-select@7.0.0", "", { "dependencies": { "boolbase": "^2.0.0", "css-what": "^8.0.0", "domhandler": "^6.0.1", "domutils": "^4.0.2", "nth-check": "^3.0.1" } }, "sha512-snmjEVXy+1LnwXdxhYvTMj1d9tOh4HxkA1YmoayVBeeyR2C14Pum7fcxJIm4SswYspVy866eYNwlH6xC3/VH5g=="],
 
-    "css-what": ["css-what@8.0.0", "", {}, "sha512-DH0Bqq3DNp5tdOReuNyAA+Ev4Y2GS5FMbZpeTLP6C4CDi0h5nL0BmUPChXw3o/qbHLDWHl49sbNqQVY7bMSDdw=="],
+    "css-what": ["css-what@8.1.0", "", {}, "sha512-P7VMq265N8+Qgb8o6dPpyGgq4oPa8kLaLKOadQva5Tk+JwPALXRh9TIqN3U4moxXJIUFrMFbgqg9D54FuWpGgQ=="],
 
     "cssom": ["cssom@0.5.0", "", {}, "sha512-iKuQcq+NdHqlAcwUY0o/HL69XQrUaQdMjmStJ8JFmUaiiQErlhrmuigkg/CU4E2J0IyUKUrMAgl36TvN67MqTw=="],
 
@@ -1621,6 +1634,8 @@
 
     "std-env": ["std-env@4.3.0", "", {}, "sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag=="],
 
+    "stock-sdk": ["stock-sdk@2.5.0", "", { "bin": { "stock-sdk": "dist/cli.js" } }, "sha512-AxQFwc4INfzuSgn8WFjHzlagom3OBOXFHGwJVHtuIC+m2vClR4xgLezeG5/QjWioM6YJdJMWQD0p0JToB4oEMQ=="],
+
     "stop-iteration-iterator": ["stop-iteration-iterator@1.1.0", "", { "dependencies": { "es-errors": "^1.3.0", "internal-slot": "^1.1.0" } }, "sha512-eLoXW/DHyl62zxY4SCaIgnRhuMr6ri4juEYARS8E6sCEqzKpOiE521Ucofdx+KnDZl5xmvGYaaKCk5FEOxJCoQ=="],
 
     "string.prototype.trim": ["string.prototype.trim@1.2.11", "", { "dependencies": { "call-bind": "^1.0.9", "call-bound": "^1.0.4", "define-data-property": "^1.1.4", "define-properties": "^1.2.1", "es-abstract": "^1.24.2", "es-object-atoms": "^1.1.2", "has-property-descriptors": "^1.0.2", "safe-regex-test": "^1.1.0" } }, "sha512-PwvK7BU+CMTJGYQCTZb5RWXIML92lftJLhQz1tBzgKiqGxJaMlBAa48POXaNAC2s4y8jr3EFqrkF9+44neS46w=="],
@@ -2040,8 +2055,6 @@
     "htmlparser2/domutils/dom-serializer/entities": ["entities@4.5.0", "", {}, "sha512-V0hjH4dGPh9Ao5p0MoRY6BVqtwCjhz6vI5LT8AJ55H+4g9/4vbHx1I54fS0XuclLhDHArPQCiMjDxjaL8fPxhw=="],
 
     "pi-web-access/linkedom/css-select/boolbase": ["boolbase@1.0.0", "", {}, "sha512-JZOSA7Mo9sNGB8+UjSgzdLtokWAky1zbztM3WRLCbZ70/3cTANmQmOdR7y2g+J0e2WXywy1yS468tY+IruqEww=="],
-
-    "pi-web-access/linkedom/css-select/css-what": ["css-what@6.2.2", "", {}, "sha512-u/O3vwbptzhMs3L1fQE82ZSLHQQfto5gyZzwteVIEyeaY5Fc7R4dapF/BvRoSYFeqfBk4m0V1Vafq5Pjv25wvA=="],
 
     "pi-web-access/linkedom/css-select/domhandler": ["domhandler@5.0.3", "", { "dependencies": { "domelementtype": "^2.3.0" } }, "sha512-cgwlv/1iFQiFnU96XXgROh8xTeetsnJiDsTc7TYCLFd9+/WNkIqPTxiM/8pSd8VIrhXGTf1Ny1q1hquVqDJB5w=="],
 
