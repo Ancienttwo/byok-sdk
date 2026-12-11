@@ -4,6 +4,8 @@
 
 Describe the product intent, users, workflows, acceptance scenarios, and constraints before implementation.
 
+[Product direction and work index (中文)](product-direction.zh-CN.md) covers AiphaBee-first validation, low-interruption Bot collaboration and future public apps. Roadmap items do not change current contracts.
+
 ## Device-local market data in Desktop Bot
 
 Desktop Bot offers Market data by default in each Bot's Tools settings. An
