@@ -295,7 +295,7 @@ export class ThreadIndex {
     }
   }
 
-  /** The thread of one Turn the Host knows; undefined for a room seat or an unknown Turn. */
+  /** The thread of one Turn the Host knows; undefined for an unknown Turn. */
   threadOf(turnId: string): string | undefined {
     return this.#turns.get(turnId)?.threadId;
   }

@@ -103,7 +103,7 @@ export interface BotMethods {
    */
   'bot.autonomy': { params: { botId: string }; result: BotAutonomyView };
   /**
-   * Lets the Bot act on its own (`auto`) or only suggest (`observe`): its routines, cross-Bot delegations, room calls
+   * Lets the Bot act on its own (`auto`) or only suggest (`observe`): its routines, cross-Bot delegations
    * and new threads. It applies to the Bot's next outcomes; a suggestion already recorded is not applied.
    */
   'bot.setAutonomy': { params: { botId: string; autonomy: 'observe' | 'auto' }; result: null };
