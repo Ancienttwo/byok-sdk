@@ -117,7 +117,7 @@ describe("OnboardingScreen (#2547)", () => {
     expect(app.shows("id:onboarding-cli-claude-is-default")).toBe(true);
     expect(app.shows("id:onboarding-cli-claude-default")).toBe(false);
     expect(app.accessibility("id:onboarding-cli-claude-status")?.label).toBe("signed in");
-    expect(app.shows("text:Version 2.1.0")).toBe(true);
+    expect(app.texts().join(" ")).not.toContain("2.1.0");
     // The primary button names the choice.
     expect(app.accessibility("id:onboarding-continue")?.name).toBe("Continue with Claude Code");
     expect(app.enabled("id:onboarding-continue")).toBe(true);

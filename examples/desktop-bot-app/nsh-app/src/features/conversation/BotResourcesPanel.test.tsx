@@ -76,7 +76,7 @@ describe("Bot settings › Files: folders and files (#2713)", () => {
     const row = `id:conv-profile-resource-${linked.resourceId}`;
     await app.waitFor(row);
     expect(app.shows(`${row} >> text:notes`)).toBe(true);
-    expect(app.shows(`${row} >> text:/^\\/Users\\/me\\/notes$/`)).toBe(true);
+    expect(app.shows(`${row} >> text:/^\\/Users\\/me\\/notes$/`)).toBe(false);
     expect(app.accessibility(`${row}-write`)?.checked).toBe("false");
 
     await app.press(`${row}-write`);
@@ -123,11 +123,11 @@ describe("Bot settings › Files: folders and files (#2713)", () => {
     expect(count(calls, "bot.resources")).toBe(0);
   });
 
-  test("a Bot on a model without a file scope shows why, and nothing can be added", async () => {
+  test("a Bot on a model without a file scope says so, and nothing can be added", async () => {
     const calls: Call[] = [];
     const app = await openProfile(profileShell(calls, () => ({ supported: false, resources: [] })));
     await app.waitFor("id:conv-profile-resources-unsupported");
-    expect(app.shows("id:conv-profile-resources >> text:/^Only a Pi model/")).toBe(true);
+    expect(app.shows("id:conv-profile-resources >> text:This AI can’t use folders and files")).toBe(true);
     expect(app.shows("id:conv-profile-resources-link")).toBe(false);
     expect(app.shows("id:conv-profile-resources-add")).toBe(false);
   });

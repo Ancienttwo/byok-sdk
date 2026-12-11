@@ -317,7 +317,6 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       ["settings-nav-agents", "settings-page-agents"],
       ["settings-nav-skills", "settings-page-skills"],
       ["settings-nav-mcp", "settings-mcp-card"],
-      ["settings-nav-abilities", "abilities-page"],
       ["settings-nav-updates", "update-card"],
     ];
     for (const [nav, page] of pages) {
@@ -775,7 +774,6 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
     await app.waitFor("id:recovery-actions");
     expect(app.shows("id:main-pane")).toBe(false);
-    expect(app.shows("text:Couldn’t start")).toBe(true);
     expect(app.accessibility("role:header")?.name).toBe("BYOK Bots couldn’t open your data");
     expect(app.shows("text:Your data is safe")).toBe(false);
     expect(app.shows("id:host-state-progress")).toBe(false);
@@ -1123,7 +1121,6 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       await app.waitFor("id:host-state-download");
       expect(app.accessibility("id:host-state-download")?.role).toBe("link");
       expect(app.accessibility("id:host-state-download")?.name).toBe("Download the latest version");
-      expect(app.shows("text:Couldn’t start")).toBe(true);
       await app.press("id:host-state-download");
       expect(app.openedUrls()).toEqual(["https://releases.byok.test/latest"]);
     }

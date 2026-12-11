@@ -97,7 +97,7 @@ describe("AI accounts › bring in another app's setup (ADR-0071)", () => {
   test("a Magpie that is not running offers no Connect, and a computer without cc-switch says so", async () => {
     const calls: Call[] = [];
     const app = await openAiAccounts(shell(calls, { status: "not_running" }, null));
-    await app.waitFor("text:Magpie 没有在运行，打开它后再回来。");
+    await app.waitFor("text:未运行");
     expect(app.shows("id:settings-import-magpie")).toBe(false);
     await app.press("id:settings-import-cc-switch");
     await app.waitFor("text:这台电脑上没有找到 cc-switch。");

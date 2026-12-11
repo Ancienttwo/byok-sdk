@@ -1127,7 +1127,7 @@ describe("A thread's AI, fresh start and rename (#2856, ADR-057 D4, D9, ADR-064)
     };
   }
 
-  test("the row and the thread's header name its AI and why, say it started over, link its browser steps, and Rename edits the title", async () => {
+  test("the row and the thread's header name its AI, say it started over, link its browser steps, and Rename edits the title", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: threadShell(calls) });
     await app.waitFor("id:board-section");
@@ -1138,7 +1138,7 @@ describe("A thread's AI, fresh start and rename (#2856, ADR-057 D4, D9, ADR-064)
 
     await app.press(`id:thread-row-${SHOP.id}`);
     await app.waitFor("id:conv-thread-facts");
-    expect(app.shows("text:Why: Fast enough for a price check")).toBe(true);
+    expect(app.shows("text:Why: Fast enough for a price check")).toBe(false);
     await app.press("id:conv-thread-preview");
     await app.waitFor("id:effects-preview-p1");
 

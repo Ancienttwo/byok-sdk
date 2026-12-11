@@ -355,7 +355,7 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     expect(app.shows("id:conv-card-cw1-watch >> text:Stripe payout (account acct_1)")).toBe(true);
     expect(app.shows("id:conv-card-cw1-watch >> text:Above 1,000 USD")).toBe(true);
     expect(app.shows("id:conv-card-cw1-watch >> text:On each push from the source")).toBe(true);
-    expect(app.shows("id:conv-card-cw1-watch >> text:/v1/push/stripe-hook")).toBe(false);
+    expect(app.texts().join(" ")).not.toContain("/v1/push/stripe-hook");
     expect(app.shows("id:conv-card-cw1-watch >> text:When")).toBe(false);
   });
 });

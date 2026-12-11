@@ -390,10 +390,10 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
     expect(app.shows("id:watches-upgrade-impact-w-secret >> text:Keyed quote")).toBe(true);
     expect(app.shows("id:watches-upgrade-impact-w-secret >> text:Action needed")).toBe(true);
     expect(app.shows("id:watches-upgrade-impact-w-secret >> text:Missing data key: NEW_FEED_KEY")).toBe(true);
-    expect(app.shows("id:watches-upgrade-impact-w-secret >> text:Data key saved on this device, not yet written into the Worker: OLD_FEED_KEY")).toBe(true);
+    expect(app.shows("id:watches-upgrade-impact-w-secret >> text:Data key not synced: OLD_FEED_KEY")).toBe(true);
     expect(app.shows("id:watches-upgrade-impact-w-recover >> text:HKEX quote")).toBe(true);
     expect(app.shows("id:watches-upgrade-impact-w-recover >> text:Recovers")).toBe(true);
-    expect(app.shows("id:watches-upgrade-impact-w-recover >> text:Holiday table is renewed; checking will resume after updating.")).toBe(true);
+    expect(app.shows("id:watches-upgrade-impact-w-recover >> text:Holiday table renewed")).toBe(true);
 
     await app.press("id:watches-more");
     await app.press("id:watches-refresh");

@@ -36,7 +36,7 @@ export function ThreadChat(props: { bot: BotView; current: ThreadView; testID: s
   return (
     <View testID={props.testID} class={props.class}>
       <If when={props.bot.archived}>
-        <Text class="text-xs text-muted-foreground">{t("conversation.archivedHint")}</Text>
+        <Text testID="conv-archived" class="text-xs text-muted-foreground">{t("conversation.archivedHint")}</Text>
       </If>
       <Transcript
         botId={current().botId}

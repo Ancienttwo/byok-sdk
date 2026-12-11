@@ -1915,8 +1915,8 @@ describe("Conversation pane (#2697)", () => {
     await app.waitFor("text:Run a command?");
     expect(app.shows("text:Waiting for you to approve")).toBe(true);
     // The card is the question and what it approves: no explanatory sentence, scope line or technical details.
-    expect(app.shows("id:conv-approval-ap-1-summary >> text:gh pr merge 2496 --squash")).toBe(true);
-    for (const part of ["scope", "details"]) expect(app.shows(`id:conv-approval-ap-1-${part}`)).toBe(false);
+    expect(app.shows("text:gh pr merge 2496 --squash")).toBe(true);
+    for (const word of ["Approving covers", "Device:", "Task:"]) expect(app.texts().join(" ")).not.toContain(word);
 
     // The reject button took the focus when the card appeared: Return refuses, it never approves.
     await app.keyboard.press("enter");

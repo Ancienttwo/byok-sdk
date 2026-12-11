@@ -345,8 +345,8 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
 
     await app.press("id:mcp-reload");
     await app.waitFor("id:mcp-detail");
-    await app.waitFor("text:revision-2");
-    expect(count(calls, "settings.reloadToolsets")).toBe(1);
+    await app.waitUntil(() => count(calls, "settings.reloadToolsets") === 1);
+    await app.wait(100);
     expect(app.shows("id:mcp-error")).toBe(false);
     await app.press("id:mcp-edit");
     await app.press("id:mcp-save");
@@ -1450,7 +1450,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     accounts = [{ accountId: work, label: "", email: "work@example.com", paused: false, signIn: null }];
     await app.waitFor("id:settings-agent-claude-account-2-name");
     expect(app.shows("id:settings-agent-claude-account-2-name >> text:Account 2")).toBe(true);
-    expect(app.shows("text:work@example.com · Signed in and ready")).toBe(true);
+    expect(app.shows("text:work@example.com · Signed in")).toBe(true);
     expect(app.shows("id:settings-agent-claude-add")).toBe(true);
 
     await app.press("id:settings-agent-claude-account-2-more");

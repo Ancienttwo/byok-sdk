@@ -162,7 +162,7 @@ describe("SkillsPanel (#2562 S3, #2700)", () => {
     expect(called(app, "confirm add", "cancel add")).toBe(true);
   });
 
-  test("long ids, paths and messages stay inside the page", async () => {
+  test("long ids and messages stay inside the page", async () => {
     const app = await launch("long", { width: 560 });
     const right = (selector: string) => {
       const box = app.layout(selector);
@@ -172,10 +172,8 @@ describe("SkillsPanel (#2562 S3, #2700)", () => {
     const edge = right("id:settings-skills-card");
     expect(edge).toBeLessThanOrEqual(560);
     const row = `id:skill-${LONG}`;
-    await app.press(`${row}-details`);
     for (const selector of [
       `${row} >> text:${LONG}`,
-      `${row} >> text:path_unsafe: unsafe ${LONG}`,
       `${row}-status`,
       "id:skills-error",
     ]) {

@@ -138,7 +138,7 @@ describe("Threads › Routines and Suggested, and Edit Bot's Act on its own (#27
     await app.press("id:inspector-edit-bot");
     await app.waitFor("id:bot-settings-autonomy-switch");
     await app.waitUntil(() => app.accessibility("id:bot-settings-autonomy-switch")?.checked === "false");
-    expect(app.shows("text:/in the Threads tab\\.$/")).toBe(true);
+    expect(app.shows("text:/in the Threads tab\\.$/")).toBe(false);
     // Settings save as they change: the switch reaches the Host at once, with no Done.
     await app.press("id:bot-settings-autonomy-switch");
     expect(app.accessibility("id:bot-settings-autonomy-switch")?.checked).toBe("true");
