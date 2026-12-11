@@ -6,11 +6,11 @@ import { EMPTY_DRIVE } from './service.ts';
 
 const text = z.string().min(1);
 const artifact = { key: text, title: text };
-const target = z.discriminatedUnion('kind', [
+export const driveSaveTargets = [
   z.strictObject({ kind: z.literal('report_pdf'), ...artifact, html: text }),
   z.strictObject({ kind: z.literal('report_table'), ...artifact, csv: z.string() }),
-]);
-const save = z.strictObject({ botId: text, target });
+] as const;
+const save = z.strictObject({ botId: text, target: z.discriminatedUnion('kind', driveSaveTargets) });
 const saved = z.strictObject({ botId: text });
 
 export async function createDriveDomain({ drive }: Pick<HostContext, 'drive'>): Promise<HostDomain<DriveMethods>> {

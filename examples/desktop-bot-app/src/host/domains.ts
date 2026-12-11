@@ -24,6 +24,10 @@ import type { ToolDecisionStore } from './permissions/tool-rules.ts';
 import { HostStore } from './store/store.ts';
 import { createGoogleDomain } from './google/domain.ts';
 import type { GoogleConnection } from './google/service.ts';
+import { createMicrosoftDomain } from './microsoft/domain.ts';
+import type { MicrosoftConnection } from './microsoft/service.ts';
+import { createOneDriveDomain } from './onedrive/domain.ts';
+import type { OneDriveArtifacts } from './onedrive/service.ts';
 import { createDriveDomain } from './drive/domain.ts';
 import type { DriveArtifacts } from './drive/service.ts';
 import { createWatchDomain } from './watch/domain.ts';
@@ -113,6 +117,8 @@ export interface HostContext {
   readonly watches?: WatchService;
   readonly google?: GoogleConnection;
   readonly drive?: DriveArtifacts;
+  readonly microsoft?: MicrosoftConnection;
+  readonly onedrive?: OneDriveArtifacts;
   /** The k8 domain binds each task's Bot and Turn, the activity domain the tasks' pending approvals. */
   readonly tasks: TaskLinks;
   /** The k8 domain owns provider configuration in its ledger; the settings domain exposes it on the bridge. */
@@ -151,16 +157,18 @@ async function closeAll(domains: readonly { close?(): Promise<void> }[]): Promis
  * before it, then the failure propagates. A method two domains answer, or a
  * Host handler for a method main answers, refuses the composition.
  */
+type OAuthConnectors = Pick<HostContext, 'google' | 'drive' | 'microsoft' | 'onedrive'>;
+
 export async function composeDomains(
-  host: Omit<HostContext, 'profiles' | 'tasks' | 'providers' | 'store' | 'google' | 'drive'>,
-  createGoogle?: (store: HostStore) => Required<Pick<HostContext, 'google' | 'drive'>>,
+  host: Omit<HostContext, 'profiles' | 'tasks' | 'providers' | 'store' | keyof OAuthConnectors>,
+  createConnectors: (store: HostStore) => OAuthConnectors,
 ): Promise<ComposedDomains> {
   const store = HostStore.open(path.join(host.hostStorageRoot, 'host', 'store.sqlite'));
   const opened: { close?(): Promise<void> }[] = [{ close: async () => store.close() }];
   try {
     const context: HostContext = {
       ...host,
-      ...createGoogle?.(store),
+      ...createConnectors(store),
       store,
       profiles: new ProviderProfiles(keysDbPath(host.hostStorageRoot)),
       tasks: new TaskLinks(),
@@ -180,6 +188,8 @@ export async function composeDomains(
       await open(createWatchDomain),
       await open(createGoogleDomain),
       await open(createDriveDomain),
+      await open(createMicrosoftDomain),
+      await open(createOneDriveDomain),
       await open(createConnectDomain),
       await open(createUsageDomain),
       await open(createPermissionsDomain),

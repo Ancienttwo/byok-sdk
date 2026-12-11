@@ -1,3 +1,4 @@
+import { MICROSOFT_LINK_ORIGINS } from './src/bridge/domains/microsoft.ts';
 import { DRIVE_LINK_ORIGINS } from './src/bridge/domains/drive.ts';
 import type { ConversationBrand, RoleLocale, RolePreset, RolePresetCopy } from './src/host/conversation/catalog.ts';
 
@@ -25,6 +26,8 @@ export interface BrandConfig extends ConversationBrand {
     readonly deviceClientId: string;
     readonly deviceClientSecret: string;
   };
+  /** Public client from the downstream’s Microsoft Entra app registration (ADR-0078). */
+  readonly microsoftOAuth?: { readonly clientId: string };
 }
 
 const rolePresets: Readonly<Record<string, Record<RoleLocale, RolePresetCopy>>> = {
@@ -100,5 +103,7 @@ const brand: BrandConfig = {
 
 firstRunRoleIds(brand.roles, brand.firstRun);
 if (brand.googleOAuth) Object.assign(brand, { externalOrigins: [...new Set([...brand.externalOrigins, ...DRIVE_LINK_ORIGINS])] });
+
+if (brand.microsoftOAuth) Object.assign(brand, { externalOrigins: [...new Set([...brand.externalOrigins, ...MICROSOFT_LINK_ORIGINS])] });
 
 export default brand;

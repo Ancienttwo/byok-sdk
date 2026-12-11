@@ -96,6 +96,14 @@ describe('desktop bridge', () => {
     expect(decodeHostMessage(encodeMessage(event).trim())).toEqual(event);
   });
 
+  it('decodes Microsoft auth pushes with the shared OAuth challenge shape', () => {
+    const event: HostBridgeEvent = {
+      event: 'microsoft.auth',
+      auth: { state: 'challenge', verificationUrl: 'https://microsoft.com/devicelogin', userCode: 'MSFT-1234' },
+    };
+    expect(decodeHostMessage(encodeMessage(event).trim())).toEqual(event);
+  });
+
   it('answers a domain method through the Host bridge; a refused param or a failing handler answers only that call', async () => {
     const input = new PassThrough();
     const output = new PassThrough();

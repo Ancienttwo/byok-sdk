@@ -7,7 +7,8 @@ import { readSqliteSnapshot, SQLITE_USER_OBJECT, sqliteOpenPath, SqliteSnapshotE
 import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol';
 import { reportPayload } from '@byok-sdk/protocol/report-layout';
 import { DRIVE_SAVE_KINDS, type DriveSaved, type DriveView } from '../../bridge/domains/drive.ts';
-import type { RoleLocale } from '../conversation/catalog.ts';
+import { ONEDRIVE_SAVE_KINDS, type OneDriveSaved } from '../../bridge/domains/onedrive.ts';
+import type { AccountStore, OAuthAccount } from '../oauth/connection.ts';
 import { checkWidgetAction, widgetActionText } from '../../widgets/actions.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import { BASE_PROPS, FINANCE_PROPS, isPlainObject, type ModelArgs } from '../../widgets/spec.ts';
@@ -23,16 +24,10 @@ import type {
 import { INBOUND_MCP_CALL_METHODS, INBOUND_MCP_CALL_OUTCOMES, INBOUND_MCP_TRANSPORTS,
   type InboundMcpCallLogEntry, type InboundMcpKeyView, type McpCallLogParams } from '../connect/types.ts';
 
-export interface StoredGoogleAccount {
-  readonly subject: string;
-  readonly email: string;
-  readonly scopes: string;
-  readonly locale: RoleLocale;
-  readonly expired: 0 | 1;
-}
-
-export interface StoredDriveSave extends DriveSaved {
-  readonly id: string;
+type OAuthProvider = 'google' | 'microsoft';
+interface ArtifactReceipts {
+  drive: DriveSaved;
+  onedrive: OneDriveSaved;
 }
 
 export interface StoredInboundMcpKey extends InboundMcpKeyView {
@@ -101,15 +96,19 @@ CREATE TABLE bot_resources (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL REFERENCES
 CREATE INDEX bot_resources_bot ON bot_resources (bot_id, added);
 CREATE TABLE bot_connectors (bot_id TEXT NOT NULL REFERENCES bots (id), connector TEXT NOT NULL CHECK (connector IN (${sqlEnum(BOT_CONNECTORS)})),
   PRIMARY KEY (bot_id, connector)) STRICT;
-CREATE TABLE google_account (
-  id INTEGER PRIMARY KEY CHECK (id = 1), subject TEXT NOT NULL, email TEXT NOT NULL, scopes TEXT NOT NULL,
-  locale TEXT NOT NULL, expired INTEGER NOT NULL DEFAULT 0
+CREATE TABLE oauth_accounts (
+  provider TEXT PRIMARY KEY CHECK (provider IN ('google', 'microsoft')),
+  subject TEXT NOT NULL, email TEXT NOT NULL, scopes TEXT NOT NULL, locale TEXT NOT NULL, expired INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE TABLE drive_folders (key TEXT PRIMARY KEY, drive_id TEXT NOT NULL) STRICT;
-CREATE TABLE drive_saves (
-  bot_id TEXT NOT NULL REFERENCES bots (id), artifact_key TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN (${sqlEnum(DRIVE_SAVE_KINDS)})), drive_id TEXT NOT NULL, url TEXT NOT NULL, saved_at INTEGER NOT NULL,
-  PRIMARY KEY (bot_id, artifact_key, kind)
+CREATE TABLE onedrive_root (id INTEGER PRIMARY KEY CHECK (id = 1), url TEXT NOT NULL) STRICT;
+CREATE TABLE onedrive_folders (bot_id TEXT PRIMARY KEY REFERENCES bots (id), item_id TEXT NOT NULL) STRICT;
+CREATE TABLE artifact_saves (
+  service TEXT NOT NULL, bot_id TEXT NOT NULL REFERENCES bots (id), artifact_key TEXT NOT NULL,
+  kind TEXT NOT NULL, item_id TEXT NOT NULL, url TEXT NOT NULL, saved_at INTEGER NOT NULL,
+  CHECK ((service = 'drive' AND kind IN (${sqlEnum(DRIVE_SAVE_KINDS)}))
+    OR (service = 'onedrive' AND kind IN (${sqlEnum(ONEDRIVE_SAVE_KINDS)}))),
+  PRIMARY KEY (service, bot_id, artifact_key, kind)
 ) STRICT;
 CREATE TABLE effect_shots (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL, card_id TEXT NOT NULL,
   step INTEGER NOT NULL CHECK (step >= 0), png BLOB NOT NULL, width INTEGER NOT NULL CHECK (width > 0),
@@ -1235,31 +1234,39 @@ export class HostStore {
     });
   }
 
-  googleAccount(): StoredGoogleAccount | undefined {
-    return this.db.prepare(`SELECT subject, email, scopes, locale, expired FROM google_account WHERE id = 1`).get() as StoredGoogleAccount | undefined;
+  googleAccount(): OAuthAccount | undefined {
+    return this.oauthAccounts('google').read();
   }
 
-  setGoogleAccount(account: Omit<StoredGoogleAccount, 'expired'>): void {
-    this.transaction(() => {
-      if (this.googleAccount()?.subject !== account.subject) this.clearDriveRows();
-      this.db.prepare(`INSERT OR REPLACE INTO google_account (id, subject, email, scopes, locale) VALUES (1, ?, ?, ?, ?)`)
-        .run(account.subject, account.email, account.scopes, account.locale);
-    });
+  setGoogleAccount(account: Omit<OAuthAccount, 'expired'>): void {
+    this.oauthAccounts('google').set(account);
   }
 
-  expireGoogleAccount(): void {
-    this.db.prepare(`UPDATE google_account SET expired = 1 WHERE id = 1`).run();
-  }
-
-  clearGoogleAccount(): void {
-    this.transaction(() => {
-      this.db.prepare(`DELETE FROM google_account`).run();
-      this.clearDriveRows();
-    });
-  }
-
-  private clearDriveRows(): void {
-    this.db.exec(`DELETE FROM drive_saves; DELETE FROM drive_folders; DELETE FROM bot_connectors WHERE connector = 'google_drive';`);
+  oauthAccounts(provider: OAuthProvider): AccountStore {
+    const read = () => this.db.prepare(`SELECT subject, email, scopes, locale, expired FROM oauth_accounts WHERE provider = ?`)
+      .get(provider) as OAuthAccount | undefined;
+    const clearServiceRows = () => {
+      if (provider === 'google') {
+        this.db.exec(`DELETE FROM artifact_saves WHERE service = 'drive'; DELETE FROM drive_folders;
+          DELETE FROM bot_connectors WHERE connector = 'google_drive';`);
+      } else {
+        this.db.exec(`DELETE FROM artifact_saves WHERE service = 'onedrive'; DELETE FROM onedrive_root; DELETE FROM onedrive_folders;
+          DELETE FROM bot_connectors WHERE connector IN ('onedrive', 'outlook');`);
+      }
+    };
+    return {
+      read,
+      set: account => this.transaction(() => {
+        if (read()?.subject !== account.subject) clearServiceRows();
+        this.db.prepare(`INSERT OR REPLACE INTO oauth_accounts (provider, subject, email, scopes, locale) VALUES (?, ?, ?, ?, ?)`)
+          .run(provider, account.subject, account.email, account.scopes, account.locale);
+      }),
+      expire: () => { this.db.prepare(`UPDATE oauth_accounts SET expired = 1 WHERE provider = ?`).run(provider); },
+      clear: () => this.transaction(() => {
+        this.db.prepare(`DELETE FROM oauth_accounts WHERE provider = ?`).run(provider);
+        clearServiceRows();
+      }),
+    };
   }
 
   driveFolder(key: string): string | undefined {
@@ -1270,23 +1277,40 @@ export class HostStore {
     this.db.prepare(`INSERT OR REPLACE INTO drive_folders (key, drive_id) VALUES (?, ?)`).run(key, id);
   }
 
-  driveSummary(): Pick<DriveView, 'saved' | 'lastSavedAt'> {
-    return this.db.prepare(`SELECT count(*) AS saved, max(saved_at) AS lastSavedAt FROM drive_saves`).get() as unknown as Pick<DriveView, 'saved' | 'lastSavedAt'>;
+  oneDriveRoot(): string | undefined {
+    return (this.db.prepare(`SELECT url FROM onedrive_root WHERE id = 1`).get() as { url: string } | undefined)?.url;
   }
 
-  driveSaved(botId: string): DriveSaved[] {
-    return this.db.prepare(`SELECT artifact_key AS key, kind, url, saved_at AS savedAt FROM drive_saves
-      WHERE bot_id = ? ORDER BY saved_at DESC, artifact_key, kind`).all(botId) as unknown as DriveSaved[];
+  setOneDriveRoot(url: string): void {
+    this.db.prepare(`INSERT OR REPLACE INTO onedrive_root (id, url) VALUES (1, ?)`).run(url);
   }
 
-  driveFile(botId: string, key: string, kind: DriveSaved['kind']): string | undefined {
-    return (this.db.prepare(`SELECT drive_id FROM drive_saves WHERE bot_id = ? AND artifact_key = ? AND kind = ?`)
-      .get(botId, key, kind) as { drive_id: string } | undefined)?.drive_id;
+  oneDriveFolder(botId: string): string | undefined {
+    return (this.db.prepare(`SELECT item_id FROM onedrive_folders WHERE bot_id = ?`).get(botId) as { item_id: string } | undefined)?.item_id;
   }
 
-  recordDriveSave(botId: string, file: StoredDriveSave): void {
-    this.db.prepare(`INSERT OR REPLACE INTO drive_saves (bot_id, artifact_key, kind, drive_id, url, saved_at)
-      VALUES (?, ?, ?, ?, ?, ?)`).run(botId, file.key, file.kind, file.id, file.url, file.savedAt);
+  setOneDriveFolder(botId: string, id: string): void {
+    this.db.prepare(`INSERT OR REPLACE INTO onedrive_folders (bot_id, item_id) VALUES (?, ?)`).run(botId, id);
+  }
+
+  artifactSummary(service: keyof ArtifactReceipts): Pick<DriveView, 'saved' | 'lastSavedAt'> {
+    return this.db.prepare(`SELECT count(*) AS saved, max(saved_at) AS lastSavedAt FROM artifact_saves WHERE service = ?`)
+      .get(service) as unknown as Pick<DriveView, 'saved' | 'lastSavedAt'>;
+  }
+
+  artifactsSaved<S extends keyof ArtifactReceipts>(service: S, botId: string): ArtifactReceipts[S][] {
+    return this.db.prepare(`SELECT artifact_key AS key, kind, url, saved_at AS savedAt FROM artifact_saves
+      WHERE service = ? AND bot_id = ? ORDER BY saved_at DESC, artifact_key, kind`).all(service, botId) as unknown as ArtifactReceipts[S][];
+  }
+
+  artifactFile<S extends keyof ArtifactReceipts>(service: S, botId: string, key: string, kind: ArtifactReceipts[S]['kind']): string | undefined {
+    return (this.db.prepare(`SELECT item_id FROM artifact_saves WHERE service = ? AND bot_id = ? AND artifact_key = ? AND kind = ?`)
+      .get(service, botId, key, kind) as { item_id: string } | undefined)?.item_id;
+  }
+
+  recordArtifactSave<S extends keyof ArtifactReceipts>(service: S, botId: string, file: ArtifactReceipts[S] & { readonly id: string }): void {
+    this.db.prepare(`INSERT OR REPLACE INTO artifact_saves (service, bot_id, artifact_key, kind, item_id, url, saved_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`).run(service, botId, file.key, file.kind, file.id, file.url, file.savedAt);
   }
 
   private connectorRows(botId: string): BotConnector[] {

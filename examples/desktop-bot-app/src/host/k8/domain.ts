@@ -57,7 +57,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   let conversation: Conversation;
   let closed = false;
   const effects = context.effects;
-  const { watches, google } = context;
+  const { watches, google, microsoft } = context;
   const toolsets = context.mcpToolsets;
   const skills = context.skills;
   // ADR-043 revised: Bot resource folders stay in the Host store and reach executor reader Turns through K8 `resolveOfferOptions`.
@@ -349,15 +349,15 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       },
       'bot.connectors': params => {
         const { botId } = connectorsParams(params);
-        return connectorsView(store, watches, google?.view(), botId, conversation.bot.liveWatches(botId).length);
+        return connectorsView(store, watches, google?.view(), botId, conversation.bot.liveWatches(botId).length, microsoft?.view());
       },
       // ADR-059 D14: K8 reads the switches with the watch facts at its next sync, so the Bot's next Turn has them.
       'bot.setConnector': params => {
         const { botId, connector, enabled } = setConnectorParams(params);
-        checkConnectorSwitch(watches, google?.view(), connector, enabled);
+        checkConnectorSwitch(watches, google?.view(), connector, enabled, microsoft?.view());
         store.setBotConnector(botId, connector, enabled);
         service.changed();
-        return connectorsView(store, watches, google?.view(), botId, conversation.bot.liveWatches(botId).length);
+        return connectorsView(store, watches, google?.view(), botId, conversation.bot.liveWatches(botId).length, microsoft?.view());
       },
       'bot.setAutonomy': async params => {
         const { botId, autonomy } = autonomyParams(params);
