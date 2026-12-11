@@ -811,6 +811,11 @@ export async function requestComputerAccess(kind: "accessibility" | "screenRecor
   computerAccess.mutate(access);
 }
 
+/** Opens the system settings page where the person allows voice input (`shell.openVoiceSettings`, ADR-0074). */
+export async function openVoiceSettings(): Promise<void> {
+  await bridge.call("shell.openVoiceSettings", undefined);
+}
+
 /** Ends one session (`effects.closeSession`): its next card starts fresh (ADR-058 D5). */
 export async function closeEffectsSession(params: CloseSessionParams): Promise<void> {
   await bridge.call("effects.closeSession", params);
