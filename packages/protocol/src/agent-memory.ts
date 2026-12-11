@@ -8,7 +8,7 @@
  */
 import type { AgentMemoryIntentCompletion, AgentMemoryIntentReservation } from './agent-memory-intent.js';
 import type { AgentMemoryProjectionMutation } from './agent-memory-projection.js';
-import type { AgentRef } from './messages.js';
+import type { AgentRef } from './messages-common.js';
 
 export class AgentMemoryError extends Error {
   constructor(message: string) { super(message); this.name = 'AgentMemoryError'; }

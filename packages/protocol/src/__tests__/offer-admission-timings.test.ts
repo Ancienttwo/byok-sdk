@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { OFFER_ADMISSION_MAX_DURATION_MS, TaskClaimPayloadSchema } from '../index';
-import { OfferAdmissionTimingsSchema, TaskDeclinePayloadSchema } from '../messages';
+import { OfferAdmissionTimingsSchema, TaskDeclinePayloadSchema } from '../messages-task-lifecycle';
 
 const ALL_PHASES = {
   totalMs: 812,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION, HarnessIdSchema, PresencePublishRequestSchema, RuntimeVersionPolicyProjectionSchema } from '../index';
-import { ConnHelloPayloadSchema, RuntimeUnavailableEntrySchema } from '../messages';
+import { ConnHelloPayloadSchema, RuntimeUnavailableEntrySchema } from '../messages-conn';
 
 const helloBase = {
   protocolVersions: [PROTOCOL_VERSION], capabilities: [], deviceId: 'device-1', productId: 'product-1', harnesses: [],

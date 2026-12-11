@@ -2,7 +2,8 @@
  * Built-in logical model profiles and pure user-overlay merge (ADR-064 D2–D4).
  * Pure data and pure functions only; no Node built-ins.
  */
-import type { ReasoningEffort, RuntimeId } from './messages.js';
+import type { RuntimeId } from './messages-common.js';
+import type { ReasoningEffort } from './messages-task-offer.js';
 
 /** Vendor families represented in the built-in model profile catalog. */
 export const MODEL_FAMILIES = Object.freeze(['anthropic', 'google', 'openai', 'zhipu', 'deepseek'] as const);
