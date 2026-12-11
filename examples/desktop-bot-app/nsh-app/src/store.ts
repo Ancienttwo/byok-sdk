@@ -635,9 +635,12 @@ export const usageView = resource(
   },
 );
 
-/** An AI's Check again on AI accounts: bypasses the Host's cache and shows the fresh read. */
-export async function refreshUsage(): Promise<void> {
-  usageView.mutate(await bridge.call("usage.refresh", { target: "all" }));
+/**
+ * Bypasses the Host's cache and shows the fresh read: one AI's quota for its Check again on AI accounts, else every
+ * AI's quota and the product meter (the usage popover's Refresh).
+ */
+export async function refreshUsage(runtimeId?: string): Promise<void> {
+  usageView.mutate(await bridge.call("usage.refresh", runtimeId === undefined ? { target: "all" } : { target: "runtime", runtimeId }));
 }
 
 /** Reads `usage.view` again (Retry). */

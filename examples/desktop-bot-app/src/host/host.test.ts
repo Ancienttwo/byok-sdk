@@ -2164,6 +2164,32 @@ describe('ADR-065 Host bridge', () => {
     } finally { await host.close(); }
   });
 
+  it('re-reads only the named AI on a runtime refresh; the other AIs and the product meter keep their reads (#3030)', async () => {
+    await makeRoot();
+    const quota = { kind: 'unsupported', reason: 'quota_unavailable' } as const;
+    const claude = vi.fn(async () => quota);
+    const codex = vi.fn(async () => quota);
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([
+      { ...fakeRuntimeAdapter('claude'), accountUsage: claude },
+      { ...fakeRuntimeAdapter('codex'), accountUsage: codex },
+    ]);
+    onTestFinished(() => adapters.mockRestore());
+    const read = vi.fn(async (): Promise<ProductMeterView> => ({ status: 'disconnected' }));
+    const host = await composeHost({ ...options(), usage: { productMeter: { read } } });
+    try {
+      const refresh = host.domains.handlers['usage.refresh'];
+      await host.domains.handlers['usage.view'](null);
+      // Other Host parts may read quotas too, so count only this domain's reads.
+      const reads = () => [claude.mock.calls.length, codex.mock.calls.length, read.mock.calls.length];
+      const [c0, x0, m0] = reads();
+      await refresh({ target: 'runtime', runtimeId: 'claude' });
+      expect(reads()).toEqual([c0! + 1, x0, m0]);
+      await refresh(undefined);
+      expect(reads()).toEqual([c0! + 2, x0! + 1, m0! + 1]);
+      expect(() => refresh({ target: 'runtime' } as never)).toThrow(/runtimeId/);
+    } finally { await host.close(); }
+  });
+
   it.each(['http://localhost/billing', 'https://unlisted.example/billing'])('refuses billing link %s', async managePlanUrl => {
     await makeRoot();
     useFakeRuntimeAdapters();

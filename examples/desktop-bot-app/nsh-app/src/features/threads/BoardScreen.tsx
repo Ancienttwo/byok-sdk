@@ -123,7 +123,8 @@ function summary(): string {
 }
 
 function Overview() {
-  const asks = () => boardThreads().filter((thread) => thread.status === "needs_you");
+  const asks = () => boardThreads().filter((thread) => thread.status === "needs_you").slice(0, ASK_LIMIT);
+  const moreAsks = () => statusTotal("needs_you") - asks().length;
   return (
     <View testID="overview" class="gap-7">
       <View class="gap-1.5">
@@ -133,11 +134,11 @@ function Overview() {
       <If when={asks().length > 0}>
         <Section testID="overview-needs-you" title={tCount("overview.needsYou", statusTotal("needs_you"))} icon="circle-alert" iconClass="text-status-attention">
           <View class="gap-2">
-            <Each of={asks().slice(0, ASK_LIMIT)} key={(thread) => thread.id}>
+            <Each of={asks()} key={(thread) => thread.id}>
               {(thread) => <AskCard thread={thread()} />}
             </Each>
-            <If when={asks().length > ASK_LIMIT}>
-              <Text class="text-xs text-muted-foreground px-1">{t("threads.more", { count: formatNumber(asks().length - ASK_LIMIT) })}</Text>
+            <If when={moreAsks() > 0}>
+              <Text testID="overview-needs-you-more" class="text-xs text-muted-foreground px-1">{t("threads.more", { count: formatNumber(moreAsks()) })}</Text>
             </If>
           </View>
         </Section>

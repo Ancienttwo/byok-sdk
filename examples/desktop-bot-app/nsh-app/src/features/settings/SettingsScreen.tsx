@@ -64,6 +64,7 @@ function Alert(props: { testID: string; text: string }) {
  */
 export function SettingsScreen(props: SettingsScreenProps) {
   const deviceReads = signal(0);
+  const settingsReads = signal(0);
   // Consumed once by the read triggered by t("common.checkAgain") on Agents, so a Host restart while mounted gets the
   // default read.
   let pendingCheckAuth = false;
@@ -85,7 +86,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
   // A read waits for a running save (also one started before a page switch remounted this screen), so it never
   // mounts the form on the value before the save. A read whose page went away while it waited sends nothing.
   const settings = resource(
-    () => (ready() && readsSettings() ? 1 : false),
+    () => (ready() && readsSettings() ? settingsReads() + 1 : false),
     async (load, info) => {
       await dreamingSaveSettled();
       info.signal.throwIfAborted();
@@ -143,7 +144,22 @@ export function SettingsScreen(props: SettingsScreenProps) {
             <If when={settingsFailure() ?? modelsFailure()}>
               <View class="px-4 py-2 gap-1">
                 <If when={settingsFailure()}>
-                  {(message) => <Alert testID="settings-dreaming-load-error" text={t("settings.settingsError", { error: message() })} />}
+                  {(message) => (
+                    <View class="flex-row items-center gap-3">
+                      <View class="flex-1">
+                        <Alert testID="settings-dreaming-load-error" text={t("settings.settingsError", { error: message() })} />
+                      </View>
+                      <Button
+                        testID="settings-dreaming-retry"
+                        variant="outline"
+                        size="sm"
+                        loading={settings.loading()}
+                        onPress={() => settingsReads.update((n) => n + 1)}
+                      >
+                        {t("common.retry")}
+                      </Button>
+                    </View>
+                  )}
                 </If>
                 <If when={modelsFailure()}>
                   {(message) => <Alert testID="settings-models-error" text={t("settings.modelsError", { error: message() })} />}

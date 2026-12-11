@@ -162,6 +162,36 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     expect(app.accessibility("id:conv-bot-r")?.selected).toBe(true);
   });
 
+  test("the overview's remaining count comes from the Host total, not the capped sample (#3031)", async () => {
+    const asking = (n: number): ThreadSummary => ({ ...ASKING, id: `delegation:q${n}`, title: `Question ${n}`, at: 100 - n });
+    const withAsks = (total: number, sample: number) => {
+      const calls: Call[] = [];
+      const modules = shell(calls);
+      const answer = modules["byok-nsh-adapter"]["ByokShell.call"];
+      modules["byok-nsh-adapter"]["ByokShell.call"] = (method: string, params: any) => {
+        if (method !== "board.view" || params?.botId != null) return answer(method, params);
+        const base = view(params);
+        const threads = Array.from({ length: sample }, (_, n) => asking(n));
+        return { ...base, groups: [{ status: "needs_you", threads, total }, ...base.groups.filter((group) => group.status !== "needs_you")] };
+      };
+      return modules;
+    };
+
+    // The Host caps a group at 50 threads but reports all 51: five cards, then 46 more.
+    const capped = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: withAsks(51, 50) });
+    await capped.waitFor("id:overview-needs-you");
+    expect(capped.accessibility("id:overview-needs-you")?.label).toBe("Needs you · 51");
+    expect(capped.shows("id:overview-ask-delegation:q4")).toBe(true);
+    expect(capped.shows("id:overview-ask-delegation:q5")).toBe(false);
+    expect(capped.shows("id:overview-needs-you-more")).toBe(true);
+    expect(capped.texts()).toContain("and 46 more");
+
+    // Exactly five: no remaining count.
+    const five = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: withAsks(5, 5) });
+    await five.waitFor("id:overview-ask-delegation:q4");
+    expect(five.shows("id:overview-needs-you-more")).toBe(false);
+  });
+
   test("over the overview a thread opens in the right panel and the centre stays; Back lists every Bot's threads again", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
