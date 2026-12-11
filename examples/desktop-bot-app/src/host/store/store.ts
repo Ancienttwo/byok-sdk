@@ -7,7 +7,7 @@ import { readSqliteSnapshot, SQLITE_USER_OBJECT, sqliteOpenPath, SqliteSnapshotE
 import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol';
 import { reportPayload } from '@byok-sdk/protocol/report-layout';
 import { PAGE_LIMITS } from '../../pages/limits.ts';
-import { refusePage, type PageOutcome, type PageVersionSummary, type PageWriteResult } from '../../pages/types.ts';
+import { pageTaskInactive, refusePage, type PageOutcome, type PageVersionSummary, type PageWriteResult } from '../../pages/types.ts';
 import { checkWidgetAction, widgetActionText } from '../../widgets/actions.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import { BASE_PROPS, FINANCE_PROPS, isPlainObject, type ModelArgs } from '../../widgets/spec.ts';
@@ -408,9 +408,6 @@ function pageOf(row: PageRow, versions: readonly PageVersionSummary[]): PageReco
     versions,
   };
 }
-
-const pageTaskInactive = () =>
-  refusePage('PAGE_TASK_INACTIVE', 'task-inactive', '', 'This task can no longer use the pages toolset');
 
 /** A refusal that only Host state decides, in the shape of the validator's refusals. */
 export function refuseCall<E extends string>(error: E, keyword: string, pointer: string, message: string): { ok: false; failure: ToolFailure<E> } {
@@ -959,7 +956,7 @@ export class HostStore {
   createPage(
     caller: PageCaller,
     input: { readonly title: string; readonly bytes: number },
-    writeVersion: (botId: string, pageId: number) => { readonly bytes: number; rollback(): void },
+    writeVersion: (botId: string, pageId: number) => () => void,
   ): PageOutcome<PageWriteResult> {
     const unboundSeq = this.unboundSeq(caller);
     return this.transaction(() => {
@@ -980,20 +977,16 @@ export class HostStore {
       }
       const { value } = this.db.prepare(`SELECT value FROM meta WHERE key = 'page_seq'`).get() as { value: number };
       const pageId = value + 1;
-      const written = writeVersion(turn.botId, pageId);
+      const rollback = writeVersion(turn.botId, pageId);
       try {
-        if (total + written.bytes > PAGE_LIMITS.botTotalBytes) {
-          written.rollback();
-          return refusePage('PAGE_STORAGE_LIMIT', 'bot-total-bytes', '', `This page would exceed the ${PAGE_LIMITS.botTotalBytes}-byte per-Bot page storage limit`);
-        }
         this.db.prepare(`UPDATE meta SET value = ? WHERE key = 'page_seq'`).run(pageId);
         this.db.prepare(`INSERT INTO pages (id, bot_id, thread_id, turn_id, anchor, title, current_version) VALUES (?, ?, ?, ?, ?, ?, 1)`)
           .run(pageId, turn.botId, turn.threadId, turn.id, this.turnAnchor(turn, unboundSeq), input.title);
         this.db.prepare(`INSERT INTO page_versions (page_id, version, turn_id, bytes, note, created_at) VALUES (?, 1, ?, ?, NULL, ?)`)
-          .run(pageId, turn.id, written.bytes, this.now());
+          .run(pageId, turn.id, input.bytes, this.now());
         return { ok: true, value: { pageId, version: 1 } };
       } catch (error) {
-        written.rollback();
+        rollback();
         throw error;
       }
     });
@@ -1006,7 +999,7 @@ export class HostStore {
   updatePage(
     caller: PageCaller,
     input: { readonly pageId: number; readonly baseVersion: number; readonly note?: string },
-    prepare: (page: PageRecord) => PageOutcome<{ readonly bytes: number; write(): { readonly bytes: number; rollback(): void } }>,
+    prepare: (page: PageRecord) => PageOutcome<{ readonly bytes: number; write(): () => void }>,
   ): PageOutcome<PageWriteResult> {
     return this.transaction(() => {
       const turn = caller.activeTurn();
@@ -1039,18 +1032,14 @@ export class HostStore {
         return refusePage('PAGE_STORAGE_LIMIT', 'bot-total-bytes', '', `This version would exceed the ${PAGE_LIMITS.botTotalBytes}-byte per-Bot page storage limit`);
       }
       const nextVersion = page.version + 1;
-      const written = prepared.value.write();
+      const rollback = prepared.value.write();
       try {
-        if (total + written.bytes > PAGE_LIMITS.botTotalBytes) {
-          written.rollback();
-          return refusePage('PAGE_STORAGE_LIMIT', 'bot-total-bytes', '', `This version would exceed the ${PAGE_LIMITS.botTotalBytes}-byte per-Bot page storage limit`);
-        }
         this.db.prepare(`UPDATE pages SET current_version = ? WHERE id = ?`).run(nextVersion, page.pageId);
         this.db.prepare(`INSERT INTO page_versions (page_id, version, turn_id, bytes, note, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
-          .run(page.pageId, nextVersion, turn.id, written.bytes, input.note ?? null, this.now());
+          .run(page.pageId, nextVersion, turn.id, prepared.value.bytes, input.note ?? null, this.now());
         return { ok: true, value: { pageId: page.pageId, version: nextVersion } };
       } catch (error) {
-        written.rollback();
+        rollback();
         throw error;
       }
     });
@@ -1058,7 +1047,6 @@ export class HostStore {
 
   /** One page of a Bot with its version metadata in ascending version order, or undefined. */
   page(botId: string, pageId: number): PageRecord | undefined {
-    if (!Number.isSafeInteger(pageId) || pageId < 1) return undefined;
     const row = this.db.prepare(`SELECT * FROM pages WHERE id = ? AND bot_id = ?`).get(pageId, botId) as PageRow | undefined;
     if (!row) return undefined;
     const versions = (this.db.prepare(`SELECT page_id, version, bytes, note, created_at FROM page_versions WHERE page_id = ? ORDER BY version ASC`)

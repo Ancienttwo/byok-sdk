@@ -5,42 +5,37 @@ import { refusePage, type PageFailure, type PageIssue, type PageOutcome } from '
 /** Lone UTF-16 surrogates cannot round-trip cleanly through UTF-8 files or SQLite TEXT. */
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
-const noLoneSurrogates = (label: string) => (value: string) => !LONE_SURROGATE.test(value);
+const noLoneSurrogates = (value: string) => !LONE_SURROGATE.test(value);
 
 export const pageIdSchema = z.int().min(1);
 
 export const pageEditSchema = z.strictObject({
-  find: z.string().min(1).refine(noLoneSurrogates('find'), 'find must be valid Unicode'),
-  replace: z.string().refine(noLoneSurrogates('replace'), 'replace must be valid Unicode'),
+  find: z.string().min(1).refine(noLoneSurrogates, 'find must be valid Unicode'),
+  replace: z.string().refine(noLoneSurrogates, 'replace must be valid Unicode'),
 });
+
+const htmlSchema = z.string().min(1).refine(noLoneSurrogates, 'html must be valid Unicode');
 
 export const createPageInputSchema = z.strictObject({
   title: z.string().min(1).max(PAGE_LIMITS.titleMaxChars)
     .refine(value => value.trim().length > 0, 'Title must not be blank')
-    .refine(noLoneSurrogates('title'), 'title must be valid Unicode'),
-  html: z.string().min(1).refine(noLoneSurrogates('html'), 'html must be valid Unicode'),
+    .refine(noLoneSurrogates, 'title must be valid Unicode'),
+  html: htmlSchema,
 });
 
 export const updatePageInputSchema = z.strictObject({
   pageId: pageIdSchema,
-  baseVersion: z.int().min(1),
+  baseVersion: pageIdSchema,
   edits: z.array(pageEditSchema).min(1).max(PAGE_LIMITS.editsMaxCount).optional(),
-  html: z.string().min(1).refine(noLoneSurrogates('html'), 'html must be valid Unicode').optional(),
+  html: htmlSchema.optional(),
   note: z.string().min(1).max(PAGE_LIMITS.noteMaxChars)
     .refine(value => value.trim().length > 0, 'note must not be blank')
-    .refine(noLoneSurrogates('note'), 'note must be valid Unicode')
+    .refine(noLoneSurrogates, 'note must be valid Unicode')
     .optional(),
-}).superRefine((value, ctx) => {
-  const hasEdits = value.edits !== undefined;
-  const hasHtml = value.html !== undefined;
-  if (hasEdits === hasHtml) {
-    ctx.addIssue({
-      code: 'custom',
-      path: [],
-      message: 'Provide either edits or html, not both and not neither',
-    });
-  }
-});
+}).refine(
+  value => (value.edits === undefined) !== (value.html === undefined),
+  'Provide either edits or html, not both and not neither',
+);
 
 export const readPageInputSchema = z.strictObject({
   pageId: pageIdSchema.optional(),
@@ -115,14 +110,12 @@ export function validateReadPageInput(args: unknown): PageOutcome<ReadPageInput>
 }
 
 /**
- * Applies `edits` sequentially against `baseHtml`. Each `find` must occur exactly once (checked with
- * `indexOf(find, first + 1)` so overlapping repeats are refused too), and replacement is literal (`slice`).
+ * Resolves all edits against the immutable base version, then replaces disjoint ranges in their original order.
  */
 export function applyPageEdits(baseHtml: string, edits: readonly PageEdit[]): PageOutcome<string> {
-  let current = baseHtml;
-  for (let index = 0; index < edits.length; index += 1) {
-    const { find, replace } = edits[index]!;
-    const first = current.indexOf(find);
+  const ranges: { start: number; end: number; replace: string; index: number }[] = [];
+  for (const [index, { find, replace }] of edits.entries()) {
+    const first = baseHtml.indexOf(find);
     if (first === -1) {
       return refusePage(
         'PAGE_EDIT_NOT_FOUND',
@@ -131,7 +124,7 @@ export function applyPageEdits(baseHtml: string, edits: readonly PageEdit[]): Pa
         'Edit target string was not found in the page HTML; call read_page to inspect the current version',
       );
     }
-    if (current.indexOf(find, first + 1) !== -1) {
+    if (baseHtml.indexOf(find, first + 1) !== -1) {
       return refusePage(
         'PAGE_EDIT_AMBIGUOUS',
         'edit-ambiguous',
@@ -139,9 +132,20 @@ export function applyPageEdits(baseHtml: string, edits: readonly PageEdit[]): Pa
         'Edit target string occurs more than once; provide more surrounding context so it matches exactly once',
       );
     }
-    current = `${current.slice(0, first)}${replace}${current.slice(first + find.length)}`;
+    ranges.push({ start: first, end: first + find.length, replace, index });
   }
-  const size = checkPageHtmlBytes(current, '/edits');
+  const result: string[] = [];
+  let end = 0;
+  for (const range of ranges.sort((a, b) => a.start - b.start)) {
+    if (range.start < end) {
+      return refusePage('PAGE_EDIT_AMBIGUOUS', 'edits-overlap', `/edits/${range.index}/find`, 'Edit targets must not overlap in the base version');
+    }
+    result.push(baseHtml.slice(end, range.start), range.replace);
+    end = range.end;
+  }
+  result.push(baseHtml.slice(end));
+  const html = result.join('');
+  const size = checkPageHtmlBytes(html, '/edits');
   if (!size.ok) return size;
-  return { ok: true, value: current };
+  return { ok: true, value: html };
 }

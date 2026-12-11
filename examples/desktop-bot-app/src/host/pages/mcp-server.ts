@@ -53,7 +53,7 @@ export async function runPageMcpServer(args: readonly string[]): Promise<number>
         inputSchema: CREATE_PAGE_INPUT_SCHEMA,
       }, {
         name: UPDATE_PAGE_TOOL,
-        description: `Saves a new version of an existing web page or app owned by this Bot. Supply baseVersion matching the current version (call read_page first if needed) and either edits (an array of { find, replace } pairs where each find occurs exactly once in baseVersion) or full html (at most ${PAGE_LIMITS.htmlMaxBytes} UTF-8 bytes), plus an optional note. Pages are for free-form pages and apps only; verified data must use widgets and reports. Returns { pageId, version }.`,
+        description: `Saves a new version of an existing web page or app owned by this Bot. Supply baseVersion matching the current version (call read_page first if needed) and either edits (an array of { find, replace } pairs where each find occurs exactly once in baseVersion and the matches do not overlap) or full html (at most ${PAGE_LIMITS.htmlMaxBytes} UTF-8 bytes), plus an optional note. Pages are for free-form pages and apps only; verified data must use widgets and reports. Returns { pageId, version }.`,
         inputSchema: UPDATE_PAGE_INPUT_SCHEMA,
       }, {
         name: READ_PAGE_TOOL,

@@ -1,6 +1,6 @@
 import { formatAgo, formatNumber, formattingLocale, t, tCount } from "../../i18n.ts";
 import { Scroll, Text, View, type JSX } from "nsh";
-import type { ArtifactItem, BotView } from "../../../../src/host/conversation/view.ts";
+import type { BotView } from "../../../../src/host/conversation/view.ts";
 import type { RoutineView } from "../../../../src/host/routines/view.ts";
 import type { ThreadStatus, ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
@@ -19,7 +19,7 @@ import {
 } from "../../store.ts";
 import { detailText, progressText, threadBotName, threadName } from "./copy.ts";
 import { StatusGlyph } from "./StatusGlyph.tsx";
-import { artifactTile } from "./Artifacts.tsx";
+import { artifactTile, renderedArtifacts, type RenderedArtifact } from "./Artifacts.tsx";
 import { Inbox } from "./Inbox.tsx";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
 import { InspectorShowButton } from "../shell/InspectorToggle.tsx";
@@ -254,13 +254,13 @@ function BotSummaryRow(props: { bot: BotView }) {
 interface Result {
   readonly botId: string;
   readonly threadId: string;
-  readonly item: ArtifactItem;
+  readonly item: RenderedArtifact;
 }
 
 /** Each Bot's newest artifacts (its Library's order), taken in turn so every Bot shows: the overview's recent results. */
 function recentResults(): Result[] {
   const perBot = (overviewLibraries() ?? []).map((library) =>
-    library.threads.flatMap((thread) => thread.artifacts.map((item): Result => ({ botId: library.botId, threadId: thread.threadId, item }))));
+    library.threads.flatMap((thread) => renderedArtifacts(thread.artifacts).map((item): Result => ({ botId: library.botId, threadId: thread.threadId, item }))));
   const picked: Result[] = [];
   for (let index = 0; picked.length < RESULT_LIMIT && perBot.some((list) => index < list.length); index += 1) {
     for (const list of perBot) if (index < list.length && picked.length < RESULT_LIMIT) picked.push(list[index]!);

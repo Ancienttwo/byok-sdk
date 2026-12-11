@@ -430,7 +430,9 @@ function WidgetRow(props: { item: () => Item<"widget">; owner: WidgetOwner }) {
 }
 
 /** One mounted row: its branch is chosen once, and it reads `item()` as the same key and kind update (a streaming draft). */
-function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner; forwarding: Forwarding; menu: MessageMenuOwner }) {
+type TranscriptItem = Exclude<ConversationItem, Item<"page">>;
+
+function RowFor(props: { item: () => TranscriptItem; owner: WidgetOwner; forwarding: Forwarding; menu: MessageMenuOwner }) {
   switch (props.item().kind) {
     case "input":
       return <InputRow item={props.item as () => Item<"input">} forwarding={props.forwarding} menu={props.menu} />;
@@ -456,8 +458,6 @@ function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner; forwa
     }
     case "card":
       return <ConfirmCard item={props.item as () => Item<"card">} />;
-    case "page":
-      return null;
   }
 }
 
@@ -515,7 +515,9 @@ export function Transcript(props: TranscriptProps) {
       () => deleteFailed.set(true),
     );
   };
-  const shown = () => props.items.filter((item) => !((item.kind === "input" || item.kind === "reply") && isHidden(props.botId, props.threadId, item.key)));
+  const shown = () => props.items.filter((item): item is TranscriptItem =>
+    item.kind !== "page" && !((item.kind === "input" || item.kind === "reply") && isHidden(props.botId, props.threadId, item.key)),
+  );
   const folded = () => shown().filter(isFolded).length;
   const unfolded = () => historyUnfolded(props.botId);
   const visible = () => (unfolded() ? shown() : shown().filter((item) => !isFolded(item)));

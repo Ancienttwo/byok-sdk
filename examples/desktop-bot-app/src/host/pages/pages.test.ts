@@ -285,34 +285,34 @@ describe('HostStore page quotas (versionsPerPage, pagesPerBot, botTotalBytes)', 
     // 1. 50 versions per page (across turns so per-Turn cap does not trigger first).
     let turnSeq = 0;
     const nextCaller = (botId: string) => callerFor(`t-${++turnSeq}`, botId);
-    const noopWrite = (bytes: number) => ({ bytes, rollback: () => {} });
+    const noopWrite = () => () => {};
 
-    expect(store.createPage(nextCaller('b-ver'), { title: 'V', bytes: 100 }, () => noopWrite(100))).toEqual({
+    expect(store.createPage(nextCaller('b-ver'), { title: 'V', bytes: 100 }, noopWrite)).toEqual({
       ok: true, value: { pageId: 1, version: 1 },
     });
     for (let version = 1; version < PAGE_LIMITS.versionsPerPage; version += 1) {
       const res = store.updatePage(nextCaller('b-ver'), { pageId: 1, baseVersion: version }, () => ({
-        ok: true, value: { bytes: 100, write: () => noopWrite(100) },
+        ok: true, value: { bytes: 100, write: noopWrite },
       }));
       expect(res).toEqual({ ok: true, value: { pageId: 1, version: version + 1 } });
     }
     expect(store.updatePage(nextCaller('b-ver'), { pageId: 1, baseVersion: PAGE_LIMITS.versionsPerPage }, () => ({
-      ok: true, value: { bytes: 100, write: () => noopWrite(100) },
+      ok: true, value: { bytes: 100, write: noopWrite },
     }))).toMatchObject({ ok: false, failure: { error: 'PAGE_VERSION_LIMIT' } });
 
     // 2. 100 pages per Bot.
     for (let i = 0; i < PAGE_LIMITS.pagesPerBot; i += 1) {
-      expect(store.createPage(nextCaller('b-cnt'), { title: `P${i}`, bytes: 100 }, () => noopWrite(100))).toMatchObject({ ok: true });
+      expect(store.createPage(nextCaller('b-cnt'), { title: `P${i}`, bytes: 100 }, noopWrite)).toMatchObject({ ok: true });
     }
-    expect(store.createPage(nextCaller('b-cnt'), { title: 'Over', bytes: 100 }, () => noopWrite(100))).toMatchObject({
+    expect(store.createPage(nextCaller('b-cnt'), { title: 'Over', bytes: 100 }, noopWrite)).toMatchObject({
       ok: false, failure: { error: 'PAGE_COUNT_LIMIT' },
     });
 
     // 3. 50 MiB total per Bot.
     const chunk = 25 * 1024 * 1024;
-    expect(store.createPage(nextCaller('b-bytes'), { title: 'Half1', bytes: chunk }, () => noopWrite(chunk))).toMatchObject({ ok: true });
-    expect(store.createPage(nextCaller('b-bytes'), { title: 'Half2', bytes: chunk }, () => noopWrite(chunk))).toMatchObject({ ok: true });
-    expect(store.createPage(nextCaller('b-bytes'), { title: 'OneMoreByte', bytes: 1 }, () => noopWrite(1))).toMatchObject({
+    expect(store.createPage(nextCaller('b-bytes'), { title: 'Half1', bytes: chunk }, noopWrite)).toMatchObject({ ok: true });
+    expect(store.createPage(nextCaller('b-bytes'), { title: 'Half2', bytes: chunk }, noopWrite)).toMatchObject({ ok: true });
+    expect(store.createPage(nextCaller('b-bytes'), { title: 'OneMoreByte', bytes: 1 }, noopWrite)).toMatchObject({
       ok: false, failure: { error: 'PAGE_STORAGE_LIMIT' },
     });
   });

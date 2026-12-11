@@ -1,5 +1,4 @@
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { lstat } from 'node:fs/promises';
+import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { HostMcpTaskAssertionError, verifyHostMcpTaskAssertion, type ByokServer } from '@byok-sdk/server';
 import { BridgeError } from '../../bridge/protocol.ts';
@@ -10,7 +9,7 @@ import {
 import {
   buildPageShellHtml, extractPageHtmlFromShell, suggestedPageFileName, type PageShellHostInfo,
 } from '../../pages/shell.ts';
-import { refusePage, type PageOutcome, type PageReadResult, type PageWriteResult } from '../../pages/types.ts';
+import { pageTaskInactive, refusePage, type PageOutcome, type PageReadResult, type PageWriteResult } from '../../pages/types.ts';
 import { StoreConflictError, type HostStore } from '../store/store.ts';
 import type { PageCaller } from '../store/types.ts';
 import { PAGE_TOOL_ROUTES, PAGE_TOOLSET_AUDIENCE, PAGE_TOOLSET_ID, type PageToolRoute } from './protocol.ts';
@@ -52,45 +51,26 @@ async function envelopeOf(request: Request): Promise<Envelope | undefined> {
   return Object.hasOwn(body, 'assertion') && Object.hasOwn(body, 'arguments') ? body as Envelope : undefined;
 }
 
-export const pageTaskInactive = () =>
-  refusePage('PAGE_TASK_INACTIVE', 'task-inactive', '', 'This task can no longer use the pages toolset');
-
 /** Immutable shell file path for one stored page version: `<hostStorageRoot>/host/pages/<botId>/<pageId>/v<N>.html`. */
 export function pageVersionFilePath(hostStorageRoot: string, botId: string, pageId: number, version: number): string {
-  if (botId === '' || botId === '.' || botId === '..' || /[/\\\0]/.test(botId)) {
-    throw new Error('Invalid botId for page storage path');
-  }
-  if (!Number.isSafeInteger(pageId) || pageId < 1 || !Number.isSafeInteger(version) || version < 1) {
-    throw new Error('Invalid pageId or version for page storage path');
-  }
-  const pagesRoot = path.resolve(hostStorageRoot, 'host', 'pages');
-  const target = path.resolve(pagesRoot, botId, String(pageId), `v${version}.html`);
-  const rel = path.relative(pagesRoot, target);
-  if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) {
-    throw new Error('Page storage path escapes pages root');
-  }
-  return target;
+  return path.resolve(hostStorageRoot, 'host', 'pages', botId, String(pageId), `v${version}.html`);
 }
 
-function writeVersionFileOnce(filePath: string, content: string): { readonly bytes: number; rollback(): void } {
+function writeVersionFileOnce(filePath: string, content: Buffer): () => void {
   mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
-  const buffer = Buffer.from(content, 'utf8');
-  let created = false;
+  const fd = openSync(filePath, 'wx', 0o600);
+  const rollback = () => unlinkSync(filePath);
   try {
-    writeFileSync(filePath, buffer, { flag: 'wx', mode: 0o600 });
-    created = true;
-  } catch (error) {
-    if (created) {
-      try { unlinkSync(filePath); } catch { /* best-effort cleanup */ }
+    try {
+      writeFileSync(fd, content);
+    } finally {
+      closeSync(fd);
     }
+  } catch (error) {
+    rollback();
     throw error;
   }
-  return {
-    bytes: buffer.byteLength,
-    rollback: () => {
-      try { unlinkSync(filePath); } catch { /* best-effort cleanup */ }
-    },
-  };
+  return rollback;
 }
 
 export interface PageServiceOptions {
@@ -203,9 +183,8 @@ export class PageService {
     if (!caller) return pageTaskInactive();
     const args = validateCreatePageInput(envelope.arguments);
     if (!args.ok) return args;
-    const shellHtml = this.#shellFor(args.value.title, 1, args.value.html);
-    const bytes = Buffer.byteLength(shellHtml, 'utf8');
-    return this.#options.store.createPage(caller, { title: args.value.title, bytes }, (botId, pageId) => {
+    const shellHtml = Buffer.from(this.#shellFor(args.value.title, 1, args.value.html), 'utf8');
+    return this.#options.store.createPage(caller, { title: args.value.title, bytes: shellHtml.byteLength }, (botId, pageId) => {
       const target = pageVersionFilePath(this.#options.hostStorageRoot, botId, pageId, 1);
       return writeVersionFileOnce(target, shellHtml);
     });
@@ -232,13 +211,12 @@ export class PageService {
         nextHtml = applied.value;
       }
       const nextVersion = page.version + 1;
-      const shellHtml = this.#shellFor(page.title, nextVersion, nextHtml);
-      const bytes = Buffer.byteLength(shellHtml, 'utf8');
+      const shellHtml = Buffer.from(this.#shellFor(page.title, nextVersion, nextHtml), 'utf8');
       const target = pageVersionFilePath(this.#options.hostStorageRoot, page.botId, page.pageId, nextVersion);
       return {
         ok: true,
         value: {
-          bytes,
+          bytes: shellHtml.byteLength,
           write: () => writeVersionFileOnce(target, shellHtml),
         },
       };
@@ -293,18 +271,8 @@ export class PageService {
     if (!page.versions.some(entry => entry.version === targetVersion)) {
       throw new BridgeError('invalid_params', `Page ${pageId} has no version ${targetVersion}`);
     }
-    const filePath = pageVersionFilePath(this.#options.hostStorageRoot, botId, pageId, targetVersion);
-    let stat;
-    try {
-      stat = await lstat(filePath);
-    } catch {
-      throw new BridgeError('method_failed', `Page ${pageId} version ${targetVersion} file is missing`);
-    }
-    if (!stat.isFile()) {
-      throw new BridgeError('method_failed', `Page ${pageId} version ${targetVersion} is not a regular file`);
-    }
     return {
-      path: filePath,
+      path: pageVersionFilePath(this.#options.hostStorageRoot, botId, pageId, targetVersion),
       name: suggestedPageFileName(page.title, page.pageId, targetVersion),
     };
   }

@@ -56,16 +56,20 @@ describe('src/pages schemas and limits', () => {
   it('applies find/replace edits only when each find occurs exactly once, preserves literal $, and checks resulting size', () => {
     const base = '<h1>Price</h1><p>Cost: 10</p>';
     expect(applyPageEdits(base, [
-      { find: 'Price', replace: '$& Total' },
+      { find: 'Price', replace: '$& Cost: 10 Total' },
       { find: 'Cost: 10', replace: 'Cost: $20' },
     ])).toEqual({
       ok: true,
-      value: '<h1>$& Total</h1><p>Cost: $20</p>',
+      value: '<h1>$& Cost: 10 Total</h1><p>Cost: $20</p>',
     });
 
     expect(applyPageEdits(base, [{ find: 'missing', replace: 'x' }])).toMatchObject({
       ok: false, failure: { error: 'PAGE_EDIT_NOT_FOUND' },
     });
+    expect(applyPageEdits(base, [
+      { find: 'Price', replace: 'Total' },
+      { find: 'Total', replace: 'Sum' },
+    ])).toMatchObject({ ok: false, failure: { error: 'PAGE_EDIT_NOT_FOUND' } });
     expect(applyPageEdits('<p>dup</p><p>dup</p>', [{ find: 'dup', replace: 'one' }])).toMatchObject({
       ok: false, failure: { error: 'PAGE_EDIT_AMBIGUOUS' },
     });
@@ -73,6 +77,10 @@ describe('src/pages schemas and limits', () => {
     expect(applyPageEdits('aaa', [{ find: 'aa', replace: 'b' }])).toMatchObject({
       ok: false, failure: { error: 'PAGE_EDIT_AMBIGUOUS' },
     });
+    expect(applyPageEdits(base, [
+      { find: 'Cost: 10', replace: 'Total: 20' },
+      { find: '10', replace: '30' },
+    ])).toMatchObject({ ok: false, failure: { error: 'PAGE_EDIT_AMBIGUOUS', reason: 'edits-overlap' } });
     expect(applyPageEdits('x', [{ find: 'x', replace: 'y'.repeat(PAGE_LIMITS.htmlMaxBytes + 1) }])).toMatchObject({
       ok: false, failure: { error: 'PAGE_TOO_LARGE' },
     });

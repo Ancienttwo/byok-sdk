@@ -25,25 +25,27 @@ export interface Tile {
   readonly disabled: boolean;
 }
 
-export function artifactTile(item: ArtifactItem | DetailItem): Tile {
+export type RenderedArtifact = Exclude<ArtifactItem, { kind: "page" }>;
+
+export const renderedArtifacts = (items: readonly ArtifactItem[]): RenderedArtifact[] =>
+  items.filter((item) => item.kind !== "page");
+
+export function artifactTile(item: RenderedArtifact): Tile {
   if (item.kind === "report") {
     const card = reportCard(item);
     return { title: card.title, kind: t("artifacts.report"), tab: "report", disabled: card.state === "unavailable" };
-  }
-  if (item.kind === "page") {
-    return { title: item.title, kind: `v${item.version}`, tab: "report", disabled: true };
   }
   return { title: frameOf(item).title, kind: componentName(item.component), tab: panelTabs(item)[0]!, disabled: false };
 }
 
 /** A document's name, as its tile and its right-panel tab say it. */
-export const artifactTitle = (item: ArtifactItem | DetailItem): string => artifactTile(item).title;
+export const artifactTitle = (item: RenderedArtifact): string => artifactTile(item).title;
 
 /**
  * One artifact (DESIGN.md §29): a pressable tile of fixed size with the kind glyph, the title on up to two lines and the
  * kind. Pressing it opens the artifact's detail panel; the tile takes the focus back when that panel closes.
  */
-function ArtifactTile(props: { item: ArtifactItem | DetailItem; botId: string; threadId: string; place: ArtifactPlace }) {
+function ArtifactTile(props: { item: DetailItem; botId: string; threadId: string; place: ArtifactPlace }) {
   const tile = () => artifactTile(props.item);
   let node: ViewRef | undefined;
   cleanup(() => {
@@ -130,8 +132,9 @@ export function ArtifactCarousel(props: { thread: ThreadView }) {
 }
 
 /** One thread of a Library, with the Bot it belongs to (the overview's Library lists every Bot's). */
-export interface LibraryEntry extends LibraryThread {
+export interface LibraryEntry extends Omit<LibraryThread, "artifacts"> {
   readonly botId: string;
+  readonly artifacts: readonly RenderedArtifact[];
 }
 
 export type LibraryRead =
@@ -139,7 +142,10 @@ export type LibraryRead =
   | { readonly state: "failed"; readonly message: string }
   | { readonly state: "ready"; readonly threads: readonly LibraryEntry[] };
 
-const entries = (library: BotLibrary): LibraryEntry[] => library.threads.map((thread) => ({ ...thread, botId: library.botId }));
+const entries = (library: BotLibrary): LibraryEntry[] => library.threads.flatMap((thread) => {
+  const artifacts = renderedArtifacts(thread.artifacts);
+  return artifacts.length === 0 ? [] : [{ ...thread, botId: library.botId, artifacts }];
+});
 
 /** The store's `bot.library` read as seen by `botId`: another Bot's last value still loads for this one. */
 export function botLibraryRead(botId: string): LibraryRead {
@@ -278,7 +284,7 @@ const threadHeading = (thread: LibraryEntry, withBot: boolean): string =>
  * One artifact of the Library (DESIGN.md §29): a pressable row with the kind glyph, the title and the kind. Pressing it
  * opens the artifact's detail panel; the row takes the focus back when that panel closes.
  */
-function LibraryRow(props: { item: ArtifactItem; botId: string; threadId: string }) {
+function LibraryRow(props: { item: RenderedArtifact; botId: string; threadId: string }) {
   const tile = () => artifactTile(props.item);
   let node: ViewRef | undefined;
   cleanup(() => {

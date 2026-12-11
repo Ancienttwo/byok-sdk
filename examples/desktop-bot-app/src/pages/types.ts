@@ -80,3 +80,6 @@ export function refusePage(
     },
   };
 }
+
+export const pageTaskInactive = () =>
+  refusePage('PAGE_TASK_INACTIVE', 'task-inactive', '', 'This task can no longer use the pages toolset');

@@ -6805,8 +6805,9 @@ stay on widgets and reports.
   - `create_page({ title, html })` creates a new page and returns `{ pageId, version: 1 }`.
   - `update_page({ pageId, baseVersion, edits | html, note? })` requires either
     `edits` (an array of `{ find, replace }` pairs where each `find` matches
-    exactly once in `baseVersion`) or full replacement `html`, never both or
-    neither. Stale `baseVersion` fails closed with `PAGE_VERSION_CONFLICT` and
+    exactly once in `baseVersion`, with no overlapping matches) or full
+    replacement `html`, never both or neither. Stale `baseVersion` fails
+    closed with `PAGE_VERSION_CONFLICT` and
     `currentVersion`. Returns `{ pageId, version }`.
   - `read_page({ pageId? })` returns the current HTML, version, title, and
     `text/html;profile=mcp-app` MIME type for `pageId`, or lists the calling
