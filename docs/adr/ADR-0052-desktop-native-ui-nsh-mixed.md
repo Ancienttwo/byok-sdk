@@ -9,6 +9,8 @@ appliesTo:
 
 # ADR-052：本地桌面端原生 UI 采用 NSH Mixed + `byok-shell` 底座
 
+> **被 [ADR-0073](./ADR-0073-desktop-in-app-browser.md) 修订**：D2 对 `webview` 的永久禁止收窄为只给 Host 本机查看页（`hosts: []` + `runtimeOrigin`），见文末「修订（2026-12-11，#3054 内置浏览器）」。
+
 > **被 [ADR-068](./ADR-0068-gen-ui-a2ui.md) 修订**：§4 归属规则的后半条（无 UI schema 有多个消费者时进 `@byok-sdk/protocol` 子路径）按 ADR-068 O3 修订，前半条（UI 与渲染代码不进 `packages/*`）不变。
 
 > **来源与追踪**：总 issue [#2457](https://github.com/Ancienttwo/byok-sdk/issues/2457)（子 issue [#2458](https://github.com/Ancienttwo/byok-sdk/issues/2458)、[#2459](https://github.com/Ancienttwo/byok-sdk/issues/2459)、[#2460](https://github.com/Ancienttwo/byok-sdk/issues/2460)、[#2461](https://github.com/Ancienttwo/byok-sdk/issues/2461)、[#2462](https://github.com/Ancienttwo/byok-sdk/issues/2462)、[#2479](https://github.com/Ancienttwo/byok-sdk/issues/2479)），承接 [#1499](https://github.com/Ancienttwo/byok-sdk/issues/1499)。
@@ -231,3 +233,11 @@ appliesTo:
 - NSH 0.9.0 的 `check`、`build`、`package` 使用 `.nsh/rust-describe`，`test` 使用 `.nsh/rust`。Release runner 检查、打包回执和 `verify-lock --all` 使用发布工作区。Cargo 守卫在两个工作区编译前都校验单一来源。
 - D5 的更新暂存目录改为 `.nsh-updater-staged-<pid>.<seq>-<app>`。接入层持有安装锁，调用 NSH 前拒绝本进程和本应用已有的同类目录，调用后只接受一个匹配目录，再执行原暂存校验。清理仅删除已退出进程留下且超过保留期的暂存目录。
 - 按 §3 的升级规则，#2458 的 Windows 实机验签、P1 fixture 和隔离验收需要使用 v0.9.0 重新验证。
+
+## 修订（2026-12-11，[#3054](https://github.com/aimpact-inc/byok-sdk/issues/3054) 内置浏览器）
+
+依据：Owner 2026-12-11 选定 [ADR-0073](./ADR-0073-desktop-in-app-browser.md) 的「Chrome 画面 + WebView 显示」方案。
+
+- D2「TSX VM 权限边界」、§3：`webview` 不再永久禁止，只允许 `"webview": { "hosts": [], "runtimeOrigin": true }`。`hosts` 为空，WebView 不能打开任何外部网站；每个 WebView 的 `allowOrigin` 只放行 Host 本次启动的回环查看页。`input`、`media` 不授予。集合本身仍以 [ADR-055](./ADR-0055-nsh-badge-and-clipboard-capabilities.md) §2 D1 为唯一来源。
+- 保护的不变量不变：Shell 进程不渲染、不解析外部网页内容。外部网页只以 Chrome 编码的 JPEG 帧出现，并在 WebView 自己的网页进程里解码（ADR-0073 D2）。
+- `process`、`fs`、`network`、`host` 仍永久禁止；signed package 与 release 隔离验收不变。

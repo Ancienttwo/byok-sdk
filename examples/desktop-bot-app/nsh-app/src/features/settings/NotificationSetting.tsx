@@ -12,7 +12,7 @@ const hours = () => Array.from({ length: 24 }, (_, hour) => ({
 }));
 
 /**
- * Settings › General › Notifications (DESIGN.md §32, §35): one switch for system notifications when something needs the
+ * Settings › General › Notifications (DESIGN.md §32, §36): one switch for system notifications when something needs the
  * owner, its sound, one that keeps the Dock icon (taskbar button) asking until the owner comes back, and quiet hours
  * that hold them all. A notification names the Bot, the thread and what kind of thing it needs,
  * never what the Bot wrote (ADR-0069).
