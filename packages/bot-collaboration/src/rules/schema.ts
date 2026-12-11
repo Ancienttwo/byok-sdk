@@ -15,7 +15,6 @@ import type { MailboxState } from './mailbox.js';
  * The frozen Bot Turn prompts and result schema as pure rules (#739 D1). The functions read only the
  * slice that the caller gives and do no I/O. The slice holds no Turn history.
  */
-export const NEW_BOTS = ['new_bot_1', 'new_bot_2', 'new_bot_3'] as const;
 export const NEW_ROOMS = ['new_room_1'] as const;
 /** The Bot fields that the schema and the ContextPack read. */
 export interface ContextBot {
@@ -62,7 +61,7 @@ export interface ContextState extends DelegationView {
 /** The actions of a Bot Turn across coordinator and executor roles, and the extra actions of an owner Main Bot `main` Turn. A room seat always has speech. */
 export const TURN_ACTIONS = ['delegate', 'cancel_delegation', 'ask_user', 'confirmable_action', 'create_routine', 'update_routine', 'cancel_routine',
   'open_thread', 'message_thread', 'forward_to_thread', 'resolve_thread', 'retitle_thread', 'retarget_thread', 'react'] as const;
-export const MAIN_ACTIONS = ['create_bot', 'update_bot', 'delete_bot', 'create_room', 'update_room', 'team_note', 'cancel_delegation'] as const;
+export const MAIN_ACTIONS = ['create_room', 'update_room', 'team_note', 'cancel_delegation'] as const;
 export type TurnAction = typeof TURN_ACTIONS[number];
 export type MainAction = typeof MAIN_ACTIONS[number];
 export type PromptRole = 'coordinator' | 'executor';
@@ -365,7 +364,7 @@ function reactFragment(state: ContextState, turn: Turn | undefined, allowedTurnI
   return refs.length ? { react: f.react({ messageRefs: refs as unknown as NonEmptyIds }) } : {};
 }
 /**
- * Composes the `bot-turn-outcome.v3` schema per Turn role (ADR-057 D2, D5):
+ * Composes the `bot-turn-outcome.v4` schema per Turn role (ADR-057 D2, D5):
  * - `room_slot`: `speech` (required) and optional `room_call`.
  * - `watch_hit`: `ask_user`, optional `open_thread` (when `providers` non-empty) and `status_note`.
  * - `coordinator` (`main` Turn or omitted `turn`): scheduling/routing/communication actions (`open_thread`, `message_thread`,
@@ -452,24 +451,16 @@ export function outcomeSchema(botId: string, state: ContextState, turn?: Turn, m
   if (turn?.threadId !== undefined) Object.assign(fragments, { status_note: f.statusNote() });
   if (ownerMainTurn(state, botId, turn)) {
     const botIds = Object.values(state.team.bots).filter(b => !b.archived).map(b => b.id) as unknown as NonEmptyIds;
-    // A room can name a Bot that the same outcome creates, so new_bot_* ids follow the create_bot offer.
-    const createsBots = !state.team.external && (offer?.actions?.main?.includes('create_bot') ?? true);
-    const memberIds = (createsBots ? [...botIds, ...NEW_BOTS] : botIds) as unknown as NonEmptyIds;
     const allowTeamCancel = offer?.actions?.main === undefined || offer.actions.main.includes('cancel_delegation');
     const allowOwnCancel = offer?.actions?.turn === undefined || offer.actions.turn.includes('cancel_delegation');
     const teamOpen = allowTeamCancel
       ? openDelegations(state, turn!, true).items.filter(d => allowOwnCancel || d.fromBotId !== botId).map(d => d.id)
       : [];
     Object.assign(fragments, allow({
-      // T3: in external team mode, the authority owns the Bots, so these three actions are not offered.
-      ...(state.team.external ? {} : {
-        create_bot: f.createBot({ localIds: NEW_BOTS, models: models as unknown as NonEmptyIds }),
-        update_bot: f.updateBot({ botIds, models: models as unknown as NonEmptyIds }), delete_bot: f.deleteBot({ botIds }),
-      }),
       // #1321: in the external rooms mode, the authority owns the rooms, so these two actions are not offered.
       ...(state.team.external?.rooms ? {} : {
-        create_room: f.createRoom({ localIds: NEW_ROOMS, members: memberIds }),
-        ...(Object.keys(state.team.rooms).length ? { update_room: f.updateRoom({ roomIds: Object.keys(state.team.rooms) as unknown as NonEmptyIds, members: memberIds }) } : {}),
+        create_room: f.createRoom({ localIds: NEW_ROOMS, members: botIds }),
+        ...(Object.keys(state.team.rooms).length ? { update_room: f.updateRoom({ roomIds: Object.keys(state.team.rooms) as unknown as NonEmptyIds, members: botIds }) } : {}),
       }),
       team_note: f.teamNote(),
       ...(teamOpen.length ? { cancel_delegation: f.cancelDelegation({ delegationIds: teamOpen as unknown as NonEmptyIds }) } : {}),

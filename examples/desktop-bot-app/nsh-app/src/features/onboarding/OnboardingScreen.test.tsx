@@ -59,6 +59,7 @@ function onboardingShell(
         if (method === "connect.view") return options.connect ? options.connect() : { account: null, inboundMcp: null };
         if (method.startsWith("connect.") && options.onConnectCall) return options.onConnectCall(method, params);
         if (method === "bot.library") return { botId: params?.botId, threads: [] };
+        if (method === "routine.list") return [];
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         return null;
       },

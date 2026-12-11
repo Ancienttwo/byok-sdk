@@ -11,7 +11,7 @@ appliesTo:
 > **来源**：PR [#523](https://github.com/Ancienttwo/byok-sdk/pull/523) 加入本文，PR [#524](https://github.com/Ancienttwo/byok-sdk/pull/524) 写入 v3 裁定，PR [#579](https://github.com/Ancienttwo/byok-sdk/pull/579) 补 K8b 对齐。决定在 §3（M1–M3、A1、R1、L1、G1）、§12 决策表和「PRODUCT RULINGS 2026-10-19」。其余各节是这些决定的背景。
 > **移入**：#1291 把本文从已退役的 plans 目录（`2026-10-18-bot-mode-product-prd.md`）移到这里。正文未改；只把指向已移走或已删除文件的链接改为新位置或合入它的 PR。
 
-> **部分取代**：① 本文有关常驻档案进入 ContextPack 和超限阻塞的条款已被 [ADR-048 §5](ADR-0048-device-injects-resident-memory.md#5-取代) 取代；② 单会话 Bot 模式与 `bot-turn-outcome.v1` 已被多线性线程与 `bot-turn-outcome.v2` 取代，见 [ADR-057](ADR-0057-bot-threads.md)。
+> **部分取代**：① 本文有关常驻档案进入 ContextPack 和超限阻塞的条款已被 [ADR-048 §5](ADR-0048-device-injects-resident-memory.md#5-取代) 取代；② 单会话 Bot 模式、Main Bot 直接管理 Bot 的 `create_bot`/`update_bot`/`delete_bot` 动作与早期 `bot-turn-outcome.v1`–`v3` 已被多线性线程与 `bot-turn-outcome.v4` 取代，见 [ADR-057](ADR-0057-bot-threads.md) 与 [#3021](https://github.com/aimpact-inc/byok-sdk/issues/3021)。
 
 > **实现更新**：下文的 Go helper、macOS 部署与 Windows admission 记录属于 v3 快照。当前发布物和 Rust 实现由 [产品规范](../spec.md)和 [ADR-0067](ADR-0067-agent-memory-filesystem-helper-rust.md)记录。
 

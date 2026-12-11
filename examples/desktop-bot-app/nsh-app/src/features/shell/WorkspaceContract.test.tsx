@@ -145,6 +145,7 @@ function shellModules(
         if (method === "keys.list") return [];
         if (method === "board.view") return boardView(params);
         if (method === "bot.library") return options.library ?? LIBRARY;
+        if (method === "routine.list") return [];
         if (method === "bot.resources") return options.resources === undefined ? RESOURCES_VIEW : options.resources;
         if (method === "bot.connectors") return options.connectors === undefined ? CONNECTORS_VIEW : options.connectors;
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
@@ -217,7 +218,10 @@ describe("Profile › Workspace contract projection & view (#2707)", () => {
     });
 
     await app.waitFor("id:conv-bot-bot-a");
+    // The overview reads every Bot's routines; from here on, the Library reads none.
+    await app.waitUntil(() => calls.some((call) => call.method === "routine.list"));
     await app.press("id:conv-bot-bot-a");
+    const mark = calls.length;
     await app.keyboard.press("mod+alt+2");
     await app.waitFor("id:inspector-library-tab");
     await app.waitFor("id:workspace-contract-resource-r-folder");
@@ -259,7 +263,7 @@ describe("Profile › Workspace contract projection & view (#2707)", () => {
     expect(app.shows("id:inspector-autonomy-switch")).toBe(false);
     expect(app.shows("id:conv-connector-cloudflare-switch")).toBe(false);
     expect(calls.some((call) => call.method === "watch.view")).toBe(false);
-    expect(calls.some((call) => call.method === "routine.list")).toBe(false);
+    expect(calls.slice(mark).some((call) => call.method === "routine.list")).toBe(false);
 
     // Pressing an Input item opens its thread.
     await app.press("id:workspace-contract-input-watch:a:nvda");

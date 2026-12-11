@@ -4,7 +4,7 @@ import type { ModelProviderProfile } from '@byok-sdk/keys';
 import { MODEL_PROFILES } from '@byok-sdk/protocol';
 import { catalogEntryFor } from '../keys/catalog.ts';
 import { WIDGET_GUIDANCE, WIDGET_TOOLSET_ID } from '../widgets/protocol.ts';
-import { CREATE_BOT_GUIDANCE } from './create-bot.ts';
+import { CREATE_BOT_GUIDANCE } from './create-bot-guidance.ts';
 
 /**
  * The Agent egress policy of this Host. The daemon consumes only an offer carrying exactly its configured policy, so

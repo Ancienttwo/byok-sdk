@@ -16,6 +16,8 @@ import { createBotPersonaProjection } from '../persona.js';
 import { enrollSecondDevice } from './second-device.test-support.js';
 import { botLedgerOptions } from '../compaction.js';
 import { settlingConnector } from '../card-connector.test-support.js';
+import { updateBot, writeSnapshotBot, type BotProfileUpdate } from '../team.js';
+import { archiveBot } from '../rules/team.js';
 
 /**
  * Real embedded server, HTTP, daemon, persona writes, and submit_result helper.
@@ -128,4 +130,35 @@ export function autoBots(ledger: HostLedger, botIds: readonly string[]): void {
     const bots = stateOf(s.application).team.bots;
     for (const id of botIds) { const bot = Object.hasOwn(bots, id) ? bots[id] : undefined; if (bot) bot.autonomy = 'auto'; }
   });
+}
+/** Seeds Bots directly in the ledger and queues their persona projections through K8's real projection path. */
+export function seedBots(
+  fixture: TestTeam,
+  specs: ReadonlyArray<{ id: string; name: string; role?: string; persona?: string; model?: string; mainBot?: boolean }>,
+): string[] {
+  const models = fixture.botOptions.models ?? { default: fixture.botOptions.execution };
+  const now = fixture.botOptions.now?.() ?? Date.now();
+  fixture.ledger.transaction(s => {
+    const state = stateOf(s.application);
+    for (const spec of specs) {
+      writeSnapshotBot(state, {
+        id: spec.id,
+        name: spec.name,
+        role: spec.role ?? 'Reviewer',
+        persona: spec.persona ?? `Persona ${spec.name}`,
+        model: spec.model ?? 'default',
+        mainBot: spec.mainBot ?? false,
+      }, models, now);
+    }
+  });
+  return specs.map(spec => spec.id);
+}
+/** Applies a profile update directly in the ledger and queues its persona projection. */
+export function updateBotInLedger(fixture: TestTeam, update: BotProfileUpdate): void {
+  const models = fixture.botOptions.models ?? { default: fixture.botOptions.execution };
+  fixture.ledger.transaction(s => { updateBot(stateOf(s.application), update, models); });
+}
+/** Archives a Bot directly in the ledger (leaving every room). */
+export function archiveBotInLedger(fixture: TestTeam, botId: string): void {
+  fixture.ledger.transaction(s => { archiveBot(stateOf(s.application).team, botId); });
 }

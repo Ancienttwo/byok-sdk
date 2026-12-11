@@ -3,6 +3,7 @@ import { QuietEmpty } from "./EmptyStates.tsx";
 import { cleanup, effect, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { shortcutLabel } from "../../desktop.ts";
 import {
+  boardShown,
   boardView,
   botModelLabel,
   botSettingsTabOpen,
@@ -17,8 +18,13 @@ import {
   focusThread,
   inspector,
   memoryTab,
+  overviewBotFilter,
+  overviewBots,
   panelThreadId,
   previewTabOpen,
+  reloadBotLibrary,
+  reloadOverview,
+  setOverviewBotFilter,
   selectedBot,
   selectedBotThreads,
   settlePendingArtifact,
@@ -30,12 +36,13 @@ import {
   widgetDetailItem,
 } from "../../store.ts";
 import type { BotView } from "../../../../src/host/conversation/view.ts";
+import type { ThreadGroup } from "../../../../src/host/threads/project.ts";
 import { BotMemoryTab, memoryTabTitle, MemoryOverLimitAlert } from "../conversation/BotMemoryPanel.tsx";
 import { BotSettingsPane } from "../conversation/BotSettingsPane.tsx";
 import { ThreadPane } from "../conversation/ThreadChat.tsx";
 import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
 import { EffectPreview } from "../effects/EffectPreview.tsx";
-import { ArtifactCarousel, artifactTitle, LibrarySection } from "../threads/Artifacts.tsx";
+import { ArtifactCarousel, artifactTitle, botLibraryRead, LibrarySection, overviewLibraryRead } from "../threads/Artifacts.tsx";
 import { RoutinesGroup } from "../threads/Routines.tsx";
 import { SuggestedGroup } from "../threads/Suggested.tsx";
 import { ThreadList } from "../threads/ThreadList.tsx";
@@ -55,6 +62,7 @@ import {
   TabsList,
   TabsTrigger,
   Tooltip,
+  cn,
 } from "../../ui/index.ts";
 import { BotAvatar } from "../../components/index.ts";
 
@@ -164,17 +172,19 @@ export function Inspector() {
       </If>
       <If when={(inspector() === "threads" && panelThreadId() === null) || inspector() === "library"}>
         <Scroll testID="inspector-scroll" class="flex-1" contentClass="p-4 gap-4">
-          <If when={selectedBot()} else={<QuietEmpty icon="panel-right" title={t("shell.noBot")} />}>
-            {(bot) => (
-              <View class="gap-4">
-                <If when={inspector() === "threads"}>
-                  <ThreadsTab botId={bot().id} />
-                </If>
-                <If when={inspector() === "library"}>
-                  <LibraryTab bot={bot()} />
-                </If>
-              </View>
-            )}
+          <If when={!boardShown()} else={<OverviewPanel />}>
+            <If when={selectedBot()} else={<QuietEmpty icon="panel-right" title={t("shell.noBot")} />}>
+              {(bot) => (
+                <View class="gap-4">
+                  <If when={inspector() === "threads"}>
+                    <ThreadsTab botId={bot().id} />
+                  </If>
+                  <If when={inspector() === "library"}>
+                    <LibraryTab bot={bot()} />
+                  </If>
+                </View>
+              )}
+            </If>
           </If>
         </Scroll>
       </If>
@@ -191,8 +201,9 @@ interface ClosableTabEntry {
   readonly doc: DocTab | null;
 }
 
-/** The Bot whose settings the settings tab shows: the selected one, unless it is archived. */
+/** The Bot whose settings the settings tab shows: the selected one, unless it is archived or the overview shows. */
 const settingsBot = (): BotView | undefined => {
+  if (boardShown()) return undefined;
   const bot = selectedBot();
   return bot === undefined || bot.archived ? undefined : bot;
 };
@@ -355,9 +366,70 @@ function ThreadsTab(props: { botId: string }) {
 }
 
 
-/** The selected Bot's threads that wait on the owner: they need you, or are ready for review. */
+/**
+ * The right panel over the overview (DESIGN.md §23, owner 2026-12-10): the Threads and Library tabs for every Bot, with
+ * one chip per Bot to show only its threads and artifacts. A thread row opens that thread here under ‹ Back, and the
+ * centre stays on the overview.
+ */
+function OverviewPanel() {
+  const filter = () => {
+    const chosen = overviewBotFilter();
+    return chosen !== null && overviewBots().some((bot) => bot.id === chosen) ? chosen : null;
+  };
+  return (
+    <View testID="inspector-overview" class="gap-4">
+      <If when={overviewBots().length > 1}>
+        <View testID="inspector-bot-filter" role="group" accessibilityLabel={t("overview.botFilter")} class="flex-row flex-wrap items-center gap-1.5">
+          <BotChip value={null} label={t("overview.allBots")} selected={filter() === null} />
+          <Each of={overviewBots()} key={(bot) => bot.id}>
+            {(bot) => <BotChip value={bot().id} label={bot().name} selected={filter() === bot().id} />}
+          </Each>
+        </View>
+      </If>
+      <If when={inspector() === "threads"}>
+        <If
+          when={filteredGroups(filter()).length > 0}
+          else={<QuietEmpty testID="inspector-overview-empty" icon="circle-check" title={t("overview.noThreads")} class="py-10" />}
+        >
+          <ThreadList testID="inspector-threads" groups={filteredGroups(filter())} listKey="board" withBot />
+        </If>
+      </If>
+      <If when={inspector() === "library"}>
+        <LibrarySection read={() => overviewLibraryRead(filter())} withBot onRetry={reloadOverview} />
+      </If>
+    </View>
+  );
+}
+
+/** One Bot chip of the overview's right panel; null is every Bot. */
+function BotChip(props: { value: string | null; label: string; selected: boolean }) {
+  return (
+    <Button
+      testID={`inspector-bot-filter-${props.value ?? "all"}`}
+      size="xs"
+      variant={props.selected ? "default" : "secondary"}
+      selected={props.selected}
+      onPress={() => setOverviewBotFilter(props.value)}
+      class={cn("rounded-full px-3", props.selected && "selected:bg-primary")}
+    >
+      {props.label}
+    </Button>
+  );
+}
+
+/** The overview's groups, only `botId`'s threads while a chip picks one Bot (a filtered group counts what it lists). */
+function filteredGroups(botId: string | null): readonly ThreadGroup[] {
+  const groups = boardView()?.groups ?? [];
+  if (botId === null) return groups;
+  return groups.flatMap((group) => {
+    const threads = group.threads.filter((thread) => thread.botId === botId);
+    return threads.length === 0 ? [] : [{ ...group, threads, total: threads.length }];
+  });
+}
+
+/** The threads that wait on the owner (the selected Bot's, or every Bot's over the overview): they need you, or are ready for review. */
 function threadsWaiting(): number {
-  return (selectedBotThreads()?.groups ?? [])
+  return ((boardShown() ? boardView()?.groups : selectedBotThreads()?.groups) ?? [])
     .filter((group) => group.status === "needs_you" || group.status === "ready_for_review")
     .reduce((sum, group) => sum + group.total, 0);
 }
@@ -435,7 +507,7 @@ function LibraryTab(props: { bot: BotView }) {
       </View>
       <WorkspaceContract bot={props.bot}>
         <Each of={[props.bot.id]} key={(id) => id}>
-          {(id) => <LibrarySection botId={id()} />}
+          {(id) => <LibrarySection read={() => botLibraryRead(id())} withBot={false} onRetry={reloadBotLibrary} />}
         </Each>
       </WorkspaceContract>
     </View>

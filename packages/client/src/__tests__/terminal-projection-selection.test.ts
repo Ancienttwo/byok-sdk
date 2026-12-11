@@ -167,7 +167,7 @@ describe('submit_result: admission (R6, R8)', () => {
 });
 
 describe('submit_result: unknown SDK outcome contract (ADR-057 D5)', () => {
-  it.each(['bot-turn-outcome.v2', 'bot-turn-outcome.v4'])('declines %s before claim, with no runtime start', async (contract) => {
+  it.each(['bot-turn-outcome.v3', 'bot-turn-outcome.v5'])('declines %s before claim, with no runtime start', async (contract) => {
     const { adapter, runner, sent } = await harness();
     const schema = composeBotTurnOutcomeSchema({ ask_user: botTurnOutcomeFragments.askUser() });
     await offerResult(runner, 'unknown-contract-task', { mode: 'result-document', contract, schema });
@@ -246,7 +246,7 @@ describe('submit_result: stage, ack and turn_end', () => {
     expect((await waitForTerminal(sent, 'invalid-task')).payload).toMatchObject({ document: { verdict: 'fail', score: 0 } });
   });
 
-  it('rejects a bot-turn-outcome.v3 duplicate option id with contract-mismatch and stages the corrected resubmit', async () => {
+  it('rejects a bot-turn-outcome.v4 duplicate option id with contract-mismatch and stages the corrected resubmit', async () => {
     const { adapter, runner, hostStorageRoot } = await harness();
     const schema = composeBotTurnOutcomeSchema({ ask_user: botTurnOutcomeFragments.askUser() });
     await offerResult(runner, 'contract-task', { mode: 'result-document', contract: BOT_TURN_OUTCOME_CONTRACT, schema });

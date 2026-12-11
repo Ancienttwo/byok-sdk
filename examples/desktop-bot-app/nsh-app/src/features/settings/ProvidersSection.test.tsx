@@ -1,6 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
 import type { ProviderConfiguration, ProviderModelView, ProvidersView } from "../../../../src/bridge/domains/settings.ts";
-import { moveWorker, orderedWorkers, withCoordinator, withOverlay } from "./ProvidersSection.tsx";
+import { moveWorker, orderedWorkers, ownerOrdered, withCoordinator, withOrdering, withOverlay } from "./ProvidersSection.tsx";
 
 type Call = { method: string; params: any };
 
@@ -67,6 +67,7 @@ function shell(calls: Call[], state: { view: ProvidersView }) {
         if (method === "board.view") return { bots: [BOT], roles: [], models: [], groups: [], needsYou: 0, busy: false };
         if (method === "activity.cards") return [];
         if (method === "bot.library") return { botId: params?.botId, threads: [] };
+        if (method === "routine.list") return [];
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         if (method === "settings.providers") return state.view;
         if (method === "settings.setProviders") {
@@ -103,14 +104,44 @@ describe("AI accounts › who does the work (ADR-064 D3–D6, #2856 W7)", () => 
     expect(noted.overlays?.["codex:gpt"]).toEqual({ priority: 2 });
   });
 
-  test("lists the AIs in order with plain words, and moving, switching off, sorting and resuming save at once", async () => {
+  test("Automatic drops every rank and keeps the rest; ordering ranks them as they show", () => {
+    const ranked = providers({ coordinator: "claude:opus", overlays: { "codex:gpt": { priority: 1, note: "code" }, "agy:neon": { priority: 2 } } });
+    expect(ownerOrdered(ranked)).toBe(true);
+    expect(withOrdering(ranked, false)).toEqual({ coordinator: "claude:opus", overlays: { "codex:gpt": { note: "code" } } });
+    const plain = providers();
+    expect(ownerOrdered(plain)).toBe(false);
+    expect(withOrdering(plain, true).overlays).toEqual({ "agy:neon": { priority: 1 }, "claude:opus": { priority: 2 }, "codex:gpt": { priority: 3 } });
+  });
+
+  test("Automatic lists the AIs without ranks; I'll order them ranks them and offers moving", async () => {
     const calls: Call[] = [];
     const state = { view: providers() };
+    const app = await openAiAccounts(shell(calls, state));
+    const saved = () => calls.filter((call) => call.method === "settings.setProviders");
+    expect(app.accessibility("id:providers-order-auto")?.selected).toBe(true);
+    expect(app.shows("text:Antigravity")).toBe(true);
+    expect(app.shows("text:1. Antigravity")).toBe(false);
+    expect(app.shows("id:provider-codex:gpt-up")).toBe(false);
+
+    await app.press("id:providers-order-manual");
+    await app.waitFor("text:1. Antigravity");
+    expect(saved()).toHaveLength(1);
+    expect(app.shows("id:provider-codex:gpt-up")).toBe(true);
+
+    await app.press("id:providers-order-auto");
+    await app.waitUntil(() => saved().length === 2);
+    expect(saved()[1]?.params.configuration.overlays).toEqual({});
+    await app.waitFor("id:provider-codex:gpt-up", { state: "gone" });
+  });
+
+  test("lists the AIs in order with plain words, and moving, switching off, sorting and resuming save at once", async () => {
+    const calls: Call[] = [];
+    const state = { view: providers({ overlays: { "agy:neon": { priority: 1 }, "claude:opus": { priority: 2 }, "codex:gpt": { priority: 3 } } }) };
     const app = await openAiAccounts(shell(calls, state));
 
     expect(app.shows("text:1. Antigravity")).toBe(true);
     expect(app.shows("text:3. Codex")).toBe(true);
-    expect(app.shows("text:Careful work · 40% of its allowance used")).toBe(true);
+    expect(app.shows("text:Best for hard tasks · 40% of its allowance used")).toBe(true);
     expect(app.shows("text:Each Bot talks with you on its own AI. Pick one only to use the same AI for every Bot.")).toBe(true);
     expect(app.shows("text:Each Bot's own AI")).toBe(true);
     expect(app.shows("text:codex:gpt")).toBe(false);
@@ -132,11 +163,18 @@ describe("AI accounts › who does the work (ADR-064 D3–D6, #2856 W7)", () => 
     expect(calls.find((call) => call.method === "settings.clearProviderExhaustion")?.params).toEqual({ deviceId: "device-1", provider: "agy:neon" });
     await app.waitUntil(() => !app.shows("id:provider-agy:neon-resume"));
 
+    await app.press("id:provider-codex:gpt-more");
     await app.press("id:provider-codex:gpt-note");
     await app.type("id:provider-codex:gpt-note-input", "best for code");
     await app.press("id:provider-codex:gpt-note-save");
     await app.waitUntil(() => calls.filter((call) => call.method === "settings.setProviders").length === 3);
     expect(calls.filter((call) => call.method === "settings.setProviders").at(-1)?.params.configuration.overlays["codex:gpt"].note).toBe("best for code");
+
+    // What an AI is good at is in its ⋯ menu, in plain words.
+    await app.press("id:provider-codex:gpt-more");
+    await app.press("id:provider-codex:gpt-tier-fast");
+    await app.waitUntil(() => calls.filter((call) => call.method === "settings.setProviders").length === 4);
+    expect(calls.filter((call) => call.method === "settings.setProviders").at(-1)?.params.configuration.overlays["codex:gpt"].tier).toBe("fast");
   });
 
   test("the AI you talk with follows each Bot until one is picked, and each Bot's own AI clears the pick (#2995)", async () => {

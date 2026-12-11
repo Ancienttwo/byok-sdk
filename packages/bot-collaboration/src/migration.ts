@@ -43,7 +43,7 @@ import { DEVICE_SWITCHING } from './rules/sync.js';
  * does not record whether a pending projection was sent (H does: it raises `tries` before the send), so the source
  * flushes its projections before the export.
  */
-export const SWITCH_EXPORT_VERSION = 5;
+export const SWITCH_EXPORT_VERSION = 6;
 export const SWITCH_SECTIONS = ['collaboration', 'archived', 'intents', 'routines', 'occurrences', 'outbox', 'tombstones'] as const;
 export type SwitchSection = typeof SWITCH_SECTIONS[number];
 

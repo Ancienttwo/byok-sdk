@@ -82,7 +82,7 @@ export function profileRevision(value: unknown): string {
   if (!parsed.success) throw new Error('Invalid profile revision');
   return parsed.data;
 }
-/** The persona projection value of a Bot profile. `update_bot` and a team snapshot write the same value. */
+/** The persona projection value of a Bot profile. `updateBot` and a team snapshot write the same value. */
 export function profileProjection(bot: { readonly name: string; readonly role: string; readonly persona: string; readonly model: string }) {
   return { schemaVersion: 'bot-profile.v1', name: bot.name, role: bot.role, persona: bot.persona, model: bot.model };
 }
@@ -189,7 +189,7 @@ export function teamSnapshot(value: unknown): TeamSnapshot {
   if (rooms.length > TEAM_ROOM_LIMIT) throw new Error(`Team room limit is ${TEAM_ROOM_LIMIT}`);
   return { revision: row.revision!, bots, rooms };
 }
-/** `delete_bot` and a team snapshot archive a Bot the same way: it leaves every room. */
+/** Archives a Bot: it leaves every room. */
 export function archiveBot(team: { readonly bots: Readonly<Record<string, { archived: boolean }>>; rooms: Record<string, Room> }, botId: string): void {
   activeBot(team, botId).archived = true;
   for (const room of Object.values(team.rooms)) {

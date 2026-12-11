@@ -16,7 +16,7 @@ import { ConversationScreen } from "./src/features/conversation/ConversationScre
 import { GalleryScreen, loadGalleryTranslations } from "./src/features/gallery/GalleryScreen.tsx";
 import { OnboardingScreen } from "./src/features/onboarding/OnboardingScreen.tsx";
 import { SettingsScreen } from "./src/features/settings/SettingsScreen.tsx";
-import { pageWidth } from "./src/features/settings/SettingsLayout.tsx";
+import { pageWidth, SettingsTitle } from "./src/features/settings/SettingsLayout.tsx";
 import { Inspector } from "./src/features/shell/Inspector.tsx";
 import { HostStateScreen } from "./src/features/shell/HostStateScreen.tsx";
 import { LIVE_RECOVERY } from "./src/features/shell/RecoveryPanel.tsx";
@@ -58,7 +58,7 @@ import {
   selectedBot,
   selectedBotActionable,
   selectedBotEditable,
-  selectedBotId,
+  centreBotId,
   selectedCancellable,
   shellStart,
   showInspectorTab,
@@ -241,7 +241,7 @@ export function App() {
     productName: brand.productName,
     pendingApprovals: totalPendingApprovals(),
     bots: filteredBots().map(({ id, name }) => ({ id, name })),
-    selectedBotId: selectedBotId(),
+    selectedBotId: centreBotId(),
     inspector: route().mode === "bots" ? inspector() : null,
     botEditable: selectedBotEditable(),
     botActionable: selectedBotActionable(),
@@ -355,18 +355,17 @@ export function App() {
                 <Each of={[page()]} key={(current) => current}>
                   {(current) => (
                     <View class="flex-1">
-                      <ColumnHeader column="page" class="h-13 flex-row items-center px-8">
-                        <Text role="header" accessibilityLevel={1} class="text-sm font-semibold text-foreground">
-                          {t(`settings.page.${current()}`)}
-                        </Text>
-                      </ColumnHeader>
-                      <Scroll testID="settings-scroll" class="flex-1" contentClass={cn("p-6 gap-6 w-full self-center", pageWidth(current()))}>
-                        <SettingsScreen
-                          page={current()}
-                          languageLoadFailed={language.error() !== undefined}
-                          priceConventionLoadFailed={prices.error() !== undefined}
-                          onNotify={pushToast}
-                        />
+                      <ColumnHeader column="page" class="h-13" />
+                      <Scroll testID="settings-scroll" class="flex-1" contentClass="pl-16 pr-8 pb-12">
+                        <View class={cn("w-full gap-6", pageWidth(current()))}>
+                          <SettingsTitle page={current()} />
+                          <SettingsScreen
+                            page={current()}
+                            languageLoadFailed={language.error() !== undefined}
+                            priceConventionLoadFailed={prices.error() !== undefined}
+                            onNotify={pushToast}
+                          />
+                        </View>
                       </Scroll>
                     </View>
                   )}

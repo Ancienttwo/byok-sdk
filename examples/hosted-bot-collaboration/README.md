@@ -456,7 +456,7 @@ mode revision in one write, and keeps the row as the tombstone.
   transaction) is 0 while a held Turn's Bot device has an active binding or its Bot is archived, suspended or gone, so the due
   scheduler syncs it at once:
   - after `bindDevice` of that device, which writes the due time in the same transaction, the Turn freezes;
-  - after a `team_snapshot` without the Bot (or `delete_bot`), which archives it, or one that suspends it, the Turn ends
+  - after a `team_snapshot` without the Bot, which archives it, or one that suspends it, the Turn ends
     `cancelled`.
 
   A snapshot cannot move a Bot to another device: K8 keeps the device when the model changes. A held Turn on a

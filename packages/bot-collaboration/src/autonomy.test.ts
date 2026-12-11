@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { openTeam, type TestTeam } from './__tests__/team.test-support';
+import { openTeam, seedBots, type TestTeam } from './__tests__/team.test-support';
 import { botRoutines } from './routines';
 
 let fixture: TestTeam;
@@ -18,9 +18,11 @@ async function finish(id: string, document: unknown = {}) {
   await vi.waitFor(async () => { await host().drain(); expect(host().snapshot().turns[id]?.status).toBe('succeeded'); }, { timeout: 5000 });
 }
 async function createTeam() {
-  const id = await host().input('create-team', 'Create three Bots and one room', { threadId: host().mainThreadId() });
-  await finish(id, { create_bot: [1, 2, 3].map(i => ({ localId: `new_bot_${i}`, name: `Bot ${i}`, role: 'Reviewer', persona: `Persona ${i}`, model: 'default' })),
-    create_room: [{ localId: 'new_room_1', name: 'Review room', members: ['new_bot_1', 'new_bot_2', 'new_bot_3'], admin: 'new_bot_1' }] });
+  const ids = seedBots(fixture, [1, 2, 3].map(i => ({ id: `bot-${i}`, name: `Bot ${i}`, role: 'Reviewer', persona: `Persona ${i}`, model: 'default' })));
+  const id = await host().input('create-team', 'Create one room', { threadId: host().mainThreadId() });
+  await finish(id, {
+    create_room: [{ localId: 'new_room_1', name: 'Review room', members: ids, admin: ids[0] }],
+  });
   const profiles = Object.values(host().snapshot().team.bots).filter(bot => bot.id !== 'main');
   const room = Object.values(host().snapshot().team.rooms)[0]!;
   await vi.waitFor(async () => {

@@ -15,13 +15,14 @@ import {
   updateView,
 } from "../../store.ts";
 import { ReleasePageLink } from "./ReleasePageLink.tsx";
-import { Row, Section } from "./SettingsLayout.tsx";
+import { Row, SettingsGroup } from "./SettingsLayout.tsx";
 import { recoveryFailureCode, UpdateFailureText } from "./UpdateFailure.tsx";
 import { Button, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Switch } from "../../ui/index.ts";
 
 /**
- * Settings › Updates (Settings-Updates board, #2694 D7): this version, the update status with its actions, Check for
- * updates, and the Update automatically switch (#2929, on by default). Only the switch's rounds (`store.ts`
+ * Settings › Updates (Settings-Updates board, #2694 D7; settings review 2026-12-10): one row with this version, its
+ * update status and the one action that fits (Check for updates, Download, Restart and update), then the Update
+ * automatically switch (#2929, on by default). Only the switch's rounds (`store.ts`
  * `runAutoUpdate`) check and download by themselves; nothing runs on mount, on a Host hint or on quit, and install
  * always follows a press and asks first.
  */
@@ -49,26 +50,22 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
   const manual = () => corrupted() || available()?.canInstall === false;
 
   return (
-    <Section testID="update-card" title={t("update.thisVersionTitle")} help={[t("update.snapshotNote")]}>
-      <Row>
-        <Text class="flex-1 min-w-0 text-sm font-semibold text-foreground">
-          {t("update.appVersion", { product: brand.productName, version: appInfo().version ?? "" })}
-        </Text>
-        <Text class="text-sm text-muted-foreground">{t("update.thisVersion")}</Text>
-      </Row>
+    <SettingsGroup testID="update-card">
       <Row start>
         <View class="flex-1 min-w-48 gap-1">
-          <Text class="text-sm font-medium text-foreground">{t("update.title")}</Text>
+          <Text class="text-sm font-medium text-foreground">
+            {t("update.appVersion", { product: brand.productName, version: appInfo().version ?? "" })}
+          </Text>
           <If when={updateView().update === undefined}>
-            <Text testID="update-unchecked" class="text-sm text-foreground">{t("update.unchecked")}</Text>
+            <Text testID="update-unchecked" class="text-xs text-muted-foreground">{t("update.unchecked")}</Text>
           </If>
           <If when={updateView().update === null}>
-            <Text testID="update-none" class="text-sm text-foreground">{t("update.none")}</Text>
+            <Text testID="update-none" class="text-xs text-muted-foreground">{t("update.none")}</Text>
           </If>
           <If when={available()}>
             {(update) => (
               <View testID="update-available" class="gap-1">
-                <Text class="text-sm text-foreground">
+                <Text class="text-xs text-foreground">
                   {t(staged() ? "update.staged" : "update.available", { version: update().version })}
                 </Text>
                 <If when={update().notes}>
@@ -77,7 +74,6 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
               </View>
             )}
           </If>
-          <Text class="text-xs text-muted-foreground">{t("update.description")}</Text>
           <If when={failure()}>{(failed) => <UpdateFailureText failure={failed()} />}</If>
           <If when={manual()}>
             <ReleasePageLink
@@ -138,6 +134,18 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
               {t("update.installAsk")}
             </Button>
           </If>
+          <If when={!staged()}>
+            <Button
+              testID="update-check"
+              variant="outline"
+              size="sm"
+              loading={running() === "check"}
+              disabled={running() !== null}
+              onPress={() => void checkForUpdate()}
+            >
+              {t("update.check")}
+            </Button>
+          </If>
         </View>
       </Row>
       <Row label={t("update.auto")} description={t("update.autoDetail")}>
@@ -152,23 +160,6 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
         <View testID="update-auto-error" role="alert" class="pb-2">
           <Text class="text-xs text-destructive">{t("update.autoSaveFailed")}</Text>
         </View>
-      </If>
-      <If when={!staged()}>
-        <Row>
-          <Text class="flex-1 min-w-40 text-sm text-muted-foreground">
-            {t(autoUpdate().on ? "update.checkHintAuto" : "update.checkHint")}
-          </Text>
-          <Button
-            testID="update-check"
-            variant="outline"
-            size="sm"
-            loading={running() === "check"}
-            disabled={running() !== null}
-            onPress={() => void checkForUpdate()}
-          >
-            {t("update.check")}
-          </Button>
-        </Row>
       </If>
       <Dialog
         testID="update-install-dialog"
@@ -210,6 +201,6 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
           </View>
         </DialogFooter>
       </Dialog>
-    </Section>
+    </SettingsGroup>
   );
 }

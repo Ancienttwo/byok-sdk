@@ -259,8 +259,10 @@ describe("app components on the kit", () => {
         }
       };
 
-      // 1. Board thread rows (`BoardScreen` -> `ThreadList` with `withBot`)
+      // 1. The overview's thread rows in the right panel (`ThreadList` with `withBot`)
       await app.waitFor("id:board-section");
+      await app.keyboard.press("mod+alt+1");
+      await app.waitFor("id:inspector-overview");
       await expectAvatar(`id:thread-row-${THREAD_W.id}-avatar`, options.writerInitials, options.writerHasImage);
       await expectAvatar(`id:thread-row-${THREAD_C.id}-avatar`, "CH", false);
 

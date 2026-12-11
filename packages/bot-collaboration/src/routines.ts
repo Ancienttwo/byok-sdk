@@ -71,7 +71,7 @@ function definition(id: string, version: number, schedule: RoutineScheduleFields
     hostOccurrence: { type: BOT_ROUTINE, input: json(input) } };
 }
 /**
- * A schedule from an owner or member command. The bot-turn-outcome.v3 contract checks the schedules of an outcome, so
+ * A schedule from an owner or member command. The bot-turn-outcome.v4 contract checks the schedules of an outcome, so
  * only these entries check here.
  */
 function scheduled(schedule: RoutineScheduleFields): RoutineScheduleFields {

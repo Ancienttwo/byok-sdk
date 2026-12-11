@@ -12,9 +12,8 @@ import type { CheckBotSkills, SkillsController } from '../settings/skills-contro
 import { StoreConflictError, USER_BOT_TOOLSETS_MAX, UserBotToolsetsSchema, type HostStore } from '../store/store.ts';
 import type { BotProfile } from '../store/types.ts';
 import type { ModelChoice } from './catalog.ts';
+import { CREATE_BOT_ACTION } from './create-bot-guidance.ts';
 
-/** Confirmable action branch for creating a Bot from a worker thread. */
-export const CREATE_BOT_ACTION = 'create_bot' as const;
 /** Local store commit + K8 applyTeam + setBotAutonomy; small deadline. */
 export const CREATE_BOT_RUN_DEADLINE_MS = 15_000;
 export const CREATE_BOT_NAME_MAX = 40;
@@ -43,16 +42,6 @@ export const CREATE_BOT_BRANCH: ConfirmableSpec = {
     },
   },
 };
-
-/**
- * Host base-instruction guidance appended to every execution template so main routes Bot-creation asks to a thread and
- * worker threads propose a `create_bot` confirmation card without claiming the Bot exists before settlement.
- */
-export const CREATE_BOT_GUIDANCE = [
-  'Creating Bots: on main, when the owner asks to create or set up a new Bot, open a thread with open_thread rather than creating it yourself.',
-  `In a thread, ask only for what is still unclear, then propose a confirmable_action card with action ${CREATE_BOT_ACTION} filled from the offered model, tools, skills and autonomy choices.`,
-  'To change a proposal, issue a new card after the owner replies. Never say the Bot exists or has been created before the card succeeds.',
-].join(' ');
 
 export interface CreateBotDraft {
   readonly name: string;

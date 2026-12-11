@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.52.0 — 2026-12-10 (candidate)
+## 0.52.0 — 2026-12-10 (published)
 
-[Candidate notes](docs/releases/v0.52.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.52.0.md)
+[Release notes](docs/releases/v0.52.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.52.0.md)
 
 0.52.0 keeps wire v9 and all SDK store formats unchanged (K8 ledger format 10, hosted store version 9, switch export version 5). `@byok-sdk/server` and `@byok-sdk/cloud` move to Hono 5 (`hono ^5.0.0`), the repository and all published packages move to Apache-2.0 (#2980), and the desktop example Host moves its SQLite store to schema 15 and its shell bridge to version 30 (#2983). The manifest has three breaking entries and one additive entry.
 

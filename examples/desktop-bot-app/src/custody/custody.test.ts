@@ -13,7 +13,7 @@ import {
 import type { RuntimeAdapter } from '@byok-sdk/client';
 import type { ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { executionCatalog } from '../host/conversation/catalog.ts';
-import { CREATE_BOT_GUIDANCE } from '../host/conversation/create-bot.ts';
+import { CREATE_BOT_GUIDANCE } from '../host/conversation/create-bot-guidance.ts';
 import { WIDGET_GUIDANCE, WIDGET_TOOLSET_ID } from '../host/widgets/protocol.ts';
 import { catalogEntryFor, ProviderProfiles } from '../host/keys/catalog.ts';
 import { refusalReceipt, runCustody } from './child.ts';

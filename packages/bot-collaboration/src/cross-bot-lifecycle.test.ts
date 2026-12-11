@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { hash } from '@byok-sdk/server/execution-core';
-import { openTeam, type TestTeam } from './__tests__/team.test-support';
+import { archiveBotInLedger, openTeam, updateBotInLedger, type TestTeam } from './__tests__/team.test-support';
 import { crossBot, openTeamWithQueuedDelegation } from './__tests__/cross-bot.test-support';
 import { DEFAULT_CANCEL_GRACE_MS } from './delegation';
 
@@ -14,10 +14,10 @@ async function verdict(id: string) {
   await vi.waitFor(async () => { await t.host().drain(); expect(t.delegation(id).verdict).toBeDefined(); }, { timeout: 10_000 });
   return t.delegation(id);
 }
-/** The Main Bot archives `botId` with delete_bot. */
-async function archive(key: string, botId: string) {
-  const id = await t.host().input(key, 'Archive a Bot', { threadId: t.host().mainThreadId() });
-  await t.finish(id, { delete_bot: [{ botId }] });
+/** Archives `botId` in the ledger and runs a Host pass. */
+async function archive(botId: string) {
+  archiveBotInLedger(fixture, botId);
+  await t.host().drain();
 }
 /**
  * One `refused` verdict, one resolved event, and exactly one A report that
@@ -39,15 +39,14 @@ it('§8.4 queued, no K4 intent (target waits for persona readback) -> refused, B
   fixture = await openTeam({ routeMessages: true, holdProjection: () => hold ?? Promise.resolve() });
   const [a, b] = await t.createBots(2) as [string, string];
   hold = new Promise(resolve => { release = resolve; });
-  const update = await t.host().input('pending-profile', 'Update Bot 2', { threadId: t.host().mainThreadId() });
-  await t.finish(update, { update_bot: [{ botId: b, persona: 'Pending persona' }] });
+  updateBotInLedger(fixture, { botId: b, persona: 'Pending persona' });
   const root = await t.host().input('ask-pending', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
   await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'After your new profile' }] });
   const d = t.delegationOf(t.taskOf(root));
   expect(d.status).toBe('queued');
   expect(t.host().core.intent(d.id)).toBeUndefined();
   const cancel = vi.spyOn(t.host().core, 'cancel');
-  await archive('archive-pending', b);
+  await archive(b);
   // No intent: the arbitration closes queue eligibility and needs no core.cancel.
   expect(cancel).not.toHaveBeenCalled();
   expect(t.delegation(d.id).cancel).toMatchObject({ reason: 'target_archived', targetTurnId: d.id, delivered: true });
@@ -66,11 +65,15 @@ it('§8.4 queued K4 intent at device capacity -> cancelReason cancelled, refused
   const own = queued.queueOwnTurnAfter(t.taskOf(root), b);
   await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Wait for a device slot' }] });
   const session = await t.running(own);
+  await vi.waitFor(async () => {
+    await t.host().drain();
+    expect(fixture.ledger.snapshot().executions[t.taskOf(own)]?.started).toBe(true);
+  }, { timeout: 5000 });
   const d = t.delegationOf(t.taskOf(root));
   const intent = t.host().core.intent(d.id)!;
   expect(intent.phase).toBe('queued');
   expect(await fixture.server.tasks.attempt(intent.taskId)).toBeUndefined();
-  await archive('archive-busy', b);
+  await archive(b);
   expect(await verdict(d.id)).toMatchObject({ verdict: 'refused', reason: 'target_archived', cancel: { reason: 'target_archived', targetTurnId: d.id } });
   expect(t.host().core.intent(d.id)).toMatchObject({ cancelReason: 'cancelled', conclusion: 'cancelled' });
   expect(await fixture.server.tasks.attempt(intent.taskId)).toBeUndefined();
@@ -83,20 +86,14 @@ it('§8.4 queued K4 intent at device capacity -> cancelReason cancelled, refused
 });
 
 it('§8.4 submitted, not claimed -> tasks.cancel, attempt reads back cancelled, refused; B never starts', async () => {
-  let hidden: string | undefined, offlineBefore: string | undefined;
+  let offlineBefore: string | undefined;
   fixture = await openTeam({ routeMessages: true, wrapServer: server => ({ ...server,
     // The daemon goes offline just before B's submit, so the offer is delivered and never claimed.
     executions: { submit: async input => {
       if (input.payload.agentRef.agentId === offlineBefore) { offlineBefore = undefined; await fixture.offline(); }
       return server.executions.submit(input);
-    } },
-    tasks: { ...server.tasks, deviceTerminal: async id => id === hidden ? undefined : server.tasks.deviceTerminal(id) } }) });
+    } } }) });
   const [a, b] = await t.createBots(2) as [string, string];
-  // The archive terminal reaches the server first. The Host reads it after B's submit.
-  const archiveTurn = await t.host().input('archive-later', 'Archive Bot 2', { threadId: t.host().mainThreadId() });
-  hidden = t.taskOf(archiveTurn);
-  (await t.running(archiveTurn)).finish({ delete_bot: [{ botId: b }] });
-  await vi.waitFor(async () => expect(await fixture.server.tasks.deviceTerminal(hidden!)).toBeDefined(), { timeout: 5000 });
   const root = await t.host().input('ask-unclaimed', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
   offlineBefore = b;
   await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Never claimed' }] });
@@ -105,7 +102,7 @@ it('§8.4 submitted, not claimed -> tasks.cancel, attempt reads back cancelled, 
   await vi.waitFor(async () => { await t.host().drain(); expect(await fixture.server.tasks.attempt(task)).toBeDefined(); }, { timeout: 5000 });
   expect(await fixture.server.tasks.attempt(task)).not.toHaveProperty('claimedExecutor');
   expect(t.delegation(d.id).status).toBe('queued');
-  hidden = undefined;
+  archiveBotInLedger(fixture, b);
   expect(await verdict(d.id)).toMatchObject({ verdict: 'refused', reason: 'target_archived', cancel: { reason: 'target_archived', targetTurnId: d.id } });
   const attempt = await fixture.server.tasks.attempt(task);
   expect(attempt).toMatchObject({ status: 'cancelled' });
@@ -124,7 +121,7 @@ it('§8.4 claimed and running -> tasks.cancel interrupts B, refused at the termi
   await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Long work' }] });
   const d = t.delegationOf(t.taskOf(root));
   const session = await t.running(d.id);
-  await archive('archive-running', b);
+  await archive(b);
   expect(t.delegation(d.id).cancel).toMatchObject({ reason: 'target_archived', targetTurnId: d.id });
   await vi.waitFor(async () => { await t.host().drain(); expect(session.interrupted).toBe(true); }, { timeout: 5000 });
   expect(await verdict(d.id)).toMatchObject({ verdict: 'refused', reason: 'target_archived' });
@@ -155,7 +152,7 @@ it('§8.4 claimed, reply accepted before the archive -> refused at the terminal,
   await vi.waitFor(async () => expect(await fixture.server.tasks.deviceTerminal(task)).toBeDefined(), { timeout: 5000 });
   const body = t.host().snapshot().replies[task]!.body!;
   expect(t.host().core.intent(d.id)!.conclusion).toBeUndefined();
-  await archive('archive-replied', b);
+  await archive(b);
   expect(await verdict(d.id)).toMatchObject({ verdict: 'refused', reason: 'target_archived' });
   const state = t.host().snapshot();
   expect(state.audit).toEqual(expect.arrayContaining([`Outcome audit only: ${task}`, `Delegation reply after archive: ${d.id} ${task}`]));
@@ -168,24 +165,18 @@ it('§8.4 claimed, reply accepted before the archive -> refused at the terminal,
   await refusedOnce(d.id, a);
 });
 
-/** B is claimed. The archive terminal reaches the Host only after B's device is offline, so the cancel finds no terminal. */
+/** B is claimed. B is archived after its device is offline, so the cancel finds no terminal. */
 async function archivedOffline(key: string) {
-  let hidden: string | undefined;
   let clock = Date.now();
-  fixture = await openTeam({ routeMessages: true, now: () => clock, wrapServer: server => ({ ...server, tasks: { ...server.tasks,
-    deviceTerminal: async id => id === hidden ? undefined : server.tasks.deviceTerminal(id) } }) });
+  fixture = await openTeam({ routeMessages: true, now: () => clock });
   const [a, b] = await t.createBots(2) as [string, string];
   const root = await t.host().input(key, 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
   await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Run while I go away' }] });
   const d = t.delegationOf(t.taskOf(root));
   const session = await t.running(d.id);
   await vi.waitFor(async () => { await t.host().drain(); expect(t.delegation(d.id).claimed?.turnId).toBe(d.id); }, { timeout: 5000 });
-  const archiveTurn = await t.host().input(`${key}-archive`, 'Archive Bot 2', { threadId: t.host().mainThreadId() });
-  hidden = t.taskOf(archiveTurn);
-  (await t.running(archiveTurn)).finish({ delete_bot: [{ botId: b }] });
-  await vi.waitFor(async () => expect(await fixture.server.tasks.deviceTerminal(hidden!)).toBeDefined(), { timeout: 5000 });
   await fixture.offline();
-  hidden = undefined;
+  archiveBotInLedger(fixture, b);
   await vi.waitFor(async () => { await t.host().drain(); expect(t.delegation(d.id).cancel?.delivered).toBe(true); }, { timeout: 5000 });
   expect(t.delegation(d.id)).toMatchObject({ status: 'running', cancel: { reason: 'target_archived' } });
   // The Main Bot cancel enum drops a delegation that the archive already cancelled.
@@ -235,7 +226,7 @@ it('archive in reply_held (outside the user-cancellable states) -> refused at on
   await t.finish(d.id);
   await vi.waitFor(() => expect(t.delegation(d.id).status).toBe('reply_held'), { timeout: 5000 });
   await expect(t.host().cancelDelegation(d.id)).rejects.toThrow('use abandonDelegation');
-  await archive('archive-held', b);
+  await archive(b);
   expect(t.delegation(d.id)).toMatchObject({ cancel: { reason: 'target_archived', targetTurnId: d.id, delivered: true } });
   await refusedOnce(d.id, a);
 });
@@ -247,7 +238,7 @@ it('§8.5 initiator archived -> B continues, the verdict is written, no reply Tu
   await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Finish without me' }] });
   const d = t.delegationOf(t.taskOf(root));
   const session = await t.running(d.id);
-  await archive('archive-a', a);
+  await archive(a);
   expect(session.interrupted).toBe(false);
   expect(t.delegation(d.id).cancel).toBeUndefined();
   await t.finish(d.id);

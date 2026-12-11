@@ -115,6 +115,7 @@ function botShell(
       };
     }
     if (method === "bot.library") return { botId: params?.botId, threads: [] };
+    if (method === "routine.list") return [];
     if (method === "bot.memory") {
       return { resident: { byteCount: 100, limitBytes: 8192, overLimit: false, modifiedAt: "2026-12-07T10:00:00.000Z", text: "" }, notes: null, lastDream: null, nextDream: null };
     }
@@ -315,9 +316,9 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       ["settings-nav-agents", "settings-page-agents"],
       ["settings-nav-skills", "settings-page-skills"],
       ["settings-nav-mcp", "settings-mcp-card"],
-      ["settings-nav-effects", "settings-effects"],
+      ["settings-nav-abilities", "abilities-page"],
       ["settings-nav-updates", "update-card"],
-      ["settings-nav-recovery", "settings-recovery"],
+      ["settings-nav-device", "settings-recovery"],
     ];
     for (const [nav, page] of pages) {
       await app.press(`id:${nav}`);
@@ -348,10 +349,14 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     const calls: { method: string; params: any }[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 820, modules: botShell(calls) });
     await app.waitFor("id:conv-bot-bot-a");
+    // The overview reads every Bot's routines and Library; from here on, only the inspector's tabs read them.
+    await app.waitUntil(() => calls.some((call) => call.method === "routine.list") && calls.some((call) => call.method === "bot.library"));
     await app.press("id:conv-bot-bot-a");
     await app.waitFor("id:inspector-toggle");
+    const mark = calls.length;
+    const since = () => calls.slice(mark);
     expect(app.shows("id:inspector")).toBe(false);
-    expect(calls.some((call) => call.method === "routine.list")).toBe(false);
+    expect(since().some((call) => call.method === "routine.list")).toBe(false);
 
     await app.press("id:inspector-toggle");
     await app.waitFor("id:inspector");
@@ -360,8 +365,8 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     const inspector = app.layout("id:inspector")!;
     expect(inspector.width).toBe(360);
     expect(inspector.x + inspector.width).toBe(1280);
-    await app.waitUntil(() => calls.some((call) => call.method === "routine.list"));
-    expect(calls.some((call) => call.method === "bot.library")).toBe(false);
+    await app.waitUntil(() => since().some((call) => call.method === "routine.list"));
+    expect(since().some((call) => call.method === "bot.library")).toBe(false);
     // The renderer no longer lists activity cards: what the Bot does is the Threads tab's.
     expect(calls.some((call) => call.method === "activity.cards")).toBe(false);
 
@@ -371,7 +376,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.shows("text:Writes")).toBe(false);
     expect(app.shows("id:inspector-autonomy-switch")).toBe(false);
     await app.waitFor("id:inspector-library");
-    await app.waitUntil(() => calls.some((call) => call.method === "bot.library"));
+    await app.waitUntil(() => since().some((call) => call.method === "bot.library"));
 
     await app.keyboard.press("mod+alt+3");
     await app.waitFor("id:inspector-preview-empty");
@@ -599,7 +604,9 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       platform: "macos",
       width: 1200,
       height: 820,
-      modules: shellModules(RUNNING_HOST, async (method) => {
+      modules: shellModules(RUNNING_HOST, async (method, params: any) => {
+        if (method === "routine.list") return [];
+        if (method === "bot.library") return { botId: params?.botId, threads: [] };
         if (method === "keys.list") {
           listCalls += 1;
           return listCalls === 1 ? [initial] : [updated];
@@ -662,7 +669,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
         platform: "macos",
         width: 1200,
         height: 820,
-        modules: shellModules(host, (method) => (method === "keys.list" ? [] : null)),
+        modules: shellModules(host, (method, params: any) => (method === "keys.list" || method === "routine.list" ? [] : method === "bot.library" ? { botId: params?.botId, threads: [] } : null)),
       });
       await app.waitFor("id:host-state-screen");
       expect(app.shows(`text:${title}`)).toBe(true);
@@ -961,7 +968,9 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       locale: "en-US",
       modules: shellModules(
         RUNNING_HOST,
-        (method) => {
+        (method, params: any) => {
+          if (method === "routine.list") return [];
+          if (method === "bot.library") return { botId: params?.botId, threads: [] };
           if (method === "keys.list") return [];
           if (method === "board.view") return { bots: [RETURNING_BOT], roles: [{ id: "writer" }], models: [], groups: [], needsYou: 0, busy: false };
           if (method === "shell.state") return { host: after, restore: null, restoreError: null };
@@ -1257,7 +1266,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       platform: "macos",
       width: 1200,
       height: 820,
-      modules: shellModules(RUNNING_HOST, (method, params) => {
+      modules: shellModules(RUNNING_HOST, (method, params: any) => {
         calls.push({ method, params });
         if (method === "settings.loginItem") {
           return { supported: true, enabled };
@@ -1267,6 +1276,8 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
           enabled = Boolean(next);
           return { supported: true, enabled };
         }
+        if (method === "routine.list") return [];
+        if (method === "bot.library") return { botId: params?.botId, threads: [] };
         if (method === "keys.list") {
           return [];
         }
@@ -1297,10 +1308,12 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       platform: "linux",
       width: 1200,
       height: 820,
-      modules: shellModules(RUNNING_HOST, (method) => {
+      modules: shellModules(RUNNING_HOST, (method, params: any) => {
         if (method === "settings.loginItem") {
           return { supported: false, enabled: false };
         }
+        if (method === "routine.list") return [];
+        if (method === "bot.library") return { botId: params?.botId, threads: [] };
         if (method === "keys.list") {
           return [];
         }
@@ -1313,7 +1326,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
     await app.keyboard.press("mod+,");
     await app.waitFor("id:login-item-unsupported");
-    expect(app.shows("text:Not available on this platform.")).toBe(true);
+    expect(app.shows("text:Not available on this computer.")).toBe(true);
     expect(app.shows("id:login-item-switch")).toBe(false);
   });
 
