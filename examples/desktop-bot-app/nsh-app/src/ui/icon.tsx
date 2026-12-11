@@ -48,6 +48,7 @@ import lockSvg from "../../assets/icons/lock.svg";
 import maximize2Svg from "../../assets/icons/maximize-2.svg";
 import menuSvg from "../../assets/icons/menu.svg";
 import messageSquareSvg from "../../assets/icons/message-square.svg";
+import micSvg from "../../assets/icons/mic.svg";
 import minimize2Svg from "../../assets/icons/minimize-2.svg";
 import minusSvg from "../../assets/icons/minus.svg";
 import monitorSvg from "../../assets/icons/monitor.svg";
@@ -128,6 +129,7 @@ export type IconName =
   | "maximize-2"
   | "menu"
   | "message-square"
+  | "mic"
   | "minimize-2"
   | "minus"
   | "monitor"
@@ -204,6 +206,7 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "maximize-2": maximize2Svg,
   "menu": menuSvg,
   "message-square": messageSquareSvg,
+  "mic": micSvg,
   "minimize-2": minimize2Svg,
   "minus": minusSvg,
   "monitor": monitorSvg,

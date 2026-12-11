@@ -50,12 +50,14 @@ const DEFAULT_APP_RUST_SOURCES = [
 /**
  * ADR-055 D1 (amends ADR-052 D2): the `nsh.json` `capabilities`, verbatim. `notifications` is for the app-icon badge
  * only and `clipboard` for the Copy button's write only (both checked in the release bundle by `verifyBundle`).
+ * ADR-0074 D1 adds `speech` for the message box's voice input only (checked the same way).
  */
 export const DECLARED_CAPABILITIES = {
   application: true,
   openUrl: { schemes: ['https'] },
   notifications: true,
   clipboard: true,
+  speech: true,
   webview: { hosts: [], runtimeOrigin: true },
 };
 
@@ -77,10 +79,14 @@ const CLIPBOARD_SOURCE = 'src/components/copy-button.tsx';
  * of what needs the owner (ask permission, show, hear a press).
  */
 const NOTIFY_SOURCE = 'src/desktop.ts';
+/** ADR-0074 D2: the one module that touches `Speech` (`nsh-extra`), the message box's voice input. */
+const VOICE_SOURCE = 'src/features/conversation/voice.ts';
 /**
  * The release-isolation findings a module may carry, by module (`isolationFindingsFromAst`): `openUrl` only behind the
  * `links.ts` allowlist (ADR-052 D2); `Clipboard` imported by name and only written, in the Copy button; `Notifications`
- * imported by name, for the badge and the asks' notifications (ADR-055, ADR-0069). Any other finding anywhere fails the bundle.
+ * imported by name, for the badge and the asks' notifications (ADR-055, ADR-0069); `Speech` imported by name, to ask whether
+ * the computer recognizes speech and to start a session, in the voice input (ADR-0074). Any other finding anywhere fails
+ * the bundle.
  */
 const ALLOWED_ISOLATION_FINDINGS = new Map([
   ['openUrl', LINKS_SOURCE],
@@ -91,9 +97,12 @@ const ALLOWED_ISOLATION_FINDINGS = new Map([
   ['Notifications.requestPermission', NOTIFY_SOURCE],
   ['Notifications.show', NOTIFY_SOURCE],
   ['Notifications.on', NOTIFY_SOURCE],
+  ['import Speech', VOICE_SOURCE],
+  ['Speech.available', VOICE_SOURCE],
+  ['Speech.start', VOICE_SOURCE],
 ]);
-/** The `nsh` exports ADR-055 narrows to one use each: any other reach of them is a finding. */
-const NARROWED_NSH_EXPORTS = new Set(['Clipboard', 'Notifications']);
+/** The `nsh` and `nsh-extra` exports ADR-055 and ADR-0074 narrow to one use each: any other reach of them is a finding. */
+const NARROWED_NSH_EXPORTS = new Set(['Clipboard', 'Notifications', 'Speech']);
 const CODE_SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?)$/;
 
 /**
@@ -251,7 +260,7 @@ export function verifyCapabilitiesAgainstGolden(actual, expected) {
   assert.equal(actual.clipboard, true, 'ADR-055 D1 requires clipboard: true (the Copy button)');
   assert.equal(Boolean(actual.picker), false, 'ADR-052 D2 forbids picker capability');
   assert.equal(Boolean(actual.share), false, 'ADR-052 D2 forbids share capability');
-  assert.equal(Boolean(actual.speech), false, 'ADR-052 D2 forbids speech capability');
+  assert.equal(actual.speech, true, 'ADR-0074 D1 requires speech: true (the message box voice input)');
   assert.equal(Boolean(actual.audio), false, 'ADR-052 D2 forbids audio capability');
 
   assert.deepStrictEqual(actual.process?.execute ?? [], [], 'ADR-052 D2 forbids process.execute');
@@ -618,7 +627,7 @@ export function verifyAppConfig(config) {
   assert.deepStrictEqual(
     config?.capabilities,
     DECLARED_CAPABILITIES,
-    'nsh.json capabilities must equal the ADR-055 D1 set exactly',
+    'nsh.json capabilities must equal the ADR-055 D1 set exactly (with ADR-0074 D1 speech)',
   );
   assert.equal(config.updater?.packages, undefined, 'ADR-052 D2 forbids updater.packages in nsh.json');
 }

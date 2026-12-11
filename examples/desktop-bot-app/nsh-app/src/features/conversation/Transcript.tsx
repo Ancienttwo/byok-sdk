@@ -24,7 +24,7 @@ import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
 import { Button, Card, cn, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuItem, focusRing, Icon, Input, motion, Separator, SERIF } from "../../ui/index.ts";
 import { Bubble, copyText, MarkdownView } from "../../components/index.ts";
 import { openChatLink } from "../browser/state.ts";
-import { hideMessage, isHidden, loadHiddenMessages } from "./messageActions.ts";
+import { hideMessage, isHidden, loadHiddenMessages, plainText } from "./messageActions.ts";
 import { MessageMenu, type MessageMenuOwner } from "./MessageMenu.tsx";
 import { Starters } from "./Starters.tsx";
 
@@ -76,7 +76,7 @@ function ForwardMenu(props: { itemKey: string; forwarding: Forwarding }) {
             accessibilityLabel={t("conversation.forward")}
             disabled={props.forwarding.command.busy() || !hostReady()}
           >
-            <Icon name="external-link" />
+            <Icon name="external-link" class="text-muted-foreground" />
           </Button>
         }
       >
@@ -93,22 +93,53 @@ function ForwardMenu(props: { itemKey: string; forwarding: Forwarding }) {
   );
 }
 
+/**
+ * The icons under a message (owner 2026-12-11): Copy, which puts the message's plain text on the clipboard and shows a
+ * check while the system confirms it took it, then Forward where the message can go elsewhere.
+ */
+function MessageActions(props: { itemKey: string; text: string; forwardable: boolean; forwarding: Forwarding; menu: MessageMenuOwner }) {
+  const copied = signal(false);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+  const copy = async () => {
+    if (timer !== undefined) clearTimeout(timer);
+    copied.set(await props.menu.copy(props.text));
+    if (copied()) timer = setTimeout(() => copied.set(false), 2000);
+  };
+  return (
+    <View testID={`conv-actions-${props.itemKey}`} class="flex-row items-center gap-0.5">
+      <Button
+        variant="ghost"
+        testID={`conv-copy-${props.itemKey}`}
+        size="icon-sm"
+        accessibilityLabel={copied() ? t("message.copied") : t("message.copy")}
+        onPress={() => void copy()}
+      >
+        <If when={copied()} else={<Icon name="copy" class="text-muted-foreground" />}>
+          <Icon name="check" class="text-success" />
+        </If>
+      </Button>
+      <If when={props.forwardable}>
+        <ForwardMenu itemKey={props.itemKey} forwarding={props.forwarding} />
+      </If>
+    </View>
+  );
+}
+
 function InputRow(props: { item: () => Item<"input">; forwarding: Forwarding; menu: MessageMenuOwner }) {
   return (
     <View class="items-end gap-1">
-      <View class="flex-row items-start gap-1 max-w-[80%]">
-        <If when={props.item().forwardable}>
-          <ForwardMenu itemKey={props.item().key} forwarding={props.forwarding} />
-        </If>
-        <View class="shrink min-w-0">
-          <MessageMenu itemKey={props.item().key} text={props.item().text} markdown={false} owner={props.menu}>
-            {/* Not selectable: a selection would take the right click, and the menu's Copy copies the whole message. */}
-            <Bubble testID={`conv-row-${props.item().key}`} class="min-w-0">
-              <Text class="text-sm text-bubble-user-foreground">{props.item().text}</Text>
-            </Bubble>
-          </MessageMenu>
-        </View>
+      <View class="shrink min-w-0 max-w-[80%]">
+        <MessageMenu itemKey={props.item().key} text={props.item().text} markdown={false} owner={props.menu}>
+          {/* Not selectable: a selection would take the right click, and the menu's Copy copies the whole message. */}
+          <Bubble testID={`conv-row-${props.item().key}`} class="min-w-0">
+            <Text class="text-sm text-bubble-user-foreground">{props.item().text}</Text>
+          </Bubble>
+        </MessageMenu>
       </View>
+      <MessageActions itemKey={props.item().key} text={props.item().text} forwardable={props.item().forwardable} forwarding={props.forwarding} menu={props.menu} />
       <BotReactions itemKey={props.item().key} reactions={props.item().reactions} />
       <If when={props.item().refused}>
         {(code) => (
@@ -127,11 +158,7 @@ function ReplyRow(props: { item: () => Item<"reply">; forwarding: Forwarding; me
       <MessageMenu itemKey={props.item().key} text={props.item().text} markdown owner={props.menu}>
         <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable serif />
       </MessageMenu>
-      <If when={props.item().forwardable}>
-        <View class="flex-row">
-          <ForwardMenu itemKey={props.item().key} forwarding={props.forwarding} />
-        </View>
-      </If>
+      <MessageActions itemKey={props.item().key} text={plainText(props.item().text)} forwardable={props.item().forwardable} forwarding={props.forwarding} menu={props.menu} />
     </View>
   );
 }
@@ -494,11 +521,12 @@ export function Transcript(props: TranscriptProps) {
     copy: (text) => {
       if (copyTimer !== undefined) clearTimeout(copyTimer);
       copyNotice.set(null);
-      void copyText(text).then((result) => {
+      return copyText(text).then((result) => {
         // `requested`: the platform has not confirmed the clipboard took it, so no "Copied." (ADR-0055 D3).
-        if (result === "requested") return;
+        if (result === "requested") return false;
         copyNotice.set(result === "failed" ? "failed" : "copied");
         if (result === "written") copyTimer = setTimeout(() => copyNotice.set(null), 2000);
+        return result === "written";
       });
     },
     remove: (itemKey) => {

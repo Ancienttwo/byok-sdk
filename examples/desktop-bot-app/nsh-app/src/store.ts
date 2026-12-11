@@ -91,6 +91,7 @@ const routeSignal = signal<Route>({ mode: "bots" });
 const inspectorSignal = signal<InspectorTab | "page" | null>(null);
 /** The web page the right panel shows while `inspector()` is `page` (ADR-0073 D5): its Host tab id. */
 const pageIdSignal = signal<string | null>(null);
+const sidebarFoldedSignal = signal(false);
 /** Preview is a closable tab: shown once opened (`mod+alt+3`, Show in Preview) until its ✕ closes it. */
 const previewTabOpenSignal = signal(false);
 /** The selected Bot's settings are a closable tab: shown once opened (Edit Bot…, `mod+e`) until its ✕ closes it. */
@@ -812,6 +813,11 @@ export async function requestComputerAccess(kind: "accessibility" | "screenRecor
   computerAccess.mutate(access);
 }
 
+/** Opens the system settings page where the person allows voice input (`shell.openVoiceSettings`, ADR-0074). */
+export async function openVoiceSettings(): Promise<void> {
+  await bridge.call("shell.openVoiceSettings", undefined);
+}
+
 /** Ends one session (`effects.closeSession`): its next card starts fresh (ADR-058 D5). */
 export async function closeEffectsSession(params: CloseSessionParams): Promise<void> {
   await bridge.call("effects.closeSession", params);
@@ -1214,6 +1220,17 @@ export const route = () => routeSignal();
  * returns to it, or closes an inspector that the panel opened.
  */
 export const inspector = (): InspectorPane | null => (widgetDetailInInspector() ? "document" : inspectorSignal());
+
+/**
+ * The left sidebar is folded away (owner 2026-12-11): the page header's button folds it on a Bots page; Settings keeps
+ * its navigation, so the sidebar always shows there.
+ */
+export const sidebarHidden = () => route().mode === "bots" && sidebarFoldedSignal();
+
+/** Folds the left sidebar away, or brings it back (the page header's sidebar button). */
+export function toggleSidebar(): void {
+  sidebarFoldedSignal.set(!untracked(sidebarHidden));
+}
 
 /** The inspector column shows: it is open on a Bots page (DESIGN.md §16). */
 export const inspectorShown = () => route().mode === "bots" && inspector() !== null;
@@ -1844,18 +1861,13 @@ export function setBotQuery(query: string): void {
   botQuerySignal.set(query);
 }
 
-/** The model catalog label of a Bot's model (D1 interim: the list's second line). */
-export function botModelLabel(bot: BotView): string {
-  return boardView()?.models.find((choice) => choice.id === bot.model)?.label ?? bot.model;
-}
-
 /**
- * A Bot row's second line (#2698 D1): the latest visible row the Host previews, or the Agent/model label while the
- * Bot has none.
+ * A Bot row's second line (#2698 D1): the latest visible row the Host previews, or the Bot's role while it has none.
+ * Which AI runs the Bot is a setting, shown only in its settings (owner 2026-12-11).
  */
 export function botPreviewText(bot: BotView): string {
   const last = bot.last;
-  if (last === undefined) return botModelLabel(bot);
+  if (last === undefined) return bot.role;
   if (last.kind === "clear") return t("shell.preview.clear");
   if (last.kind === "ended") return turnConclusionText(last.conclusion);
   return last.kind === "input" ? t("shell.preview.input", { text: last.text }) : last.text;
@@ -1910,13 +1922,13 @@ export function selectedBotThreads(): BoardThreads | undefined {
 
 type BoardThreads = NonNullable<BridgeMethods["board.view"]["result"]["bot"]>;
 
-/** The Bots the sidebar lists, in its order: `board.view`'s, filtered by the search text (name, role or model). */
+/** The Bots the sidebar lists, in its order: `board.view`'s, filtered by the search text (name or role). */
 export function filteredBots(): readonly BotView[] {
   const bots = boardView()?.bots ?? [];
   const query = botQuerySignal().trim().toLocaleLowerCase();
   if (query === "") return bots;
   return bots.filter((bot) =>
-    [bot.name, bot.role, botModelLabel(bot)].some((text) => text.toLocaleLowerCase().includes(query)),
+    [bot.name, bot.role].some((text) => text.toLocaleLowerCase().includes(query)),
   );
 }
 
@@ -1927,6 +1939,8 @@ export function filteredBots(): readonly BotView[] {
 export function requestBotSearch(): void {
   batch(() => {
     if (routeSignal().mode !== "bots" || showOnboarding()) navigate({ mode: "bots" });
+    // The search field is the sidebar's: a folded sidebar comes back to take it.
+    sidebarFoldedSignal.set(false);
     botSearchRequestsSignal.update((n) => n + 1);
   });
 }

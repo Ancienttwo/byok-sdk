@@ -82,6 +82,13 @@
     "watch.restoreWatches",
     "watch.disconnect",
     "watch.setState",
+    "google.view",
+    "google.connect",
+    "google.cancel",
+    "google.disconnect",
+    "drive.view",
+    "drive.save",
+    "drive.saved",
     "connect.view",
     "connect.accountStart",
     "connect.accountCancel",
@@ -135,7 +142,8 @@
     "shell.saveFile",
     "shell.print",
     "shell.computerAccess",
-    "shell.requestComputerAccess"
+    "shell.requestComputerAccess",
+    "shell.openVoiceSettings"
   ],
   "mainMethods": [
     "settings.loginItem",
@@ -152,7 +160,8 @@
     "shell.saveFile",
     "shell.print",
     "shell.computerAccess",
-    "shell.requestComputerAccess"
+    "shell.requestComputerAccess",
+    "shell.openVoiceSettings"
   ],
   "hostMethods": [
     "board.view",
@@ -229,6 +238,13 @@
     "watch.restoreWatches",
     "watch.disconnect",
     "watch.setState",
+    "google.view",
+    "google.connect",
+    "google.cancel",
+    "google.disconnect",
+    "drive.view",
+    "drive.save",
+    "drive.saved",
     "connect.view",
     "connect.accountStart",
     "connect.accountCancel",

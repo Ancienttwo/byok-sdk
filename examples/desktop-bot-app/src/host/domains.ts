@@ -23,6 +23,10 @@ import { createPermissionsDomain, type PermissionsStore } from './permissions/do
 import type { ProductToolsetPolicy } from './permissions/product-toolsets.ts';
 import type { ToolDecisionStore } from './permissions/tool-rules.ts';
 import { HostStore } from './store/store.ts';
+import { createGoogleDomain } from './google/domain.ts';
+import type { GoogleConnection } from './google/service.ts';
+import { createDriveDomain } from './drive/domain.ts';
+import type { DriveArtifacts } from './drive/service.ts';
 import { createWatchDomain } from './watch/domain.ts';
 import type { WatchService } from './watch/service.ts';
 import type { EffectsService } from './effects/service.ts';
@@ -108,6 +112,8 @@ export interface HostContext {
   readonly effects: EffectsService;
   /** Watches (ADR-059), when this build ships a watch Worker template: the k8 domain binds K8 to them, the watch domain serves them. */
   readonly watches?: WatchService;
+  readonly google?: GoogleConnection;
+  readonly drive?: DriveArtifacts;
   /** The k8 domain binds each task's Bot and Turn, the activity domain the tasks' pending approvals. */
   readonly tasks: TaskLinks;
   /** The k8 domain owns provider configuration in its ledger; the settings domain exposes it on the bridge. */
@@ -146,22 +152,26 @@ async function closeAll(domains: readonly { close?(): Promise<void> }[]): Promis
  * before it, then the failure propagates. A method two domains answer, or a
  * Host handler for a method main answers, refuses the composition.
  */
-export async function composeDomains(host: Omit<HostContext, 'profiles' | 'tasks' | 'providers' | 'store'>): Promise<ComposedDomains> {
+export async function composeDomains(
+  host: Omit<HostContext, 'profiles' | 'tasks' | 'providers' | 'store' | 'google' | 'drive'>,
+  createGoogle?: (store: HostStore) => Required<Pick<HostContext, 'google' | 'drive'>>,
+): Promise<ComposedDomains> {
   const store = HostStore.open(path.join(host.hostStorageRoot, 'host', 'store.sqlite'));
-  const context: HostContext = {
-    ...host,
-    store,
-    profiles: new ProviderProfiles(keysDbPath(host.hostStorageRoot)),
-    tasks: new TaskLinks(),
-    providers: new LateProviders(),
-  };
   const opened: { close?(): Promise<void> }[] = [{ close: async () => store.close() }];
-  const open = async <M extends MethodTable<M>>(create: (context: HostContext) => Promise<HostDomain<M>>) => {
-    const domain = await create(context);
-    opened.push(domain);
-    return domain.handlers;
-  };
   try {
+    const context: HostContext = {
+      ...host,
+      ...createGoogle?.(store),
+      store,
+      profiles: new ProviderProfiles(keysDbPath(host.hostStorageRoot)),
+      tasks: new TaskLinks(),
+      providers: new LateProviders(),
+    };
+    const open = async <M extends MethodTable<M>>(create: (context: HostContext) => Promise<HostDomain<M>>) => {
+      const domain = await create(context);
+      opened.push(domain);
+      return domain.handlers;
+    };
     const handlers: ComposedDomains['handlers'] = joinHandlers(
       await open(createK8Domain),
       await open(createActivityDomain),
@@ -169,6 +179,8 @@ export async function composeDomains(host: Omit<HostContext, 'profiles' | 'tasks
       await open(createKeysDomain),
       await open(createEffectsDomain),
       await open(createWatchDomain),
+      await open(createGoogleDomain),
+      await open(createDriveDomain),
       await open(createConnectDomain),
       await open(createUsageDomain),
       await open(createPermissionsDomain),

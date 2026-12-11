@@ -5,7 +5,6 @@ import { shortcutLabel } from "../../desktop.ts";
 import {
   boardShown,
   boardView,
-  botModelLabel,
   botSettingsTabOpen,
   claimInspectorTabFocus,
   closeBotSettings,
@@ -539,7 +538,7 @@ function InspectorTabButton(props: { tab: InspectorTab; index: number }) {
 }
 
 /**
- * Library (owner 2026-12-06, the Grok app's Bot page): the Bot's avatar, name and agent with Edit Bot… (the Bot's one
+ * Library (owner 2026-12-06, the Grok app's Bot page): the Bot's avatar, name and role with Edit Bot… (the Bot's one
  * settings place), then its artifacts (§29). What the Bot does is the Threads tab's.
  */
 function LibraryTab(props: { bot: BotView }) {
@@ -550,7 +549,7 @@ function LibraryTab(props: { bot: BotView }) {
         <Text role="header" accessibilityLevel={2} class="text-base font-semibold text-foreground text-center line-clamp-1">
           {props.bot.name}
         </Text>
-        <Text testID="inspector-library-agent" class="text-xs text-muted-foreground text-center line-clamp-1">{botModelLabel(props.bot)}</Text>
+        <Text testID="inspector-library-role" class="text-xs text-muted-foreground text-center line-clamp-1">{props.bot.role}</Text>
         <If when={!props.bot.archived}>
           <View class="absolute right-0 top-0">
             <Tooltip content={t("menu.editBot")} placement="bottom">
