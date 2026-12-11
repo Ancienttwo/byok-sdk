@@ -829,7 +829,7 @@ Written before the phase 1 page code (`ShellSidebar.tsx`, `BoardScreen.tsx`, `Co
 of §16 and moved §17's Activity tab under Profile (retired 2026-12-06, §17). The design reference is the "改版 v2" board (V2-Main). Board >
 Bot > Thread: a Bot is a channel, a thread is one piece of its work. In phase 1 a Bot's threads are its `main` thread
 (the conversation it always had) and one thread per cross-Bot delegation it received (ADR-057 D5); a self-delegation
-is a continuation of the thread it runs in, never a thread. Groups are boards of topics (§37). §24 (#2712) makes a Bot's threads K8's `Thread` records: owner threads, threads a Bot opened, routine
+is a continuation of the thread it runs in, never a thread. Groups are boards of topics (§38). §24 (#2712) makes a Bot's threads K8's `Thread` records: owner threads, threads a Bot opened, routine
 threads, and the owner writing into any open thread.
 
 - **Status is the Host's.** `board.view` returns every thread with its status and a structured reason, already
@@ -847,7 +847,7 @@ threads, and the owner writing into any open thread.
   the activity pill selects its Bot and opens that thread in the right panel's Threads tab. Over the overview (owner
   2026-12-10) a thread of any Bot opens in the right panel and the centre stays on the overview: `selectedBotId()` is
   then that thread's Bot, `centreBotId()` stays null (the sidebar and the Bots menu mark no Bot), and ‹ Back returns the
-  panel to every Bot's list; a `main` row opens its Bot. A group (§37) keeps the same every-Bot panel
+  panel to every Bot's list; a `main` row opens its Bot. A group (§38) keeps the same every-Bot panel
   (`allBotsPanel()`). Another Bot takes the panel's thread and the documents away.
 - **Left pane** (`w-60`, §16's frame): the `…` and `+` row, the search field, then **Summaries** (概览; `Item` with the
   `layout-dashboard` icon; trailing `warning` `Badge` `! n` while threads need the owner, its label "n need you"), then the
@@ -1042,7 +1042,7 @@ through the thread shown (often `main`, the coordinator).
 - **What `@` offers**: the Bot's other open threads, `main` included when another thread shows, most recent first. They
   are the same-Bot entries of the thread's forward targets (`board.view`'s `forwardTargets`, §24), so the composer and
   Forward offer one list; the Host caps it at the 8 most recent. Other Bots' threads are not offered: writing to another
-  Bot is Forward's (§24) or a group topic's (§37). A Bot with no other open thread offers nothing, and its placeholder stays
+  Bot is Forward's (§24) or a group topic's (§38). A Bot with no other open thread offers nothing, and its placeholder stays
   "Message".
 - **When the list shows**: while the field has the focus and its text ends with an `@` at the start of a word (the
   text's start, or after a space or an opening bracket) followed by at most 80 characters on one line (K8's title
@@ -1402,7 +1402,14 @@ Settings › General › Notifications, under "Notify me when something needs me
 - **Play a sound** (on): the system's notification sound; off sends the notification silently. The app ships no sound of its own.
 - **Keep reminding me until I'm back** (off): a new ask also asks for the window's attention until the owner opens the app. Its line names what happens on this computer: "The Dock icon keeps bouncing…" on macOS, "The taskbar button keeps flashing…" elsewhere. Quiet hours and the window being in front hold it like a notification (ADR-0069 D5).
 
-## 37. Groups: boards of topics (ADR-0074, #3048)
+## 37. Voice input in the message box (owner 2026-12-11, ADR-0074)
+
+- **Mic.** A ghost icon button (`mic`, tooltip "Voice input") between the model chip and Send, shown only where the computer recognizes speech (`Speech.available()`): macOS, and Windows with a dictation language and a microphone. It uses the system's own recognizer (Apple's dictation engine, Windows speech recognition) in the system's language; there is no language picker.
+- **Listening.** One press starts; there is no press-and-hold. The toolbar row becomes: a pulsing destructive dot, "Listening", the time `m:ss`, then `Cancel` (outline, ✕) and `Done` (default, ✓). Send is hidden meanwhile. Under the box: "What you say appears in the box. Press Done, check it, then send." with `Esc` Cancel. What is recognized goes into the field as it comes, after the text that was there (a space only after Latin text). The field cannot colour words still being recognized, so the text shows in one colour.
+- **Never sends.** Done or Return ends listening and leaves the text to check; Cancel or Escape puts the draft back as it was; typing ends listening and keeps the field as it shows.
+- **Problems.** A warning `Alert` under the box says why in one sentence: permission off (macOS: allow microphone and speech recognition in Privacy & Security; Windows: online speech recognition or the microphone is off) with `Open System Settings` / `Open Settings` (`shell.openVoiceSettings`), didn't catch that, no microphone, can't reach recognition, language not supported, not working right now. ✕ dismisses it; the next session clears it.
+
+## 38. Groups: boards of topics (ADR-0077, #3048)
 
 A group looks like a group to the owner and works like a BBS: no members, no host, no one talks over another. It
 replaces the Rooms group chat (archived at tag `archive/rooms`).

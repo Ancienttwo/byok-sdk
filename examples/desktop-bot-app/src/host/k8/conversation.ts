@@ -445,7 +445,7 @@ export class Conversation {
   /**
    * K8 `history`: the thread's ended Turns after the thread's clear epoch, with the reply the user saw; `threadId: null`
    * (a dream) reads every thread. Projections flush first. On main, a group topic's Turn reads only that topic's Turns and
-   * any other Turn reads none of a topic's (ADR-0074): the topic so far comes in the Turn's own request.
+   * any other Turn reads none of a topic's (ADR-0077): the topic so far comes in the Turn's own request.
    */
   private async history({ botId, threadId, turnId }: { botId: string; threadId: string | null; turnId: string }): Promise<readonly ContextTurn[]> {
     await this.flushProjections();
@@ -463,7 +463,7 @@ export class Conversation {
       .map(turn => historyRowFromTurn({ ...turn.projection, ...(turn.reply === undefined ? {} : { reply: turn.reply }) }));
   }
 
-  /** The roots of the Bot's `main` Turns that group topics started, each with its topic (ADR-0074). */
+  /** The roots of the Bot's `main` Turns that group topics started, each with its topic (ADR-0077). */
   private topicRoots(botId: string): Map<string, string> {
     const { inputs, forwards } = this.options.store.botTopicKeys(botId);
     const threadId = this.bot.mainThreadId(botId);

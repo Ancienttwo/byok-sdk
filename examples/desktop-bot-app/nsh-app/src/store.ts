@@ -278,7 +278,7 @@ function armBusyReread(busy: boolean): void {
 export const selectedBotId = () => (allBotsPanel() ? overviewPanelBotSignal() : selectedBotIdSignal());
 
 /**
- * The right panel is about every Bot: the overview or a group shows in the centre (ADR-0074). Its Threads and Library
+ * The right panel is about every Bot: the overview or a group shows in the centre (ADR-0077). Its Threads and Library
  * list every Bot's, and a thread opens there under ‹ Back while the centre stays.
  */
 export const allBotsPanel = () => boardShownSignal() || selectedGroupIdSignal() !== null;
@@ -816,6 +816,11 @@ export async function readComputerAccess(): Promise<ComputerAccess | null> {
 export async function requestComputerAccess(kind: "accessibility" | "screenRecording"): Promise<void> {
   const access = await bridge.call("shell.requestComputerAccess", { kind });
   computerAccess.mutate(access);
+}
+
+/** Opens the system settings page where the person allows voice input (`shell.openVoiceSettings`, ADR-0074). */
+export async function openVoiceSettings(): Promise<void> {
+  await bridge.call("shell.openVoiceSettings", undefined);
 }
 
 /** Ends one session (`effects.closeSession`): its next card starts fresh (ADR-058 D5). */
@@ -2124,7 +2129,7 @@ export async function stopSelectedTurn(threadId?: string): Promise<void> {
   await runHeaderCommand("stop", () => cancelTurn(turnId));
 }
 
-// Scheduled routines, autonomy and groups (ADR-0074).
+// Scheduled routines, autonomy and groups (ADR-0077).
 
 /** The group dialog's draft: `creating` is a new group whose id the renderer made (reused on a retried save). */
 export interface GroupSheet {

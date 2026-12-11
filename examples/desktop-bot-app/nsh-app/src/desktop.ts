@@ -350,6 +350,9 @@ const KEYCAPS: Readonly<Record<"macos" | "other", Keycaps>> = {
 export const showsInWindowAppMenu = (): boolean => platform.os !== "macos";
 
 /** The height of the window's title bar where the app draws it on macOS: the column tops' 52 pt (`h-13`). */
+/** Which system's settings page voice input sends the person to when a permission is off (ADR-0074). */
+export const voiceSettingsSystem = (): "macos" | "windows" => (platform.os === "windows" ? "windows" : "macos");
+
 export const MAC_TITLE_BAR_HEIGHT = 52;
 
 /**

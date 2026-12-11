@@ -39,7 +39,7 @@ const SCHEMA_VERSION = 16;
  * `entries.thread_id`: an input or a clear names its thread, a reply has its Turn's. `entries.refused`: K8's refusal code
  * of an input it will never take (its thread closed, ADR-057 D4a). 
  *
- * Groups (ADR-0074) are boards of topics and not part of the roster: K8 knows nothing of them. `topic_posts` are the
+ * Groups (ADR-0077) are boards of topics and not part of the roster: K8 knows nothing of them. `topic_posts` are the
  * posts that call Bots, keyed by action id: the owner's, and a Bot's reply that calls other Bots, with the Bots each one
  * goes to. An owner post is an input to each called Bot's `main` (`topic_inputs`, keyed by the input's action id); a Bot's
  * call is that reply forwarded to the called Bot's `main` with bot authority (`topic_forwards`, keyed by the forward

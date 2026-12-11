@@ -41,6 +41,7 @@ const LOCAL_SETUP_HINTS = {
   'shell.state': 'desktop', 'shell.restore': 'settings.recovery', 'shell.startFresh': 'settings.recovery',
   'shell.pickFile': 'desktop', 'shell.pickFolder': 'desktop', 'shell.openMemory': 'bot.memory', 'shell.saveFile': 'desktop',
   'shell.print': 'desktop', 'shell.computerAccess': 'settings.effects', 'shell.requestComputerAccess': 'settings.effects',
+  'shell.openVoiceSettings': 'desktop',
   'tools.scan': 'settings.tools', 'tools.import': 'settings.tools', 'tools.catalog': 'settings.tools', 'tools.add': 'settings.tools',
   'tools.install': 'settings.tools', 'tools.installCancel': 'settings.tools', 'tools.installed': 'settings.tools', 'tools.uninstall': 'settings.tools',
   'usage.refresh': 'settings.usage',

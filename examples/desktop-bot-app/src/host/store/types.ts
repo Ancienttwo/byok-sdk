@@ -55,7 +55,7 @@ export interface BotResource {
 }
 
 /**
- * One group (ADR-0074): a board of topics. It has no members: the owner calls any Bot into a topic with `@`, and a topic
+ * One group (ADR-0077): a board of topics. It has no members: the owner calls any Bot into a topic with `@`, and a topic
  * that calls nobody goes to the Main Bot. K8 knows nothing of groups; each called Bot works the topic in its own thread.
  */
 export interface GroupProfile {

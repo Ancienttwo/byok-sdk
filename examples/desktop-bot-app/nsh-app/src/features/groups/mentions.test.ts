@@ -7,7 +7,7 @@ const BOTS = [
   { id: "bo", name: "Bo" },
 ];
 
-test("a post calls the Bots it names, and nobody without a mention (ADR-0074)", () => {
+test("a post calls the Bots it names, and nobody without a mention (ADR-0077)", () => {
   expect(topicMentions("@Bo what do you think?", BOTS)).toEqual(["bo"]);
   expect(topicMentions("@ann lee and @Bo, compare", BOTS)).toEqual(["ann-lee", "bo"]);
   expect(topicMentions("@Ann, then @Annie", BOTS)).toEqual(["ann"]);
