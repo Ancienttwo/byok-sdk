@@ -1,6 +1,6 @@
 import { effect, untracked } from "nsh";
 import { currentReadyAttempt, defaultReportFilterSelection } from "@byok-sdk/protocol/report-layout";
-import type { DriveSaveTarget } from "../../../../../src/bridge/domains/drive.ts";
+import type { DrivePending, DriveSaveTarget } from "../../../../../src/bridge/domains/drive.ts";
 import type { ReportRead } from "../../../../../src/host/store/types.ts";
 import { bridge } from "../../../bridge.ts";
 import { t } from "../../../i18n.ts";
@@ -32,32 +32,61 @@ export function reportPdfTarget(key: string, read: ReportRead): DriveSaveTarget 
  * Host lists as pending (`drive.pending`) while Drive is connected, re-reading the list on every Host state hint. A
  * report that fails to save is left until the app starts again, so a broken one is not retried on every hint.
  */
-export function autoSaveToDrive(): void {
+export interface DriveAutoSaveDeps {
+  readonly tick: () => number;
+  readonly connected: () => boolean;
+  readonly pending: () => Promise<readonly DrivePending[]>;
+  readonly saveReport: (botId: string, key: string) => Promise<unknown>;
+}
+
+const defaultAutoSaveDeps: DriveAutoSaveDeps = {
+  tick: stateHintCount,
+  connected: driveConnected,
+  pending: () => bridge.call("drive.pending", undefined),
+  saveReport: async (botId, key) => {
+    const read = await bridge.call("thread.report", { botId, itemKey: key });
+    await saveToDrive(botId, reportPdfTarget(key, read));
+  },
+};
+
+export function autoSaveToDrive(deps: DriveAutoSaveDeps = defaultAutoSaveDeps): void {
   let running = false;
+  let rerun = false;
   const failed = new Set<string>();
   const run = async () => {
-    if (running) return;
+    if (running) {
+      rerun = true;
+      return;
+    }
     running = true;
     try {
-      for (const report of await bridge.call("drive.pending", undefined)) {
-        const id = `${report.botId}/${report.key}`;
-        if (failed.has(id)) continue;
+      do {
+        rerun = false;
+        if (!untracked(deps.connected)) break;
+        let pending: readonly DrivePending[];
         try {
-          const read = await bridge.call("thread.report", { botId: report.botId, itemKey: report.key });
-          await saveToDrive(report.botId, reportPdfTarget(report.key, read));
+          pending = await deps.pending();
         } catch (error) {
-          failed.add(id);
-          console.error(`Saving report ${id} to Google Drive failed:`, error);
+          console.error("Reading the reports to save to Google Drive failed:", error);
+          continue;
         }
-      }
-    } catch (error) {
-      console.error("Reading the reports to save to Google Drive failed:", error);
+        for (const report of pending) {
+          const id = `${report.botId}/${report.key}`;
+          if (failed.has(id)) continue;
+          try {
+            await deps.saveReport(report.botId, report.key);
+          } catch (error) {
+            failed.add(id);
+            console.error(`Saving report ${id} to Google Drive failed:`, error);
+          }
+        }
+      } while (rerun);
     } finally {
       running = false;
     }
   };
   effect(() => {
-    stateHintCount();
-    if (driveConnected()) untracked(() => void run());
+    deps.tick();
+    if (deps.connected()) untracked(() => void run());
   });
 }

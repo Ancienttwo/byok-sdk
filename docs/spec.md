@@ -6834,7 +6834,7 @@ stay on widgets and reports.
     bounding pre-update Host snapshots.
   - Page writes per Turn (`create_page` + `update_page`): at most **4**
     (`PAGE_TURN_LIMIT`).
-- **Storage and transcript projection.** `store.sqlite` (schema 16; pre-launch
+- **Storage and transcript projection.** `store.sqlite` (schema 17; pre-launch
   no-migrator rule refuses earlier schemas unchanged) stores metadata only in
   `pages` and `page_versions`. Each version's static shell file is written once
   to `<hostStorageRoot>/host/pages/<botId>/<pageId>/v<N>.html` and never

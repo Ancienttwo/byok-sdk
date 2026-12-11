@@ -30,6 +30,7 @@ interface NotionOptions {
 export class NotionService {
   #active: { controller: AbortController; completion: Promise<void> } | undefined;
   #writes: Promise<unknown> = Promise.resolve();
+  #closing = false;
 
   constructor(private readonly options: NotionOptions) {}
 
@@ -38,6 +39,7 @@ export class NotionService {
   }
 
   async connect(): Promise<NotionView> {
+    if (this.#closing) throw new BridgeError('invalid_params', 'notion_closing');
     if (this.#active) return { state: 'signing_in' };
     const state = await this.options.oauth.status(this.options.serverUrl);
     if (this.#active) return { state: 'signing_in' };
@@ -68,16 +70,20 @@ export class NotionService {
   }
 
   async close(): Promise<void> {
+    this.#closing = true;
     this.#active?.controller.abort();
     await this.#active?.completion;
+    await this.#writes;
   }
 
   async cancel(): Promise<NotionView> {
-    await this.close();
+    this.#active?.controller.abort();
+    await this.#active?.completion;
     return this.view();
   }
 
   async disconnect(): Promise<NotionView> {
+    if (this.#closing) throw new BridgeError('invalid_params', 'notion_closing');
     this.#active?.controller.abort();
     const { oauth, serverUrl, store, changed } = this.options;
     return this.#exclusive(async () => {
@@ -96,6 +102,7 @@ export class NotionService {
   }
 
   save(ref: NotionArtifactRef, locale: 'en' | 'zh'): Promise<NotionSaved> {
+    if (this.#closing) return Promise.reject(new BridgeError('invalid_params', 'notion_closing'));
     const { oauth, serverUrl, store, productName, changed } = this.options;
     return this.#exclusive(async () => {
       const state = await oauth.status(serverUrl);
@@ -120,18 +127,35 @@ export class NotionService {
               if (!(error instanceof NotionPageGoneError)) throw error;
             }
           }
-          let botPage = store.notionBotPage(ref.botId);
-          if (botPage === undefined) {
-            let root = store.notionRoot();
-            if (root === undefined) {
-              root = (await api.createPage(`${productName} ${locale === 'zh' ? '作品' : 'Artifacts'}`)).id;
-              store.setNotionRoot(root);
+          const rootTitle = `${productName} ${locale === 'zh' ? '作品' : 'Artifacts'}`;
+          const createRoot = async () => {
+            const id = (await api.createPage(rootTitle)).id;
+            store.setNotionRoot(id);
+            return id;
+          };
+          const createBotPage = async () => {
+            const cachedRoot = store.notionRoot();
+            const root = cachedRoot ?? await createRoot();
+            let id: string;
+            try {
+              id = (await api.createPage(bot.name, undefined, root)).id;
+            } catch (error) {
+              if (!(error instanceof NotionPageGoneError) || cachedRoot === undefined) throw error;
+              id = (await api.createPage(bot.name, undefined, await createRoot())).id;
             }
-            botPage = (await api.createPage(bot.name, undefined, root)).id;
-            store.setNotionBotPage(ref.botId, botPage);
+            store.setNotionBotPage(ref.botId, id);
+            return id;
+          };
+          const cachedBotPage = store.notionBotPage(ref.botId);
+          const botPage = cachedBotPage ?? await createBotPage();
+          let created: { id: string; url: string };
+          try {
+            created = await api.createPage(artifact.title, content, botPage);
+          } catch (error) {
+            if (!(error instanceof NotionPageGoneError) || cachedBotPage === undefined) throw error;
+            created = await api.createPage(artifact.title, content, await createBotPage());
           }
-          const { id: pageId, url } = await api.createPage(artifact.title, content, botPage);
-          return store.setNotionSaved(ref, { pageId, url });
+          return store.setNotionSaved(ref, { pageId: created.id, url: created.url });
         } finally {
           await client.close();
         }

@@ -7,6 +7,7 @@ import { ApprovalCard } from "./ApprovalCard.tsx";
 import { stepCount, stepLines } from "./steps.ts";
 import { Card } from "../../ui/index.ts";
 import { MarkdownView } from "../../components/index.ts";
+import { openChatLink } from "../browser/state.ts";
 
 type WorkingItem = Extract<ConversationItem, { kind: "working" }>;
 
@@ -94,7 +95,7 @@ export function WorkingRow(props: { item: () => WorkingItem }) {
       </If>
       <If when={draft()}>
         {(current) => (
-          <MarkdownView testID={`conv-draft-${props.item().turnId}`} markdown={current().text} streaming streamingCaret />
+          <MarkdownView testID={`conv-draft-${props.item().turnId}`} markdown={current().text} streaming streamingCaret onLinkPress={openChatLink} />
         )}
       </If>
       <If when={draft()?.state === "failed"}>

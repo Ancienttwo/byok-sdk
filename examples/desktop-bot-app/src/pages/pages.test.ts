@@ -51,6 +51,12 @@ describe('src/pages schemas and limits', () => {
     expect(validateUpdatePageInput({ pageId: 1, baseVersion: 1, html: `${exact}x` })).toMatchObject({
       ok: false, failure: { error: 'PAGE_TOO_LARGE', reason: 'html-max-bytes' },
     });
+
+    // Adversarial HTML under 512 KiB UTF-8 whose JSON serialization exceeds the 1 MiB MCP frame budget is rejected.
+    const overJson = '"'.repeat(PAGE_LIMITS.htmlMaxBytes);
+    expect(validateCreatePageInput({ title: 'OverJson', html: overJson })).toMatchObject({
+      ok: false, failure: { error: 'PAGE_TOO_LARGE', reason: 'html-max-json-bytes' },
+    });
   });
 
   it('applies find/replace edits only when each find occurs exactly once, preserves literal $, and checks resulting size', () => {

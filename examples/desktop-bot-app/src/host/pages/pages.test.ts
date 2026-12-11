@@ -268,6 +268,26 @@ describe('pages Host toolset, storage, transcript, library, and bot.pageFile', {
       code: 'invalid_params',
     });
   });
+
+  it('reads back a near-512 KiB HTML page over stdio MCP without hitting the 1 MiB outbound frame limit', async () => {
+    const { sendTurn } = await openHost();
+    const turn = await sendTurn('turn-large');
+    const chunk = '<div class="row" data-k="1">value</div>\n';
+    const largeHtml = chunk.repeat(Math.floor((500 * 1024) / chunk.length));
+    const createdLarge = await turn.call(CREATE_PAGE_TOOL, { title: 'Large Page', html: largeHtml });
+    expect(createdLarge.result?.isError).toBeFalsy();
+    const largePageId = (createdLarge.result?.structuredContent as { pageId: number }).pageId;
+    const readLarge = await turn.call(READ_PAGE_TOOL, { pageId: largePageId });
+    expect(readLarge.result?.isError).toBeFalsy();
+    expect(readLarge.result?.structuredContent).toEqual({
+      pageId: largePageId,
+      title: 'Large Page',
+      version: 1,
+      mimeType: PAGE_MIME_TYPE,
+      html: largeHtml,
+    });
+    expect(readLarge.result?.content?.[0]?.text).not.toContain(largeHtml);
+  });
 });
 
 describe('HostStore page quotas (versionsPerPage, pagesPerBot, botTotalBytes)', () => {

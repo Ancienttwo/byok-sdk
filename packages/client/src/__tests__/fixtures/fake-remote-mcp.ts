@@ -127,7 +127,7 @@ export async function startFakeRemoteMcp(options: {
             json(response, { ...envelope, result });
           }
         } else if (message.method === 'tools/call') {
-          json(response, { ...envelope, result: options.callTool?.(message.params) ?? {
+          json(response, { ...envelope, result: (await options.callTool?.(message.params)) ?? {
             content: [{ type: 'text', text: JSON.stringify(message.params.arguments) }],
           } });
         } else {

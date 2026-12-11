@@ -12,7 +12,7 @@ const SIMPLE_UPLOAD_LIMIT = 4 * 1024 * 1024;
 const CHUNK_SIZE = 32 * 320 * 1024;
 const text = z.string().min(1);
 const item = z.object({ id: text, webUrl: text });
-const folder = z.object({ id: text, name: text, folder: z.object({}) });
+const folder = z.object({ id: text, name: text, folder: z.object({}), deleted: z.unknown().optional() });
 const session = z.object({ uploadUrl: text });
 const encode = encodeURIComponent;
 const utf8 = new TextEncoder();
@@ -61,8 +61,8 @@ export class OneDriveArtifacts {
         const previous = store.artifactFile('onedrive', botId, target.key, target.kind);
         let uploaded = previous ? await this.#upload(access, `/me/drive/items/${encode(previous)}`, mime, bytes, true) : null;
         if (!uploaded) {
-          const parent = await this.#folder(access, bot.id, bot.name);
-          const path = `${APP_ROOT}:/${encode(parent)}/${encode(oneDriveName(target.title))}.${extension}:`;
+          const folderId = await this.#folder(access, bot.id, bot.name);
+          const path = `/me/drive/items/${encode(folderId)}:/${encode(oneDriveName(target.title))}.${extension}:`;
           uploaded = await this.#upload(access, path, mime, bytes, false);
         }
         if (uploaded === null) throw new Error('OneDrive returned no new file');
@@ -92,8 +92,12 @@ export class OneDriveArtifacts {
     const previous = store.oneDriveFolder(botId);
     if (previous) {
       const response = await access.request(graphUrl(`/me/drive/items/${encode(previous)}`, this.#origin));
-      if (response.status !== 404) return (await graphReply(response, folder)).name;
-      await response.body?.cancel();
+      if (response.status !== 404) {
+        const existing = await graphReply(response, folder);
+        if (existing.deleted === undefined) return existing.id;
+      } else {
+        await response.body?.cancel();
+      }
     }
     const root = await graphReply(await access.request(graphUrl(APP_ROOT, this.#origin)), item);
     store.setOneDriveRoot(this.#link(root.webUrl));
@@ -103,7 +107,7 @@ export class OneDriveArtifacts {
     });
     const created = await graphReply(response, folder);
     store.setOneDriveFolder(botId, created.id);
-    return created.name;
+    return created.id;
   }
 
   async #upload(access: OAuthAccess, path: string, mime: string, bytes: Uint8Array<ArrayBuffer>, update: boolean): Promise<z.infer<typeof item> | null> {

@@ -93,18 +93,24 @@ export function openChatLink(url: string, elsewhere: boolean): void {
 
 /** A page tab's ✕: the page closes; while it showed, the tab before it shows, else Threads. */
 export async function closePage(tabId: string): Promise<void> {
-  const tabs = untracked(pageTabs);
-  const index = tabs.findIndex((tab) => tab.id === tabId);
-  const next = tabs[index - 1] ?? tabs[index + 1] ?? null;
+  const before = untracked(pageTabs);
+  const beforeIndex = before.findIndex((tab) => tab.id === tabId);
+  const preferred = before[beforeIndex - 1]?.id ?? before[beforeIndex + 1]?.id ?? null;
+  const closed = await act(async () => {
+    await bridge.call("browser.close", { tabId });
+    return true;
+  });
+  if (closed !== true) return;
   batch(() => {
+    const view = untracked(browserView);
+    const remaining = (view?.tabs ?? []).filter((tab) => tab.id !== tabId);
+    const next = (preferred === null ? undefined : remaining.find((tab) => tab.id === preferred)) ?? remaining.at(-1) ?? null;
     if (untracked(shownPageId) === tabId) {
       if (next === null) leavePagePane(tabId);
       else showPagePane(next.id);
     }
-    const view = untracked(browserView);
-    if (view !== undefined) browserView.mutate({ ...view, tabs: view.tabs.filter((tab) => tab.id !== tabId) });
+    if (view !== undefined) browserView.mutate({ ...view, tabs: remaining });
   });
-  await act(() => bridge.call("browser.close", { tabId }));
 }
 
 export async function navigatePage(tabId: string, to: BrowserNavigation): Promise<void> {
@@ -193,7 +199,10 @@ export async function dismissImport(): Promise<void> {
 }
 
 export async function clearBrowserData(): Promise<boolean> {
-  return (await act(() => bridge.call("browser.clearData", undefined))) !== null;
+  return (await act(async () => {
+    await bridge.call("browser.clearData", undefined);
+    return true;
+  })) === true;
 }
 
 /**

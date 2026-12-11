@@ -82,6 +82,15 @@ export function checkPageHtmlBytes(html: string, pointer = '/html'): PageOutcome
       `Page HTML is ${bytes} UTF-8 bytes, exceeding the ${PAGE_LIMITS.htmlMaxBytes}-byte limit`,
     );
   }
+  const jsonBytes = utf8ByteLength(JSON.stringify(html));
+  if (jsonBytes > PAGE_LIMITS.htmlMaxJsonBytes) {
+    return refusePage(
+      'PAGE_TOO_LARGE',
+      'html-max-json-bytes',
+      pointer,
+      `Page HTML serializes to ${jsonBytes} JSON bytes, exceeding the ${PAGE_LIMITS.htmlMaxJsonBytes}-byte MCP frame budget`,
+    );
+  }
   return { ok: true, value: bytes };
 }
 

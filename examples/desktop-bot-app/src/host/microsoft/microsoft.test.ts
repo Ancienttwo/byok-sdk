@@ -60,6 +60,7 @@ async function fixture() {
   const rendered: string[] = [];
   const refreshErrors = { denied: false };
   const missing = new Set<string>();
+  const folderMeta = { name: FOLDER };
   const profile: { mail: string | null } = { mail: EMAIL };
   let nextLogin = receipt<OAuthLoginEvent>();
   let opened = receipt<{ status: number; text: string }>();
@@ -116,14 +117,14 @@ async function fixture() {
       } else if (path === '/v1.0/me/drive/items/root/children' && method === 'POST') {
         json({ id: 'folder-id', name: FOLDER, folder: {} }, 201);
       } else if (path === '/v1.0/me/drive/items/folder-id' && method === 'GET') {
-        json({ id: 'folder-id', name: FOLDER, folder: {} });
-      } else if (path.startsWith(ROOT + ':/') && path.endsWith(':/content') && method === 'PUT') {
+        json({ id: 'folder-id', name: folderMeta.name, folder: {} });
+      } else if (path.startsWith('/v1.0/me/drive/items/') && path.includes(':/') && path.endsWith(':/content') && method === 'PUT') {
         json(createFile(), 201);
       } else if (path.startsWith('/v1.0/me/drive/items/') && path.endsWith('/content') && method === 'PUT') {
         const id = path.split('/').at(-2)!;
         if (missing.has(id)) json({ error: { message: 'The file is gone' } }, 404);
         else json(item(id));
-      } else if (path.startsWith(ROOT + ':/') && path.endsWith(':/createUploadSession') && method === 'POST') {
+      } else if (path.startsWith('/v1.0/me/drive/items/') && path.includes(':/') && path.endsWith(':/createUploadSession') && method === 'POST') {
         json({ uploadUrl: new URL('/upload', server.url).href });
       } else if (path === '/upload' && method === 'PUT') {
         const range = request.headers['content-range']!;
@@ -182,7 +183,7 @@ async function fixture() {
     d['onedrive.save']({ botId: BOT, target });
   return {
     m, d, save, outlook: new Outlook(microsoft, server.url), store, signIn, calls, secrets, events, intervals, rendered,
-    missing, refreshErrors, profile, advance: () => { now += 30_001; },
+    missing, folderMeta, refreshErrors, profile, advance: () => { now += 30_001; },
   };
 }
 
@@ -275,7 +276,7 @@ describe('Microsoft 365 Host', () => {
     await f.signIn();
     const first = await f.save(CSV);
     expect(first.url).toBe('https://onedrive.live.com/?id=file-1');
-    const path = ROOT + ':/Writer%20%26%20Editor/Sales.csv:/content';
+    const path = '/v1.0/me/drive/items/folder-id:/Sales.csv:/content';
     expect(f.calls.at(-1)?.url.pathname).toBe(path);
     expect(f.calls.at(-1)?.body.toString()).toBe(CSV.csv);
     expect(f.calls.at(-1)?.contentType).toBe('text/csv; charset=utf-8');
@@ -283,6 +284,7 @@ describe('Microsoft 365 Host', () => {
     expect(second.url).toBe(first.url);
     expect(f.calls.at(-1)?.url.pathname).toBe('/v1.0/me/drive/items/file-1/content');
     f.missing.add('file-1');
+    f.folderMeta.name = 'Moved Bot Folder';
     f.advance();
     const recreated = await f.save(CSV);
     expect(recreated.url).toBe('https://onedrive.live.com/?id=file-2');

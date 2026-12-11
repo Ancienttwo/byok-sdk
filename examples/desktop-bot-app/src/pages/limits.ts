@@ -13,6 +13,8 @@ export const PAGE_SHELL_CSP =
 export const PAGE_LIMITS = {
   /** Single version UTF-8 byte bound, leaving JSON-escaping headroom under the 1 MiB MCP stdio frame limit. */
   htmlMaxBytes: 512 * 1024,
+  /** Single JSON-encoded HTML byte bound so every accepted page can be read back inside the 1 MiB MCP stdio frame. */
+  htmlMaxJsonBytes: 1024 * 1024 - 16 * 1024,
   versionsPerPage: 50,
   pagesPerBot: 100,
   /** Total stored shell bytes per Bot so Host pre-update snapshots stay bounded. */

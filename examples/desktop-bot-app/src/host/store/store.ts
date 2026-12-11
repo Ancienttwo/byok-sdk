@@ -44,7 +44,7 @@ export interface StoredInboundMcpKey extends InboundMcpKeyView {
 const sqlEnum = (values: readonly string[]) => values.map(value => `'${value}'`).join(', ');
 
 // Stores from other versions are refused under the start-fresh rule (ADR-057 D9).
-const SCHEMA_VERSION = 16;
+const SCHEMA_VERSION = 17;
 /**
  * `entries.thread_id`: an input or a clear names its thread, a reply has its Turn's. `entries.refused`: K8's refusal code
  * of an input it will never take (its thread closed, ADR-057 D4a). 
@@ -1598,7 +1598,7 @@ export class HostStore {
   }
 
   setNotionRoot(pageId: string): void {
-    this.db.prepare('INSERT INTO notion_root (singleton, page_id) VALUES (1, ?)').run(pageId);
+    this.db.prepare('INSERT INTO notion_root (singleton, page_id) VALUES (1, ?) ON CONFLICT (singleton) DO UPDATE SET page_id = excluded.page_id').run(pageId);
   }
 
   notionBotPage(botId: string): string | undefined {
@@ -1606,7 +1606,7 @@ export class HostStore {
   }
 
   setNotionBotPage(botId: string, pageId: string): void {
-    this.db.prepare('INSERT INTO notion_bot_pages (bot_id, page_id) VALUES (?, ?)').run(botId, pageId);
+    this.db.prepare('INSERT INTO notion_bot_pages (bot_id, page_id) VALUES (?, ?) ON CONFLICT (bot_id) DO UPDATE SET page_id = excluded.page_id').run(botId, pageId);
   }
 
   notionSaved(botId: string): NotionSaved[] {

@@ -21,7 +21,7 @@ const TABLE = { kind: 'report_table', title: 'Sales', key: 'r1:table', rev: 1, c
 const PDF = { kind: 'report_pdf', title: 'Sales', key: 'r1', rev: 1, html: '<p>Sales</p>' } as const;
 
 interface Call { method: string; path: string; body: string; authorization: string | undefined }
-interface FakeOptions { scopes?: string; refreshDenied?: boolean; missingFile?: boolean; rejectAccess?: boolean; trashRoot?: boolean }
+interface FakeOptions { scopes?: string; refreshDenied?: boolean; missingFile?: boolean; rejectAccess?: boolean; trashRoot?: boolean; trashFile?: boolean }
 const close: (() => Promise<void>)[] = [];
 
 function receipt<T>() {
@@ -95,7 +95,8 @@ async function fixture(options: FakeOptions = {}) {
       } else if (method === 'GET' && path.startsWith('/drive/v3/files/')) {
         const id = path.split('/').at(-1)!;
         if (options.trashRoot && id === 'folder-1') trashed = true;
-        json({ id, trashed: trashed && (id === 'folder-1' || id === 'folder-2') });
+        const fileTrashed = (options.trashFile && id === 'file-1') || (trashed && id === 'file-1');
+        json({ id, trashed: fileTrashed || (trashed && (id === 'folder-1' || id === 'folder-2')) });
       } else if (method === 'POST' && path === '/upload/drive/v3/files') {
         response.writeHead(200, { Location: `/session/file-${++files}` }).end();
       } else if (method === 'PATCH' && path.startsWith('/upload/drive/v3/files/')) {
@@ -261,6 +262,19 @@ describe('Google Drive Host', () => {
     expect(f.calls.filter(call => call.method === 'POST' && call.path === '/drive/v3/files').at(-1)?.body)
       .toContain('"parents":["folder-3"]');
     expect(f.d['drive.view'](undefined)).toMatchObject({ folderUrl: 'https://drive.google.com/drive/folders/folder-3', saved: 1 });
+    expect(f.d['drive.saved']({ botId: 'bot' })).toEqual([next]);
+  });
+
+  it('recreates a trashed Drive file in the current Bot folder instead of patching it in trash', async () => {
+    const f = await fixture({ trashFile: true });
+    await f.browserSignIn();
+    const first = await f.d['drive.save']({ botId: 'bot', target: PDF });
+    const next = await f.d['drive.save']({ botId: 'bot', target: PDF });
+    expect(next.url).not.toBe(first.url);
+    expect(f.calls.filter(call => call.method === 'PATCH')).toEqual([]);
+    const uploads = f.calls.filter(call => call.method === 'POST' && call.path === '/upload/drive/v3/files');
+    expect(uploads).toHaveLength(2);
+    expect(JSON.parse(uploads[1]!.body)).toMatchObject({ parents: ['folder-2'] });
     expect(f.d['drive.saved']({ botId: 'bot' })).toEqual([next]);
   });
 

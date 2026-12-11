@@ -157,7 +157,7 @@ function ReplyRow(props: { item: () => Item<"reply">; forwarding: Forwarding; me
   return (
     <View class="gap-1">
       <MessageMenu itemKey={props.item().key} text={props.item().text} markdown owner={props.menu}>
-        <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable serif />
+        <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable serif onLinkPress={openChatLink} />
       </MessageMenu>
       <MessageActions itemKey={props.item().key} text={plainText(props.item().text)} forwardable={props.item().forwardable} forwarding={props.forwarding} menu={props.menu} />
     </View>
@@ -273,7 +273,7 @@ function ReportPart(props: { report: ThreadReportPart }) {
           {t("conversation.prompt.openThread")}
         </Button>
       </View>
-      <MarkdownView markdown={props.report.summary} selectable />
+      <MarkdownView markdown={props.report.summary} selectable onLinkPress={openChatLink} />
     </View>
   );
 }

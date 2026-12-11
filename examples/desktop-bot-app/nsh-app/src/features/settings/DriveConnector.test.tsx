@@ -1,6 +1,8 @@
+import { signal } from "nsh";
 import { describe, expect, open, test } from "nsh/test";
 import type { DriveView } from "../../../../src/bridge/domains/drive.ts";
 import type { GoogleView } from "../../../../src/bridge/domains/google.ts";
+import { autoSaveToDrive } from "../conversation/reports/drive.ts";
 import { READY } from "../conversation/reports/fixtures.ts";
 
 type Call = { method: string; params: any };
@@ -136,5 +138,39 @@ describe("Settings › Connections › Google Drive (ADR-0075)", () => {
     expect(save.params.botId).toBe(BOT.id);
     expect(save.params.target).toMatchObject({ kind: "report_pdf", key: "r1", rev: READY.read!.rev, title: "Harbourline results review" });
     expect(save.params.target.html).toContain("Harbourline results review");
+  });
+
+  test("queues a rerun when a state hint arrives while a Drive PDF save is in flight", async () => {
+    const tick = signal(0);
+    const connected = signal(true);
+    let pending = [{ botId: BOT.id, key: "r1" }];
+    const saved: string[] = [];
+    let releaseFirst!: () => void;
+    const firstEntered = new Promise<void>((resolve) => {
+      autoSaveToDrive({
+        tick: () => tick(),
+        connected: () => connected(),
+        pending: async () => [...pending],
+        saveReport: async (_botId, key) => {
+          saved.push(key);
+          if (key === "r1") {
+            resolve();
+            await new Promise<void>((done) => {
+              releaseFirst = done;
+            });
+          } else {
+            pending = [];
+          }
+        },
+      });
+    });
+    await firstEntered;
+    // A new report arrives while r1 is still saving; its hint must schedule a rerun after the active batch completes.
+    pending = [{ botId: BOT.id, key: "r2" }];
+    tick.update((n) => n + 1);
+    releaseFirst();
+    const deadline = Date.now() + 2000;
+    while (saved.length < 2 && Date.now() < deadline) await new Promise((done) => setTimeout(done, 10));
+    expect(saved).toEqual(["r1", "r2"]);
   });
 });

@@ -1,5 +1,7 @@
 import { requestTaskAssertion } from '@byok-sdk/client/assertion-client';
-import { McpServerToolError, serveMcpOverStdio, type McpServerToolCall } from '@byok-sdk/client/mcp-server';
+import {
+  MCP_SERVER_MAX_FRAME_BYTES, McpServerToolError, serveMcpOverStdio, type McpServerToolCall,
+} from '@byok-sdk/client/mcp-server';
 import { PAGE_LIMITS } from '../../pages/limits.ts';
 import type { PageOutcome } from '../../pages/types.ts';
 import {
@@ -37,6 +39,42 @@ async function callHost(
   throw response.status === 401 ? unauthorized() : unavailable();
 }
 
+const utf8 = new TextEncoder();
+// Leave headroom for the JSON-RPC response envelope (`{"jsonrpc":"2.0","id":...,"result":...}\n`).
+const MAX_RESULT_BYTES = MCP_SERVER_MAX_FRAME_BYTES - 4096;
+const fits = (value: unknown) => utf8.encode(JSON.stringify(value)).byteLength <= MAX_RESULT_BYTES;
+
+/**
+ * Formats a pages Host outcome as an MCP tool result without exceeding the stdio outbound frame limit:
+ * small payloads mirror JSON in both `content[0].text` and `structuredContent`; large `read_page`
+ * payloads avoid duplicating HTML by placing only page metadata in `content[0].text`.
+ */
+export function formatPageToolResult(outcome: PageOutcome<unknown>) {
+  if (!outcome.ok) {
+    return { content: [{ type: 'text' as const, text: JSON.stringify(outcome.failure) }], isError: true };
+  }
+  const structuredContent = outcome.value as Record<string, unknown>;
+  const full = { content: [{ type: 'text' as const, text: JSON.stringify(outcome.value) }], structuredContent };
+  if (fits(full)) return full;
+  const summary = typeof structuredContent.pageId === 'number' && typeof structuredContent.version === 'number'
+    ? JSON.stringify({
+      pageId: structuredContent.pageId,
+      title: structuredContent.title,
+      version: structuredContent.version,
+      mimeType: structuredContent.mimeType,
+    })
+    : 'Page payload omitted from text block to stay within the MCP frame limit; see structuredContent.';
+  const compact = { content: [{ type: 'text' as const, text: summary }], structuredContent };
+  if (fits(compact)) return compact;
+  return {
+    content: [{
+      type: 'text' as const,
+      text: JSON.stringify({ error: 'PAGE_TOO_LARGE', message: 'Page response exceeds the MCP frame limit' }),
+    }],
+    isError: true,
+  };
+}
+
 /**
  * The stdio MCP server of the pages toolset. `args` is the Host's URL, then the task context path appended by
  * the daemon in a task (absent during a `tools/list` probe). Resolves with the exit code once stdin closes.
@@ -66,9 +104,7 @@ export async function runPageMcpServer(args: readonly string[]): Promise<number>
           : undefined;
         if (route === undefined) throw new McpServerToolError(-32602, 'Unknown tool');
         const outcome = await callHost(call, route, serverUrl, contextFile);
-        return outcome.ok
-          ? { content: [{ type: 'text', text: JSON.stringify(outcome.value) }], structuredContent: outcome.value as Record<string, unknown> }
-          : { content: [{ type: 'text', text: JSON.stringify(outcome.failure) }], isError: true };
+        return formatPageToolResult(outcome);
       },
       onClose: ({ kind }) => resolve(kind === 'eof' ? 0 : 1),
     });

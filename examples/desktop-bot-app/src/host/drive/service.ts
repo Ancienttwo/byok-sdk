@@ -10,7 +10,7 @@ import type { HostStore } from '../store/store.ts';
 const ROOT = '';
 const FOLDER = 'application/vnd.google-apps.folder';
 const SHEET = 'application/vnd.google-apps.spreadsheet';
-const folder = z.object({ id: z.string().min(1), trashed: z.boolean().optional() });
+const fileState = z.object({ id: z.string().min(1), trashed: z.boolean().optional() });
 const file = z.object({ id: z.string().min(1), webViewLink: z.string() });
 const encoded = encodeURIComponent;
 
@@ -64,7 +64,7 @@ export class DriveArtifacts {
         const parent = await this.#folder(access, botId, bot.name, root);
         const previous = store.artifactFile('drive', botId, target.key, target.kind);
         const name = target.kind === 'report_pdf' ? `${target.title}.pdf` : target.title;
-        const uploaded = (previous && await this.#upload(access, {
+        const uploaded = (previous && await this.#liveFile(access, previous) && await this.#upload(access, {
           id: previous, metadata: { name }, mime, bytes,
         })) || await this.#upload(access, {
           metadata: { name, parents: [parent], mimeType: target.kind === 'report_table' ? SHEET : mime }, mime, bytes,
@@ -86,12 +86,22 @@ export class DriveArtifacts {
     }
   }
 
+  async #liveFile(access: OAuthAccess, id: string): Promise<boolean> {
+    const response = await access.request(new URL(`/drive/v3/files/${encoded(id)}?fields=id,trashed`, this.#origin));
+    if (response.ok) return !fileState.parse(await response.json()).trashed;
+    if (response.status === 404) {
+      await response.body?.cancel();
+      return false;
+    }
+    throw await googleFailure(response);
+  }
+
   async #folder(access: OAuthAccess, key: string, name: string, parent: string): Promise<string> {
     const id = this.#options.store.driveFolder(key);
     if (id) {
       const response = await access.request(new URL(`/drive/v3/files/${encoded(id)}?fields=id,trashed`, this.#origin));
       if (response.ok) {
-        const existing = folder.parse(await response.json());
+        const existing = fileState.parse(await response.json());
         if (!existing.trashed) return id;
       } else if (response.status !== 404) {
         throw await googleFailure(response);
@@ -104,7 +114,7 @@ export class DriveArtifacts {
       body: JSON.stringify({ name, mimeType: FOLDER, parents: [parent] }),
     });
     if (!response.ok) throw await googleFailure(response);
-    const created = folder.parse(await response.json()).id;
+    const created = fileState.parse(await response.json()).id;
     this.#options.store.setDriveFolder(key, created);
     return created;
   }
