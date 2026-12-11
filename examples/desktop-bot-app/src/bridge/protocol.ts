@@ -27,7 +27,7 @@ import { GOOGLE_DOMAIN, type GoogleLoginEvent, type GoogleMethods } from './doma
 import { NOTION_DOMAIN, type NotionAuthEvent, type NotionMethods } from './domains/notion.ts';
 import { WATCH_DOMAIN, type CloudflareLoginEvent, type WatchMethods } from './domains/watch.ts';
 import { KEYS_DOMAIN, type KeysMethods } from './domains/keys.ts';
-import { ROOM_DOMAIN, type RoomMethods } from './domains/room.ts';
+import { GROUP_DOMAIN, type GroupMethods } from './domains/group.ts';
 import { ROUTINE_DOMAIN, type RoutineMethods } from './domains/routine.ts';
 import { SETTINGS_DOMAIN, type SettingsMethods } from './domains/settings.ts';
 import { SHELL_DOMAIN, type ShellMethods } from './domains/shell.ts';
@@ -81,13 +81,13 @@ export interface CoreMethods {
  * fails to compile, so no two modules can declare one name.
  */
 export interface BridgeMethods extends CoreMethods, Prefixed<BoardMethods, 'board'>, Prefixed<BotMethods, 'bot'>,
-  Prefixed<ThreadMethods, 'thread'>, Prefixed<RoutineMethods, 'routine'>, Prefixed<RoomMethods, 'room'>, Prefixed<ActivityMethods, 'activity'>,
+  Prefixed<ThreadMethods, 'thread'>, Prefixed<RoutineMethods, 'routine'>, Prefixed<GroupMethods, 'group'>, Prefixed<ActivityMethods, 'activity'>,
   Prefixed<SettingsMethods, 'settings'>, Prefixed<KeysMethods, 'keys'>, Prefixed<ShellMethods, 'shell'>,
   Prefixed<EffectsMethods, 'effects'>,
   Prefixed<WatchMethods, 'watch'>, Prefixed<GoogleMethods, 'google'>, Prefixed<DriveMethods, 'drive'>, Prefixed<NotionMethods, 'notion'>, Prefixed<ConnectMethods, 'connect'>, Prefixed<UsageMethods, 'usage'>, Prefixed<PermissionsMethods, 'permissions'>, Prefixed<AgentsMethods, 'agents'>, Prefixed<ToolsMethods, 'tools'> {}
 export type BridgeMethod = keyof BridgeMethods;
 
-const DOMAINS = [BOARD_DOMAIN, BOT_DOMAIN, THREAD_DOMAIN, ROUTINE_DOMAIN, ROOM_DOMAIN, ACTIVITY_DOMAIN, SETTINGS_DOMAIN, KEYS_DOMAIN, SHELL_DOMAIN, EFFECTS_DOMAIN, WATCH_DOMAIN, GOOGLE_DOMAIN, DRIVE_DOMAIN, CONNECT_DOMAIN, USAGE_DOMAIN, PERMISSIONS_DOMAIN, AGENTS_DOMAIN, TOOLS_DOMAIN, NOTION_DOMAIN] as const;
+const DOMAINS = [BOARD_DOMAIN, BOT_DOMAIN, THREAD_DOMAIN, ROUTINE_DOMAIN, GROUP_DOMAIN, ACTIVITY_DOMAIN, SETTINGS_DOMAIN, KEYS_DOMAIN, SHELL_DOMAIN, EFFECTS_DOMAIN, WATCH_DOMAIN, GOOGLE_DOMAIN, DRIVE_DOMAIN, CONNECT_DOMAIN, USAGE_DOMAIN, PERMISSIONS_DOMAIN, AGENTS_DOMAIN, TOOLS_DOMAIN, NOTION_DOMAIN] as const;
 
 /** The methods the UI (renderer) may call. The shell answers {@link MAIN_METHODS} itself and forwards the rest to the Host. */
 export const RENDERER_METHODS = ['status', ...DOMAINS.flatMap(domain => domain.renderer), ...DOMAINS.flatMap(domain => domain.main)] as const satisfies readonly BridgeMethod[];

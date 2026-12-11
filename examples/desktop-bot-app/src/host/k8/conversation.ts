@@ -4,8 +4,8 @@ import {
   type AgentMessageInput, type BotExecutionTemplate, type BotOptions, type BotRuntimeAccess, type MessageServer,
   type ProviderConfiguration, type RoutineSummary, type TeamSnapshot, type WatchOptions,
 } from '@byok-sdk/bot-collaboration';
-import { DEFAULT_INSTRUCTION_MAX_BYTES, historyRowFromTurn, RetentionRefused, ROOM_CONTEXT_MESSAGES, stateOf, ThreadError, type Autonomy, type CardStart, type ConfirmableSpec, type ContextTurn,
-  type DraftChoices, type MessageRef, type OutcomeOffer, type RoomMessage } from '@byok-sdk/bot-collaboration/host-kit';
+import { DEFAULT_INSTRUCTION_MAX_BYTES, historyRowFromTurn, RetentionRefused, stateOf, ThreadError, type Autonomy, type CardStart, type ConfirmableSpec, type ContextTurn,
+  type DraftChoices, type MessageRef, type OutcomeOffer } from '@byok-sdk/bot-collaboration/host-kit';
 import { BOT_ACTIVE_THREADS_MAX } from '@byok-sdk/bot-collaboration/rules';
 import type { ByokServer, DueWake } from '@byok-sdk/server';
 import { HostLedger, type Json } from '@byok-sdk/server/execution-core';
@@ -13,7 +13,7 @@ import { CREATE_BOT_BRANCH } from '../conversation/create-bot.ts';
 import type { HostStore } from '../store/store.ts';
 import type { TurnUsageSink } from '../usage/types.ts';
 import type { TaskOwner } from '../task-links.ts';
-import type { BotProfile, InputEntry, RoomMentions, RoomProfile, Roster, TurnProjection, WidgetActionSubmission, WidgetCaller } from '../store/types.ts';
+import type { BotProfile, InputEntry, Roster, TurnProjection, WidgetActionSubmission, WidgetCaller } from '../store/types.ts';
 
 /** Room for the templates' base instruction above K8's default `instructionMaxBytes` (#2922). */
 export const HOST_INSTRUCTION_ALLOWANCE_BYTES = 8 * 1024;
@@ -119,7 +119,6 @@ function teamSnapshot(roster: Roster): TeamSnapshot {
     revision: roster.revision,
     // K8 has no preset field; strip it at the snapshot boundary.
     bots: roster.bots.map(({ preset: _preset, ...bot }) => ({ ...bot, mainBot: false })),
-    rooms: roster.rooms.map(room => ({ id: room.id, name: room.name, members: [...room.members], ...(room.announcement ? { announcement: room.announcement } : {}) })),
   };
 }
 /**
@@ -178,9 +177,7 @@ export class Conversation {
         ...(options.providers === undefined ? {} : { providers: options.providers }),
         ...(options.runtime === undefined ? {} : { runtime: options.runtime }),
         ...(options.resourceFolders === undefined ? {} : { resourceFolders: options.resourceFolders }),
-        // The store owns the rooms and their messages too (#2713): each snapshot carries the room list, and a seat reads
-        // the messages its Bot can see from the store.
-        team: 'external', rooms: 'external', dreaming: options.dreaming,
+        team: 'external', dreaming: options.dreaming,
         // The templates' base instruction (brand plus widget guidance, #2922) rides on every Bot Turn, so a Cross-Bot Turn
         // needs room for it on top of K8's default bound.
         instructionMaxBytes: DEFAULT_INSTRUCTION_MAX_BYTES + HOST_INSTRUCTION_ALLOWANCE_BYTES,
@@ -206,7 +203,6 @@ export class Conversation {
         })(),
         ...(options.watches ? { watches: options.watches.options } : {}),
         history: input => bound().history(input),
-        roomHistory: input => bound().roomHistory(input),
         onOutbox: signal => bound().settle(signal),
         ...(options.now ? { now: options.now } : {}),
       });
@@ -226,10 +222,6 @@ export class Conversation {
           // The entry now keeps the refusal; the Host opens.
           if (!(error instanceof ThreadError)) throw error;
         }
-      }
-      // K8's room input is keyed, so a post whose K8 commit is unknown is given again under the same key.
-      for (const post of options.store.unboundRoomInputs()) {
-        options.store.bindRoomInput(post.actionId!, await bot.roomInput(post.actionId!, post.roomId, post.text, post.mentions ?? 'all'));
       }
       await conversation.settle();
     } catch (error) {
@@ -345,7 +337,6 @@ export class Conversation {
         if (frozen.agentId !== agentRef.agentId || frozen.profileRevision !== agentRef.profileRevision) return undefined;
         const { turns, delegations } = this.bot.snapshot();
         const turn = turns[intent.key];
-        // A room seat Turn is in no thread, so nothing owns a widget it would render.
         if (!turn || turn.conclusion !== undefined || turn.botId !== agentRef.agentId || turn.threadId === undefined) return undefined;
         const active = { ...turn, threadId: turn.threadId };
         if (turn.delegationId === undefined) return active;
@@ -426,28 +417,11 @@ export class Conversation {
     await this.bot.setRoutineLifecycle(botId, routineId, lifecycle);
   }
 
-  /** Archives a Bot for good: the store commits the roster, then K8 receives it. The Bot leaves its rooms in the same revision. */
+  /** Archives a Bot for good: the store commits the roster, then K8 receives it. */
   async archiveBot(id: string): Promise<void> { await this.applyRoster(this.options.store.archiveBot(id)); }
 
-  /** Creates or edits a room: the store commits the roster after K8's own snapshot check, then K8 receives it. */
-  async saveRoom(room: RoomProfile): Promise<void> {
-    await this.applyRoster(this.options.store.saveRoom(room, candidate => { checkTeamSnapshot(teamSnapshot(candidate)); }));
-  }
-
-  /** Archives a room for good: K8 archives it when the next snapshot no longer lists it. */
-  async archiveRoom(id: string): Promise<void> { await this.applyRoster(this.options.store.archiveRoom(id)); }
-
-  /**
-   * One owner post in a room, keyed by the renderer's action id (reused on retry). The store writes it first, so the
-   * seats it opens read it; then K8 opens a seat for each member it addresses. Returns K8's round id.
-   */
-  async postToRoom(actionId: string, roomId: string, text: string, mentions: RoomMentions): Promise<string> {
-    const post = this.options.store.recordRoomInput(actionId, roomId, text, mentions);
-    if (post.roundId !== undefined) return post.roundId;
-    const roundId = await this.bot.roomInput(actionId, roomId, text, mentions);
-    this.options.store.bindRoomInput(actionId, roundId);
-    return roundId;
-  }
+  /** The id of a Bot's `main` thread, where the owner talks to its coordinator. */
+  mainThreadId(botId: string): string { return this.bot.mainThreadId(botId); }
 
   async close(): Promise<void> {
     try {
@@ -470,17 +444,35 @@ export class Conversation {
 
   /**
    * K8 `history`: the thread's ended Turns after the thread's clear epoch, with the reply the user saw; `threadId: null`
-   * (a dream) reads every thread. A room seat Turn is in no thread and so in no history. Projections flush first.
+   * (a dream) reads every thread. Projections flush first. On main, a group topic's Turn reads only that topic's Turns and
+   * any other Turn reads none of a topic's (ADR-0077): the topic so far comes in the Turn's own request.
    */
   private async history({ botId, threadId, turnId }: { botId: string; threadId: string | null; turnId: string }): Promise<readonly ContextTurn[]> {
     await this.flushProjections();
-    return this.options.store.history(botId, threadId, turnId)
+    let rows = this.options.store.history(botId, threadId, turnId);
+    if (threadId === this.bot.mainThreadId(botId)) {
+      const turns = this.bot.snapshot().turns;
+      const turn = turns[turnId];
+      const topics = this.topicRoots(botId);
+      // A forward runs before the Host records it: it belongs to the topic of the reply it forwards.
+      const source = turn?.forwardedFrom === undefined ? undefined : turns[turn.forwardedFrom.turnId];
+      const topic = turn === undefined ? undefined : topics.get(turn.root) ?? (source && this.topicRoots(source.botId).get(source.root));
+      rows = rows.filter(row => topics.get(row.projection.root) === topic);
+    }
+    return rows
       .map(turn => historyRowFromTurn({ ...turn.projection, ...(turn.reply === undefined ? {} : { reply: turn.reply }) }));
   }
 
-  /** K8 `roomHistory`: the room messages the seat's Bot can see, oldest first, in K8's room message window. */
-  private async roomHistory({ roomId, botId }: { roomId: string; botId: string; turnId: string }): Promise<readonly RoomMessage[]> {
-    return this.options.store.roomHistory(roomId, botId, ROOM_CONTEXT_MESSAGES).map(({ id, from, text, late }) => ({ id, from, text, late }));
+  /** The roots of the Bot's `main` Turns that group topics started, each with its topic (ADR-0077). */
+  private topicRoots(botId: string): Map<string, string> {
+    const { inputs, forwards } = this.options.store.botTopicKeys(botId);
+    const threadId = this.bot.mainThreadId(botId);
+    // K8 may ask before the store binds an input to its Turn, so an input's root comes from K8.
+    for (const { actionId, topicId } of inputs) {
+      const root = this.bot.inputRoot(actionId, { threadId });
+      if (root !== undefined) forwards.set(root, topicId);
+    }
+    return forwards;
   }
 
   /**
@@ -501,13 +493,7 @@ export class Conversation {
     for (const root of this.options.store.retainableRoots()) {
       if (signal?.aborted) return;
       try {
-        try {
-          await retain(root);
-        } catch (error) {
-          // A room seat Turn's projection names its seat id as its root; the round's root holds it (#2713).
-          if (!(error instanceof RetentionRefused) || error.code !== 'seat_root' || error.roundRoot === undefined) throw error;
-          await retain(error.roundRoot);
-        }
+        await retain(root);
       } catch (error) {
         // A root that a later Turn still uses stays until that Turn ends and is offered again.
         if (error instanceof RetentionRefused && error.code === 'protected_root') continue;
@@ -551,19 +537,11 @@ export class Conversation {
   }
 
   /**
-   * One projection. A `room-message:` value is a Bot's room post, written to the store. A `bot-turn:` value updates the Turn record. Its reply joins the transcript only when the intent
+   * One projection. A `bot-turn:` value updates the Turn record. Its reply joins the transcript only when the intent
    * concluded `succeeded` with the reply's task id (#1499 R1); the body is the server's readback, checked against K8's
    * acceptance record. A throw keeps the projection for the next flush. K8 state holds every other projection's data.
    */
   private async deliver(id: string, value: Json): Promise<void> {
-    if (id.startsWith('room-message:')) {
-      // K4 drops the projection only after this resolves, and the store write is read back at once (#883).
-      const row = value as Partial<Record<'roomId' | 'id' | 'from' | 'text' | 'late', unknown>> | null;
-      if (typeof row?.roomId !== 'string' || typeof row.id !== 'string' || typeof row.from !== 'string' || typeof row.text !== 'string'
-        || typeof row.late !== 'boolean') throw new Error(`Invalid room message projection ${id}`);
-      this.options.store.recordRoomMessage({ roomId: row.roomId, id: row.id, from: row.from, text: row.text, late: row.late });
-      return;
-    }
     if (!id.startsWith('bot-turn:')) return;
     const turn = value as unknown as TurnProjection;
     const conclusion = turn.conclusion;
