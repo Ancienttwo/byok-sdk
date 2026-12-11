@@ -28,8 +28,8 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
 ## 2. Visual Language, Alignment & Geometry
 
 - **One standard: shadcn/ui (owner 2026-12-05)**. Every control is a `src/ui` kit component with shadcn/ui's name,
-  props, variants and classes (new-york v4) on the app's warm white + clay palette (palette A, Radix Colors Sand,
-  owner 2026-12-07), with Lucide icons and bundled fonts (§4). `src/ui/README.md` is the kit's spec:
+  props, variants and classes (new-york v4) on the app's neutral white + clay palette (palette A,
+  owner 2026-12-07; neutral base, light white and dark near-black, owner 2026-12-11), with Lucide icons and bundled fonts (§4). `src/ui/README.md` is the kit's spec:
   its layers, the shadcn/ui mapping, the deviations NSH forces, and how to add a component. This document no longer
   restates component metrics; it records screen-level rules and motion.
 - **Three layers**: `nsh/base` behavior → the kit in `src/ui/` (all color, radius, size and motion classes) → app
@@ -40,8 +40,9 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
   Windows editable-text font (§4). Window chrome, menus and keycaps still follow the platform (`src/desktop.ts`, §20).
 - **Cards**: the canvas is `bg-background`; grouped content sits on `Card` (`bg-card`, `border`, `rounded-xl`,
   `shadow-sm`); overlays (`Popover`, menus, `Select`, `Dialog`, `Sheet`, toasts) use `bg-popover` / `bg-background`
-  with `border` and `shadow-md` / `shadow-lg`. Dark mode separates layers by the Sand steps (`background` `#191918`,
-  `card` / `popover` `#222221`, `secondary` / `muted` `#2a2a28`) and solid `border` `#3b3a37`.
+  with `border` and `shadow-md` / `shadow-lg`. Dark mode separates layers by the neutral steps (`background` `#0e0e0e`,
+  `card` / `popover` `#1a1a19`, `secondary` / `muted` `#232322`) and solid `border` `#3a3a37`. Light `background` and
+  `card` are both white, so a light card reads by its `border`.
 - **Radius**: shadcn/ui's scale from `--radius` `0.625rem`: `rounded-sm` `6`, `rounded-md` `8` (controls, menu rows,
   tabs), `rounded-lg` `10` (dialogs, popovers, tab list), `rounded-xl` `14` (cards, the settings group);
   `rounded-2xl` for the chat composer and message bubbles; `rounded-full` for switches, badges, avatars, progress and
