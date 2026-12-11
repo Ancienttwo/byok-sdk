@@ -2,7 +2,7 @@
   "format": "byok.pi-export-asset-source",
   "version": 1,
   "packageName": "@earendil-works/pi-coding-agent",
-  "packageVersion": "1.8.0",
+  "packageVersion": "1.9.1",
   "sourceBasePath": "dist/core/export-html",
   "files": [
     {
@@ -17,8 +17,8 @@
     },
     {
       "path": "template.js",
-      "bytes": 86679,
-      "sha256": "f04404c88e557a24c84d3e938d9f6b0521e2127c68ba401cc328315e59719417"
+      "bytes": 86941,
+      "sha256": "b529fa27c56936a8eed962bf0e666c7adf96eb133b309babcc7205b8b23b427e"
     },
     {
       "path": "vendor/marked.min.js",

@@ -480,7 +480,7 @@
     },
     "main": {
       "source": "workspace at 3e1228e7bcee0c64218aaf017e5de5f8fc357298",
-      "piDurable": "1.8.0",
+      "piDurable": "1.9.1",
       "ledgerTenant": "store-fixture",
       "stores": {
         "server-sqlite": "main/server-sqlite.db",

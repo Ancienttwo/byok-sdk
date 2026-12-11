@@ -135,7 +135,11 @@ export type ConversationItem =
   /** The key is the widget's id. It stays the same when a `replaces` writes a new rev. */
   | (HostItem & { readonly key: WidgetItemId; readonly folded: boolean })
   /** A thread this thread started, with its status (DESIGN.md §23): a delegation's target `d<id>`, or a Bot-opened thread `n<id>`. */
-  | { readonly kind: 'thread'; readonly key: string; readonly folded: boolean; readonly thread: ThreadSummary }
+  /**
+   * The threads one Turn started (cross-Bot delegations it sent, threads the Bot opened from it), as one dispatch
+   * receipt after that Turn; a thread whose starting Turn is unknown is a receipt of its own after the last row.
+   */
+  | { readonly kind: 'threads'; readonly key: string; readonly folded: boolean; readonly threads: readonly ThreadSummary[] }
   | ReportItem
   /** A confirmation card the thread proposed (ADR-058, DESIGN.md §26): after the reply of its Turn. */
   | CardItem;
@@ -371,11 +375,16 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
   for (const { anchor, item } of sources.widgets) {
     placed.push({ at: after(anchor) + ARTIFACT_SLOT.widget, item: { ...item, key: item.id, folded: anchor < epoch } });
   }
+  const receipts = new Map<string, { seq: number | undefined; threads: ThreadSummary[] }>();
   for (const card of sources.cards) {
+    const key = card.anchorTurnId === undefined ? card.key : `s${card.anchorTurnId}`;
     const seq = card.anchorTurnId === undefined ? undefined : turnSeq.get(card.anchorTurnId) ?? inputSeq.get(card.anchorTurnId);
-    placed.push({ at: after(seq ?? Number.MAX_SAFE_INTEGER) + 0.2, item: {
-      kind: 'thread', key: card.key, folded: seq !== undefined && seq < epoch, thread: card.thread,
-    } });
+    const receipt = receipts.get(key);
+    if (receipt === undefined) receipts.set(key, { seq, threads: [card.thread] });
+    else receipt.threads.push(card.thread);
+  }
+  for (const [key, { seq, threads }] of receipts) {
+    placed.push({ at: after(seq ?? Number.MAX_SAFE_INTEGER) + 0.2, item: { kind: 'threads', key, folded: seq !== undefined && seq < epoch, threads } });
   }
   // A confirmation card follows the reply of the Turn that proposed it, else that Turn's other rows.
   const replySeq = new Map<string, number>();

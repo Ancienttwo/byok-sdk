@@ -13,7 +13,7 @@ const BOT: BotView = {
   pendingApprovals: 0, mainThreadId: mainId("a"),
 };
 const MAIN = mainSummary("a");
-const REVIEW: ThreadSummary = { id: "thread:review", botId: "a", origin: "owner", title: "Results review", state: "open", status: "idle", approvals: 0, at: 2 };
+const REVIEW: ThreadSummary = { id: "thread:review", botId: "a", origin: "owner", title: "Results review", state: "open", status: "idle", approvals: [], at: 2 };
 
 const input = (key: string, text: string, folded = false): ConversationItem =>
   ({ kind: "input", key, text, at: 1, folded, forwardable: false, reactions: [] });

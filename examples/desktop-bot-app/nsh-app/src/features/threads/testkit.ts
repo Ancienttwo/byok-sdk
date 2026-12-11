@@ -12,7 +12,7 @@ export const artifactsOf = (items: readonly ConversationItem[]): ArtifactKey[] =
   items.flatMap((item) => (item.kind === "widget" || item.kind === "report" ? [item.key] : [])).reverse();
 
 export function mainSummary(botId: string, overrides: Partial<ThreadSummary> = {}): ThreadSummary {
-  return { id: mainId(botId), botId, origin: "main", title: null, state: "open", status: "idle", approvals: 0, at: 0, ...overrides };
+  return { id: mainId(botId), botId, origin: "main", title: null, state: "open", status: "idle", approvals: [], at: 0, ...overrides };
 }
 
 /** The `bot` and `thread` fields of a `board.view` answer for a Bot's `main`. */
