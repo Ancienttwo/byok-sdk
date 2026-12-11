@@ -15,8 +15,8 @@ import type { TaskRunner } from '../task-runner.js';
 import {
   DEFAULT_APPROVAL_TIMEOUT_MS,
   MAX_PENDING_APPROVALS_PER_TASK,
-  type ApprovalOrigin as ReducerApprovalOrigin,
-} from './state.js';
+} from './constants.js';
+import type { ApprovalOrigin as ReducerApprovalOrigin } from './state.js';
 import { hostFor, type HostApprovalRequest, type TaskRunnerHost } from './host.js';
 import { NON_INTERACTIVE_REFUSAL } from '../../tool-authorization.js';
 import { taskTearingDown, taskTerminalSelected } from './support.js';
@@ -407,4 +407,31 @@ function pendingMatches(this: TaskRunner, taskId: string, approvalId: string, de
       (pending ? ` (${pending.approvalId})` : ' (none pending)'),
   );
   return false;
+}
+
+/**
+ * Report a locally-resolved approval to the server immediately (`task.approval_resolved`).
+ * Called synchronously before unblocking the awaiting runtime turn so this envelope is
+ * always queued ahead of any resumed-session progress.
+ */
+export function sendApprovalResolved(this: TaskRunner, taskId: string, approvalId: string, decision: ApprovalDecision): void {
+  const payload = { approvalId, decision, resolvedBy: 'local', at: new Date().toISOString() } as const;
+  this['deps'].send(createEnvelope('task.approval_resolved', payload, { taskId }));
+}
+
+/**
+ * `Daemon.approve`/`reject`: decide the pending approval on this device
+ * through the same path as a wire decision, then report it to the server
+ * as `task.approval_resolved`. A stale `approvalId` changes and reports nothing.
+ */
+export function resolveApprovalLocally(
+  this: TaskRunner,
+  taskId: string,
+  approvalId: string,
+  decision: ApprovalDecision,
+  reason?: string,
+): Promise<void> {
+  return decision === 'approve'
+    ? this['handleApprove'](taskId, approvalId, 'in-process')
+    : this['handleReject'](taskId, reason, approvalId, 'in-process');
 }

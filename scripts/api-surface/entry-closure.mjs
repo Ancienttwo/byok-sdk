@@ -321,6 +321,21 @@ export function renderEntryTable(contract) {
   return `${START}\n\nWorkspace static closure budgets exclude third-party bytes, sourcemaps and literal lazy imports.\nBudgets use normalized bytes: private top-level binding decimal suffixes cost one byte; all other source bytes are preserved. The check also reports raw bytes.\nThird-party dependencies and code-generation evidence follow static dependency edges; these are build facts, not a CSP sandbox guarantee.\n\n| Import / command | Purpose | Third-party dependencies | Zod | Normalized budget |\n| --- | --- | --- | --- | ---: |\n${rows.join('\n')}\n\n${END}`;
 }
 
+// Authored policy for the device-side entry. The release checker writes its measured facts and the README table.
+const marketDataPolicies = {
+  '@byok-sdk/market-data': {
+    purpose: 'Device-local market data tools and validated finance snapshots',
+    budgetBytes: 32768, zod: true, codegen: true,
+    nodeBuiltins: { workspace: false, thirdParty: false },
+    thirdParty: ['@aimpact-inc/fin-ui-spec', 'stock-sdk', 'zod'],
+  },
+  '@byok-sdk/market-data/package.json': {
+    purpose: 'Package version metadata', budgetBytes: 2048, zod: false, codegen: false,
+    nodeBuiltins: { workspace: false, thirdParty: false },
+    thirdParty: [],
+  },
+};
+
 export function checkEntryClosure(root, { update = false, calibrateReleaseBudgets = false } = {}) {
   if (calibrateReleaseBudgets && !update) throw new Error('Release budget calibration requires update mode');
   const file = path.join(root, 'api-surface', 'entries.json');
@@ -331,8 +346,9 @@ export function checkEntryClosure(root, { update = false, calibrateReleaseBudget
   for (const entry of entries) {
     try {
       const record = contract[entry.id];
-      if (!record) throw new Error('missing entry policy; --update cannot create or infer policy');
-      const policy = record.policy;
+      const authoredPolicy = marketDataPolicies[entry.id];
+      if (!record && !authoredPolicy) throw new Error('missing entry policy; --update cannot create or infer policy');
+      const policy = authoredPolicy ?? record.policy;
       if (!policy || typeof policy.purpose !== 'string' || !policy.purpose.trim()
         || !Number.isSafeInteger(policy.budgetBytes) || policy.budgetBytes < 0
         || !Array.isArray(policy.thirdParty) || policy.thirdParty.some(name => typeof name !== 'string' || !exactPackageName.test(name))
@@ -346,7 +362,7 @@ export function checkEntryClosure(root, { update = false, calibrateReleaseBudget
         if (!inside(path.join(entry.pkg.directory, 'dist'), target) || !existsSync(target)) throw new Error(`missing or escaped declaration target ${type}`);
       }
       const result = walk(entry);
-      const budgetBytes = calibrateReleaseBudgets ? result.normalizedBytes + Math.ceil(result.normalizedBytes / 10) : policy.budgetBytes;
+      const budgetBytes = calibrateReleaseBudgets && !authoredPolicy ? result.normalizedBytes + Math.ceil(result.normalizedBytes / 10) : policy.budgetBytes;
       measured.push({ id: entry.id, rawBytes: result.rawBytes, normalizedBytes: result.normalizedBytes, budgetBytes });
       const via = result.bareImports.join(', ');
       if (!policy.zod && [...result.thirdParty, ...result.unavailableOptional.map(packageName)].includes('zod')) throw new Error(`zod is forbidden; specifiers: ${via}`);

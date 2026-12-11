@@ -32,17 +32,11 @@ import type { DeclaredSessionMembers } from '../session-contract.js';
 import { ProgressBatcher } from '../progress-batcher.js';
 import { AgentMessageOutbox, type AgentMessageDraftSealer } from '../agent-message-outbox.js';
 import { AgentResultStore } from '../agent-result-store.js';
-import type { TaskRunner, TaskRunnerDeps } from '../task-runner.js';
-import { PREPARED_CONTEXT_OVERFLOW_REASON_PREFIX, PREPARED_USAGE_UNAVAILABLE_REASON_PREFIX } from './state.js';
+import type { TaskRunner } from '../task-runner.js';
+import type { AcceptedOfferPayload } from './deps.js';
+import { PREPARED_CONTEXT_OVERFLOW_REASON_PREFIX, PREPARED_USAGE_UNAVAILABLE_REASON_PREFIX } from './constants.js';
 import { hostFor, type HostOfferContext } from './host.js';
 import type { OfferAdmissionTiming } from './offer-admission-timing.js';
-
-/**
- * The offer union `task-runner.ts` declares. It stays unexported there because
- * the published d.ts prints it as a local alias, so the modules here read that
- * one definition through the exported `admissionGuard` seam.
- */
-export type AcceptedOfferPayload = Parameters<NonNullable<TaskRunnerDeps['admissionGuard']>>[0]['payload'];
 
 export const AGENT_TERMINAL_EVIDENCE_RETRY_DELAY_MS = 20;
 

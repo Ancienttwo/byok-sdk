@@ -7,7 +7,7 @@ export function productToolsetPolicy(specs: readonly ProductReservedToolsetSpec[
   const configs: NonNullable<DaemonConfig['hostReservedToolsets']> = Object.create(null);
   const names = new Set(reservedNames);
   const requiredIds: string[] = [];
-  const selectableIds: string[] = [];
+  const defaults: string[] = [];
   const mcpToolRules: HostMcpToolRule[] = [];
   const rows = specs.map((spec): LockedToolsetView => {
     const config = structuredClone(spec.config);
@@ -17,7 +17,8 @@ export function productToolsetPolicy(specs: readonly ProductReservedToolsetSpec[
     for (const name of own) names.add(name);
 
     configs[spec.id] = config;
-    (spec.attachment === 'all_bots' ? requiredIds : selectableIds).push(spec.id);
+    if (spec.attachment === 'all_bots') requiredIds.push(spec.id);
+    else if (spec.defaultSelected) defaults.push(spec.id);
     // ADR-058 D1: only the product's declared tools are classified as reads.
     for (const [name, server] of servers) {
       for (const tool of server.approveTools ?? []) {
@@ -30,7 +31,7 @@ export function productToolsetPolicy(specs: readonly ProductReservedToolsetSpec[
       servers: servers.map(([name, server]) => ({ name, transport: 'url' in server ? 'http' : 'stdio', approveTools: server.approveTools ?? [] })),
     };
   });
-  return { configs, names: [...names], requiredIds, selectableIds, rows, mcpToolRules };
+  return { configs, names: [...names], requiredIds, defaults, rows, mcpToolRules };
 }
 
 export type ProductToolsetPolicy = ReturnType<typeof productToolsetPolicy>;

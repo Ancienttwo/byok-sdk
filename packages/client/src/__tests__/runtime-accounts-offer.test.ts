@@ -2,7 +2,8 @@
 // does not hold is refused rather than replaced by another sign-in.
 import { describe, expect, it, vi } from 'vitest';
 import { createEnvelope, type Envelope, type ExecutionTarget } from '@byok-sdk/protocol';
-import { TaskRunner, type TaskRunnerDeps } from '../daemon/task-runner';
+import { TaskRunner } from '../daemon/task-runner';
+import type { TaskRunnerDeps } from '../daemon/task-runner/deps';
 import { ApprovalRegistry } from '../daemon/approvals';
 import { forgetHost } from '../daemon/task-runner/host';
 import { FRESH_OFFER, freshOfferRunnerDeps } from './fixtures/fresh-offer';

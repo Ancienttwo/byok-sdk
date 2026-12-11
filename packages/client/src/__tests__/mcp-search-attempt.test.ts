@@ -16,7 +16,8 @@ import { exportPrivateKeyPem, generateDeviceKeyPair } from '../daemon/device-key
 import { startControlServer } from '../daemon/control-server';
 import { SEARCH_RUNTIME_EVIDENCE } from '../daemon/search-runtime-evidence';
 import type { SearchRuntimeEvidence } from '../daemon/search-runtime-qualification';
-import { TaskRunner, type TaskRunnerDeps } from '../daemon/task-runner';
+import { TaskRunner } from '../daemon/task-runner';
+import type { TaskRunnerDeps } from '../daemon/task-runner/deps';
 import { hostFor } from '../daemon/task-runner/host';
 import { McpToolsetRegistry } from '../daemon/toolset-registry';
 import { MCP_HUB_CONTEXT_ACTIVE_METHOD, type McpHubContext } from '../sdk-reserved-helper-context';

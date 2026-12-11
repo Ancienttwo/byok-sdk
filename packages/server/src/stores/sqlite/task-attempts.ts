@@ -1,0 +1,305 @@
+import {
+  TASK_ATTEMPT_ACTIVE_STATUSES,
+  TASK_ATTEMPT_STATUSES,
+  assertTaskAttemptListLimit,
+  type AgentMessageAdmission,
+  type AgentRef,
+  type TaskAttempt,
+  type TaskAttemptCounts,
+  type TaskAttemptListQuery,
+  type TaskAttemptPage,
+  type TaskAttemptStatus,
+  type TaskAttemptStore,
+} from '@byok-sdk/cloud';
+import type { Clock, TenantId } from '@byok-sdk/core';
+import type { ClaimedExecutor, RuntimeCapabilities } from '@byok-sdk/protocol';
+import type { DatabaseSync } from 'node:sqlite';
+import type { SqliteCoordinator } from './coordinator.js';
+
+interface TaskRow extends Record<string, unknown> {
+  tenant_id: string;
+  task_id: string;
+  device_id: string;
+  agent_ref_json: string;
+  owner_device_id: string | null;
+  claimed_harness_id: string | null;
+  claimed_runtime_capabilities_json: string | null;
+  status: string;
+  terminal_cause: string | null;
+  cancellation_requested_at: string | null;
+  cancellation_reason: string | null;
+  cancellation_message_id: string | null;
+  offered_at: string | null;
+  claimed_at: string | null;
+  first_output_at: string | null;
+  terminal_at: string | null;
+  archived_at: string | null;
+  updated_at: string;
+}
+
+function taskRow(row: TaskRow): TaskAttempt {
+  return {
+    tenantId: row.tenant_id as TenantId,
+    taskId: row.task_id,
+    deviceId: row.device_id,
+    agentRef: JSON.parse(row.agent_ref_json) as AgentRef,
+    ...(row.owner_device_id === null ? {} : { ownerDeviceId: row.owner_device_id }),
+    ...(row.claimed_harness_id === null ? {} : { claimedExecutor: { id: row.claimed_harness_id } }),
+    ...(row.claimed_runtime_capabilities_json === null
+      ? {}
+      : { claimedRuntimeCapabilities: JSON.parse(row.claimed_runtime_capabilities_json) as RuntimeCapabilities }),
+    status: row.status as TaskAttemptStatus,
+    ...(row.terminal_cause === null ? {} : { terminalCause: row.terminal_cause }),
+    ...(row.cancellation_requested_at === null
+      ? {}
+      : {
+          cancellation: {
+            requestedAt: row.cancellation_requested_at,
+            ...(row.cancellation_reason === null ? {} : { reason: row.cancellation_reason }),
+          },
+        }),
+    ...(row.offered_at === null ? {} : { offeredAt: row.offered_at }),
+    ...(row.claimed_at === null ? {} : { claimedAt: row.claimed_at }),
+    ...(row.first_output_at === null ? {} : { firstOutputAt: row.first_output_at }),
+    ...(row.terminal_at === null ? {} : { terminalAt: row.terminal_at }),
+    ...(row.archived_at === null ? {} : { archivedAt: row.archived_at }),
+    updatedAt: row.updated_at,
+  };
+}
+
+export function readTask(db: DatabaseSync, tenant: TenantId, taskId: string): TaskAttempt | undefined {
+  const row = db.prepare('SELECT * FROM task_attempt WHERE tenant_id = ? AND task_id = ?').get(tenant, taskId) as
+    | TaskRow
+    | undefined;
+  return row === undefined ? undefined : taskRow(row);
+}
+
+function sameAgentRef(left: AgentRef, right: AgentRef): boolean {
+  return left.agentId === right.agentId && left.profileRevision === right.profileRevision;
+}
+
+export class SqliteTaskAttemptStore implements TaskAttemptStore {
+  constructor(private readonly coordinator: SqliteCoordinator, private readonly clock: Clock) {}
+
+  reserveAgentOffer(
+    tenant: TenantId,
+    input: { taskId: string; deviceId: string; agentRef: AgentRef },
+  ): Promise<{ attempt: TaskAttempt; created: boolean }> {
+    return this.coordinator.run((db) => {
+      const now = this.#now();
+      const result = db.prepare(
+        `INSERT OR IGNORE INTO task_attempt
+         (tenant_id, task_id, device_id, agent_ref_json, status, offered_at, updated_at)
+         VALUES (?, ?, ?, ?, 'offered', ?, ?)`,
+      ).run(tenant, input.taskId, input.deviceId, JSON.stringify(input.agentRef), now, now);
+      return { attempt: readTask(db, tenant, input.taskId)!, created: Number(result.changes) === 1 };
+    });
+  }
+
+  reserveAgentMessage(
+    tenant: TenantId,
+    input: { taskId: string; deviceId: string; messageId: string; payloadBody: string },
+  ): Promise<'reserved' | 'pending' | 'rejected'> {
+    return this.coordinator.transaction((db) => {
+      const attempt = readTask(db, tenant, input.taskId);
+      if (attempt === undefined || attempt.deviceId !== input.deviceId) return 'rejected';
+      const existing = db.prepare(
+        'SELECT message_id, payload_body FROM agent_message_admission WHERE tenant_id = ? AND task_id = ?',
+      ).get(tenant, input.taskId) as { message_id: string; payload_body: string } | undefined;
+      if (existing !== undefined) {
+        return existing.message_id === input.messageId && existing.payload_body === input.payloadBody
+          ? 'pending'
+          : 'rejected';
+      }
+      // The shared coordinator serializes cancellation and admission. An
+      // existing exact message can reconcile its product outcome after the
+      // task changes state; only a new reservation needs a live task.
+      if (
+        attempt.cancellation !== undefined ||
+        !['offered', 'claimed', 'running'].includes(attempt.status)
+      ) return 'rejected';
+      db.prepare(
+        `INSERT INTO agent_message_admission (tenant_id, task_id, message_id, payload_body)
+         VALUES (?, ?, ?, ?)`,
+      ).run(tenant, input.taskId, input.messageId, input.payloadBody);
+      // The first output after the claim lands in the reservation's transaction.
+      db.prepare(
+        `UPDATE task_attempt SET first_output_at = ?
+         WHERE tenant_id = ? AND task_id = ? AND owner_device_id IS NOT NULL AND first_output_at IS NULL`,
+      ).run(this.#now(), tenant, input.taskId);
+      return 'reserved';
+    });
+  }
+
+  recordFirstOutput(tenant: TenantId, input: { taskId: string; deviceId: string }): Promise<TaskAttempt | undefined> {
+    return this.coordinator.run((db) => {
+      db.prepare(
+        `UPDATE task_attempt SET first_output_at = ?
+         WHERE tenant_id = ? AND task_id = ? AND device_id = ? AND owner_device_id IS NOT NULL AND first_output_at IS NULL
+           AND status NOT IN ('complete', 'failed', 'cancelled')`,
+      ).run(this.#now(), tenant, input.taskId, input.deviceId);
+      return readTask(db, tenant, input.taskId);
+    });
+  }
+
+  readTaskAgentMessage(
+    tenant: TenantId, input: { taskId: string; deviceId: string },
+  ): Promise<AgentMessageAdmission | undefined> {
+    return this.coordinator.run((db) => {
+      if (readTask(db, tenant, input.taskId)?.deviceId !== input.deviceId) return undefined;
+      const row = db.prepare(
+        `SELECT message_id, payload_body, terminal_body FROM agent_message_admission
+         WHERE tenant_id = ? AND task_id = ?`,
+      ).get(tenant, input.taskId) as { message_id: string; payload_body: string; terminal_body: string | null } | undefined;
+      return row === undefined ? undefined : { messageId: row.message_id, payloadBody: row.payload_body,
+        ...(row.terminal_body === null ? {} : { terminalBody: row.terminal_body }) };
+    });
+  }
+
+  readAgentMessage(
+    tenant: TenantId,
+    input: { taskId: string; deviceId: string; messageId: string; payloadBody: string },
+  ): Promise<AgentMessageAdmission | undefined> {
+    return this.coordinator.run((db) => {
+      const attempt = readTask(db, tenant, input.taskId);
+      if (attempt?.deviceId !== input.deviceId) return undefined;
+      const row = db.prepare(
+        `SELECT message_id, payload_body, terminal_body FROM agent_message_admission
+         WHERE tenant_id = ? AND task_id = ? AND message_id = ? AND payload_body = ?`,
+      ).get(tenant, input.taskId, input.messageId, input.payloadBody) as
+        | { message_id: string; payload_body: string; terminal_body: string | null }
+        | undefined;
+      return row === undefined
+        ? undefined
+        : {
+            messageId: row.message_id,
+            payloadBody: row.payload_body,
+            ...(row.terminal_body === null ? {} : { terminalBody: row.terminal_body }),
+          };
+    });
+  }
+
+  finalizeAgentMessage(
+    tenant: TenantId,
+    input: { taskId: string; deviceId: string; messageId: string; payloadBody: string; terminalBody: string },
+  ): Promise<AgentMessageAdmission | undefined> {
+    return this.coordinator.run((db) => {
+      const attempt = readTask(db, tenant, input.taskId);
+      if (attempt?.deviceId !== input.deviceId) return undefined;
+      db.prepare(
+        `UPDATE agent_message_admission SET terminal_body = ?
+         WHERE tenant_id = ? AND task_id = ? AND message_id = ? AND payload_body = ? AND terminal_body IS NULL`,
+      ).run(input.terminalBody, tenant, input.taskId, input.messageId, input.payloadBody);
+      const row = db.prepare(
+        `SELECT message_id, payload_body, terminal_body FROM agent_message_admission
+         WHERE tenant_id = ? AND task_id = ? AND message_id = ? AND payload_body = ?`,
+      ).get(tenant, input.taskId, input.messageId, input.payloadBody) as
+        | { message_id: string; payload_body: string; terminal_body: string | null }
+        | undefined;
+      return row === undefined
+        ? undefined
+        : {
+            messageId: row.message_id,
+            payloadBody: row.payload_body,
+            ...(row.terminal_body === null ? {} : { terminalBody: row.terminal_body }),
+          };
+    });
+  }
+
+  get(tenant: TenantId, taskId: string): Promise<TaskAttempt | undefined> {
+    return this.coordinator.run((db) => readTask(db, tenant, taskId));
+  }
+
+  getMany(tenant: TenantId, taskIds: readonly string[]): Promise<readonly TaskAttempt[]> {
+    return this.coordinator.run((db) => taskIds.flatMap((taskId) => {
+      const attempt = readTask(db, tenant, taskId);
+      return attempt === undefined ? [] : [attempt];
+    }));
+  }
+
+  async list(tenant: TenantId, query: TaskAttemptListQuery): Promise<TaskAttemptPage> {
+    assertTaskAttemptListLimit(query.limit, query.active);
+    return this.coordinator.run((db) => {
+      const rows = db.prepare(
+        `SELECT * FROM task_attempt ${query.active === true ? 'INDEXED BY task_attempt_status_idx' : ''}
+         WHERE tenant_id = ? ${query.active === true ? `AND status IN (${TASK_ATTEMPT_ACTIVE_STATUSES.map(() => '?').join(', ')}) AND cancellation_requested_at IS NULL` : ''} AND task_id > ?
+         ORDER BY task_id COLLATE BINARY LIMIT ?`,
+      ).all(tenant, ...(query.active === true ? TASK_ATTEMPT_ACTIVE_STATUSES : []), query.cursor ?? '', query.limit + 1) as unknown as TaskRow[];
+      const hasMore = rows.length > query.limit;
+      const attempts = rows.slice(0, query.limit).map(taskRow);
+      const last = attempts.at(-1);
+      return { attempts, ...(hasMore && last !== undefined ? { nextCursor: last.taskId } : {}) };
+    });
+  }
+
+  countByStatus(tenant: TenantId): Promise<TaskAttemptCounts> {
+    return this.coordinator.run((db) => {
+      const rows = db.prepare(
+        `SELECT status, cancellation_requested_at IS NOT NULL AS cancelled, COUNT(*) AS n
+         FROM task_attempt WHERE tenant_id = ? GROUP BY status, cancelled`,
+      ).all(tenant) as unknown as { status: string; cancelled: number; n: number }[];
+      const byStatus = Object.fromEntries(TASK_ATTEMPT_STATUSES.map((status) => [status, 0])) as Record<TaskAttemptStatus, number>;
+      let cancellationRequested = 0;
+      for (const row of rows) {
+        if (!TASK_ATTEMPT_STATUSES.some((status) => status === row.status)) throw new Error('Unknown stored task attempt status');
+        if (!Number.isSafeInteger(row.n) || row.n < 0) throw new Error('Invalid task attempt aggregate count');
+        if (row.cancelled === 1) cancellationRequested += row.n;
+        else byStatus[row.status as TaskAttemptStatus] += row.n;
+      }
+      return { byStatus, cancellationRequested };
+    });
+  }
+
+  claim(
+    tenant: TenantId,
+    input: { taskId: string; deviceId: string; executor: ClaimedExecutor; capabilities?: RuntimeCapabilities },
+  ): Promise<TaskAttempt | undefined> {
+    return this.coordinator.run((db) => {
+      const now = this.#now();
+      db.prepare(
+        `UPDATE task_attempt SET owner_device_id = ?, claimed_harness_id = ?, claimed_runtime_capabilities_json = ?,
+          status = 'claimed', claimed_at = ?, updated_at = ?
+         WHERE tenant_id = ? AND task_id = ? AND device_id = ? AND owner_device_id IS NULL
+           AND cancellation_requested_at IS NULL AND status = 'offered'`,
+      ).run(
+        input.deviceId,
+        input.executor.id,
+        input.capabilities === undefined ? null : JSON.stringify(input.capabilities),
+        now,
+        now,
+        tenant,
+        input.taskId,
+        input.deviceId,
+      );
+      return readTask(db, tenant, input.taskId);
+    });
+  }
+
+  recordStatus(
+    tenant: TenantId,
+    input: { taskId: string; status: TaskAttemptStatus; agentRef: AgentRef; terminalCause?: string },
+  ): Promise<TaskAttempt | undefined> {
+    return this.coordinator.run((db) => {
+      const existing = readTask(db, tenant, input.taskId);
+      if (existing === undefined) return undefined;
+      if (!sameAgentRef(existing.agentRef, input.agentRef)) return existing;
+      if (existing.cancellation !== undefined) {
+        if (input.status !== 'cancelled' || existing.status === 'cancelled') return existing;
+      } else if (['complete', 'failed', 'cancelled'].includes(existing.status)) {
+        return existing;
+      }
+      const now = this.#now();
+      const terminalAt = ['complete', 'failed', 'cancelled'].includes(input.status) ? now : null;
+      db.prepare(
+        `UPDATE task_attempt SET status = ?, terminal_cause = ?, terminal_at = COALESCE(terminal_at, ?),
+           archive_after = COALESCE(archive_after, ?), updated_at = ?
+         WHERE tenant_id = ? AND task_id = ?`,
+      ).run(input.status, input.terminalCause ?? null, terminalAt, terminalAt, now, tenant, input.taskId);
+      return readTask(db, tenant, input.taskId);
+    });
+  }
+
+  #now(): string {
+    return this.clock.now().toISOString();
+  }
+}

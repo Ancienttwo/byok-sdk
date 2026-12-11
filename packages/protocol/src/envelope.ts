@@ -2,6 +2,14 @@ import { z } from 'zod';
 import { MESSAGE_PAYLOAD_SCHEMAS, SERVER_TO_DAEMON_TYPES, type MessageType } from './messages.js';
 import { PROTOCOL_VERSION } from './version.js';
 
+// Transport v is the current wire major, independent of the domain-local
+// versions inside sealed payloads, member bundles and assertion envelopes.
+const ENVELOPE_V = z.number().int().refine((version): boolean => version === PROTOCOL_VERSION, {
+  message: 'unsupported protocol version',
+});
+const ENVELOPE_ID = z.uuid();
+const ENVELOPE_TS = z.iso.datetime({ offset: true });
+const OPTIONAL_SESSION_REF = z.string().optional();
 const REQUIRED_TASK_ID = z.string().min(1);
 const OPTIONAL_TASK_ID = REQUIRED_TASK_ID.optional();
 const FORBIDDEN_TASK_ID = z.never().optional();
@@ -41,16 +49,12 @@ function envelopeShape<
   Seq extends z.ZodTypeAny,
 >(type: T, taskId: TaskId, seq: Seq): EnvelopeShape<T, TaskId, Seq> {
   return z.object({
-    // Transport v is the current wire major, independent of the domain-local
-    // versions inside sealed payloads, member bundles and assertion envelopes.
-    v: z.number().int().refine((version): boolean => version === PROTOCOL_VERSION, {
-      message: 'unsupported protocol version',
-    }),
-    id: z.uuid(),
-    ts: z.iso.datetime({ offset: true }),
+    v: ENVELOPE_V,
+    id: ENVELOPE_ID,
+    ts: ENVELOPE_TS,
     type: z.literal(type),
     task_id: taskId,
-    session_ref: z.string().optional(),
+    session_ref: OPTIONAL_SESSION_REF,
     seq,
     payload: MESSAGE_PAYLOAD_SCHEMAS[type],
   });

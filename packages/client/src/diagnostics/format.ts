@@ -3,7 +3,7 @@ import type { DaemonBranding, DaemonEvent, DaemonTaskInfo, LocalAgentReleaseIden
 import { parseDaemonLifecycle, type DaemonHaltReason, type DaemonLifecycle } from '../daemon/daemon-lifecycle.js';
 import type { ControlStatusResult, PendingApproval } from '../daemon/control-protocol.js';
 import type { DoctorRuntimeEnvironment } from './diagnostics.js';
-import type { AgentHomeLeaseScan } from '../agent-home.js';
+import type { AgentHomeLeaseScan } from '../agent-home-lease-scan.js';
 import type { ServiceEnvironmentStatus } from '../login-shell-environment.js';
 import type { McpToolsetReloadReceipt, McpToolsetStatus } from '../types.js';
 import type { RuntimeObservation } from '../runtime-detection.js';

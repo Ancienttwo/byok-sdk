@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "archcontext.node/v2",
+  "id": "module.sdk.market-data",
+  "kind": "module",
+  "name": "Device-local market data",
+  "status": "active",
+  "parent": "capability.sdk.sdk-root",
+  "layer": "composition",
+  "summary": "Read-only stock and fund data retrieved on the device, with validated fin-ui snapshots.",
+  "source": {
+    "include": [
+      "packages/market-data/**"
+    ]
+  }
+}

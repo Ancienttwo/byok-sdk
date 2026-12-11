@@ -11,7 +11,7 @@ import { LocalStorageConfigError } from '../retention/config.js';
 import type { LocalTaskJournal, RecoverableTask, WithheldOfferTask } from '../journal/journal.js';
 import { McpToolsetRegistry } from '../toolset-registry.js';
 import { resolvePiByokLauncher } from '../../adapters/runtime-adapters.js';
-import { DEFAULT_MAX_TASK_OUTPUT_BYTES, DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME, DEFAULT_MAX_CONCURRENT_TASKS } from '../task-runner.js';
+import { DEFAULT_MAX_TASK_OUTPUT_BYTES, DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME, DEFAULT_MAX_CONCURRENT_TASKS } from '../task-runner/constants.js';
 import { MIN_MAX_INLINE_EVENT_BYTES, DEFAULT_MAX_INLINE_EVENT_BYTES } from '../event-spill.js';
 import { validateProgressBatcherOptions } from '../progress-batcher.js';
 import type { DaemonConfig, DaemonStatus } from '../create-daemon.js';

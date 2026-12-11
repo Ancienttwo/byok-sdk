@@ -1,4 +1,4 @@
-import type { TaskRunnerDeps } from '../task-runner.js';
+import type { TaskRunnerDeps } from '../task-runner/deps.js';
 import { randomUUID } from 'node:crypto';
 import { resolveSdkReservedHelperBin } from '../../sdk-reserved-helper-host.js';
 import { preflightAgentMessageMcp, preflightAgentResultMcp } from '../agent-message-mcp-preflight.js';

@@ -738,6 +738,8 @@
   "profile.keep": "保留 Bot",
   "profile.keySet": "已设置 key",
   "profile.later": "这些之后都可以改。",
+  "profile.marketData": "行情数据",
+  "profile.marketDataDescription": "查询股票和基金的价格、历史走势以及市场指数。",
   "profile.manageMcp": "管理工具",
   "profile.memory": "记忆",
   "profile.name": "名称",
