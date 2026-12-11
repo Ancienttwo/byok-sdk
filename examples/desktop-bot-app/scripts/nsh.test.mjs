@@ -332,7 +332,7 @@ test('verifyCapabilitiesAgainstGolden validates the ADR-055 D1 golden and reject
   assert.throws(() => verifyCapabilitiesAgainstGolden(noBadge, noBadge), /notifications: true/);
   const noClipboard = { ...structuredClone(golden), clipboard: false };
   assert.throws(() => verifyCapabilitiesAgainstGolden(noClipboard, noClipboard), /clipboard: true/);
-  // ADR-0073: the voice input needs speech.
+  // ADR-0074: the voice input needs speech.
   const noSpeech = { ...structuredClone(golden), speech: false };
   assert.throws(() => verifyCapabilitiesAgainstGolden(noSpeech, noSpeech), /speech: true/);
   for (const key of ['picker', 'share', 'audio', 'statusBar']) {
@@ -515,7 +515,7 @@ test('verifyBundle rejects Gallery modules and text, openUrl outside src/links.t
     verifyBundle(bundle, { repoRoot: root, appDir: root });
     rejects({ 'src/desktop.ts': badge.replace('setBadge(n)', 'closeAll()') }, /Notifications\.closeAll in src\/desktop\.ts/);
     rejects({ 'App.tsx': badge }, /import Notifications in App\.tsx/);
-    // ADR-0073: only the voice input reaches Speech, and only to ask and to start.
+    // ADR-0074: only the voice input reaches Speech, and only to ask and to start.
     const voice = 'import { Speech } from "nsh-extra";\nexport const ok = () => Speech.available();\nexport const go = () => Speech.start();';
     write('export {};', { 'src/features/conversation/voice.ts': voice });
     verifyBundle(bundle, { repoRoot: root, appDir: root });

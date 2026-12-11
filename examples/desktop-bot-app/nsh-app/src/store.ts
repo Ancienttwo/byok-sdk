@@ -810,7 +810,7 @@ export async function requestComputerAccess(kind: "accessibility" | "screenRecor
   computerAccess.mutate(access);
 }
 
-/** Opens the system settings page where the person allows voice input (`shell.openVoiceSettings`, ADR-0073). */
+/** Opens the system settings page where the person allows voice input (`shell.openVoiceSettings`, ADR-0074). */
 export async function openVoiceSettings(): Promise<void> {
   await bridge.call("shell.openVoiceSettings", undefined);
 }
@@ -2441,6 +2441,11 @@ export function showMainWindow(): void {
   }
   win.show();
   win.focus();
+}
+
+/** Asks for the owner's attention until they bring the app forward: the Dock icon bounces, the taskbar button flashes. */
+export function requestMainWindowAttention(): void {
+  mainWindowRef?.requestAttention({ critical: true });
 }
 
 /** Hides the desktop main window to keep reactive UI state and active locks alive in tray. */

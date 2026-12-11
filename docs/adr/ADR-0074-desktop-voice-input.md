@@ -6,7 +6,7 @@ appliesTo:
   - capability.desktop.desktop-bot-app
 ---
 
-# ADR-073：输入框的语音输入
+# ADR-074：输入框的语音输入
 
 > **来源**：Owner 2026-12-11：有些用户不喜欢打字，用系统自带的语音识别，成本低、准确率有保证（Owner 用过苹果听写，多语言也准）。Owner 在决定卡片上选了「按设计稿做」（浅色/深色设计稿：`/mnt/project-files/voice-input/`）。
 > **修订对象**：[ADR-055](./ADR-0055-nsh-badge-and-clipboard-capabilities.md) D1 的 `capabilities` 集合，增加 `speech`。ADR-052 D2 的其余禁止项不变。
@@ -24,17 +24,7 @@ appliesTo:
 
 ### D1. `capabilities` 增加 `speech`
 
-`nsh.json` 的 `capabilities` 须与下列集合逐字一致（替代 ADR-055 D1 的集合）：
-
-```json
-{
-  "application": true,
-  "openUrl": { "schemes": ["https"] },
-  "notifications": true,
-  "clipboard": true,
-  "speech": true
-}
-```
+在 ADR-055 D1 的集合（含 [ADR-0073](./ADR-0073-desktop-in-app-browser.md) 加入的 `webview`）上增加一项 `"speech": true`，其余不变。代码里的副本是 `scripts/nsh.mjs` 的 `DECLARED_CAPABILITIES` 和 `nsh-app/capabilities.expected.json`。
 
 `nsh.json` 的 `dependencies` 增加 `"nsh-extra": { "version": "^0.9", "features": ["speech"] }`，只开 `speech` 一个 feature。`picker`、`share`、`audio`、`statusBar` 仍不授予。
 

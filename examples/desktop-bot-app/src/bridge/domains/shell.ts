@@ -70,7 +70,7 @@ export interface ShellMethods {
    */
   'shell.requestComputerAccess': { params: { kind: 'accessibility' | 'screenRecording' }; result: ComputerAccess | null };
   /**
-   * Opens the system settings page where the person allows voice input (ADR-0073): Privacy & Security on macOS (Microphone
+   * Opens the system settings page where the person allows voice input (ADR-0074): Privacy & Security on macOS (Microphone
    * and Speech Recognition), Settings › Privacy › Speech on Windows. Refused (`unsupported`) elsewhere.
    */
   'shell.openVoiceSettings': { params: undefined; result: null };

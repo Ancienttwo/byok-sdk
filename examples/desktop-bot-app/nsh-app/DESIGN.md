@@ -1383,7 +1383,25 @@ Settings › AI accounts, in the group under the AI rows, after "Add other model
 - **AI accounts quota.** An AI's windows sit side by side in its row, 5-hour beside weekly, more wrapping below. Each tile: the window's name with the share used on the right (warning colour from 80%), a thin bar, then when it resets.
 - **Updates.** With Update automatically on, a downloaded update installs by itself once the app has stayed out of the front for 10 minutes with no task running (ADR-0072); any return or task restarts the wait. The switch's line and the sidebar's ready notice say so in plain words. With the switch off, only `Restart and update` installs.
 
-## 35. Voice input in the message box (owner 2026-12-11, ADR-0073)
+## 35. Web pages in the right panel (ADR-0073, owner 2026-12-11)
+
+Mocks (light/dark): working, taking over for a sign-in, first import — project files `in-app-browser/`.
+
+- **Tabs.** Each web page is a top-level tab in the right panel's bar, after the fixed Threads and Library icons: the opener's Bot avatar and the page title, then `+`. There is no separate "Browser" tab and no second tab row. `×` shows only on the selected tab (and on hover). Width tiers, narrowing in order as tabs are added: selected ≤ 160 pt and others ≤ 120 pt (about 7 Chinese characters) → others 80 pt (about 4) → others avatar only, the selected one keeps avatar, at least 4 characters and `×` → the oldest move into a `»` menu. Titles cut with "…"; the full title is the hover tip and the `»` menu row. Threads, Library and `+` never compress. With the browser-use switch off, page tabs and `+` are hidden.
+- **Address row.** Back, forward, reload, the address (host in the foreground colour, path muted, lock for https), `Open in default browser`, `⋯`. Not "Open in Chrome": the system opens the default browser.
+- **Page area.** The NSH WebView showing the Host's viewer page; the page keeps its own colours in dark mode. Where the Bot is about to click, a 2 px accent ring with a soft halo and a one-line accent label ("<thread> · clicks "View all"") are drawn by the viewer, never into the page.
+- **Status strip** (52 pt, bottom, card colour). Bot working: avatar, "「<thread>」 is working on this page", second line "It stops as soon as you use the mouse or keyboard", ghost `Pause`, outline `Let me do it`. You in control: warning-tinted strip, hand icon, "You're in control · 「<thread>」 is paused", "Hand it back when you're signed in", primary `Hand back to Bot`. When a thread needs the person (sign-in, code, payment), the chat gets a "needs you" card with the key icon and an accent border.
+- **First import card** (centred on a new tab). Serif title "Stay signed in to the sites you use", one line on what it does and that it stays on this computer. Source segmented control (Chrome / Edge / Firefox; Windows shows Firefox only). A search field under it filters by site name or domain and shows the total. "Take care · not imported by default": mail, banks, sign-in providers, each with a warning-tinted tag, unchecked. "Other sites" with `Select none`, checked. "n more sites ›". Key icon line: "Your Mac will ask once; choose Allow." Buttons `Not now` / `Import n sites`.
+- **Page artifacts** open as a page tab labelled "Page · without your sign-ins"; the card's second button stays `Open in default browser`.
+
+## 36. Notification sound and keep reminding (owner 2026-12-11, after Mira)
+
+Settings › General › Notifications, under "Notify me when something needs me": two switch rows, both disabled while notifications are off.
+
+- **Play a sound** (on): the system's notification sound; off sends the notification silently. The app ships no sound of its own.
+- **Keep reminding me until I'm back** (off): a new ask also asks for the window's attention until the owner opens the app. Its line names what happens on this computer: "The Dock icon keeps bouncing…" on macOS, "The taskbar button keeps flashing…" elsewhere. Quiet hours and the window being in front hold it like a notification (ADR-0069 D5).
+
+## 37. Voice input in the message box (owner 2026-12-11, ADR-0074)
 
 - **Mic.** A ghost icon button (`mic`, tooltip "Voice input") between the model chip and Send, shown only where the computer recognizes speech (`Speech.available()`): macOS, and Windows with a dictation language and a microphone. It uses the system's own recognizer (Apple's dictation engine, Windows speech recognition) in the system's language; there is no language picker.
 - **Listening.** One press starts; there is no press-and-hold. The toolbar row becomes: a pulsing destructive dot, "Listening", the time `m:ss`, then `Cancel` (outline, ✕) and `Done` (default, ✓). Send is hidden meanwhile. Under the box: "What you say appears in the box. Press Done, check it, then send." with `Esc` Cancel. What is recognized goes into the field as it comes, after the text that was there (a space only after Latin text). The field cannot colour words still being recognized, so the text shows in one colour.

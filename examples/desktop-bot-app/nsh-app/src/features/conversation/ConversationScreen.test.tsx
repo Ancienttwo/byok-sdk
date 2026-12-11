@@ -1049,7 +1049,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.type("id:conv-composer-input", "你好，机器人");
     expect(app.value("id:conv-composer-input")).toBe("你好，机器人");
   });
-  describe("voice input (ADR-0073)", () => {
+  describe("voice input (ADR-0074)", () => {
     const SPEECH = "nsh-extra/speech";
     async function voiceChat(calls: Call[], platform: "macos" | "windows" = "macos") {
       const app = await openConversation(

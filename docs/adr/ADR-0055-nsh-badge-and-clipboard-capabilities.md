@@ -32,7 +32,7 @@ ADR-052 D2 把 `nsh.json` 的 `capabilities` 固定为 `application` 加只允�
 
 ### D1. `capabilities` 预期集合（替代 ADR-052 D2 中的集合）
 
-> **已由 [ADR-0073](./ADR-0073-desktop-voice-input.md) 修订**（2026-12-11）：集合增加 `speech: true`，只给输入框的语音输入用；完整集合以 ADR-0073 D1 为准。
+> **已由 [ADR-0074](./ADR-0074-desktop-voice-input.md) 修订**（2026-12-11）：集合增加 `speech: true`，只给输入框的语音输入用（见 ADR-0074 D1）。
 
 `nsh.json` 的 `capabilities` 须与下列集合逐字一致：
 
@@ -42,12 +42,15 @@ ADR-052 D2 把 `nsh.json` 的 `capabilities` 固定为 `application` 加只允�
     "application": true,
     "openUrl": { "schemes": ["https"] },
     "notifications": true,
-    "clipboard": true
+    "clipboard": true,
+    "webview": { "hosts": [], "runtimeOrigin": true }
   }
 }
 ```
 
-`application`、`openUrl` 的理由与约束不变（ADR-052 D2）。ADR-052 D2 的其余条款（永久禁止 `process`、`fs`、`network`、`webview`、`host`，禁止 signed package 热更新，release 隔离验收与 golden 文件）不变；本 ADR 只增加两项，其余能力（`statusBar`、`picker`、`share`、`speech`、`audio`、`homeDir`）仍不授予，`windows` 仍按 ADR-052 D2 只在确需第二个窗口时再加。
+> **[ADR-0073](./ADR-0073-desktop-in-app-browser.md) 修订**（2026-12-11，[#3054](https://github.com/aimpact-inc/byok-sdk/issues/3054)）：加入 `webview`，`hosts` 为空，只靠 `runtimeOrigin` 放行 Host 本次的回环查看页，不授予 `input`、`media`。代码里的副本（`DECLARED_CAPABILITIES`、`capabilities.expected.json`）在实现 PR 中同步。
+
+`application`、`openUrl` 的理由与约束不变（ADR-052 D2）。ADR-052 D2 的其余条款（永久禁止 `process`、`fs`、`network`、`host`；`webview` 只按 ADR-0073 收窄后的形式授予；禁止 signed package 热更新，release 隔离验收与 golden 文件）不变；本 ADR 只增加两项，其余能力（`statusBar`、`picker`、`share`、`audio`、`homeDir`）仍不授予；`speech` 按 ADR-0074 只给语音输入，`windows` 仍按 ADR-052 D2 只在确需第二个窗口时再加。
 
 检查：`scripts/nsh.mjs` 的 `DECLARED_CAPABILITIES` 是这份集合在代码里的唯一副本（`verify-capabilities` 用它比对 `nsh.json`）；`nsh-app/capabilities.expected.json` 是 `nsh build` 的规范化输出 golden；`verifyCapabilitiesAgainstGolden` 断言 `notifications`、`clipboard` 已授予，并继续拒绝其余能力。
 

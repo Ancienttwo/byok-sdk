@@ -48,7 +48,7 @@ const COMPLETION_KEYS = ["up", "down", "enter", "tab", "escape"] as const;
  * picks one of the Bot's skills: it shows as a pill too, and the message is sent starting with `/<skill name>`, which the AI
  * reads as "use this skill".
  *
- * The mic left of Send is voice input (ADR-0073), where the computer recognizes speech: what the person says goes into the
+ * The mic left of Send is voice input (ADR-0074), where the computer recognizes speech: what the person says goes into the
  * field as it is recognized, after the text already there, and the row under the field becomes 正在听 with Cancel and
  * Done. Nothing is sent by voice: Done (or Return) ends listening and leaves the text to check; Cancel (or Escape) puts the
  * draft back; typing ends listening and keeps the field as it is. A session that could not listen says why under the box,

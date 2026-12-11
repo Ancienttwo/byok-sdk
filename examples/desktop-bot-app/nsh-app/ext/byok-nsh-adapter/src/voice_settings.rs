@@ -1,4 +1,4 @@
-//! `shell.openVoiceSettings` (ADR-0073): the system settings page where the person allows voice input, when a session
+//! `shell.openVoiceSettings` (ADR-0074): the system settings page where the person allows voice input, when a session
 //! ended with `not-allowed`. macOS asks for speech recognition and the microphone the first time; a refusal is undone in
 //! Privacy & Security, which lists both. Windows dictation needs the online speech recognition switch (Settings ›
 //! Privacy › Speech), off by default. The app process opens it: the page belongs to the app, not to the Host.

@@ -2,7 +2,7 @@ import { cleanup, resource, signal } from "nsh";
 import { Speech, type SpeechErrorCode, type SpeechSession } from "nsh-extra";
 
 /**
- * Voice input for the message box (ADR-0073): the system's own recognizer (Apple's dictation engine on macOS, Windows'
+ * Voice input for the message box (ADR-0074): the system's own recognizer (Apple's dictation engine on macOS, Windows'
  * speech recognition) through NSH's `Speech`. This is the one module that touches `Speech`.
  *
  * A session writes what the person says into the draft as it is recognized, after the text that was there when it
