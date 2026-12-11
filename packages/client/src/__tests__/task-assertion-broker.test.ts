@@ -15,6 +15,7 @@ import {
 } from '@byok-sdk/core';
 import { buildDaemonWithAdapters, type Daemon, type DaemonConfig } from '../daemon/create-daemon';
 import * as agentMemory from '../daemon/agent-memory';
+import * as deviceAssertionSigner from '../daemon/device-assertion-signer';
 import {
   ASSERTION_AUDIENCE_MAX_BYTES,
   ControlError,
@@ -521,6 +522,62 @@ describe('task assertion broker: task_assertion.issue', () => {
     expect(err.code).toBe('shutting_down');
     expect(built.signer.count).toBe(0);
   });
+
+  it.each(['revoked', 'shutting_down'] as const)(
+    'discards a task assertion if %s lands while WebCrypto signing is awaiting completion',
+    { timeout: 30_000 },
+    async (reason) => {
+      const slug = reason.replaceAll('_', '-');
+      const built = await pairedAndStarted(`acme-task-post-sign-${slug}`, { shutdownGraceMs: 60_000 });
+      const taskId = `task-post-sign-${slug}`;
+      const tokens = await offerAgentTask(built, taskId);
+      const contextToken = tokens[READ_SERVER]!;
+      const client = await control(built.storeDir, built.config.productId);
+      const events: DaemonEvent[] = [];
+      const unsubscribe = built.daemon.subscribe((event) => events.push(event));
+      const releaseTask = reason === 'shutting_down' ? built.adapter.sessions[0]!.blockClose() : undefined;
+      const realMint = deviceAssertionSigner.mintTaskAssertion;
+      const signingStarted = Promise.withResolvers<void>();
+      const resumeSigning = Promise.withResolvers<void>();
+      const spy = vi.spyOn(deviceAssertionSigner, 'mintTaskAssertion').mockImplementationOnce(async (input) => {
+        const minted = await realMint(input);
+        signingStarted.resolve();
+        await resumeSigning.promise;
+        return minted;
+      });
+      let issueP: Promise<TaskAssertionIssueResult> | undefined;
+      try {
+        issueP = client.request<TaskAssertionIssueResult>('task_assertion.issue', { contextToken, audience: ALLOWED_AUDIENCE });
+        await signingStarted.promise;
+        if (reason === 'revoked') {
+          const record = await readDeviceRecord(built.storeDir);
+          server.revokeDevice(record.deviceId);
+          await vi.waitFor(
+            () => expect(built.daemon.status().lifecycle).toMatchObject({ phase: 'halted', reason: 'device_revoked' }),
+            { timeout: 10_000 },
+          );
+        } else {
+          await expect(client.request('shutdown', { reason: 'operator' })).resolves.toEqual({ acknowledged: true });
+        }
+        resumeSigning.resolve();
+
+        const err = await expectControlError(issueP);
+        expect(err.code).toBe(reason);
+        expect(built.signer.count).toBe(0);
+        expect(events).toEqual(expect.arrayContaining([
+          expect.objectContaining({ kind: 'device-assertion', result: 'denied', lane: 'task', reason, taskId }),
+        ]));
+        expect(events.some((event) => event.kind === 'device-assertion' && event.result === 'issued')).toBe(false);
+      } finally {
+        resumeSigning.resolve();
+        await issueP?.catch(() => undefined);
+        spy.mockRestore();
+        unsubscribe();
+        releaseTask?.();
+        await built.daemon.stop();
+      }
+    },
+  );
 
   // -------------------------------------------------------------------------
   // AC11 / I12 — the daemon's second fail-closed layer

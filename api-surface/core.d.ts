@@ -235,8 +235,6 @@
 //   P256PrivateJwk -> dist/webcrypto.d.ts
 //   P256PublicJwk -> dist/webcrypto.d.ts
 //   WebCryptoKey -> dist/webcrypto.d.ts
-//   aesGcmDecrypt -> dist/webcrypto.d.ts
-//   aesGcmEncrypt -> dist/webcrypto.d.ts
 //   deriveEd25519PublicKeyFromPkcs8 -> dist/webcrypto.d.ts
 //   exportEd25519PrivateKeyPkcs8 -> dist/webcrypto.d.ts
 //   generateEcdhP256KeyPair -> dist/webcrypto.d.ts
@@ -244,7 +242,6 @@
 //   generateEcdsaP256KeyPair -> dist/webcrypto.d.ts
 //   generateEcdsaP256PrivateJwk -> dist/webcrypto.d.ts
 //   generateEd25519KeyPair -> dist/webcrypto.d.ts
-//   hkdfSha256 -> dist/webcrypto.d.ts
 //   hmacSha256Sign -> dist/webcrypto.d.ts
 //   hmacSha256Verify -> dist/webcrypto.d.ts
 //   hpkeOpenBase -> dist/hpke.d.ts
@@ -578,7 +575,7 @@ export declare function hasCapability(declaration: CapabilityDeclaration, capabi
 export declare function assertCapability(declaration: CapabilityDeclaration, capability: string): void;
 // ==== @byok-sdk/core dist/crypto.d.ts ====
 export { HPKE_AEAD_TAG_BYTES, HPKE_P256_PUBLIC_KEY_BYTES, hpkeOpenBase, hpkeSealBase, } from './hpke.js';
-export { aesGcmDecrypt, aesGcmEncrypt, deriveEd25519PublicKeyFromPkcs8, exportEd25519PrivateKeyPkcs8, generateEcdhP256KeyPair, generateEcdhP256PrivateJwk, generateEcdsaP256KeyPair, generateEcdsaP256PrivateJwk, generateEd25519KeyPair, hkdfSha256, hmacSha256Sign, hmacSha256Verify, importEcdhP256PrivateKeyJwk, importEcdsaP256PrivateKeyJwk, importEd25519PrivateKeyPkcs8, randomBytes, sha256, signEcdsaP256, signEd25519, verifyEcdsaP256, verifyEd25519, } from './webcrypto.js';
+export { deriveEd25519PublicKeyFromPkcs8, exportEd25519PrivateKeyPkcs8, generateEcdhP256KeyPair, generateEcdhP256PrivateJwk, generateEcdsaP256KeyPair, generateEcdsaP256PrivateJwk, generateEd25519KeyPair, hmacSha256Sign, hmacSha256Verify, importEcdhP256PrivateKeyJwk, importEcdsaP256PrivateKeyJwk, importEd25519PrivateKeyPkcs8, randomBytes, sha256, signEcdsaP256, signEd25519, verifyEcdsaP256, verifyEd25519, } from './webcrypto.js';
 export type { Ed25519KeyPair, P256KeyPair, P256PrivateJwk, P256PublicJwk, WebCryptoKey, } from './webcrypto.js';
 // ==== @byok-sdk/core dist/device-assertion.d.ts ====
 import type { CollectExpiredInput, CollectExpiredResult } from './retention.js';
@@ -2252,19 +2249,6 @@ export declare function randomBytes(length: number): Uint8Array<ArrayBuffer>;
 export declare function sha256(bytes: Uint8Array): Promise<Uint8Array<ArrayBuffer>>;
 export declare function hmacSha256Sign(key: Uint8Array, data: Uint8Array): Promise<Uint8Array<ArrayBuffer>>;
 export declare function hmacSha256Verify(key: Uint8Array, signature: Uint8Array, data: Uint8Array): Promise<boolean>;
-export declare function hkdfSha256(ikm: Uint8Array, salt: Uint8Array, info: Uint8Array, length: number): Promise<Uint8Array<ArrayBuffer>>;
-export declare function aesGcmEncrypt(input: {
-    readonly key: Uint8Array;
-    readonly nonce: Uint8Array;
-    readonly aad: Uint8Array;
-    readonly plaintext: Uint8Array;
-}): Promise<Uint8Array<ArrayBuffer>>;
-export declare function aesGcmDecrypt(input: {
-    readonly key: Uint8Array;
-    readonly nonce: Uint8Array;
-    readonly aad: Uint8Array;
-    readonly ciphertext: Uint8Array;
-}): Promise<Uint8Array<ArrayBuffer>>;
 export declare function generateEd25519KeyPair(options?: {
     readonly extractable?: boolean;
 }): Promise<Ed25519KeyPair>;

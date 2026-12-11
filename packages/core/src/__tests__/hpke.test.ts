@@ -1,6 +1,6 @@
 import { isCoreError } from '../index';
 import * as coreCrypto from '../crypto';
-import type { WebCryptoKey } from '../webcrypto';
+import { aesGcmDecrypt, aesGcmEncrypt, hkdfSha256, type WebCryptoKey } from '../webcrypto';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -170,15 +170,15 @@ describe('@byok-sdk/core/crypto primitives', () => {
     await expect(coreCrypto.hmacSha256Verify(key, tag, message)).resolves.toBe(true);
     await expect(coreCrypto.hmacSha256Verify(key, tag, new TextEncoder().encode('tampered'))).resolves.toBe(false);
 
-    const derived = await coreCrypto.hkdfSha256(key, new Uint8Array(16), info, 32);
+    const derived = await hkdfSha256(key, new Uint8Array(16), info, 32);
     expect(derived).toHaveLength(32);
-    await expect(coreCrypto.hkdfSha256(key, new Uint8Array(0), info, 255 * 32 + 1))
+    await expect(hkdfSha256(key, new Uint8Array(0), info, 255 * 32 + 1))
       .rejects.toSatisfy((error: unknown) => isCoreError(error, 'sealed_secret_invalid'));
 
     const nonce = coreCrypto.randomBytes(12);
-    const ct = await coreCrypto.aesGcmEncrypt({ key: derived, nonce, aad, plaintext: message });
-    await expect(coreCrypto.aesGcmDecrypt({ key: derived, nonce, aad, ciphertext: ct })).resolves.toEqual(message);
-    await expect(coreCrypto.aesGcmDecrypt({ key: derived, nonce, aad: new TextEncoder().encode('bad'), ciphertext: ct })).rejects.toThrow();
+    const ct = await aesGcmEncrypt({ key: derived, nonce, aad, plaintext: message });
+    await expect(aesGcmDecrypt({ key: derived, nonce, aad, ciphertext: ct })).resolves.toEqual(message);
+    await expect(aesGcmDecrypt({ key: derived, nonce, aad: new TextEncoder().encode('bad'), ciphertext: ct })).rejects.toThrow();
 
     const r = await recipient();
     const sealed = await coreCrypto.hpkeSealBase({ recipientPublicKey: r.publicKey, info, aad, plaintext: message });

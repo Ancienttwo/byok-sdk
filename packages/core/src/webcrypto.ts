@@ -164,7 +164,7 @@ export async function hmacSha256Verify(key: Uint8Array, signature: Uint8Array, d
   return s.verify('HMAC', hmacKey, copy(signature), copy(data));
 }
 
-/** RFC 5869 HKDF-SHA-256 key derivation via WebCrypto. */
+/** @internal RFC 5869 HKDF-SHA-256 key derivation via WebCrypto. */
 export async function hkdfSha256(
   ikm: Uint8Array,
   salt: Uint8Array,
@@ -180,7 +180,7 @@ export async function hkdfSha256(
   return new Uint8Array(bits) as Bytes;
 }
 
-/** AES-GCM encryption with a fixed 128-bit authentication tag. */
+/** @internal AES-GCM encryption with a fixed 128-bit authentication tag and caller-supplied nonce. */
 export async function aesGcmEncrypt(input: {
   readonly key: Uint8Array;
   readonly nonce: Uint8Array;
@@ -197,7 +197,7 @@ export async function aesGcmEncrypt(input: {
   return new Uint8Array(out) as Bytes;
 }
 
-/** AES-GCM decryption with a fixed 128-bit authentication tag. */
+/** @internal AES-GCM decryption with a fixed 128-bit authentication tag and caller-supplied nonce. */
 export async function aesGcmDecrypt(input: {
   readonly key: Uint8Array;
   readonly nonce: Uint8Array;

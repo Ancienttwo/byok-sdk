@@ -178,13 +178,11 @@ describe('public API surface', () => {
     ]);
   });
 
-  it('keeps crypto primitives on @byok-sdk/core/crypto with a frozen runtime export list and private HPKE internals', async () => {
+  it('keeps crypto primitives on @byok-sdk/core/crypto with a frozen runtime export list and private low-level internals', async () => {
     const subpath = await import('../crypto');
     expect(Object.keys(subpath).sort()).toEqual([
       'HPKE_AEAD_TAG_BYTES',
       'HPKE_P256_PUBLIC_KEY_BYTES',
-      'aesGcmDecrypt',
-      'aesGcmEncrypt',
       'deriveEd25519PublicKeyFromPkcs8',
       'exportEd25519PrivateKeyPkcs8',
       'generateEcdhP256KeyPair',
@@ -192,7 +190,6 @@ describe('public API surface', () => {
       'generateEcdsaP256KeyPair',
       'generateEcdsaP256PrivateJwk',
       'generateEd25519KeyPair',
-      'hkdfSha256',
       'hmacSha256Sign',
       'hmacSha256Verify',
       'hpkeOpenBase',
@@ -219,6 +216,9 @@ describe('public API surface', () => {
       'importEcdhP256PublicKeyRaw',
       'generateEcdhP256EphemeralRaw',
       'deriveEcdhP256Bits',
+      'aesGcmEncrypt',
+      'aesGcmDecrypt',
+      'hkdfSha256',
     ]) {
       expect(Object.keys(subpath)).not.toContain(internal);
       expect(Object.keys(publicApi)).not.toContain(internal);
