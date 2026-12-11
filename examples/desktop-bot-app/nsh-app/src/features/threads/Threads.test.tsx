@@ -94,6 +94,7 @@ function shell(calls: Call[]) {
         if (method === "keys.list") return [];
         if (method === "board.view") return view(params);
         if (method === "bot.library") return { botId: params?.botId, threads: [] };
+        if (method === "routine.list") return [];
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         if (method === "activity.cards") return [];
         return null;
@@ -115,41 +116,95 @@ const threadRead = (calls: Call[]) => calls.filter((call) => call.method === "bo
 const TAB_INPUT = "id:inspector-thread >> id:conv-composer-input";
 
 describe("Threads (#2711, DESIGN.md §23)", () => {
-  test("All opens first: the Host's groups, each row naming its Bot, status and reason; Resolved starts closed", async () => {
+  test("the overview opens first: a greeting, where things stand, what needs the owner and each Bot's state", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
     expect(lastView(calls)).toEqual({ botId: null, threadId: null });
     expect(app.accessibility("id:shell-all")?.selected).toBe(true);
-    expect(app.accessibility("id:shell-all")?.label).toBe("All, 1 needs you");
+    expect(app.accessibility("id:shell-all")?.label).toBe("Summaries, 1 needs you");
     expect(app.accessibility("id:conv-bot-w")?.selected).toBe(false);
-    expect(app.shows("id:board-need-you >> text:1 needs you")).toBe(true);
+    await app.waitFor("id:overview");
+    expect(app.shows("text:2 Bots at work: 1 in progress, 1 needs you.")).toBe(true);
 
-    await app.waitFor("id:board-threads-needs_you");
-    expect(app.accessibility("id:board-threads-needs_you")?.label).toBe("Needs you · 1");
-    expect(app.accessibility("id:board-threads-needs_you")?.expanded).toBe(true);
-    const asking = app.accessibility(`id:thread-row-${ASKING.id}`)!;
-    expect(asking.role).toBe("button");
-    expect(asking.label).toBe("Researcher: Check the quote, Needs you · Asks: Which year?");
+    // What needs the owner: the question itself, and the one button that answers it.
+    expect(app.accessibility("id:overview-needs-you")?.label).toBe("Needs you · 1");
+    expect(app.shows(`id:overview-ask-${ASKING.id} >> text:Researcher · Check the quote`)).toBe(true);
+    expect(app.shows(`id:overview-ask-${ASKING.id} >> text:Asks: Which year?`)).toBe(true);
+    expect(app.accessibility(`id:overview-ask-${ASKING.id}-open`)?.label).toBe("Answer: Check the quote");
+
+    // Each Bot: what it does now and how many of its threads run or need the owner.
+    expect(app.accessibility("id:overview-bot-r")?.label).toBe("Researcher, Working on Find sources · 3/6, 1 in progress, 1 needs you");
+    expect(app.accessibility("id:overview-bot-w")?.label).toBe("Writer, Waiting: Main");
+    // Every Bot's threads are the right panel's, never "Select a Bot".
+    await app.keyboard.press("mod+alt+1");
+    await app.waitFor("id:inspector-overview");
+    expect(app.shows("text:Select a Bot to see its details")).toBe(false);
+    expect(app.accessibility("id:inspector-threads-needs_you")?.label).toBe("Needs you · 1");
+    expect(app.accessibility(`id:thread-row-${ASKING.id}`)?.label).toBe("Researcher: Check the quote, Needs you · Asks: Which year?");
     expect(app.accessibility(`id:thread-row-${WRITER_MAIN.id}`)?.label).toBe("Writer: Main, Waiting · Waiting on Researcher and 1 more");
-    expect(app.shows(`id:thread-row-${RUNNING.id} >> text:Researcher`)).toBe(true);
-    // Idle threads stay off All.
+    // Idle threads stay off the overview; Resolved starts closed.
     expect(app.shows(`id:thread-row-${RESEARCHER_MAIN.id}`)).toBe(false);
-
-    expect(app.accessibility("id:board-threads-resolved")?.expanded).toBe(false);
-    expect(app.shows(`id:thread-row-${DONE.id}`)).toBe(false);
-    await app.press("id:board-threads-resolved");
+    expect(app.accessibility("id:inspector-threads-resolved")?.expanded).toBe(false);
+    await app.press("id:inspector-threads-resolved");
     await app.waitFor(`id:thread-row-${DONE.id}`);
     expect(app.accessibility(`id:thread-row-${DONE.id}`)?.label).toBe("Researcher: Old task, Resolved");
+
+    // A Bot chip shows only that Bot's threads.
+    await app.press("id:inspector-bot-filter-w");
+    await app.waitUntil(() => !app.shows(`id:thread-row-${ASKING.id}`));
+    expect(app.shows(`id:thread-row-${WRITER_MAIN.id}`)).toBe(true);
+    await app.press("id:inspector-bot-filter-all");
+    await app.waitFor(`id:thread-row-${ASKING.id}`);
+
+    // Pressing a Bot opens it.
+    await app.press("id:overview-bot-r");
+    await app.waitFor("id:conversation-thread");
+    expect(app.accessibility("id:conv-bot-r")?.selected).toBe(true);
+  });
+
+  test("over the overview a thread opens in the right panel and the centre stays; Back lists every Bot's threads again", async () => {
+    const calls: Call[] = [];
+    const app = await openApp(calls);
+    await app.waitFor(`id:overview-ask-${ASKING.id}-open`);
+    await app.press(`id:overview-ask-${ASKING.id}-open`);
+    await app.waitFor("id:conv-thread-row >> text:Check the quote");
+    expect(threadRead(calls)).toEqual({ botId: "r", threadId: ASKING.id });
+    expect(app.shows("id:board-section")).toBe(true);
+    expect(app.shows("id:conversation-thread")).toBe(false);
+    expect(app.accessibility("id:shell-all")?.selected).toBe(true);
+    expect(app.accessibility("id:conv-bot-r")?.selected).toBe(false);
+    expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
+
+    await app.press("id:inspector-thread-back");
+    await app.waitFor("id:inspector-overview");
+    expect(app.shows(`id:inspector-threads >> id:thread-row-${WRITER_MAIN.id}`)).toBe(true);
+
+    // A row of another Bot opens there in the same way, and the thread's own field writes to it.
+    await app.press(`id:thread-row-${RUNNING.id}`);
+    await app.waitFor(TAB_INPUT);
+    expect(app.shows("id:board-section")).toBe(true);
+    await app.type(TAB_INPUT, "Add two more sources");
+    await app.submit(TAB_INPUT);
+    await app.waitUntil(() => calls.some((call) => call.method === "thread.send"));
+    const sent = calls.find((call) => call.method === "thread.send")!.params;
+    expect(sent).toEqual({ actionId: sent.actionId, botId: "r", threadId: RUNNING.id, text: "Add two more sources" });
+
+    // Choosing the thread's Bot keeps the thread beside its main.
+    await app.press("id:conv-bot-r");
+    await app.waitFor("id:conversation-thread");
+    expect(app.shows("id:conv-thread-row >> text:Find sources")).toBe(true);
   });
 
   test("a row opens its thread in the right panel's Threads tab beside its Bot's main: a delegation thread names who delegated it above its composer", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
+    await app.press("id:conv-bot-r");
+    await app.keyboard.press("mod+alt+1");
+    await app.waitFor(`id:thread-row-${RUNNING.id}`);
     await app.press(`id:thread-row-${RUNNING.id}`);
     await app.waitFor("id:conv-thread-row");
     expect(threadRead(calls)).toEqual({ botId: "r", threadId: RUNNING.id });
     // The centre is the Bot's `main`; the thread shows in the right panel's Threads tab, in its list's place (owner 2026-12-08).
-    expect(calls.some((call) => call.method === "board.view" && call.params.botId === "r" && call.params.threadId === null)).toBe(true);
     expect(app.shows("id:conversation-thread")).toBe(true);
     expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
     expect(app.shows("id:inspector-threads")).toBe(false);
@@ -161,13 +216,6 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     expect(app.shows("id:conv-thread-row >> text:Working · 2 approvals pending")).toBe(true);
     expect(app.shows("id:conv-thread-from")).toBe(true);
     expect(app.shows("text:Writer delegated this thread.")).toBe(true);
-    await app.waitFor(TAB_INPUT);
-    // Its own message field writes to that thread directly, not to the Bot's `main`.
-    await app.type(TAB_INPUT, "Add two more sources");
-    await app.submit(TAB_INPUT);
-    await app.waitUntil(() => calls.some((call) => call.method === "thread.send"));
-    const sent = calls.find((call) => call.method === "thread.send")!.params;
-    expect(sent).toEqual({ actionId: sent.actionId, botId: "r", threadId: RUNNING.id, text: "Add two more sources" });
 
     // ‹ Back shows the list again, and the centre stays on `main`.
     await app.press("id:inspector-thread-back");
@@ -176,7 +224,7 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
     expect(app.shows("id:conversation-thread")).toBe(true);
 
-    // All returns to the board.
+    // Summaries returns to the overview.
     await app.press("id:shell-all");
     await app.waitFor("id:board-section");
     expect(lastView(calls)).toEqual({ botId: null, threadId: null });
@@ -221,6 +269,8 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     };
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules });
     await app.waitFor("id:board-section");
+    await app.keyboard.press("mod+alt+1");
+    await app.waitFor(`id:thread-row-${RUNNING.id}`);
     await app.press(`id:thread-row-${RUNNING.id}`);
     await app.waitFor("id:inspector-thread >> id:conv-send-stop");
     await app.press("id:inspector-thread >> id:conv-send-stop");
@@ -251,13 +301,13 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     expect(app.accessibility(`id:thread-row-${RESEARCHER_MAIN.id}`)?.selected).toBe(true);
   });
 
-  test("keyboard: Tab reaches All's rows and Return opens one", async () => {
+  test("keyboard: Tab reaches the overview's Answer and Return opens that thread", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
-    await app.waitFor(`id:thread-row-${ASKING.id}`);
-    // The sidebar's New Bot and search field, All, the two Bots, New Room, Settings, then the board: the inspector
-    // toggle, the Needs you heading and its first row.
-    for (let i = 0; i < 10; i += 1) await app.keyboard.press("tab");
+    await app.waitFor(`id:overview-ask-${ASKING.id}-open`);
+    // The sidebar's New Bot and search field, Summaries, the two Bots, New Room, Settings, then the overview: the
+    // inspector toggle and the first Answer.
+    for (let i = 0; i < 9; i += 1) await app.keyboard.press("tab");
     await app.keyboard.press("return");
     await app.waitFor("id:conv-thread-row");
     expect(threadRead(calls)).toEqual({ botId: "r", threadId: ASKING.id });
@@ -321,6 +371,7 @@ function threadHost(
         switch (method) {
           case "keys.list":
           case "activity.cards":
+          case "routine.list":
             return [];
           case "bot.library":
             return { botId: params.botId, threads: [] };
@@ -994,6 +1045,7 @@ describe("A thread's AI, fresh start and rename (#2856, ADR-057 D4, D9, ADR-064)
             };
           }
           if (method === "bot.library") return { botId: params?.botId, threads: [] };
+          if (method === "routine.list") return [];
           if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
           if (method === "activity.cards") return [];
           return null;
@@ -1005,6 +1057,8 @@ describe("A thread's AI, fresh start and rename (#2856, ADR-057 D4, D9, ADR-064)
   test("the row and the thread's header name its AI and why, say it started over, link its browser steps, and Rename edits the title", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: threadShell(calls) });
+    await app.waitFor("id:board-section");
+    await app.keyboard.press("mod+alt+1");
     await app.waitFor(`id:thread-row-${SHOP.id}`);
     expect(app.shows("text:Sonnet works on it · Started over with another AI")).toBe(true);
     expect(app.accessibility(`id:thread-row-${SHOP.id}`)?.label).toContain("Sonnet works on it");

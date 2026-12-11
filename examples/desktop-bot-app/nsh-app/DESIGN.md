@@ -843,16 +843,37 @@ threads, and the owner writing into any open thread.
   `loader-circle` turning, `status-working`; Ready for review `circle-dot` `status-review`; Waiting `circle-pause`
   `status-idle`; Idle `circle-dashed` `status-idle`; Resolved `circle-check` `status-review`. The icon is never read
   alone: every row's accessible label says the status and its reason in words. A group is not drawn while empty.
-- **Selection** (`store.ts`): `selectedBotId()`, or the board (`boardShown()`). The centre always shows the selected
-  Bot's `main` (owner 2026-12-08: "the user can talk to the Bot, or directly to a thread"); `panelThreadId()` is the
+- **Selection** (`store.ts`): `selectedBotId()`, or the overview (`boardShown()`). With a Bot selected the centre
+  shows its `main` (owner 2026-12-08: "the user can talk to the Bot, or directly to a thread"); `panelThreadId()` is the
   thread the right panel's Threads tab shows (null: its list). Choosing a Bot opens its `main`; a thread row, card or
-  the activity pill selects its Bot and opens that thread in the right panel's Threads tab. Another Bot, All or a room
-  takes the panel's thread and the documents away.
-- **Left pane** (`w-60`, §16's frame): the `…` and `+` row, the search field, then **All** (`Item` with the
-  `board` icon; trailing `warning` `Badge` `! n` while threads need the owner, its label "n need you"), then the
+  the activity pill selects its Bot and opens that thread in the right panel's Threads tab. Over the overview (owner
+  2026-12-10) a thread of any Bot opens in the right panel and the centre stays on the overview: `selectedBotId()` is
+  then that thread's Bot, `centreBotId()` stays null (the sidebar and the Bots menu mark no Bot), and ‹ Back returns the
+  panel to every Bot's list; a `main` row opens its Bot. Another Bot, the overview or a room takes the panel's thread
+  and the documents away.
+- **Left pane** (`w-60`, §16's frame): the `…` and `+` row, the search field, then **Summaries** (概览; `Item` with the
+  `layout-dashboard` icon; trailing `warning` `Badge` `! n` while threads need the owner, its label "n need you"), then the
   **Bots** header and the plain Bot list (§16, §17; no pinned avatar grid). The footer is unchanged.
-- **Centre, All**: header "All" (`role="header"`), then the board's groups (`ThreadList`, as the right panel's Threads
-  tab draws them, below). Pressing a row opens that thread.
+- **Centre, the overview** (owner 2026-12-10: "All 应该是 summaries", design board A in
+  `/mnt/project-files/overview-design/`; `BoardScreen.tsx`): header "Summaries", then one column (`max-w-3xl`) that is
+  never empty while a Bot is listed (no Bot: `NoBotsHero`):
+  - a serif greeting for the hour (morning, afternoon, evening, night) and one muted sentence on where things stand from
+    the Host's group totals ("3 Bots at work: 2 in progress, 1 needs you, 1 result to look at"; nothing running, waiting
+    on the owner or ready: "Nothing needs you right now.");
+  - **Needs you · n** (only with any): one `Card` per thread that needs the owner (at most 5, then "and N more"): the
+    Bot's avatar, "Bot · thread" and how long ago, the Host's reason in words (the question itself, an approval, a card)
+    and one button, **Answer** for a question, else **Take a look**, that opens the thread in the right panel;
+  - **Your Bots**: one pressable row per listed Bot (opens it): avatar, name, AI badge and when it last spoke; what it
+    does now with its status icon (its `activity`: "Working on X · 2/5", "Needs you: X", "Waiting: X"; else a thread
+    ready for review: "Done: X, ready for you to look at"; else Idle); its latest words (its last reply, or "You: …" for
+    the owner's last message) in the reading serif, two lines at most; then its facts on one muted line: threads in
+    progress, needing the owner, to look at, done today (resolved since local midnight), and its next routine today;
+  - **Recent results** (only with any): up to four artifact tiles, each Bot's newest taken in turn (`bot.library` of
+    every listed Bot, read while the overview shows), with the Bot's avatar and name; a tile opens the artifact beside the
+    overview (an artifact of `main` opens its Bot);
+  - **Coming up today**: every listed Bot's active routines due before midnight (`routine.list` of each, read while
+    the overview shows), soonest first, at most 5: clock time, title, Bot; a row opens the routine's thread. None: one
+    muted line.
 - **Thread groups and rows** (`ThreadList.tsx`, the Claude app's Projects list): each group is a `Collapsible` whose
   heading (`CollapsibleTrigger look="heading"`: "Working · 2" in small muted words, a chevron after) opens and closes
   it; every group starts open but Resolved, and `store.ts` keeps the owner's choice per list. Each row is an `Item`:
@@ -900,6 +921,12 @@ threads, and the owner writing into any open thread.
     (`w-14`); past that, as many as fit beside a `⌄ n` overflow menu that lists every closable tab (checked: the shown
     one), keeping the selected tab in view. Widen gives the titles room again. The panel opens from the conversation or board header's panel button, which
   hides while the panel shows; Close returns the focus to it. The Bot's name heads the Library tab.
+  - **Over the overview** (owner 2026-12-10): the same two pinned tabs for every Bot, never "Select a Bot". With more
+    than one Bot, a row of chips (**All Bots**, then one per Bot) shows only that Bot's threads and artifacts. Threads:
+    the overview's groups (the Host leaves out idle threads and archived Bots), each row naming its Bot as `ThreadList`
+    `withBot` draws it; none: a quiet "No threads are running." A row opens its thread here under ‹ Back while the
+    centre stays. Library: every listed Bot's artifacts by thread (each thread heading "Bot · thread"), with the same
+    search and kind chips. The Threads tab's count is every Bot's threads that need the owner or wait for a look.
   - **Threads**: everything the Bot does, as task status only (owner 2026-12-05, 2026-12-06): a `destructive` alert
     line while its MEMORY.md is over its limit (tasks fail before they start), **Routines** (as the Grok app lists a
     Bot's routines), **Suggested** while it observes (one `Card` of rows, what it would have done, newest first; not

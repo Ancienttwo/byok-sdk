@@ -74,7 +74,7 @@ function shell(calls: Call[], library: () => BotLibrary | Error = () => LIBRARY)
         }
         if (method === "thread.report") return readOf(params.itemKey, 1);
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
-        if (method === "activity.cards") return [];
+        if (method === "activity.cards" || method === "routine.list") return [];
         return null;
       },
     },
@@ -193,10 +193,12 @@ describe("Artifacts: the thread's carousel and the Bot's Library (#2733, DESIGN.
   test("the Library tab lists the Bot's artifacts by thread and reads only while it shows", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
-    expect(calls.some((call) => call.method === "bot.library")).toBe(false);
+    // The overview read every Bot's Library before the Bot opened; the Bot's own reads only once its tab shows.
+    const mark = calls.length;
+    expect(calls.slice(mark).some((call) => call.method === "bot.library")).toBe(false);
     await app.press("id:inspector-tab-library");
     await app.waitFor(`id:library-thread-${REVIEW.id}`);
-    expect(calls.filter((call) => call.method === "bot.library").map((call) => call.params)).toEqual([{ botId: "a" }]);
+    expect(calls.slice(mark).filter((call) => call.method === "bot.library").map((call) => call.params)).toEqual([{ botId: "a" }]);
     expect(app.shows(`id:library-thread-${REVIEW.id} >> role:header[Results review]`)).toBe(true);
     expect(app.shows(`id:library-thread-${MAIN.id} >> role:header[Main]`)).toBe(true);
     expect(app.layout(`id:library-thread-${REVIEW.id}`)!.y < app.layout(`id:library-thread-${MAIN.id}`)!.y).toBe(true);

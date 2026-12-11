@@ -50,6 +50,7 @@ function shell(calls: Call[], host: Host) {
         if (method === "keys.list") return [];
         if (method === "board.view") return board(host, params);
         if (method === "bot.library") return { botId: params?.botId, threads: [] };
+        if (method === "routine.list") return [];
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         if (method === "activity.cards") return [];
         if (method === "effects.settings") return host.effects;

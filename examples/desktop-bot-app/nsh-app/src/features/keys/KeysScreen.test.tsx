@@ -68,7 +68,7 @@ function makeStoredStatus(overrides: Partial<ProviderStatus> = {}): ProviderStat
   };
 }
 
-/** Adapter stand-ins for a started shell whose Host runs; `call` answers the bridge RPCs. */
+/** Adapter stand-ins for a started shell whose Host runs; `call` answers the bridge RPCs (the overview's reads: none). */
 function runningShell(call: (method: string, params: unknown) => unknown) {
   return {
     "byok-nsh-adapter": {
@@ -77,7 +77,11 @@ function runningShell(call: (method: string, params: unknown) => unknown) {
         alreadyStarted: false,
         state: { state: "running", pid: 1, activeWork: 0 },
       },
-      "ByokShell.call": call,
+      "ByokShell.call": (method: string, params: any) => {
+        if (method === "routine.list") return [];
+        if (method === "bot.library") return { botId: params?.botId, threads: [] };
+        return call(method, params);
+      },
     },
   };
 }
