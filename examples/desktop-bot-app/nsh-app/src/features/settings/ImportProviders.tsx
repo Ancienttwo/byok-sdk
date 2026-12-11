@@ -5,7 +5,7 @@ import type { MagpieGateway } from "../../../../src/keys/import-sources.ts";
 import { bridge, submitChange } from "../../bridge.ts";
 import { formatNumber, t } from "../../i18n.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
-import { reloadProvidersView } from "../../store.ts";
+import { hostReady, reloadProvidersView } from "../../store.ts";
 import { Button, Checkbox, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, ScrollArea, Spinner } from "../../ui/index.ts";
 import { Row } from "./SettingsLayout.tsx";
 
@@ -30,7 +30,8 @@ function offerLine(offer: ImportOffer): string {
  * models the owner picks. Each is a one-time copy: changing cc-switch or Magpie later changes nothing here.
  */
 export function ImportProviders() {
-  const magpie = resource(async (): Promise<MagpieGateway> => await bridge.call("keys.magpie", undefined) as MagpieGateway);
+  // A Host method: asked only while the Host runs, and again when it starts.
+  const magpie = resource(hostReady, async (): Promise<MagpieGateway> => await bridge.call("keys.magpie", undefined) as MagpieGateway);
   /** Magpie's gateway when it runs; a read that failed or found nothing offers no Connect. */
   const running = () => {
     const gateway = magpie();
