@@ -62,6 +62,10 @@ interface SubtleCryptoSurface {
   digest(algorithm: string, data: Bytes): Promise<ArrayBuffer>;
 }
 
+interface RandomValuesSurface {
+  getRandomValues<T extends Uint8Array>(array: T): T;
+}
+
 const ED25519 = { name: 'Ed25519' } as const;
 const ECDSA_P256 = { name: 'ECDSA', namedCurve: 'P-256' } as const;
 const ECDSA_SHA256 = { name: 'ECDSA', hash: 'SHA-256' } as const;
@@ -74,9 +78,30 @@ const ECDSA_P256_SIGNATURE_BYTES = 64;
 const AES_GCM_TAG_BITS = 128;
 const HKDF_SHA256_MAX_BYTES = 255 * 32;
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isSubtleCryptoSurface(value: unknown): value is SubtleCryptoSurface {
+  return isRecord(value)
+    && typeof value['importKey'] === 'function'
+    && typeof value['exportKey'] === 'function'
+    && typeof value['generateKey'] === 'function'
+    && typeof value['deriveBits'] === 'function'
+    && typeof value['sign'] === 'function'
+    && typeof value['verify'] === 'function'
+    && typeof value['encrypt'] === 'function'
+    && typeof value['decrypt'] === 'function'
+    && typeof value['digest'] === 'function';
+}
+
+function isRandomValuesSurface(value: unknown): value is RandomValuesSurface {
+  return isRecord(value) && typeof value['getRandomValues'] === 'function';
+}
+
 function subtle(): SubtleCryptoSurface {
-  const value = (globalThis as { crypto?: { subtle?: SubtleCryptoSurface } }).crypto?.subtle;
-  if (value === undefined) {
+  const value: unknown = globalThis.crypto?.subtle;
+  if (!isSubtleCryptoSurface(value)) {
     throw new ByokCoreError('webcrypto_unavailable', 'WebCrypto subtle is unavailable in this runtime');
   }
   return value;
@@ -113,8 +138,8 @@ function assertP256PrivateJwk(jwk: Readonly<Record<string, unknown>>): P256Priva
 
 /** Fresh CSPRNG bytes from `globalThis.crypto`, failing closed when absent. */
 export function randomBytes(length: number): Uint8Array<ArrayBuffer> {
-  const source = (globalThis as { crypto?: { getRandomValues?: <T extends Uint8Array>(array: T) => T } }).crypto;
-  if (source?.getRandomValues === undefined) {
+  const source: unknown = globalThis.crypto;
+  if (!isRandomValuesSurface(source)) {
     throw new ByokCoreError('webcrypto_unavailable', 'WebCrypto getRandomValues is unavailable in this runtime');
   }
   return source.getRandomValues(new Uint8Array(length)) as Bytes;
