@@ -22,13 +22,13 @@ import { TestServer } from './fixtures/test-server';
 import { waitForDaemonOpen } from './fixtures/lifecycle-barrier';
 
 const ALLOW = { state: 'allow' as const, minimumVersion: '1.8.0' };
-const BLOCK = { state: 'block' as const, minimumVersion: '0.174.0', matched: '0.174.1' };
+const BLOCK = { state: 'block' as const, minimumVersion: '0.175.0', matched: '0.175.1' };
 const UNSUPPORTED = { installedVersion: '2.1.100', requiredVersion: '2.1.336' };
 
 const adapters = () => [
   new StubRuntimeAdapter('pi', { kind: 'available', version: '1.8.0', versionVerdict: ALLOW }),
   new StubRuntimeAdapter('claude', { kind: 'refused', reason: 'version_unsupported', unsupportedVersion: UNSUPPORTED }),
-  new StubRuntimeAdapter('codex', { kind: 'available', version: 'codex-cli 0.174.1', versionVerdict: BLOCK, authPresent: true, subscriptionAuth: false }),
+  new StubRuntimeAdapter('codex', { kind: 'available', version: 'codex-cli 0.175.1', versionVerdict: BLOCK, authPresent: true, subscriptionAuth: false }),
 ];
 
 const dirs: string[] = [];
@@ -108,8 +108,8 @@ describe('#1103 / #2772: version verdicts and below-minimum refusals in local st
       await runDoctorCommand(config, { log: (line) => doctorText.push(line) });
       const blockLine = doctorText.find((line) => line.includes('state=block'));
       expect(blockLine).toContain('runtime-version:');
-      expect(blockLine).toContain('minimumVersion=0.174.0');
-      expect(blockLine).toContain('matched=0.174.1');
+      expect(blockLine).toContain('minimumVersion=0.175.0');
+      expect(blockLine).toContain('matched=0.175.1');
       expect(blockLine).toContain('blocked by the device version policy');
       const unsupportedLine = doctorText.find((line) => line.includes('state=version_unsupported'));
       expect(unsupportedLine).toContain('installedVersion=2.1.100 requiredVersion=2.1.336');
@@ -157,13 +157,13 @@ describe('#1103 / #2772: version verdicts and below-minimum refusals in local st
         upgrade: { state: 'required' as const, installedVersion: '2.1.100', minimumVersion: '2.1.336', command: 'byok-agent runtime upgrade claude' },
       },
       projectRuntimeObservation(descriptor('codex'), {
-        kind: 'available', version: 'codex-cli 0.174.1', versionVerdict: BLOCK,
+        kind: 'available', version: 'codex-cli 0.175.1', versionVerdict: BLOCK,
       }),
     ];
     expect(formatRuntimeLines(observations)).toEqual([
       'pi: present version=1.8.0 versionVerdict=allow capabilities=steer,resume',
       'claude: refused:version_unsupported installedVersion=2.1.100 requiredVersion=2.1.336 upgrade=required minimum=2.1.336 action="byok-agent runtime upgrade claude"',
-      'codex: present version=codex-cli 0.174.1 versionVerdict=block blockedBy=device-version-policy(matched=0.174.1,minimum=0.174.0) capabilities=steer,resume',
+      'codex: present version=codex-cli 0.175.1 versionVerdict=block blockedBy=device-version-policy(matched=0.175.1,minimum=0.175.0) capabilities=steer,resume',
     ]);
   });
 });
@@ -176,11 +176,11 @@ describe('#1103 / #2772: runtime observation parsing', () => {
       { id: 'pi', present: false, outcome: 'not-found', steer: true, resume: true },
     ]);
     expect(parseRuntimeObservations([{ id: 'codex', present: true, outcome: 'available', versionVerdict: ALLOW, steer: true, resume: true }], 'audit')).toBeUndefined();
-    expect(parseRuntimeObservations([{ id: 'codex', present: true, outcome: 'available', qualifiedVersion: '0.174.0', steer: true, resume: true }], 'audit')).toBeUndefined();
+    expect(parseRuntimeObservations([{ id: 'codex', present: true, outcome: 'available', qualifiedVersion: '0.175.0', steer: true, resume: true }], 'audit')).toBeUndefined();
   });
 
   it('accepts and copies an inline status verdict and required upgrade advice', () => {
-    const observed = { id: 'codex', present: true, outcome: 'available', version: 'codex-cli 0.174.1', versionVerdict: BLOCK, steer: true, resume: true };
+    const observed = { id: 'codex', present: true, outcome: 'available', version: 'codex-cli 0.175.1', versionVerdict: BLOCK, steer: true, resume: true };
     expect(parseRuntimeObservations([observed], 'status')).toEqual([observed]);
     const refused = {
       id: 'claude', present: false, outcome: 'refused', reason: 'version_unsupported',
@@ -193,21 +193,21 @@ describe('#1103 / #2772: runtime observation parsing', () => {
 
   it('rejects malformed or legacy verdicts and does not infer allow from an absent one', () => {
     for (const value of [
-      { id: 'codex', present: true, outcome: 'available', versionVerdict: { state: 'invented', minimumVersion: '0.174.0' }, steer: true, resume: true },
-      { id: 'codex', present: true, outcome: 'available', versionVerdict: { state: 'warn', minimumVersion: '0.174.0' }, steer: true, resume: true },
-      { id: 'codex', present: true, outcome: 'available', versionVerdict: { state: 'block', minimumVersion: '0.174.0' }, steer: true, resume: true },
-      { id: 'codex', present: true, outcome: 'available', versionVerdict: { state: 'allow', minimumVersion: '0.174.0', matched: '0.174.0' }, steer: true, resume: true },
+      { id: 'codex', present: true, outcome: 'available', versionVerdict: { state: 'invented', minimumVersion: '0.175.0' }, steer: true, resume: true },
+      { id: 'codex', present: true, outcome: 'available', versionVerdict: { state: 'warn', minimumVersion: '0.175.0' }, steer: true, resume: true },
+      { id: 'codex', present: true, outcome: 'available', versionVerdict: { state: 'block', minimumVersion: '0.175.0' }, steer: true, resume: true },
+      { id: 'codex', present: true, outcome: 'available', versionVerdict: { state: 'allow', minimumVersion: '0.175.0', matched: '0.175.0' }, steer: true, resume: true },
       { id: 'claude', present: true, outcome: 'available', qualifiedVersion: '2.1.336', steer: true, resume: true },
       { id: 'codex', present: true, outcome: 'available', versionVerdict: { ...BLOCK, extra: true }, steer: true, resume: true },
       { id: 'codex', present: true, outcome: 'available', versionVerdict: { ...BLOCK, matched: 'x'.repeat(257) }, steer: true, resume: true },
       { id: 'claude', present: true, outcome: 'available', upgrade: { state: 'available', minimumVersion: '2.1.336', command: 'byok-agent runtime upgrade claude' }, steer: true, resume: true },
     ]) expect(parseRuntimeObservations([value], 'status')).toBeUndefined();
-    const unknown = [{ id: 'codex', present: true, outcome: 'available' as const, version: '0.174.0', steer: true, resume: true }];
+    const unknown = [{ id: 'codex', present: true, outcome: 'available' as const, version: '0.175.0', steer: true, resume: true }];
     expect(parseRuntimeObservations(unknown, 'status')).toEqual(unknown);
   });
 
   it('refuses a control status from an earlier daemon that sends the side arrays', () => {
-    const runtimes = [{ id: 'codex', present: true, outcome: 'available' as const, version: '0.174.0', steer: true, resume: true }];
+    const runtimes = [{ id: 'codex', present: true, outcome: 'available' as const, version: '0.175.0', steer: true, resume: true }];
     expect(parseControlStatusRuntimes({ runtimes })).toEqual(runtimes);
     expect(() => parseControlStatusRuntimes({ runtimes, runtimeVersionVerdicts: [{ id: 'codex', versionVerdict: ALLOW }] }))
       .toThrow(ControlStatusShapeUnsupportedError);

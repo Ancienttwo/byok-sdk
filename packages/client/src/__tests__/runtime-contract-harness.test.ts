@@ -147,11 +147,11 @@ describe('runtime contract run selection', () => {
 
   it('fails a selected runtime with no executable instead of skipping it', async () => {
     process.env.BYOK_RUNTIME_CONTRACT = 'minimum';
-    expect(() => contractTarget('codex', '0.174.0')).toThrow(/BYOK_CONTRACT_CODEX_BIN must name the installed codex executable/);
+    expect(() => contractTarget('codex', '0.175.0')).toThrow(/BYOK_CONTRACT_CODEX_BIN must name the installed codex executable/);
     process.env.BYOK_CONTRACT_CODEX_BIN = 'codex';
-    expect(() => contractTarget('codex', '0.174.0')).toThrow(/BYOK_CONTRACT_CODEX_BIN must name the installed codex executable/);
+    expect(() => contractTarget('codex', '0.175.0')).toThrow(/BYOK_CONTRACT_CODEX_BIN must name the installed codex executable/);
     process.env.BYOK_CONTRACT_CODEX_BIN = path.join(os.tmpdir(), 'byok-contract-missing-codex');
-    expect(() => contractTarget('codex', '0.174.0')).toThrow(/BYOK_CONTRACT_CODEX_BIN must name the installed codex executable/);
+    expect(() => contractTarget('codex', '0.175.0')).toThrow(/BYOK_CONTRACT_CODEX_BIN must name the installed codex executable/);
 
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'byok-contract-target-'));
     try {
@@ -161,14 +161,14 @@ describe('runtime contract run selection', () => {
       process.env.BYOK_RUNTIME_CONTRACT = 'latest';
       // A latest run must name the version it installed; the suite never
       // assumes the minimum token stands in for an untested latest one.
-      expect(() => contractTarget('codex', '0.174.0')).toThrow(/BYOK_CONTRACT_CODEX_VERSION/);
+      expect(() => contractTarget('codex', '0.175.0')).toThrow(/BYOK_CONTRACT_CODEX_VERSION/);
       process.env.BYOK_CONTRACT_CODEX_VERSION = '0.180.0';
-      expect(contractTarget('codex', '0.174.0')).toEqual({
-        runtime: 'codex', mode: 'latest', minimumVersion: '0.174.0', expectedVersion: '0.180.0', bin,
+      expect(contractTarget('codex', '0.175.0')).toEqual({
+        runtime: 'codex', mode: 'latest', minimumVersion: '0.175.0', expectedVersion: '0.180.0', bin,
       });
       process.env.BYOK_RUNTIME_CONTRACT = 'minimum';
       delete process.env.BYOK_CONTRACT_CODEX_VERSION;
-      expect(contractTarget('codex', '0.174.0').expectedVersion).toBe('0.174.0');
+      expect(contractTarget('codex', '0.175.0').expectedVersion).toBe('0.175.0');
     } finally {
       await fs.rm(dir, { recursive: true, force: true });
     }
@@ -177,26 +177,26 @@ describe('runtime contract run selection', () => {
 
 describe('runtime contract detect.version catches a forced detector break', () => {
   const identifies = (version: string, expected: string) => version.trim() === expected;
-  const target = { expectedVersion: '0.174.0', minimumVersion: '0.174.0' };
+  const target = { expectedVersion: '0.175.0', minimumVersion: '0.175.0' };
   const detected = (overrides: { version?: string; state?: 'allow' | 'block' } = {}): RuntimeDetectResult => ({
     kind: 'available',
-    version: overrides.version ?? '0.174.0',
+    version: overrides.version ?? '0.175.0',
     versionVerdict: overrides.state === 'block'
-      ? { state: 'block', minimumVersion: '0.174.0', matched: '0.174.0' }
-      : { state: 'allow', minimumVersion: '0.174.0' },
+      ? { state: 'block', minimumVersion: '0.175.0', matched: '0.175.0' }
+      : { state: 'allow', minimumVersion: '0.175.0' },
   });
 
   it('passes the minimum and newer latest tokens with an allow verdict', () => {
     expect(() => expectDetectedVersion(detected(), target, identifies)).not.toThrow();
-    const latestTarget = { expectedVersion: '0.180.0', minimumVersion: '0.174.0' };
+    const latestTarget = { expectedVersion: '0.180.0', minimumVersion: '0.175.0' };
     expect(() => expectDetectedVersion(detected({ version: '0.180.0' }), latestTarget, identifies)).not.toThrow();
   });
 
   it('fails when a broken adapter parser returns text its own detector cannot identify', () => {
     // The file's own reading rejects the adapter's parsed value: the exact
     // failure a broken version parser produces on a latest run.
-    expect(() => expectDetectedVersion(detected({ version: 'codex-cli 0.174.0' }), target, identifies))
-      .toThrow(/detected "codex-cli 0\.174\.0", expected 0\.174\.0/);
+    expect(() => expectDetectedVersion(detected({ version: 'codex-cli 0.175.0' }), target, identifies))
+      .toThrow(/detected "codex-cli 0\.175\.0", expected 0\.175\.0/);
   });
 
   it('fails when a version >= minimum is blocked instead of allowed', () => {

@@ -72,6 +72,8 @@ export function cardPhase(card: Card): CardPhase {
 
 function undoability(subject: CardSubject): Undoability {
   if (subject.kind === 'secret') return 'not-undoable';
+  // A created Bot can be archived afterwards.
+  if (subject.kind === 'bot') return 'undoable';
   if (subject.kind === 'watch') {
     switch (subject.action) {
       case 'watch_pause':

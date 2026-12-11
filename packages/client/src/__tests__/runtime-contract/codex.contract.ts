@@ -149,27 +149,30 @@ defineRuntimeContract(`codex runtime contract (${target.mode} ${target.expectedV
     expectAuth(await detectWith(adapter(), env), true);
   }),
   skills: check(async () => {
-    const box = await createSandbox('codex-host-skill');
-    const recorder = await fileEgress();
-    const scratch = await testExecutionScratch();
-    const dir = path.join(scratch.sdkDir, 'selected');
-    const marker = 'BYOK-CODEX-HOST-SKILL-682c';
-    await fs.mkdir(dir);
-    await fs.writeFile(path.join(dir, 'SKILL.md'), `---\nname: selected\ndescription: ${marker}\n---\n\nSelected Host skill.\n`);
-    const provider = await startLoopbackProvider('openai-responses', () => ({ kind: 'text', chunks: CONTRACT_REPLY_CHUNKS }));
-    try {
-      const home = path.join(box.home, '.codex');
-      await fs.mkdir(home);
-      const env = await writeUserHome(box, home, provider.baseUrl, recorder.env);
-      const runtime = adapter();
-      await runTurn(runtime, 'Tell me which skill is available.', {
-        workspaceDir: box.workspace, env, scratch, skills: [{ id: 'selected', name: 'selected', description: marker, dir }],
-      });
-      expect(provider.saw(marker)).toBe(true);
-      expect(await fs.readdir(path.join(box.workspace, '.agents', 'skills'))).toEqual([]);
-    } finally {
-      await provider.close();
-      await scratch.release();
+    for (const mode of ['inherit', 'excluded'] as const) {
+      const box = await createSandbox(`codex-host-skill-${mode}`);
+      const recorder = await fileEgress();
+      const scratch = await testExecutionScratch();
+      const dir = path.join(scratch.sdkDir, 'selected');
+      const marker = `BYOK-CODEX-HOST-SKILL-${mode}-682c`;
+      await fs.mkdir(dir);
+      await fs.writeFile(path.join(dir, 'SKILL.md'), `---\nname: selected\ndescription: ${marker}\n---\n\nSelected Host skill.\n`);
+      const provider = await startLoopbackProvider('openai-responses', () => ({ kind: 'text', chunks: CONTRACT_REPLY_CHUNKS }));
+      try {
+        const home = path.join(box.home, '.codex');
+        await fs.mkdir(home);
+        const env = await writeUserHome(box, home, provider.baseUrl, recorder.env);
+        const runtime = adapter(mode === 'excluded' ? { agentUserMcpServers: 'excluded', agentUserContext: 'excluded' } : {});
+        await runTurn(runtime, 'Tell me which skill is available.', {
+          workspaceDir: box.workspace, ...(mode === 'excluded' ? { agentHome: box.workspace } : {}),
+          env, scratch, skills: [{ id: 'selected', name: 'selected', description: marker, dir }],
+        });
+        expect(provider.saw(marker)).toBe(true);
+        expect(await fs.readdir(path.join(box.workspace, '.agents', 'skills'))).toEqual([]);
+      } finally {
+        await provider.close();
+        await scratch.release();
+      }
     }
   }),
   'mcp.submitResult': check(async () => {

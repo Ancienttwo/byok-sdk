@@ -200,8 +200,8 @@ describe('diagnostics/format: formatRuntimeLines', () => {
         present: false,
         outcome: 'refused',
         reason: 'version_unsupported',
-        unsupportedVersion: { installedVersion: '0.161.0', requiredVersion: '0.174.0' },
-        upgrade: { state: 'required', installedVersion: '0.161.0', minimumVersion: '0.174.0', command: 'byok-agent runtime upgrade codex' },
+        unsupportedVersion: { installedVersion: '0.161.0', requiredVersion: '0.175.0' },
+        upgrade: { state: 'required', installedVersion: '0.161.0', minimumVersion: '0.175.0', command: 'byok-agent runtime upgrade codex' },
         steer: true,
         resume: true,
       },
@@ -216,7 +216,7 @@ describe('diagnostics/format: formatRuntimeLines', () => {
       },
     ];
     expect(formatRuntimeLines(runtimes)).toEqual([
-      'codex: refused:version_unsupported installedVersion=0.161.0 requiredVersion=0.174.0 upgrade=required minimum=0.174.0 action="byok-agent runtime upgrade codex"',
+      'codex: refused:version_unsupported installedVersion=0.161.0 requiredVersion=0.175.0 upgrade=required minimum=0.175.0 action="byok-agent runtime upgrade codex"',
       'claude: present version=2.1.340 versionVerdict=block blockedBy=device-version-policy(matched=2.1.340,minimum=2.1.336) capabilities=steer,resume',
     ]);
   });

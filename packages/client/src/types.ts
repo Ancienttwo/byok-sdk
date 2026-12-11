@@ -95,7 +95,7 @@ export type RuntimeVersionSpec =
  * `resolveRuntimeVersionPolicy`; a field is never merged across them.
  */
 export interface RuntimeVersionPolicy {
-  /** The lowest normalized semver token accepted, for example `0.174.0`; any token >= this is accepted unless listed in `block`. */
+  /** The lowest normalized semver token accepted, for example `0.175.0`; any token >= this is accepted unless listed in `block`. */
   readonly minimumVersion: string;
   /** Known-bad releases this Host refuses before claim. Host layer only. */
   readonly block?: readonly RuntimeVersionSpec[];

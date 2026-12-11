@@ -6295,7 +6295,7 @@ declare const RUNTIME_RELEASES: {
     };
     readonly grok: {
         readonly kind: 'vendor';
-        readonly minimumVersion: "1.0.104";
+        readonly minimumVersion: "1.0.106";
         readonly token: typeof grokVersionToken;
         readonly command: 'npm install -g @xai-official/grok';
         readonly reason: 'The Grok installer writes to the user’s global Grok directory.';

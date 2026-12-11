@@ -32,7 +32,7 @@ appliesTo:
 | --- | --- | --- |
 | `agy` | `MINIMUM_AGY_VERSION` | `1.5.22` |
 | `claude` | `MINIMUM_CLAUDE_VERSION` | `2.1.336` |
-| `codex` | `MINIMUM_CODEX_VERSION` | `0.174.0` |
+| `codex` | `MINIMUM_CODEX_VERSION` | `0.175.0` |
 | `dsh` | `MINIMUM_DSH_VERSION` | `0.2.2-rc.1` |
 | `grok` | `MINIMUM_GROK_VERSION` | `1.0.100` |
 | `opencode` | `MINIMUM_OPENCODE_VERSION` | `1.19.5`（1.x 与 2.x 两条线都受支持；2.x 由 `opencode2` 腿在 `CONTRACT_OPENCODE_V2_VERSION` 2.3.0 测试） |

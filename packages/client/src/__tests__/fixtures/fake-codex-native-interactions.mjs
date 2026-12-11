@@ -3,7 +3,7 @@
 import readline from 'node:readline';
 import { appendFileSync } from 'node:fs';
 const args = process.argv.slice(2);
-if (args.includes('--version')) { console.log('codex-cli ' + (process.env.FAKE_NATIVE_VERSION ?? '0.174.0')); process.exit(0); }
+if (args.includes('--version')) { console.log('codex-cli ' + (process.env.FAKE_NATIVE_VERSION ?? '0.175.0')); process.exit(0); }
 if (args[0] === 'login') { console.log('Not logged in'); process.exit(1); }
 if (args.includes('--help')) { console.log('app-server --listen stdio://'); process.exit(0); }
 if (process.env.FAKE_NATIVE_ARGV) appendFileSync(process.env.FAKE_NATIVE_ARGV, `${JSON.stringify(args)}\n`);

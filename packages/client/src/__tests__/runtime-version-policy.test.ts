@@ -160,9 +160,9 @@ describe('default policies accept >= minimum and block < minimum (#2772)', () =>
   it.each([
     ['agy', AGY_VERSION_POLICY, MINIMUM_AGY_VERSION, '1.5.25', '1.5.21'],
     ['claude', CLAUDE_VERSION_POLICY, MINIMUM_CLAUDE_VERSION, '2.1.400', '2.1.335'],
-    ['codex', CODEX_VERSION_POLICY, MINIMUM_CODEX_VERSION, '0.180.0', '0.173.0'],
+    ['codex', CODEX_VERSION_POLICY, MINIMUM_CODEX_VERSION, '0.180.0', '0.174.0'],
     ['dsh', DSH_VERSION_POLICY, MINIMUM_DSH_VERSION, '0.2.2', '0.2.1-rc.5'],
-    ['grok', GROK_VERSION_POLICY, MINIMUM_GROK_VERSION, '1.0.105', '1.0.99'],
+    ['grok', GROK_VERSION_POLICY, MINIMUM_GROK_VERSION, '1.0.107', '1.0.105'],
     ['opencode', OPENCODE_VERSION_POLICY, MINIMUM_OPENCODE_VERSION, '2.4.0', '1.19.4'],
     ['pi', PI_VERSION_POLICY, MINIMUM_PI_VERSION, '9.9.9', '0.1.0'],
   ] as const)('%s: minimum %s allows %s and blocks %s', (_id, value, minimum, newer, older) => {

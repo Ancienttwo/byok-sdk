@@ -25,7 +25,7 @@ for (let i = 0; i < argv.length; i++)
 if (process.env.FAKE_CODEX_PROBE_LOG && (argv.includes('--version') || argv.includes('--help') || argv[0] === 'login'))
   appendFileSync(process.env.FAKE_CODEX_PROBE_LOG, `${process.env.FAKE_CODEX_PROBE_TAG ? `${process.env.FAKE_CODEX_PROBE_TAG} ` : ''}${argv.join(' ')}\n`);
 if (argv.includes('--version')) {
-  console.log(process.env.FAKE_CODEX_VERSION ?? 'codex-cli 0.174.0');
+  console.log(process.env.FAKE_CODEX_VERSION ?? 'codex-cli 0.175.0');
   process.exit(0);
 }
 if ((argv[0] === 'login' && process.env.FAKE_CODEX_LOGIN_HANG === '1')
@@ -373,7 +373,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, method, params = {} } = frame;
   if (!method) return;
   if (method === 'initialize') {
-    send({ id, result: { userAgent: 'fake-codex/0.174.0' } });
+    send({ id, result: { userAgent: 'fake-codex/0.175.0' } });
     return;
   }
   if (method === 'account/read') {
@@ -395,7 +395,11 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       send({ id, error: { code: -32600, message: 'Invalid request: unknown variant `turbo`, expected one of `default`, `fast`, `flex`, `priority`' } });
       return;
     }
-    threadFeatures = params.config?.features ?? {};
+    threadFeatures = Object.fromEntries(
+      Object.entries(params.config ?? {})
+        .filter(([key]) => key.startsWith('features.'))
+        .map(([key, value]) => [key.slice('features.'.length), value]),
+    );
     // Session MCP servers arrive in the open's config; codex merges them into
     // the user's own config field by field.
     for (const [name, server] of Object.entries(params.config?.mcp_servers ?? {}))

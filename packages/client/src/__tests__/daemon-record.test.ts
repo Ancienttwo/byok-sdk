@@ -90,7 +90,7 @@ describe('daemon-record: createDaemonRecordProjector', () => {
       kind: 'runtimes-detected', ts: 'T',
       runtimes: [{
         id: 'codex', present: true, outcome: 'available', version: SENTINEL,
-        versionVerdict: { state: 'allow', minimumVersion: '0.174.0' }, steer: true, resume: true,
+        versionVerdict: { state: 'allow', minimumVersion: '0.175.0' }, steer: true, resume: true,
       }],
     });
     if (record?.kind !== 'runtimes-detected') throw new Error('expected a runtime record');

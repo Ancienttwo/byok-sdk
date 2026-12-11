@@ -70,9 +70,9 @@ describe('diagnostics/runtime-probe: probeRuntimes', () => {
 
   it('carries a version verdict into the probe', async () => {
     const [probed] = await probeRuntimes([
-      new StubRuntimeAdapter('codex', { kind: 'available', version: 'codex-cli 0.174.1', versionVerdict: { state: 'block', minimumVersion: '0.174.0', matched: '0.174.1' } }),
+      new StubRuntimeAdapter('codex', { kind: 'available', version: 'codex-cli 0.175.1', versionVerdict: { state: 'block', minimumVersion: '0.175.0', matched: '0.175.1' } }),
     ]);
-    expect(probed).toMatchObject({ present: true, version: 'codex-cli 0.174.1', versionVerdict: { state: 'block', minimumVersion: '0.174.0', matched: '0.174.1' } });
+    expect(probed).toMatchObject({ present: true, version: 'codex-cli 0.175.1', versionVerdict: { state: 'block', minimumVersion: '0.175.0', matched: '0.175.1' } });
   });
 
   it('probes multiple adapters in parallel, preserving input order', async () => {

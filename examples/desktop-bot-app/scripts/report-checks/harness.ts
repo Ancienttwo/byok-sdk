@@ -49,7 +49,7 @@ export const ENGINES = {
   },
   codex: {
     model: 'codex', binEnv: 'BYOK_CODEX_BIN',
-    binary: 'the codex CLI 0.48.0 or later on the login-shell PATH, or BYOK_CODEX_BIN; qualified 0.174.0',
+    binary: 'the codex CLI 0.48.0 or later on the login-shell PATH, or BYOK_CODEX_BIN; qualified 0.175.0',
     credential: 'a Codex login (codex login), or OPENAI_API_KEY exported by the login shell',
   },
   pi: {

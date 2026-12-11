@@ -70,7 +70,8 @@ describe('Codex reserved MCP tool grants (#1058)', () => {
     expect(opened.config.mcp_servers.byokagentresult).toMatchObject({ enabled_tools: ['submit_result'], tools: expectedTools.byokagentresult });
     expect(opened.config.mcp_servers.byoktools).toMatchObject({ enabled_tools: ['ordinary'], tools: { ordinary: approve } });
     expect(opened.config.mcp_servers.user).toEqual({ enabled: false });
-    expect(opened.config.features).toEqual({ apps: false, plugins: false });
+    expect(opened.config).toMatchObject({ 'features.apps': false, 'features.plugins': false });
+    expect(opened.config).not.toHaveProperty('features');
     expect(JSON.stringify(opened.config)).not.toContain('default_tools_approval_mode');
   });
 
@@ -167,7 +168,8 @@ describe('Codex reserved MCP tool grants (#1058)', () => {
     expect(open.config.mcp_servers.host).toEqual({ command: process.execPath, args: ['host.mjs'], enabled: true, enabled_tools: [] });
     if (excluded) {
       expect(open.config.mcp_servers.user).toEqual({ enabled: false });
-      expect(open.config.features).toEqual({ apps: false, plugins: false });
+      expect(open.config).toMatchObject({ 'features.apps': false, 'features.plugins': false });
+      expect(open.config).not.toHaveProperty('features');
       expect(frames.some(frame => frame.method === 'mcpServerStatus/list')).toBe(true);
     } else {
       expect(open.config.mcp_servers).not.toHaveProperty('user');
