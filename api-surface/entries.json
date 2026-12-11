@@ -2331,7 +2331,7 @@
     "kind": "exports",
     "policy": {
       "purpose": "Single portable WebCrypto entry: one-shot HPKE, Ed25519, P-256 ECDSA/ECDH, HKDF, AES-GCM, HMAC",
-      "budgetBytes": 16000,
+      "budgetBytes": 20500,
       "zod": false,
       "codegen": false,
       "nodeBuiltins": {

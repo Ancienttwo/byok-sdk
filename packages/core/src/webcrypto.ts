@@ -307,14 +307,19 @@ export async function importEcdsaP256PublicKey(publicJwk: P256PublicJwk): Promis
 export async function importEcdsaP256PrivateKeyJwk(jwk: P256PrivateJwk): Promise<P256KeyPair> {
   const s = subtle();
   const publicJwk: P256PublicJwk = { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y };
-  const privateKey = await s.importKey('jwk', { ...publicJwk, d: jwk.d, ext: false }, ECDSA_P256, false, ['sign']);
-  const publicKey = await s.importKey('jwk', publicJwk, ECDSA_P256, true, ['verify']);
   const probe = randomBytes(32);
-  const signature = new Uint8Array(await s.sign(ECDSA_SHA256, privateKey, probe)) as Bytes;
-  if (!(await s.verify(ECDSA_SHA256, publicKey, signature, probe))) {
-    throw new ByokCoreError('sealed_secret_invalid', 'ECDSA P-256 private scalar does not match its public point');
+  try {
+    const privateKey = await s.importKey('jwk', { ...publicJwk, d: jwk.d, ext: false }, ECDSA_P256, false, ['sign']);
+    const publicKey = await s.importKey('jwk', publicJwk, ECDSA_P256, true, ['verify']);
+    const signature = new Uint8Array(await s.sign(ECDSA_SHA256, privateKey, probe)) as Bytes;
+    if (!(await s.verify(ECDSA_SHA256, publicKey, signature, probe))) {
+      throw new ByokCoreError('sealed_secret_invalid', 'ECDSA P-256 private scalar does not match its public point');
+    }
+    return { publicJwk, privateKey };
+  } catch (cause) {
+    if (cause instanceof ByokCoreError) throw cause;
+    throw new ByokCoreError('sealed_secret_invalid', 'ECDSA P-256 private JWK is invalid', { cause });
   }
-  return { publicJwk, privateKey };
 }
 
 /** Sign `data` with an ECDSA P-256 private key (SHA-256, raw 64-byte IEEE P1363 `r || s`). */
@@ -354,15 +359,20 @@ export async function generateEcdhP256PrivateJwk(): Promise<P256PrivateJwk> {
 export async function importEcdhP256PrivateKeyJwk(jwk: P256PrivateJwk): Promise<P256KeyPair> {
   const s = subtle();
   const publicJwk: P256PublicJwk = { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y };
-  const privateKey = await s.importKey('jwk', { ...publicJwk, d: jwk.d, ext: false }, ECDH_P256, false, ['deriveBits']);
-  const publicKey = await s.importKey('jwk', publicJwk, ECDH_P256, true, []);
-  const probe = await s.generateKey(ECDH_P256, false, ['deriveBits']);
-  const viaKey = await s.deriveBits({ name: 'ECDH', public: probe.publicKey }, privateKey, 256);
-  const viaProbe = await s.deriveBits({ name: 'ECDH', public: publicKey }, probe.privateKey, 256);
-  if (!constantTimeEqual(new Uint8Array(viaKey), new Uint8Array(viaProbe))) {
-    throw new ByokCoreError('sealed_secret_invalid', 'ECDH P-256 private scalar does not match its public point');
+  try {
+    const privateKey = await s.importKey('jwk', { ...publicJwk, d: jwk.d, ext: false }, ECDH_P256, false, ['deriveBits']);
+    const publicKey = await s.importKey('jwk', publicJwk, ECDH_P256, true, []);
+    const probe = await s.generateKey(ECDH_P256, false, ['deriveBits']);
+    const viaKey = await s.deriveBits({ name: 'ECDH', public: probe.publicKey }, privateKey, 256);
+    const viaProbe = await s.deriveBits({ name: 'ECDH', public: publicKey }, probe.privateKey, 256);
+    if (!constantTimeEqual(new Uint8Array(viaKey), new Uint8Array(viaProbe))) {
+      throw new ByokCoreError('sealed_secret_invalid', 'ECDH P-256 private scalar does not match its public point');
+    }
+    return { publicJwk, privateKey };
+  } catch (cause) {
+    if (cause instanceof ByokCoreError) throw cause;
+    throw new ByokCoreError('sealed_secret_invalid', 'ECDH P-256 private JWK is invalid', { cause });
   }
-  return { publicJwk, privateKey };
 }
 
 /** @internal Import an uncompressed 65-byte SEC1 P-256 public key for HPKE ECDH. */

@@ -719,25 +719,50 @@ describe('single crypto entry (@byok-sdk/core/crypto)', () => {
     if (/(?:require|import)\s*\(\s*['"](?:node:)?crypto['"]\s*\)/.test(code)) {
       reasons.push('dynamic node:crypto load');
     }
-    for (const match of code.matchAll(/import\s+([\s\S]*?)\s+from\s+['"](?:node:)?crypto['"]/g)) {
-      const clause = match[1]!.trim();
-      if (clause.startsWith('type ')) continue;
-      const named = /^\{([\s\S]*)\}$/.exec(clause);
-      if (named === null) {
-        reasons.push(`non-named node:crypto import (${clause})`);
-        continue;
-      }
-      for (const item of named[1]!.split(',')) {
-        const trimmed = item.trim();
-        if (trimmed.length === 0 || trimmed.startsWith('type ')) continue;
-        const imported = trimmed.split(/\s+as\s+/)[0]!.trim();
-        if (!ALLOWED_NODE_CRYPTO_EXPORTS.has(imported)) {
-          reasons.push(`node:crypto ${imported}`);
+    if (/['"](?:node:)?crypto['"]/.test(code)) {
+      for (const match of code.matchAll(
+        /\b(?:import|export)(?=\s|\{|\*)\s*((?:(?!;|\b(?:import|export)\b|\bfrom\s*['"])[\s\S])+?)\bfrom\s*['"](?:node:)?crypto['"]/g,
+      )) {
+        const clause = match[1]!.trim();
+        if (/^type(?=\s|\{)/.test(clause)) continue;
+        const named = /^\{([\s\S]*)\}$/.exec(clause);
+        if (named === null) {
+          reasons.push(`non-named node:crypto import (${clause})`);
+          continue;
+        }
+        for (const item of named[1]!.split(',')) {
+          const trimmed = item.trim();
+          if (trimmed.length === 0 || /^type\s+/.test(trimmed)) continue;
+          const imported = trimmed.split(/\s+as\s+/)[0]!.trim();
+          if (!ALLOWED_NODE_CRYPTO_EXPORTS.has(imported)) {
+            reasons.push(`node:crypto ${imported}`);
+          }
         }
       }
     }
     return reasons;
   }
+
+  it('parses node:crypto imports per statement without crossing prior imports', () => {
+    expect(cryptoViolations({
+      path: 'synthetic/allowed.ts',
+      text: [
+        "import { execFileSync } from 'node:child_process';",
+        "import { createHash } from 'node:crypto';",
+      ].join('\n'),
+    })).toEqual([]);
+    expect(cryptoViolations({
+      path: 'synthetic/type-then-hmac.ts',
+      text: [
+        "import type { Foo } from './foo.js';",
+        "import { createHmac } from 'node:crypto';",
+      ].join('\n'),
+    })).toEqual(['node:crypto createHmac']);
+    expect(cryptoViolations({
+      path: 'synthetic/reexport.ts',
+      text: "export { createHmac } from 'node:crypto';",
+    })).toEqual(['node:crypto createHmac']);
+  });
 
   it('refuses encrypt, decrypt, sign, verify, and derive calls outside @byok-sdk/core/crypto', () => {
     const files = [
