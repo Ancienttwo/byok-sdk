@@ -34,7 +34,7 @@ import {
   Badge, Button, Collapsible, CollapsibleTrigger, DropdownMenu, DropdownMenuItem, Icon, InputGroup, InputGroupAddon,
   InputGroupTextarea, Spinner, showAlertDialog,
 } from "../../ui/index.ts";
-import { BotAvatar, Bubble, MarkdownView } from "../../components/index.ts";
+import { BotAvatar, MarkdownView } from "../../components/index.ts";
 import { cn } from "../../ui/utils.tsx";
 
 const nameOf = (id: string) => botName(id) ?? id;
@@ -298,9 +298,9 @@ function TopicScreen() {
           {(view) => (
             <View class="gap-5">
               <Workers view={view()} />
-              <View role="list" accessibilityLabel={t("groups.items")} class="gap-3">
+              <View role="list" accessibilityLabel={t("groups.items")} class="gap-0 pt-2">
                 <Each of={speakerRuns(view().items)} key={(run) => run.key}>
-                  {(run) => <SpeakerRun run={run()} main={view().mainBotId} />}
+                  {(run) => <SpeakerRun run={run()} />}
                 </Each>
               </View>
             </View>
@@ -445,60 +445,78 @@ interface Run {
   /** The run's place among the runs, so neighbours alternate light and dark. */
   readonly index: number;
   readonly items: readonly TopicItem[];
+  /** The run at the foot of the timeline, where the rail stops. */
+  readonly last: boolean;
 }
 
-/** Items in time order, cut where the speaker changes; a call joins the run of the Bot whose reply made it. */
+/** How long one speaker's items stay one run; a later item starts a run with its own header and time. */
+const RUN_WINDOW_MS = 10 * 60_000;
+
+/**
+ * Items in time order, cut where the speaker changes or the speaker paused longer than `RUN_WINDOW_MS`; a call joins
+ * the run of the Bot whose reply made it.
+ */
 function speakerRuns(items: readonly TopicItem[]): Run[] {
-  const runs: Run[] = [];
+  const runs: { key: string; speaker: string; index: number; items: TopicItem[] }[] = [];
   for (const item of items) {
     const speaker = item.kind === "post" ? "user" : item.botId;
     const last = runs.at(-1);
-    if (last !== undefined && last.speaker === speaker) (last.items as TopicItem[]).push(item);
+    if (last !== undefined && last.speaker === speaker && item.at - last.items.at(-1)!.at <= RUN_WINDOW_MS) last.items.push(item);
     else runs.push({ key: item.id, speaker, index: runs.length, items: [item] });
   }
-  return runs;
+  return runs.map((run) => ({ ...run, last: run.index === runs.length - 1 }));
 }
 
 /**
- * Neighbouring Bot cards sit on opposite sides of the page's shade, one a step brighter and one a step darker, so the
- * alternation keeps its contrast in both schemes instead of two near beiges (owner 2026-12-11).
+ * One speaker's turn on the topic's timeline (owner 2026-12-11, after GitHub's timeline and Slack-style grouping):
+ * everyone sits on the left, the avatar sits on a rail that runs down the page, and the name and time show once at the
+ * start of the run. No boxes and no bubbles: the rail, the header and the space between runs say who is speaking. The
+ * owner's runs carry the primary colour on their avatar, the one place colour marks a speaker.
  */
-const LIFTED = "border border-border bg-card dark:border-transparent dark:bg-black/30";
-const SUNKEN = "bg-foreground/10";
-
-/**
- * One speaker's turn: the owner's posts as bubbles on the right, tinted with the accent colour, or a Bot's replies in
- * one neutral card under a single avatar and name, so who is speaking reads at a glance (owner 2026-12-11).
- */
-function SpeakerRun(props: { run: Run; main: string | null }) {
+function SpeakerRun(props: { run: Run }) {
   const id = () => `topic-run-${props.run.key}`;
+  const owner = () => props.run.speaker === "user";
+  const replies = () => props.run.items.filter((item) => item.kind !== "call").length;
   return (
-    <If when={props.run.speaker !== "user"} else={<OwnerRun run={props.run} main={props.main} />}>
-      <View
-        testID={id()}
-        role="group"
-        accessibilityLabel={t("groups.runLabel", {
-          name: nameOf(props.run.speaker),
-          replies: tCount("groups.replies", props.run.items.filter((item) => item.kind === "reply").length),
-        })}
-        class={cn("flex-row gap-3 rounded-xl px-4 py-3.5", props.run.index % 2 === 0 ? LIFTED : SUNKEN)}
-      >
-        <BotAvatar bot={botById(props.run.speaker) ?? { name: props.run.speaker }} testID={`${id()}-avatar`} />
-        <View class="flex-1 min-w-0 gap-2">
-          <View class="flex-row items-center gap-2">
-            <Text class="text-sm font-semibold text-foreground">{nameOf(props.run.speaker)}</Text>
-            <Text class="text-xs text-muted-foreground">{formatListTime(props.run.items[0]!.at)}</Text>
-          </View>
-          <Each of={[...props.run.items]} key={(item) => item.id}>
-            {(item) => <RunItem item={item()} />}
-          </Each>
-        </View>
+    <View
+      testID={id()}
+      role="group"
+      accessibilityLabel={
+        owner()
+          ? t("groups.ownerRunLabel", { posts: tCount("groups.posts", replies()) })
+          : t("groups.runLabel", { name: nameOf(props.run.speaker), replies: tCount("groups.replies", replies()) })
+      }
+      class="flex-row gap-3"
+    >
+      <View class="items-center">
+        <If
+          when={!owner()}
+          else={
+            <View testID={`${id()}-avatar`} class="size-8 items-center justify-center rounded-full bg-primary">
+              <Icon name="user-round" class="size-4 text-primary-foreground" />
+            </View>
+          }
+        >
+          <BotAvatar bot={botById(props.run.speaker) ?? { name: props.run.speaker }} testID={`${id()}-avatar`} />
+        </If>
+        <If when={!props.run.last}>
+          <View class="mt-1.5 w-px flex-1 bg-border" />
+        </If>
       </View>
-    </If>
+      <View class={cn("flex-1 min-w-0 gap-2", props.run.last ? "pb-1" : "pb-7")}>
+        <View class="h-8 flex-row items-center gap-2">
+          <Text class="text-sm font-semibold text-foreground">{owner() ? t("groups.you") : nameOf(props.run.speaker)}</Text>
+          <Text class="text-xs text-muted-foreground">{formatListTime(props.run.items[0]!.at)}</Text>
+        </View>
+        <Each of={[...props.run.items]} key={(item) => item.id}>
+          {(item) => <RunItem item={item()} />}
+        </Each>
+      </View>
+    </View>
   );
 }
 
-/** One reply of a Bot's card, or a call it made: an arrow to the called Bots, spoken in full to a screen reader. */
+/** One item of a run: a post or a reply as text, then whom a post went to; a call is a small arrow to the called Bots. */
 function RunItem(props: { item: TopicItem }) {
   const item = props.item;
   if (item.kind === "call") {
@@ -507,44 +525,38 @@ function RunItem(props: { item: TopicItem }) {
         testID={`topic-item-${item.id}`}
         accessible
         accessibilityLabel={t("groups.call", { bot: nameOf(item.botId), targets: formatNames(item.targets.map(nameOf)) })}
-        class="flex-row items-center gap-1.5 self-start rounded-full border border-border bg-background py-0.5 pl-1.5 pr-2.5"
+        class="flex-row items-center gap-1.5"
       >
         <Icon name="reply" class="size-3.5 text-muted-foreground" />
         <Recipients bots={item.targets} names />
       </View>
     );
   }
+  if (item.kind === "post") {
+    return (
+      <View testID={`topic-item-${item.id}`} class="gap-1.5">
+        <View selectable>
+          <Text class="text-sm text-foreground">{item.text}</Text>
+        </View>
+        <View accessible accessibilityLabel={postTo(item)} class="flex-row items-center gap-1.5">
+          <Icon name="chevron-right" class="size-3.5 text-muted-foreground" />
+          <Recipients bots={item.targets} names />
+        </View>
+      </View>
+    );
+  }
   return (
     <View testID={`topic-item-${item.id}`}>
-      <MarkdownView markdown={item.kind === "reply" ? item.text : ""} selectable />
+      <MarkdownView markdown={item.text} selectable />
     </View>
   );
 }
 
-/** The owner's consecutive posts, right-aligned bubbles, each with whom it went to. */
-function OwnerRun(props: { run: Run; main: string | null }) {
-  const to = (item: Extract<TopicItem, { kind: "post" }>) =>
-    item.mentioned
-      ? t("groups.postTo", { bots: formatNames(item.targets.map(nameOf)) })
-      : item.targets.length === 1 && item.targets[0] === props.main
-        ? t("groups.postToMain", { bot: nameOf(item.targets[0]!) })
-        : t("groups.postToWorking", { bots: formatNames(item.targets.map(nameOf)) });
-  return (
-    <View testID={`topic-run-${props.run.key}`} class="items-end gap-2 py-1">
-      <Each of={props.run.items.filter((item): item is Extract<TopicItem, { kind: "post" }> => item.kind === "post")} key={(item) => item.id}>
-        {(item) => (
-          <View testID={`topic-item-${item().id}`} class="items-end gap-1">
-            <Bubble class="max-w-xl bg-primary/10 dark:bg-primary/20">{item().text}</Bubble>
-            <View accessible accessibilityLabel={`${formatListTime(item().at)}, ${to(item())}`} class="flex-row items-center gap-1.5">
-              <Text class="text-xs text-muted-foreground">{formatListTime(item().at)}</Text>
-              <Icon name="chevron-right" class="size-3 text-muted-foreground" />
-              <Recipients bots={item().targets} />
-            </View>
-          </View>
-        )}
-      </Each>
-    </View>
-  );
+/** Whom an owner post went to, in words for a screen reader. */
+function postTo(item: Extract<TopicItem, { kind: "post" }>): string {
+  return item.mentioned
+    ? t("groups.postTo", { bots: formatNames(item.targets.map(nameOf)) })
+    : t("groups.postToWorking", { bots: formatNames(item.targets.map(nameOf)) });
 }
 
 /** Who something goes to, as avatars, with the names when `names` is set. Callers carry the sentence for screen readers. */

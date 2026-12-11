@@ -1410,12 +1410,12 @@ replaces the Rooms group chat (archived at tag `archive/rooms`).
 - **Topic page**: ‹ Back to the group, the title, `…` (Pin / Unpin, Archive Topic: closes the threads working it).
   **Who's on it** (a bordered box, no heading) lists each called Bot with its status and the threads its `main` opened
   for the topic; a thread chip opens that thread in the right panel (the every-Bot panel, as over the overview) and the topic
-  stays, so a question or a card is answered beside the topic. Then the timeline in **speaker runs**: consecutive items of one
-  speaker share one block. The owner's posts are right-aligned bubbles tinted with the primary colour, each with its time,
-  `›` and the avatars it went to. A Bot's run is one card with one avatar, name and first time; neighbouring Bot cards
-  alternate a lifted shade (light: card + border; dark: darker than the page) and a sunken one (`foreground/10`), so the
-  step holds in both schemes. A call is a small pill inside the caller's card: reply icon, the called Bots' avatars and
-  names; its label reads "Writer called Reader". The reply composer sits at the foot.
+  stays, so a question or a card is answered beside the topic. Then the **timeline** (owner 2026-12-11 picked it over forum rows, after GitHub's timeline and
+  Slack-style grouping): everyone sits on the left, no boxes, no bubbles, no zebra. Each **speaker run** (one speaker's
+  consecutive items, cut after a 10-minute pause) hangs its avatar on a rail that runs down the page, with the name and
+  time once at its start; space between runs and the rail say where a speaker changes. The owner's runs show "You" with
+  a primary-filled avatar, the one place colour marks a speaker. Under each owner post, `›` and the avatars and names it
+  went to; a Bot's call is a reply icon with the called Bots' avatars and names (label "Writer called Reader"). The reply composer sits at the foot.
 - **Composer**: placeholder "New post…" / "Reply to this topic…". The chip shows who gets the post as avatars and
   names: the Bots it names with `@`, or else the Bots on the topic, or else the Main Bot (the oldest unarchived Bot);
   its label says it in words. The `@` button lists every Bot. Return sends, Shift-Return adds a line (no hint line);
