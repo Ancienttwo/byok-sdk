@@ -33,7 +33,7 @@ import { ProgressBatcher } from '../progress-batcher.js';
 import { AgentMessageOutbox, type AgentMessageDraftSealer } from '../agent-message-outbox.js';
 import { AgentResultStore } from '../agent-result-store.js';
 import type { TaskRunner, TaskRunnerDeps } from '../task-runner.js';
-import { PREPARED_CONTEXT_OVERFLOW_REASON_PREFIX, PREPARED_USAGE_UNAVAILABLE_REASON_PREFIX } from './state.js';
+import { PREPARED_CONTEXT_OVERFLOW_REASON_PREFIX, PREPARED_USAGE_UNAVAILABLE_REASON_PREFIX } from './constants.js';
 import { hostFor, type HostOfferContext } from './host.js';
 import type { OfferAdmissionTiming } from './offer-admission-timing.js';
 

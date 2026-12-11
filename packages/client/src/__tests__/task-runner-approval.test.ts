@@ -12,7 +12,7 @@ import {
 import {
   DEFAULT_APPROVAL_TIMEOUT_MS,
   MAX_PENDING_APPROVALS_PER_TASK,
-} from '../daemon/task-runner/state';
+} from '../daemon/task-runner/constants';
 import { StubRuntimeAdapter } from './fixtures/stub-adapter';
 import { testHarnesses, testIngressBudget, acceptClaimSettlement } from './fixtures/activity-ingress';
 import { FRESH_OFFER, freshOfferEgressDeps } from './fixtures/fresh-offer';

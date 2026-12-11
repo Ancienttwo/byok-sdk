@@ -12,7 +12,7 @@ import { classifyToolCall, describeHighRiskToolCall, type ToolCall } from '../..
 import { attributeHubAttempt } from '../../mcp/hub-event-attribution.js';
 import { MAX_INLINE_ARTIFACT_BYTES, observePreparedCall, agentMessageSealing, closingReply, errorMessage, estimateEventBytes, openArtifact, NO_SEALED_SPILL, observeTerminalUsage, taskFinalizing, taskTearingDown, taskMessageAccepted, taskMessageSendAttempted } from './support.js';
 import type { TaskRunner } from '../task-runner.js';
-import { ACTIVITY_INGRESS_EXCEEDED_REASON_PREFIX, MAX_OUTPUT_BYTES_EXCEEDED_REASON_PREFIX, PREPARED_USAGE_UNAVAILABLE_REASON_PREFIX } from './state.js';
+import { ACTIVITY_INGRESS_EXCEEDED_REASON_PREFIX, MAX_OUTPUT_BYTES_EXCEEDED_REASON_PREFIX, PREPARED_USAGE_UNAVAILABLE_REASON_PREFIX } from './constants.js';
 import { hostFor } from './host.js';
 import { agentMemoryCommitRefusalReason } from './agent-memory.js';
 import type { TerminalPlan } from './finish.js';

@@ -46,7 +46,7 @@ import { MCP_HUB_SERVER_NAME } from '../../mcp/hub/protocol.js';
 import { bindCodexMcpHubInstallation } from '../../adapters/codex/hub-tool-grants.js';
 import { projectSearchMcpEnvironment } from '../search-runtime-qualification.js';
 import { sealMcpHub } from './mcp-contexts.js';
-import { DEFAULT_APPROVAL_TIMEOUT_MS } from './state.js';
+import { DEFAULT_APPROVAL_TIMEOUT_MS } from './constants.js';
 import { hostFor } from './host.js';
 
 export interface OfferManifestInput

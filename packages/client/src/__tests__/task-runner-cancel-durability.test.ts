@@ -8,7 +8,7 @@ import { AgentSessionHandoffStore } from '../daemon/agent-session-handoff-store'
 import { isAgentMemorySecureFilesystemAvailable } from '../daemon/agent-memory';
 import { ApprovalRegistry } from '../daemon/approvals';
 import { TaskRunner, type TaskRunnerDeps } from '../daemon/task-runner';
-import { AGENT_TERMINAL_EVIDENCE_MAX_ATTEMPTS } from '../daemon/task-runner/state';
+import { AGENT_TERMINAL_EVIDENCE_MAX_ATTEMPTS } from '../daemon/task-runner/constants';
 import { RuntimeDisposalFailure } from '../runtime-failure';
 import { builtAgentMemoryFilesystemHelperBin } from './fixtures/agent-memory-helper-build';
 import { testHarnesses, testIngressBudget, acceptClaimSettlement } from './fixtures/activity-ingress';

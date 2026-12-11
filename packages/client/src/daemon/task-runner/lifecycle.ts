@@ -11,7 +11,7 @@ import { MAX_TIMER_DELAY_MS } from '../../util/timer-delay.js';
 import type { ActiveTask } from './support.js';
 import { raceSettleFirst, taskFinalizing, taskTerminalSelected } from './support.js';
 import type { TaskRunner } from '../task-runner.js';
-import { DEFAULT_SHUTDOWN_INTERRUPT_TIMEOUT_MS, MAX_DURATION_EXCEEDED_REASON_PREFIX } from './state.js';
+import { DEFAULT_SHUTDOWN_INTERRUPT_TIMEOUT_MS, MAX_DURATION_EXCEEDED_REASON_PREFIX } from './constants.js';
 import { hostFor } from './host.js';
 import { beginTerminal, drainApprovals, retryTerminalFinalization, terminalEffectsHost } from './finish.js';
 

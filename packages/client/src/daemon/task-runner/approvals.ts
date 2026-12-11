@@ -15,8 +15,8 @@ import type { TaskRunner } from '../task-runner.js';
 import {
   DEFAULT_APPROVAL_TIMEOUT_MS,
   MAX_PENDING_APPROVALS_PER_TASK,
-  type ApprovalOrigin as ReducerApprovalOrigin,
-} from './state.js';
+} from './constants.js';
+import type { ApprovalOrigin as ReducerApprovalOrigin } from './state.js';
 import { hostFor, type HostApprovalRequest, type TaskRunnerHost } from './host.js';
 import { NON_INTERACTIVE_REFUSAL } from '../../tool-authorization.js';
 import { taskTearingDown, taskTerminalSelected } from './support.js';
