@@ -921,7 +921,7 @@ it.each([
     old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 14 WHERE key = 'schema';`);
     old.close();
   }],
-  ['a v15 store, the previous desktop store schema with rooms', async (file: string) => {
+  ['a v15 store, the previous desktop store schema with rooms and without pages', async (file: string) => {
     HostStore.open(file).close();
     const old = new DatabaseSync(file);
     old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 15 WHERE key = 'schema';`);

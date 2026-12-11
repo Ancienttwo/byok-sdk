@@ -353,6 +353,34 @@ fn a_print_replaces_the_last_print_document() {
     std::fs::remove_dir_all(folder.parent().unwrap()).unwrap();
 }
 
+/// Copies a Host-owned static page shell file to the destination chosen in the native save dialog (ADR-0070 D7).
+/// Verifies `src` is a regular file (never follows a symlink) and reads before writing so identical paths cannot truncate.
+fn copy_page_file(src: &Path, dest: &Path) -> std::io::Result<()> {
+    let meta = std::fs::symlink_metadata(src)?;
+    if !meta.file_type().is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "page source is not a regular file",
+        ));
+    }
+    let bytes = std::fs::read(src)?;
+    std::fs::write(dest, &bytes)
+}
+
+#[cfg(test)]
+#[test]
+fn copy_page_file_copies_regular_html_and_rejects_missing_source() {
+    let folder = std::env::temp_dir().join(format!("byok-page-copy-test-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let src = folder.join("v1.html");
+    let dest = folder.join("exported.html");
+    std::fs::write(&src, "<!DOCTYPE html><html></html>").unwrap();
+    copy_page_file(&src, &dest).unwrap();
+    assert_eq!(std::fs::read_to_string(&dest).unwrap(), "<!DOCTYPE html><html></html>");
+    assert!(copy_page_file(&folder.join("missing.html"), &dest).is_err());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// Writes a report's print document in the app's print folder and opens it in the default app for HTML, the browser,
 /// whose print dialog prints it or saves a PDF (ADR-056 D18): `{ path }`. The renderer names only the file; NSH's own
 /// `open_path` opens it, which native code reaches without a capability (`openUrl` stays https-only).
@@ -674,6 +702,42 @@ pub(crate) async fn dispatch_call(
             // NSH's own file services, which native code reaches without a capability; `openUrl` stays https-only.
             open_path(path).await.map_err(|err| JsError::Error(err).with_code("method_failed"))?;
             Ok(JsonValue::Null)
+        }
+        "shell.openPage" => {
+            let page = blocking(move || router.page_file("shell.openPage", &params))
+                .await
+                .map_err(|err| JsError::Error(err.to_string()).with_code("method_failed"))?
+                .map_err(|err| JsError::Error(err.message).with_code(&err.code))?;
+            open_path(page.path.clone())
+                .await
+                .map_err(|err| JsError::Error(err).with_code("method_failed"))?;
+            selected_path(Some(vec![page.path]), "shell.openPage")
+        }
+        "shell.savePage" => {
+            let page = blocking(move || router.page_file("shell.savePage", &params))
+                .await
+                .map_err(|err| JsError::Error(err.to_string()).with_code("method_failed"))?
+                .map_err(|err| JsError::Error(err.message).with_code(&err.code))?;
+            let chosen = pick_save_path(
+                SaveDialog::new()
+                    .file_name(page.name)
+                    .filter(FileFilter::new("HTML", ["html"])),
+            )
+            .await
+            .map_err(|err| JsError::Error(err).with_code("method_failed"))?;
+            let Some(dest) = chosen else {
+                return Ok(JsonValue::Null);
+            };
+            let shown = selected_path(Some(vec![dest.clone()]), "Save dialog")?;
+            let src = page.path;
+            blocking(move || copy_page_file(&src, &dest))
+                .await
+                .map_err(|err| JsError::Error(err.to_string()).with_code("method_failed"))?
+                .map_err(|err| {
+                    JsError::Error(format!("Could not copy the page file: {err}"))
+                        .with_code("method_failed")
+                })?;
+            Ok(shown)
         }
         "shell.startFresh" => {
             if !params.is_null() {

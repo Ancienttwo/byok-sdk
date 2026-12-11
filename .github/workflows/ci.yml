@@ -2426,6 +2426,11 @@ jobs:
       - name: Desktop Vitest suite
         if: matrix.lane == 'app' && runner.os == 'Linux'
         run: bun run --filter @byok-sdk/example-desktop-bot-app test
+      - name: Desktop page shell browser tests
+        if: matrix.lane == 'app' && runner.os == 'Linux'
+        run: |
+          node node_modules/playwright/cli.js install --with-deps chromium webkit firefox
+          node examples/desktop-bot-app/src/pages/shell.browser.test.mjs
       # #1803 D0 Linux row: the keys store against a real Secret Service. The
       # session also serves the live-Host byok-shell E2E, the packaged Host smoke
       # and the adapter's D5 update test, so every lane starts it.

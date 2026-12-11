@@ -41,6 +41,7 @@ import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-s
 import { HostStore, inspectHostStore } from './store/store.ts';
 import { EFFECTS_TOOLSET_AUDIENCE } from '../effects/protocol.ts';
 import { effectsMcpToolRules } from './effects/mcp-endpoint.ts';
+import { PAGE_TOOLSET_AUDIENCE } from './pages/protocol.ts';
 import { WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID } from './widgets/protocol.ts';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import { cfInstallLayout, CLOUDFLARE_CLI_SKILL_ID, type CloudflareCliInstallation } from '../watch/cf-cli.ts';
@@ -378,7 +379,8 @@ describe('desktop Host composition', () => {
     expect(deviceId).toBeDefined();
     const daemonConfig = await stoppedDaemonConfig(config);
     expect(WIDGET_TOOLSET_AUDIENCE).toBe('byok-desktop-widgets');
-    expect(daemonConfig.deviceAssertion).toEqual({ audiences: [WIDGET_TOOLSET_AUDIENCE, EFFECTS_TOOLSET_AUDIENCE] });
+    expect(PAGE_TOOLSET_AUDIENCE).toBe('byok-desktop-pages');
+    expect(daemonConfig.deviceAssertion).toEqual({ audiences: [WIDGET_TOOLSET_AUDIENCE, PAGE_TOOLSET_AUDIENCE, EFFECTS_TOOLSET_AUDIENCE] });
     const capabilitiesRes = await fetch(`${daemonConfig.serverUrl}/byok/capabilities`);
     expect(capabilitiesRes.status).toBe(200);
     expect((await capabilitiesRes.json() as { capabilities: string[] }).capabilities).toContain('host-mcp-task-context');
@@ -1534,12 +1536,12 @@ describe('desktop Host composition', () => {
       reason: expect.stringMatching(/schema 13; this Host reads only schema 16\. Start fresh/),
     });
 
-    const v14 = new DatabaseSync(file);
-    v14.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 14 WHERE key = 'schema';`);
-    v14.close();
+    const v15 = new DatabaseSync(file);
+    v15.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 15 WHERE key = 'schema';`);
+    v15.close();
     expect(inspectHostStore(file)).toMatchObject({
       store: 'host-store', verdict: 'new-path-repair', code: 'host_store_schema_unsupported',
-      reason: expect.stringMatching(/schema 14; this Host reads only schema 16\. Start fresh/),
+      reason: expect.stringMatching(/schema 15; this Host reads only schema 16\. Start fresh/),
     });
 
     const walDir = path.join(root, 'inspect-wal');

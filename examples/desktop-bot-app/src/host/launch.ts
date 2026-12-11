@@ -23,6 +23,8 @@ import { EFFECTS_RUNNER_COMMAND } from '../effects/protocol.ts';
 import { HostStoreRefusedError } from './precheck.ts';
 import { INBOUND_MCP_STDIO } from './connect/types.ts';
 import { runInboundMcpStdio } from './connect/stdio.ts';
+import { runPageMcpServer } from './pages/mcp-server.ts';
+import { PAGE_MCP_COMMAND } from './pages/protocol.ts';
 import { runWidgetMcpServer } from './widgets/mcp-server.ts';
 import { WIDGET_MCP_COMMAND } from './widgets/protocol.ts';
 import { runEffectsRunner } from '../effects/runner/main.ts';
@@ -164,9 +166,13 @@ export async function runDesktopHost(exit: (code: number) => void,
   extensions: Pick<HostCompositionOptions, 'connect' | 'usage' | 'productToolsets' | 'reportExtensions' | 'mcpToolRules'> = {}): Promise<void> {
   if (await runSdkReservedHelperCommand()) return;
   const args = process.argv.slice(2);
-  // The widget MCP server and the effects runner need no Host layout: the runner's paths arrive in its `open` message.
+  // The widget/pages MCP servers and the effects runner need no Host layout: the runner's paths arrive in its `open` message.
   if (args[0] === WIDGET_MCP_COMMAND) {
     exit(await runWidgetMcpServer(args.slice(1)));
+    return;
+  }
+  if (args[0] === PAGE_MCP_COMMAND) {
+    exit(await runPageMcpServer(args.slice(1)));
     return;
   }
   if (args[0] === EFFECTS_RUNNER_COMMAND) {
@@ -231,6 +237,7 @@ export async function runDesktopHost(exit: (code: number) => void,
     reportsDir: path.join(homedir(), 'Downloads'),
     sdkHosting,
     widgetServer: { command: executable, args: [...(entry === undefined ? [] : [entry]), WIDGET_MCP_COMMAND] },
+    pageServer: { command: executable, args: [...(entry === undefined ? [] : [entry]), PAGE_MCP_COMMAND] },
     effectsRunner: { command: executable, args: [...(entry === undefined ? [] : [entry]), EFFECTS_RUNNER_COMMAND] },
     effectsToolsFetch: fetch,
     ...watchesOf(executable, entry),

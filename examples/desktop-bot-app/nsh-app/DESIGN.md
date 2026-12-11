@@ -1228,7 +1228,7 @@ and no pills: K8 drops a message's reactions with its Turn.
 ## 29. Artifact carousel and Library (#2733)
 
 Written with the code (`threads/Artifacts.tsx`, `shell/Inspector.tsx`, `store.ts`; Host `threads/artifacts.ts`). An
-artifact is a widget (`w<n>`) or a report (`r<n>`) of a thread; each belongs to the thread of the Turn that made it
+artifact is a widget (`w<n>`), a report (`r<n>`) or a web page (`g<n>`, §40) of a thread; each belongs to the thread of the Turn that made it
 (#2732). One order, owned by the Host, serves the transcript, the carousel and the Library: a Turn's artifacts sit after
 its anchor entry, its widgets by id, then its report; newest first is the reverse.
 
@@ -1460,3 +1460,32 @@ Mocks (light/dark): project files `google-drive-connector/`.
 - **Report view.** One icon button with the Drive mark in the header row, after Print (Report tab: a PDF) or Export CSV (Data tab: a Google Sheet), shown only while Drive is connected. Not in Drive at this rev: a press saves it (into the same Drive file when an older rev is there); in Drive at this rev: a small success-colour check on the mark, and a press opens the file in Drive. Tooltip and screen-reader name: `Save to Google Drive` / `Open in Drive`. No second button.
 - **Marks.** A saved report's card shows cloud-check + "In Google Drive" at the left of its footer (the card keeps its height); its Library row shows the cloud-check icon before the kind.
 - **Per Bot** (owner 2026-12-11). Bot settings › Tools: the Drive mark, "Google Drive" and a switch, no description. On: every report the Bot makes is saved to Drive as a PDF by itself, and saved again into the same file when it changes. Off: the owner saves from the report view.
+
+## 40. Web page artifacts (owner 2026-12-11, ADR-0070)
+
+Written with the code (`conversation/pages/PageCard.tsx`, `conversation/pages/model.ts`, `threads/Artifacts.tsx`,
+`store.ts`). A web page (`g<n>`) is a page or small app the Bot wrote. The app never draws it: every version opens in
+the default browser, where it runs in a sandbox, and the app shows only its title, version and age.
+
+- **Card** (transcript, after its Turn's widgets and report): a `Card` `sm` of fixed height: the `globe` glyph and the
+  title (level 2, truncated); "Web page · Version 3 · 1h"; one notice line, "Made by AI. Its data is not checked."
+  (muted), or why the last open or save failed (destructive, polite live region) until the next try; a `Separator`,
+  then Versions (`ghost` `Button` with `history`, opening a `DropdownMenu` of every version, newest first, each with
+  its note and age, pressing one opens that version), Save as file… (`ghost`; the native save dialog) and Open in
+  default browser (`secondary` with `external-link`).
+- **Carousel and Library** (§29): a page is an artifact like the others, with the `globe` glyph and the kind "Web page ·
+  Version n". The Library gains a fourth chip, Pages. Pressing a page's tile or row opens its newest version in the
+  browser at once; it never opens the detail panel and leaves no document tab. A failed open shows its reason in place
+  of the row's kind.
+- **Words**: "Web page" / 网页 / 網頁 everywhere, never "artifact" or "HTML". The open button names where the page
+  opens: "Open in default browser" / 用默认浏览器打开 (the system's default, which may not be Chrome), never a bare "in
+  browser", because the right panel will gain its own browser tab (§35, ADR-0073). When that tab can show
+  pages, the card's primary action becomes Open (in the panel) and Open in default browser stays as the second action.
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Open / Save pressed | The browser or the save dialog takes over; the card does not change | Identical |
+| A failure notice appears or clears | Text swaps in the fixed notice line | Identical |
+| Versions menu opens | Kit `DropdownMenu` popup motion | `motion-reduce:transition-none` |
+| A new version arrives | The card re-renders on the next `board.view` read | Identical |
+| Drag / swipe / throw | None | N/A |

@@ -45,6 +45,7 @@ import { createSettingsDomain, type McpToolsetsController } from './settings/dom
 import type { SkillsController } from './settings/skills-controller.ts';
 import type { ProvidersView } from './settings/types.ts';
 import { TaskLinks } from './task-links.ts';
+import type { PageToolsetHandlers } from './pages/service.ts';
 import type { ReportExtensionsFactory } from './reports/extensions.ts';
 import type { WidgetToolsetHandlers } from './widgets/service.ts';
 
@@ -105,6 +106,8 @@ export interface HostContext {
   readonly consumers: { bind(consumers: ServerConsumers): void };
   /** The widget toolset's routes, when this Host has the toolset. They answer 503 until the k8 domain binds them. */
   readonly widgets?: { bind(handlers: WidgetToolsetHandlers): void };
+  /** The pages toolset's routes, when this Host has the toolset. They answer 503 until the k8 domain binds them. */
+  readonly pages?: { bind(handlers: PageToolsetHandlers): void };
   /** The report extension points (ADR-056 D12), made once the k8 domain has opened the Host store. */
   readonly reportExtensions: ReportExtensionsFactory;
   /** A domain's views changed: the Host pushes its state again, so main hints the renderer to pull. */

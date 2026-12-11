@@ -48,4 +48,4 @@ pub use recovery::{
     StartFreshSuccess, host_is_stopped, run_restore, run_snapshot, run_snapshot_status,
     run_start_fresh, shell_restore, shell_start_fresh, shell_state,
 };
-pub use router::{HANDLED_MAIN_METHODS, LoginItemView, ShellRouteError, ShellRouter};
+pub use router::{HANDLED_MAIN_METHODS, LoginItemView, PageFile, ShellRouteError, ShellRouter};

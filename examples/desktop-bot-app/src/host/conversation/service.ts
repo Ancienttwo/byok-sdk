@@ -233,6 +233,17 @@ export class ConversationService {
         entries: this.#store.transcript(thread.id), ended, open,
         widgets: this.#store.widgets(selected.id).filter(widget => widget.threadId === thread.id),
         reports: (await this.#placeReports(selected.id, this.#store.reports(selected.id).filter(report => report.threadId === thread.id))).map(({ placement }) => placement),
+        pages: this.#store.pages(selected.id).filter(page => page.threadId === thread.id).map(page => ({
+          anchor: page.anchor,
+          item: {
+            kind: 'page' as const,
+            key: page.id,
+            pageId: page.pageId,
+            title: page.title,
+            version: page.version,
+            versions: page.versions,
+          },
+        })),
         questions: Object.values(state.questions).filter(question => mine(question.turnId)),
         drafts: this.#drafts.drafts(), taskReasons, tasks, cards: index.cards(thread.id),
         confirmations: Object.values(state.cards).filter(card => mine(card.turnId))
@@ -560,6 +571,16 @@ export class ConversationService {
     };
     for (const widget of this.#store.widgets(botId)) add(widget.threadId, widget.anchor, { ...widget.item, key: widget.item.id });
     for (const { threadId, placement } of await this.#placeReports(botId, this.#store.reports(botId))) add(threadId, placement.anchor, placement.item);
+    for (const page of this.#store.pages(botId)) {
+      add(page.threadId, page.anchor, {
+        kind: 'page',
+        key: page.id,
+        pageId: page.pageId,
+        title: page.title,
+        version: page.version,
+        versions: page.versions,
+      });
+    }
     const listed = [...byThread].map(([threadId, artifacts]) => ({ threadId, artifacts: newestFirst(artifacts) }))
       .sort((a, b) => compareNewestFirst(a.artifacts[0]!, b.artifacts[0]!));
     return {

@@ -1,10 +1,10 @@
 import { formatListTime, formatNumber, t } from "./i18n.ts";
 import brand from "../../brand.config.ts";
-import { errorText, restartSeconds, turnConclusionText } from "./statusCopy.ts";
+import { bridgeErrorText, errorText, restartSeconds, turnConclusionText } from "./statusCopy.ts";
 import { ByokShell } from "byok-nsh-adapter";
 import { appInfo, batch, computed, effect, lifecycle, resource, setColorScheme, signal, untracked } from "nsh";
 import type { WindowRef } from "nsh/desktop";
-import type { BotConnectorsView, BotConnectorView, BotResourcesView, SaveBotParams } from "../../src/bridge/domains/bot.ts";
+import type { BotConnectorsView, BotConnectorView, BotResourcesView, PageRef, SaveBotParams } from "../../src/bridge/domains/bot.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
 import type { BotProfile, ReportRead } from "../../src/host/store/types.ts";
 import type { BotView, ConversationItem, ThreadView } from "../../src/host/conversation/view.ts";
@@ -2860,6 +2860,32 @@ export function saveFile(name: string, text: string): Promise<{ path: string } |
  */
 export function printReport(name: string, html: string): Promise<{ path: string }> {
   return bridge.call("shell.print", { name, html });
+}
+
+/**
+ * A web page artifact's notice, by its item key (ADR-0070 D5): why the last open or save failed, shown on its card and
+ * its Library row until the next try.
+ */
+const pageNoticeSignal = signal<ReadonlyMap<string, string>>(new Map());
+export const pageNotice = (key: string): string | undefined => pageNoticeSignal().get(key);
+
+const setPageNotice = (key: string, message: string | undefined) => {
+  const next = new Map(untracked(pageNoticeSignal));
+  if (message === undefined) next.delete(key);
+  else next.set(key, message);
+  pageNoticeSignal.set(next);
+};
+
+/** Opens one version of a web page artifact in the default browser (ADR-0070 D5); a failure becomes its notice. */
+export function openPage(key: string, ref: PageRef): void {
+  setPageNotice(key, undefined);
+  bridge.call("shell.openPage", ref).catch((error: unknown) => setPageNotice(key, t("page.openFailed", { reason: bridgeErrorText(error) })));
+}
+
+/** Saves one version of a web page artifact as a single `.html` file where the reader picks (ADR-0070 D7). */
+export function savePage(key: string, ref: PageRef): void {
+  setPageNotice(key, undefined);
+  bridge.call("shell.savePage", ref).catch((error: unknown) => setPageNotice(key, t("page.saveFailed", { reason: bridgeErrorText(error) })));
 }
 
 export function pickFolder(): Promise<{ path: string } | null> {

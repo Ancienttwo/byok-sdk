@@ -9,7 +9,6 @@ import {
   botById,
   chooseBot,
   hostReady,
-  openArtifact,
   openThread,
   overviewBots,
   overviewLibraries,
@@ -18,7 +17,7 @@ import {
 } from "../../store.ts";
 import { detailText, progressText, threadBotName, threadName } from "./copy.ts";
 import { StatusGlyph } from "./StatusGlyph.tsx";
-import { artifactTile } from "./Artifacts.tsx";
+import { artifactTile, pressArtifact } from "./Artifacts.tsx";
 import { Inbox } from "./Inbox.tsx";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
 import { SidebarToggle } from "../shell/SidebarToggle.tsx";
@@ -288,14 +287,11 @@ function RecentResults() {
                 focusable
                 accessibilityLabel={t("artifacts.open", { kind: artifactTile(entry().item).kind, title: artifactTile(entry().item).title })}
                 accessibilityState={{ disabled: artifactTile(entry().item).disabled }}
-                onPress={() => {
-                  const tile = artifactTile(entry().item);
-                  if (!tile.disabled) openArtifact({ botId: entry().botId, threadId: entry().threadId, key: entry().item.key, tab: tile.tab }, "library");
-                }}
+                onPress={() => pressArtifact(entry(), "library")}
                 class={cn("w-40 active:opacity-80", motion.color, focusRing)}
               >
                 <Card size="xs" class="h-24 gap-1.5 hover:bg-accent">
-                  <Icon name={entry().item.kind === "report" ? "file-text" : "layout-dashboard"} class="text-muted-foreground" />
+                  <Icon name={artifactTile(entry().item).icon} class="text-muted-foreground" />
                   <Text class="text-sm font-medium text-foreground line-clamp-2">{artifactTile(entry().item).title}</Text>
                   <View class="flex-row items-center gap-1.5">
                     <BotAvatar bot={botById(entry().botId) ?? { name: entry().botId }} size="xs" />

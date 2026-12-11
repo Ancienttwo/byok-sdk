@@ -8,6 +8,8 @@ import { BOT_CONNECTORS } from './types.ts';
 import { readSqliteSnapshot, SQLITE_USER_OBJECT, sqliteOpenPath, SqliteSnapshotError } from '@byok-sdk/core/sqlite-node';
 import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol';
 import { reportPayload } from '@byok-sdk/protocol/report-layout';
+import { PAGE_LIMITS } from '../../pages/limits.ts';
+import { pageTaskInactive, refusePage, type PageOutcome, type PageVersionSummary, type PageWriteResult } from '../../pages/types.ts';
 import { DRIVE_SAVE_KINDS, type DrivePending, type DriveSaved, type DriveView } from '../../bridge/domains/drive.ts';
 import { ONEDRIVE_SAVE_KINDS, type OneDriveSaved } from '../../bridge/domains/onedrive.ts';
 import type { AccountStore, OAuthAccount } from '../oauth/connection.ts';
@@ -20,9 +22,10 @@ import { CLI_ARTIFACT_FORMATS, CLI_CONNECTORS, type CliConnectorId, type CliSave
 import type { SavedRemote } from '../cli-connectors/vendors.ts';
 import { BOT_CONNECTORS } from './types.ts';
 import type {
-  BotConnector, BotProfile, BotResource, BotRow, EffectShot, EffectShotOwner, InputEntry, ReportItemCopy, ReportItemId, ReportRecord, 
-  GroupProfile, GroupRow, Roster, TopicPostRecord, TopicRow, TopicBotRow, StagedReport, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission,
-  ReportWriteResult, WidgetCaller, WidgetRecord, WidgetSource,
+  BotConnector, BotProfile, BotResource, BotRow, EffectShot, EffectShotOwner, InputEntry, PageCaller, PageRecord,
+  ReportItemCopy, ReportItemId, ReportRecord, GroupProfile, GroupRow, Roster, TopicPostRecord, TopicRow, TopicBotRow,
+  StagedReport, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission, ReportWriteResult, WidgetCaller,
+  WidgetRecord, WidgetSource,
 } from './types.ts';
 
 import { INBOUND_MCP_CALL_METHODS, INBOUND_MCP_CALL_OUTCOMES, INBOUND_MCP_TRANSPORTS,
@@ -73,7 +76,7 @@ CREATE INDEX entries_thread ON entries (thread_id, seq);
 CREATE TABLE turns (turn_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TEXT, root TEXT NOT NULL, seq INTEGER NOT NULL, projection TEXT NOT NULL,
   concluded INTEGER NOT NULL DEFAULT 0, retained INTEGER NOT NULL DEFAULT 0) STRICT;
 CREATE INDEX turns_bot ON turns (bot_id, seq);
-INSERT INTO meta (key, value) VALUES ('schema', ${SCHEMA_VERSION}), ('team_revision', 0), ('widget_seq', 0), ('report_seq', 0), ('inbound_mcp_enabled', 0);
+INSERT INTO meta (key, value) VALUES ('schema', ${SCHEMA_VERSION}), ('team_revision', 0), ('widget_seq', 0), ('report_seq', 0), ('page_seq', 0), ('inbound_mcp_enabled', 0);
 CREATE TABLE widgets (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TEXT NOT NULL, turn_id TEXT NOT NULL,
   anchor INTEGER NOT NULL CHECK (anchor >= 0), item TEXT NOT NULL) STRICT;
 CREATE INDEX widgets_bot ON widgets (bot_id, id);
@@ -89,6 +92,15 @@ CREATE TABLE reports (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TE
 CREATE INDEX reports_bot ON reports (bot_id, id);
 CREATE INDEX reports_turn ON reports (turn_id);
 CREATE TABLE report_turn_patches (turn_id TEXT PRIMARY KEY, patches INTEGER NOT NULL CHECK (patches >= 1)) STRICT;
+CREATE TABLE pages (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TEXT NOT NULL, turn_id TEXT NOT NULL,
+  anchor INTEGER NOT NULL CHECK (anchor >= 0), title TEXT NOT NULL,
+  current_version INTEGER NOT NULL CHECK (current_version >= 1)) STRICT;
+CREATE INDEX pages_bot ON pages (bot_id, id);
+CREATE INDEX pages_turn ON pages (turn_id);
+CREATE TABLE page_versions (page_id INTEGER NOT NULL REFERENCES pages (id), version INTEGER NOT NULL CHECK (version >= 1),
+  turn_id TEXT NOT NULL, bytes INTEGER NOT NULL CHECK (bytes >= 0), note TEXT, created_at INTEGER NOT NULL,
+  PRIMARY KEY (page_id, version)) STRICT;
+CREATE INDEX page_versions_turn ON page_versions (turn_id);
 CREATE TABLE groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, announcement TEXT NOT NULL DEFAULT '',
   archived INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL) STRICT;
 CREATE TABLE topics (id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES groups (id), title TEXT NOT NULL, created INTEGER NOT NULL,
@@ -426,6 +438,32 @@ function reportOf(row: ReportRow): ReportRecord {
 function reportRowId(key: string): number | undefined {
   const id = Number(key.slice(1));
   return key.startsWith('r') && Number.isSafeInteger(id) && `r${id}` === key ? id : undefined;
+}
+
+interface PageRow { id: number; bot_id: string; thread_id: string; turn_id: string; anchor: number; title: string; current_version: number }
+interface PageVersionRow { page_id: number; version: number; bytes: number; note: string | null; created_at: number }
+
+function pageVersionOf(row: PageVersionRow): PageVersionSummary {
+  return {
+    version: row.version,
+    bytes: row.bytes,
+    ...(row.note === null ? {} : { note: row.note }),
+    createdAt: row.created_at,
+  };
+}
+
+function pageOf(row: PageRow, versions: readonly PageVersionSummary[]): PageRecord {
+  return {
+    id: `g${row.id}`,
+    pageId: row.id,
+    botId: row.bot_id,
+    threadId: row.thread_id,
+    turnId: row.turn_id,
+    anchor: row.anchor,
+    title: row.title,
+    version: row.current_version,
+    versions,
+  };
 }
 
 /** A refusal that only Host state decides, in the shape of the validator's refusals. */
@@ -964,6 +1002,127 @@ export class HostStore {
   /** The Bot's reports in the order of their numeric ids. */
   reports(botId: string): ReportRecord[] {
     return (this.db.prepare(`SELECT * FROM reports WHERE bot_id = ? ORDER BY id`).all(botId) as unknown as ReportRow[]).map(reportOf);
+  }
+
+  /**
+   * Creates one web page artifact (ADR-0070 D2–D4): checks active Turn, per-Turn write cap, per-Bot page count, and
+   * per-Bot total bytes in one transaction, allocates `pageId`, writes `v1.html` once, and commits metadata only.
+   */
+  createPage(
+    caller: PageCaller,
+    input: { readonly title: string; readonly bytes: number },
+    writeVersion: (botId: string, pageId: number) => () => void,
+  ): PageOutcome<PageWriteResult> {
+    const unboundSeq = this.unboundSeq(caller);
+    return this.transaction(() => {
+      const turn = caller.activeTurn();
+      if (!turn) return pageTaskInactive();
+      const { n: turnWrites } = this.db.prepare(`SELECT count(*) AS n FROM page_versions WHERE turn_id = ?`).get(turn.id) as { n: number };
+      if (turnWrites >= PAGE_LIMITS.writesPerTurn) {
+        return refusePage('PAGE_TURN_LIMIT', 'writes-per-turn', '', `This turn already reached the limit of ${PAGE_LIMITS.writesPerTurn} page writes`);
+      }
+      const { n: botPages } = this.db.prepare(`SELECT count(*) AS n FROM pages WHERE bot_id = ?`).get(turn.botId) as { n: number };
+      if (botPages >= PAGE_LIMITS.pagesPerBot) {
+        return refusePage('PAGE_COUNT_LIMIT', 'pages-per-bot', '', `This Bot already has the maximum of ${PAGE_LIMITS.pagesPerBot} pages`);
+      }
+      const { total } = this.db.prepare(`SELECT COALESCE(SUM(v.bytes), 0) AS total FROM page_versions v JOIN pages p ON p.id = v.page_id WHERE p.bot_id = ?`)
+        .get(turn.botId) as { total: number };
+      if (total + input.bytes > PAGE_LIMITS.botTotalBytes) {
+        return refusePage('PAGE_STORAGE_LIMIT', 'bot-total-bytes', '', `This page would exceed the ${PAGE_LIMITS.botTotalBytes}-byte per-Bot page storage limit`);
+      }
+      const { value } = this.db.prepare(`SELECT value FROM meta WHERE key = 'page_seq'`).get() as { value: number };
+      const pageId = value + 1;
+      const rollback = writeVersion(turn.botId, pageId);
+      try {
+        this.db.prepare(`UPDATE meta SET value = ? WHERE key = 'page_seq'`).run(pageId);
+        this.db.prepare(`INSERT INTO pages (id, bot_id, thread_id, turn_id, anchor, title, current_version) VALUES (?, ?, ?, ?, ?, ?, 1)`)
+          .run(pageId, turn.botId, turn.threadId, turn.id, this.turnAnchor(turn, unboundSeq), input.title);
+        this.db.prepare(`INSERT INTO page_versions (page_id, version, turn_id, bytes, note, created_at) VALUES (?, 1, ?, ?, NULL, ?)`)
+          .run(pageId, turn.id, input.bytes, this.now());
+        return { ok: true, value: { pageId, version: 1 } };
+      } catch (error) {
+        rollback();
+        throw error;
+      }
+    });
+  }
+
+  /**
+   * Appends one immutable version to a page owned by the calling Bot (ADR-0070 D2–D4). Refuses stale `baseVersion`,
+   * per-Turn write cap, per-page version cap, and per-Bot storage cap without writing files or rows.
+   */
+  updatePage(
+    caller: PageCaller,
+    input: { readonly pageId: number; readonly baseVersion: number; readonly note?: string },
+    prepare: (page: PageRecord) => PageOutcome<{ readonly bytes: number; write(): () => void }>,
+  ): PageOutcome<PageWriteResult> {
+    return this.transaction(() => {
+      const turn = caller.activeTurn();
+      if (!turn) return pageTaskInactive();
+      const page = this.page(turn.botId, input.pageId);
+      if (!page) {
+        return refusePage('PAGE_NOT_FOUND', 'page-not-found', '/pageId', 'No page owned by this Bot has this pageId; call read_page without pageId to list pages');
+      }
+      if (page.version !== input.baseVersion) {
+        return refusePage(
+          'PAGE_VERSION_CONFLICT',
+          'version-conflict',
+          '/baseVersion',
+          `Page ${page.pageId} is at version ${page.version}, not ${input.baseVersion}; call read_page and retry`,
+          { currentVersion: page.version },
+        );
+      }
+      const { n: turnWrites } = this.db.prepare(`SELECT count(*) AS n FROM page_versions WHERE turn_id = ?`).get(turn.id) as { n: number };
+      if (turnWrites >= PAGE_LIMITS.writesPerTurn) {
+        return refusePage('PAGE_TURN_LIMIT', 'writes-per-turn', '', `This turn already reached the limit of ${PAGE_LIMITS.writesPerTurn} page writes`);
+      }
+      if (page.version >= PAGE_LIMITS.versionsPerPage) {
+        return refusePage('PAGE_VERSION_LIMIT', 'versions-per-page', '/pageId', `Page ${page.pageId} has reached the limit of ${PAGE_LIMITS.versionsPerPage} versions; create a new page instead`);
+      }
+      const prepared = prepare(page);
+      if (!prepared.ok) return prepared;
+      const { total } = this.db.prepare(`SELECT COALESCE(SUM(v.bytes), 0) AS total FROM page_versions v JOIN pages p ON p.id = v.page_id WHERE p.bot_id = ?`)
+        .get(turn.botId) as { total: number };
+      if (total + prepared.value.bytes > PAGE_LIMITS.botTotalBytes) {
+        return refusePage('PAGE_STORAGE_LIMIT', 'bot-total-bytes', '', `This version would exceed the ${PAGE_LIMITS.botTotalBytes}-byte per-Bot page storage limit`);
+      }
+      const nextVersion = page.version + 1;
+      const rollback = prepared.value.write();
+      try {
+        this.db.prepare(`UPDATE pages SET current_version = ? WHERE id = ?`).run(nextVersion, page.pageId);
+        this.db.prepare(`INSERT INTO page_versions (page_id, version, turn_id, bytes, note, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+          .run(page.pageId, nextVersion, turn.id, prepared.value.bytes, input.note ?? null, this.now());
+        return { ok: true, value: { pageId: page.pageId, version: nextVersion } };
+      } catch (error) {
+        rollback();
+        throw error;
+      }
+    });
+  }
+
+  /** One page of a Bot with its version metadata in ascending version order, or undefined. */
+  page(botId: string, pageId: number): PageRecord | undefined {
+    const row = this.db.prepare(`SELECT * FROM pages WHERE id = ? AND bot_id = ?`).get(pageId, botId) as PageRow | undefined;
+    if (!row) return undefined;
+    const versions = (this.db.prepare(`SELECT page_id, version, bytes, note, created_at FROM page_versions WHERE page_id = ? ORDER BY version ASC`)
+      .all(pageId) as unknown as PageVersionRow[]).map(pageVersionOf);
+    return pageOf(row, versions);
+  }
+
+  /** All pages of a Bot in ascending `pageId` order, each with its version history. */
+  pages(botId: string): PageRecord[] {
+    const rows = this.db.prepare(`SELECT * FROM pages WHERE bot_id = ? ORDER BY id ASC`).all(botId) as unknown as PageRow[];
+    if (rows.length === 0) return [];
+    const versionRows = this.db.prepare(`SELECT v.page_id, v.version, v.bytes, v.note, v.created_at
+      FROM page_versions v JOIN pages p ON p.id = v.page_id WHERE p.bot_id = ? ORDER BY v.page_id ASC, v.version ASC`)
+      .all(botId) as unknown as PageVersionRow[];
+    const byPage = new Map<number, PageVersionSummary[]>();
+    for (const version of versionRows) {
+      const list = byPage.get(version.page_id);
+      if (list) list.push(pageVersionOf(version));
+      else byPage.set(version.page_id, [pageVersionOf(version)]);
+    }
+    return rows.map(row => pageOf(row, byPage.get(row.id) ?? []));
   }
 
   /**

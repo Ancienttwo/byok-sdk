@@ -172,6 +172,8 @@
     "shell.openMemory",
     "shell.saveFile",
     "shell.print",
+    "shell.openPage",
+    "shell.savePage",
     "shell.computerAccess",
     "shell.requestComputerAccess",
     "shell.openVoiceSettings"
@@ -190,6 +192,8 @@
     "shell.openMemory",
     "shell.saveFile",
     "shell.print",
+    "shell.openPage",
+    "shell.savePage",
     "shell.computerAccess",
     "shell.requestComputerAccess",
     "shell.openVoiceSettings"
@@ -347,10 +351,12 @@
     "notion.save",
     "notion.saved",
     "bot.memoryFile",
+    "bot.pageFile",
     "keys.profilesChanged"
   ],
   "shellToHostMethods": [
     "bot.memoryFile",
+    "bot.pageFile",
     "keys.profilesChanged"
   ],
   "hostCommands": {
