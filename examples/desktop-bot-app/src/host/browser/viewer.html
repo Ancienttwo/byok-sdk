@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Browser viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: Canvas; color: CanvasText; color-scheme: light dark; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  textarea { position: fixed; top: 4px; left: 4px; width: 1px; height: 1px; opacity: 0; padding: 0; border: 0; }
+  #target { position: fixed; box-sizing: border-box; border: 2px solid #477bff; pointer-events: none; }
+  #label { position: absolute; bottom: 100%; max-width: min(280px, 80vw); overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; background: #2452c5; color: white; padding: 3px 6px; font: 12px system-ui; }
+  #status, #copy { position: fixed; left: 10px; bottom: 10px; font: 13px system-ui; }
+  #status { background: Canvas; border-radius: 4px; padding: 4px 8px; }
+  #copy:not([hidden]) + #status { bottom: 40px; }
+</style>
+</head>
+<body>
+<canvas aria-label="Browser page"></canvas>
+<textarea aria-label="Type into the browser page" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+<div id="target" hidden><span id="label"></span></div>
+<button id="copy" hidden>Copy selection</button>
+<div id="status" role="status">Connecting…</div>
+<script>
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d');
+const ime = document.querySelector('textarea');
+const target = document.querySelector('#target');
+const label = document.querySelector('#label');
+const status = document.querySelector('#status');
+const copyButton = document.querySelector('#copy');
+const ws = new WebSocket('ws://' + location.host + '/ws' + location.search);
+const send = message => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message)); };
+let meta;
+let lastBitmap;
+let targetBox;
+let pendingCopy;
+let copyText;
+
+function draw() {
+  if (!lastBitmap) return;
+  const w = Math.round(canvas.clientWidth * devicePixelRatio);
+  const h = Math.round(canvas.clientHeight * devicePixelRatio);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  ctx.drawImage(lastBitmap, 0, 0, w, h);
+  if (targetBox) {
+    const { x, y, width, height } = targetBox;
+    const sx = canvas.clientWidth / meta.deviceWidth;
+    const sy = canvas.clientHeight / meta.deviceHeight;
+    Object.assign(target.style, { left: x*sx+'px', top: y*sy+'px', width: width*sx+'px', height: height*sy+'px' });
+  }
+  target.hidden = !targetBox;
+}
+
+const watchSize = () => {
+  if (canvas.clientWidth && canvas.clientHeight) send({ type: 'watch', width: canvas.clientWidth, height: canvas.clientHeight });
+};
+ws.onopen = () => {
+  watchSize();
+  ime.focus({ preventScroll: true });
+};
+ws.onclose = () => {
+  status.hidden = false;
+  status.textContent = 'Browser viewer disconnected.';
+  pendingCopy?.reject(new Error('Browser disconnected'));
+  lastBitmap?.close();
+};
+ws.onmessage = async event => {
+  const message = JSON.parse(event.data);
+  if (message.type === 'frame') {
+    const started = performance.now();
+    try {
+      const url = 'data:image/jpeg;base64,' + message.data;
+      const bitmap = await createImageBitmap(await (await fetch(url)).blob());
+      lastBitmap?.close();
+      lastBitmap = bitmap;
+      meta = message.metadata;
+      draw();
+      status.hidden = true;
+    } catch {
+      status.hidden = false;
+      status.textContent = 'Could not display the browser frame.';
+    } finally {
+      setTimeout(() => send({ type: 'ack' }), Math.max(0, 1000 / 30 - (performance.now() - started)));
+    }
+  } else if (message.type === 'target') {
+    targetBox = message.box;
+    label.textContent = message.label;
+    draw();
+  } else if (message.type === 'copy') {
+    copyText = message.text;
+    pendingCopy?.resolve(new Blob([copyText], { type: 'text/plain' }));
+    pendingCopy = undefined;
+  } else if (message.type === 'error') {
+    pendingCopy?.reject(new Error(message.message));
+    pendingCopy = undefined;
+    status.hidden = false;
+    status.textContent = message.message;
+  }
+};
+let resizeTimer;
+new ResizeObserver(() => {
+  draw();
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(watchSize, 100);
+}).observe(canvas);
+
+const modifiers = e => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+const buttons = ['left', 'middle', 'right', 'back', 'forward'];
+function mouse(e, eventType) {
+  if (!meta) return;
+  const x = e.offsetX * meta.deviceWidth / canvas.clientWidth;
+  const y = e.offsetY * meta.deviceHeight / canvas.clientHeight;
+  const wheelScale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1;
+  const wheel = eventType === 'mouseWheel' ? { deltaX: e.deltaX * wheelScale, deltaY: e.deltaY * wheelScale } : {};
+  send({ type: 'mouse', eventType, x, y, button: eventType === 'mouseMoved' ? 'none' : buttons[e.button] ?? 'none',
+    buttons: e.buttons, clickCount: e.detail, modifiers: modifiers(e), ...wheel });
+}
+canvas.addEventListener('mousedown', e => {
+  e.preventDefault();
+  ime.style.left = e.offsetX + 'px';
+  ime.style.top = e.offsetY + 'px';
+  ime.focus({ preventScroll: true });
+  mouse(e, 'mousePressed');
+});
+canvas.addEventListener('mouseup', e => mouse(e, 'mouseReleased'));
+canvas.addEventListener('mousemove', e => mouse(e, 'mouseMoved'));
+canvas.addEventListener('wheel', e => { e.preventDefault(); mouse(e, 'mouseWheel'); }, { passive: false });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+const commands = { a: 'selectAll', x: 'cut', z: 'undo', Z: 'redo', y: 'redo' };
+function key(e, eventType) {
+  if (e.isComposing || e.keyCode === 229) return;
+  const shortcut = e.metaKey || e.ctrlKey;
+  const name = e.key.toLowerCase();
+  if (shortcut && name === 'v') { send({ type: 'takeControl' }); return; }
+  e.preventDefault();
+  if (shortcut && name === 'c') {
+    if (eventType === 'keyDown' && !pendingCopy && !e.repeat) requestCopy();
+    return;
+  }
+  const down = eventType === 'keyDown';
+  const text = e.key === 'Enter' ? '\r' : [...e.key].length === 1 && !shortcut && !e.altKey ? e.key : undefined;
+  const command = down && shortcut && commands[e.shiftKey && name === 'z' ? 'Z' : name];
+  send({ type: 'key', eventType, key: e.key, code: e.code, windowsVirtualKeyCode: e.keyCode,
+    modifiers: modifiers(e), ...(down && text ? { text } : {}), ...(command ? { commands: [command] } : {}) });
+}
+function requestCopy() {
+  copyText = undefined;
+  copyButton.hidden = true;
+  const data = new Promise((resolve, reject) => { pendingCopy = { resolve, reject }; });
+  const showButton = async () => {
+    try { await data; copyButton.hidden = false; }
+    catch { copyButton.hidden = true; }
+  };
+  if (navigator.clipboard?.write && typeof ClipboardItem === 'function') {
+    try { navigator.clipboard.write([new ClipboardItem({ 'text/plain': data })]).catch(showButton); }
+    catch { void showButton(); }
+  } else {
+    void showButton();
+  }
+  send({ type: 'copy' });
+}
+copyButton.onclick = async () => {
+  try { await navigator.clipboard.writeText(copyText); copyButton.hidden = true; }
+  catch { status.hidden = false; status.textContent = 'Clipboard access was unavailable.'; }
+};
+ime.addEventListener('keydown', e => key(e, 'keyDown'));
+ime.addEventListener('keyup', e => key(e, 'keyUp'));
+const insert = text => { if (text) send({ type: 'insert', text }); };
+ime.addEventListener('compositionstart', () => send({ type: 'takeControl' }));
+ime.addEventListener('compositionend', e => { insert(e.data); ime.value = ''; });
+ime.addEventListener('input', e => { if (!e.isComposing) ime.value = ''; });
+ime.addEventListener('paste', e => { e.preventDefault(); insert(e.clipboardData.getData('text/plain')); });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', async e => {
+  e.preventDefault();
+  const files = [...e.dataTransfer.files];
+  if (!files.length) return;
+  send({ type: 'takeControl' });
+  if (files.length > 20 || files.reduce((n, file) => n + file.size, 0) > 16*1024*1024) {
+    status.hidden = false;
+    status.textContent = 'Drop up to 20 files totalling 16 MiB.';
+    return;
+  }
+  const asData = file => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ name: file.name, data: reader.result.split(',')[1] });
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+  try { send({ type: 'drop', files: await Promise.all(files.map(asData)) }); }
+  catch { status.hidden = false; status.textContent = 'Could not read the dropped files.'; }
+});
+</script>
+</body>
+</html>
