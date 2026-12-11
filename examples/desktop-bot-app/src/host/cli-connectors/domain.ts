@@ -16,9 +16,7 @@ const artifact = z.strictObject({
 const save = artifact.extend({
   title: z.string().trim().min(1).max(200).regex(/^[^\x00-\x1f\x7f/\\]+$/),
   content: z.string().min(1).max(32 * 1024 * 1024),
-}).refine(value => value.format !== 'pdf' || (
-  value.content.startsWith('JVBERi0') && value.content.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(value.content)
-));
+});
 const message = z.strictObject({ text: z.string().min(1).max(4096).refine(text => text.trim() !== '' && !text.includes('\0')) });
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {

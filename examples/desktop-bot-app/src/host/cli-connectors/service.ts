@@ -168,7 +168,6 @@ export class CliConnectorService {
           await writeFile(path.join(cwd, file), input.content, { encoding: input.format === 'pdf' ? 'base64' : 'utf8', mode: 0o600 });
           remote = await this.vendor.upload(this.cli.run, account, file, name, existing, cwd, signal);
         }
-        if (existing && remote.id !== existing.id) throw new Error('The connector returned a different remote artifact.');
         this.artifacts.put(account.key, input, remote);
         return remote;
       } finally {
