@@ -70,7 +70,7 @@ class FixtureAdapter extends StubRuntimeAdapter {
   }
 }
 
-function setup(adapters: RuntimeAdapter[] = [new FixtureAdapter()], extra: Partial<TaskRunnerDeps> = {}) {
+async function setup(adapters: RuntimeAdapter[] = [new FixtureAdapter()], extra: Partial<TaskRunnerDeps> = {}) {
   const storeDir = testScratchRoot();
   const configFile = path.join(storeDir, 'inner.json');
   const receiptFile = path.join(storeDir, 'inner.jsonl');
@@ -102,12 +102,13 @@ function setup(adapters: RuntimeAdapter[] = [new FixtureAdapter()], extra: Parti
     ...extra,
   });
   cleanup.push(() => runner.shutdownActiveTasks('test cleanup'));
-  const { publicKeyBase64Url, privateKey } = generateDeviceKeyPair();
+  const { publicKeyBase64Url, privateKey } = await generateDeviceKeyPair();
+  const devicePrivateKeyPem = await exportPrivateKeyPem(privateKey);
   const daemonState = {
     runner: runner as TaskRunner | undefined, shuttingDown: false,
     auth: { isRevoked: () => false, readCurrent: async () => ({
       deviceId: 'fixture-device', tenantId: 'fixture-tenant', devicePublicKey: publicKeyBase64Url,
-      devicePrivateKeyPem: exportPrivateKeyPem(privateKey),
+      devicePrivateKeyPem,
     }) },
   };
   const startControl = async () => {
@@ -165,7 +166,7 @@ async function readContext(server: import('../types').McpServerConfig): Promise<
 
 it('projects mixed tools and proves the sealed cwd, filtered env, inner authorization and private replies through a real hub', async () => {
   const adapter = new FixtureAdapter();
-  const setupTask = setup([adapter], {
+  const setupTask = await setup([adapter], {
     tenantId: 'fixture-tenant',
     agentResultMcpBin: { command: process.execPath, args: ['/sdk/byok-agent-result-mcp.js'] },
     toolAuthorization: () => ({ default: 'auto', rules: {
@@ -259,7 +260,7 @@ it('projects mixed tools and proves the sealed cwd, filtered env, inner authoriz
 it('projects an inner attempt and reminder before progress without attributing its result or claiming execution', async () => {
   const adapter = new FixtureAdapter();
   const reminders: ToolReminder[] = [];
-  const { configure, startControl, offer, receipts, sent } = setup([adapter], {
+  const { configure, startControl, offer, receipts, sent } = await setup([adapter], {
     toolAuthorization: () => ({ default: 'all', rules: {
       alwaysAsk: [{ id: 'review-inner', match: { toolName: 'mcp__inner__echo', pathGlob: path.resolve(path.parse(process.cwd()).root, '**/fixture.txt') } }],
     } }),
@@ -290,7 +291,7 @@ it('projects an inner attempt and reminder before progress without attributing i
 
 it('freezes the catalog across hub restart and reload, then uses a fresh snapshot and proof on the next Attempt', async () => {
   const adapter = new FixtureAdapter();
-  const { configure, startControl, offer, cancel, receipts, proof, registry, mixed, storeDir, daemonState } = setup([adapter]);
+  const { configure, startControl, offer, cancel, receipts, proof, registry, mixed, storeDir, daemonState } = await setup([adapter]);
   await configure();
   const control = await startControl();
   await offer();
@@ -333,7 +334,7 @@ it('freezes the catalog across hub restart and reload, then uses a fresh snapsho
 
 it.each(['idle', 'in-flight'] as const)('reclaims a %s inner process on control disconnect', async (state) => {
   const adapter = new FixtureAdapter();
-  const { configure, offer, receipts, startControl } = setup([adapter]);
+  const { configure, offer, receipts, startControl } = await setup([adapter]);
   await configure();
   const control = await startControl();
   await offer();
@@ -365,7 +366,7 @@ it('retires the spilled token before retrying the same task ID after a claim jou
     helper = input.mcpServers!.byoktools!;
     return prepare(input);
   });
-  const { startControl, offer, proof, sent } = setup([adapter], {
+  const { startControl, offer, proof, sent } = await setup([adapter], {
     async beforeClaim() {
       if (previous !== undefined) return;
       previous = await readContext(helper);
@@ -386,7 +387,7 @@ it('retires the spilled token before retrying the same task ID after a claim jou
 
 it.each(['ended', 'start-failed', 'shutdown'] as const)('revokes the Attempt before cleanup when %s', async (outcome) => {
   const adapter = new FixtureAdapter();
-  const { runner, offer, startControl, proof, sent } = setup([adapter]);
+  const { runner, offer, startControl, proof, sent } = await setup([adapter]);
   await startControl();
   const active = await proof();
   const release = adapter.blockStart();
@@ -428,7 +429,7 @@ it.each(['start', 'activation'] as const)('revokes direct and inner nonces while
     await releaseTerminal.promise;
     return recordTerminal(input);
   });
-  const { startControl, connectControl, offer, sent } = setup([adapter], home);
+  const { startControl, connectControl, offer, sent } = await setup([adapter], home);
   await startControl();
   const control = await connectControl();
   const issue = (contextToken: string) => control.request('task_assertion.issue', { contextToken, audience: 'connector' });
@@ -474,7 +475,7 @@ it.skipIf(process.platform === 'win32')('declines search when a fresh DSH prepar
   // Without it, prepare() probes afresh, and a different installation must still fail the search evidence.
   const freshPrepare = adapter.prepare.bind(adapter);
   const prepare = vi.spyOn(adapter, 'prepare').mockImplementation(({ detected: _admitted, ...input }) => freshPrepare(input));
-  const { offer, sent } = setup([adapter], {
+  const { offer, sent } = await setup([adapter], {
     mcpSearch: {
       bin: { command: process.execPath, args: [hubBin] },
       candidates: descriptor => SEARCH_RUNTIME_EVIDENCE.filter(row => row.runtimeId === descriptor.id),
@@ -506,7 +507,7 @@ it('skips version mismatches and the durable lane in auto, and admits a direct-o
   const old = new FixtureAdapter('claude', 'fixture-0');
   const durable = new FixtureAdapter('codex', 'fixture-1', true);
   const selected = new FixtureAdapter();
-  const { offer, sent, cancel, probe } = setup([old, durable, selected], { runtimePreference: ['claude', 'codex', 'pi'] });
+  const { offer, sent, cancel, probe } = await setup([old, durable, selected], { runtimePreference: ['claude', 'codex', 'pi'] });
   const detectDurable = vi.spyOn(durable, 'detect');
   await offer('unqualified', ['host'], { lane: 'harness', harnessId: 'claude', selection: { mode: 'device-default' } });
   expect(sent.map(envelope => envelope.type)).toEqual(['task.decline']);
@@ -526,7 +527,7 @@ it('skips version mismatches and the durable lane in auto, and admits a direct-o
 it('searches and enforces D while starting, then denies calls after cancellation', async () => {
   const adapter = new FixtureAdapter();
   const onDecision = vi.fn();
-  const { configure, startControl, offer, cancel, proof, sent, receipts } = setup([adapter], {
+  const { configure, startControl, offer, cancel, proof, sent, receipts } = await setup([adapter], {
     toolAuthorization: () => ({ default: 'auto', rules: {
       alwaysAsk: [{ id: 'startup-review', match: { mcpServer: 'inner', mcpTool: 'echo' } }],
     } }),
@@ -568,7 +569,7 @@ it.each(['MCP cancellation', 'stdio close'] as const)('withdraws a pending searc
   const adapter = new FixtureAdapter();
   const approvalRegistry = new ApprovalRegistry();
   const stale = vi.fn();
-  const { configure, startControl, offer, receipts, runner, sent } = setup([adapter], {
+  const { configure, startControl, offer, receipts, runner, sent } = await setup([adapter], {
     approvalRegistry, onStaleApprovalDecision: stale,
     toolAuthorization: () => ({ default: 'auto', rules: {
       alwaysAsk: [{ id: 'inner-review', match: { mcpServer: 'inner', mcpTool: 'echo' } }],

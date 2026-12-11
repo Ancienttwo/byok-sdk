@@ -30,6 +30,7 @@ import { createAuditAppender, auditLogPath } from '../daemon/audit-log';
 import { createDaemonRecordProjector } from '../daemon/daemon-record';
 import { formatDaemonEventLine } from '../diagnostics/format';
 import { NONCE_SIGNING_DOMAIN } from '../daemon/device-keys';
+import * as deviceAssertionSigner from '../daemon/device-assertion-signer';
 import { DaemonObserver, type DaemonEvent } from '../daemon/observer';
 import type { DaemonScope } from '../daemon/create-daemon/scope';
 import { performControlShutdown } from '../daemon/create-daemon/shutdown';
@@ -561,6 +562,60 @@ describe('device assertion broker: assertion.issue', () => {
       release();
     }
   }, 30_000);
+
+  it.each(['revoked', 'shutting_down'] as const)(
+    'discards an assertion if %s lands while WebCrypto signing is awaiting completion',
+    { timeout: 30_000 },
+    async (reason) => {
+      const slug = reason.replaceAll('_', '-');
+      const built = await pairedAndStarted(`acme-assert-post-sign-${slug}`, { shutdownGraceMs: 60_000 });
+      daemon = built.daemon;
+      const client = await control(built.storeDir, built.config.productId);
+      const events: DaemonEvent[] = [];
+      const unsubscribe = built.daemon.subscribe((event) => events.push(event));
+      const hold = reason === 'shutting_down' ? await holdActiveTaskClose(built, 'task-post-sign-shutdown') : undefined;
+      const realMint = deviceAssertionSigner.mintDeviceAssertion;
+      const signingStarted = Promise.withResolvers<void>();
+      const resumeSigning = Promise.withResolvers<void>();
+      const spy = vi.spyOn(deviceAssertionSigner, 'mintDeviceAssertion').mockImplementationOnce(async (input) => {
+        const minted = await realMint(input);
+        signingStarted.resolve();
+        await resumeSigning.promise;
+        return minted;
+      });
+      let issueP: Promise<AssertionIssueResult> | undefined;
+      try {
+        issueP = client.request<AssertionIssueResult>('assertion.issue', { audience: ALLOWED_AUDIENCE });
+        await signingStarted.promise;
+        if (reason === 'revoked') {
+          const record = await readDeviceRecord(built.storeDir);
+          server.revokeDevice(record.deviceId);
+          await vi.waitFor(
+            () => expect(built.daemon.status().lifecycle).toMatchObject({ phase: 'halted', reason: 'device_revoked' }),
+            { timeout: 10_000 },
+          );
+        } else {
+          await expect(client.request('shutdown', { reason: 'unpair' })).resolves.toEqual({ acknowledged: true });
+        }
+        resumeSigning.resolve();
+
+        const err = await expectControlError(issueP);
+        expect(err.code).toBe(reason);
+        expect(built.signer.count).toBe(0);
+        expect(events).toEqual(expect.arrayContaining([
+          expect.objectContaining({ kind: 'device-assertion', result: 'denied', lane: 'device', reason }),
+        ]));
+        expect(events.some((event) => event.kind === 'device-assertion' && event.result === 'issued')).toBe(false);
+      } finally {
+        resumeSigning.resolve();
+        await issueP?.catch(() => undefined);
+        spy.mockRestore();
+        unsubscribe();
+        hold?.releaseTask();
+        await built.daemon.stop();
+      }
+    },
+  );
 
   it('queues a restart requested by a shutdown observer behind control teardown', async () => {
     const built = await pairedAndStarted('acme-assert-control-restart', { shutdownGraceMs: 60_000 });

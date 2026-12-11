@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { generateEd25519KeyPair } from '@byok-sdk/core/crypto';
 import { createByokCloud, createInMemoryByokCloud, AGENT_HOME_CONTRACT_CAPABILITY, createHmacTokenSigner, capabilityDeclarationForPorts, type ActivityStore, type ActivityAppendInput } from '@byok-sdk/cloud';
 import { createEnvelope } from '@byok-sdk/protocol';
 import { PI_EXECUTOR, TENANT_A, sealedOutputMember } from './fixtures';
@@ -46,12 +47,10 @@ export function runActivityConformance(name: string, factory: ActivityCompositio
             version: 1n, hardLimitBytes: 1_000_000_000n, maxObjectBytes: 100_000_000n,
             maxInlineBytes: 1_000_000n, mailboxLimitBytes: 100_000_000n, retentionPolicyId: 'test',
           });
-          const keys = await globalThis.crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']);
-          if (!('publicKey' in keys)) throw new Error('Expected an Ed25519 key pair');
-          const publicKey = await globalThis.crypto.subtle.exportKey('jwk', keys.publicKey);
+          const { publicKeyBase64Url } = await generateEd25519KeyPair();
           const pairing = await cloud.createPairingCode(tenant, { productId: 'test-product' });
           const response = await json('/byok/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
-            pairingCode: pairing.code, deviceName: 'test-device', devicePublicKey: publicKey.x, expectedDeviceDigest: null,
+            pairingCode: pairing.code, deviceName: 'test-device', devicePublicKey: publicKeyBase64Url, expectedDeviceDigest: null,
           }) });
           expect(response.status).toBe(200);
           const body = response.body as { deviceId: string; accessToken: string };

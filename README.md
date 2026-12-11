@@ -216,11 +216,13 @@ Third-party dependencies and code-generation evidence follow static dependency e
 | `@byok-sdk/cloud-dataplane/runtime` | Worker online stores; pg requires nodejs_compat | `@cfworker/json-schema`, `@nodable/entities`, `anynum`, `aws4fetch`, `fast-xml-builder`, `fast-xml-parser`, `hono`, `is-unsafe`, `path-expression-matcher`, `pg`, `pg-connection-string`, `pg-int8`, `pg-native`, `pg-pool`, `pg-protocol`, `pg-types`, `postgres-array`, `postgres-bytea`, `postgres-date`, `postgres-interval`, `strnum`, `xml-naming`, `xtend`, `zod` | allowed | 847954 B |
 | `@byok-sdk/cloud/package.json` | Package metadata | — | forbidden | 1408 B |
 | `@byok-sdk/core` | Shared contracts and validation | `zod` | allowed | 107783 B |
-| `@byok-sdk/core/package.json` | Package metadata | — | forbidden | 1965 B |
+| `@byok-sdk/core/crypto` | Single portable WebCrypto entry: one-shot HPKE, Ed25519, P-256 ECDSA/ECDH, HMAC | — | forbidden | 20500 B |
+| `@byok-sdk/core/package.json` | Package metadata | — | forbidden | 2400 B |
 | `@byok-sdk/core/provider-model` | Shared provider model validation and failure classification | — | forbidden | 1533 B |
 | `@byok-sdk/core/sealed-payload` | Sealed payload v1 byte rules | `zod` | allowed | 173018 B |
 | `@byok-sdk/core/sqlite-node` | Read-only SQLite format admission and private snapshots for Node stores | — | forbidden | 5648 B |
 | `@byok-sdk/core/system-tool` | Trusted system tools for Node hosts | — | forbidden | 2981 B |
+| `@byok-sdk/core#byok-core-errors` | Private error class identity shared across core entries without pulling zod into schema-free subpaths | — | forbidden | 6000 B |
 | `@byok-sdk/keys` | Local provider credential custody | `zod` | allowed | 300805 B |
 | `@byok-sdk/keys/model-route` | Headless Pi model route: choices, linkage, field errors and submission | `zod` | allowed | 357535 B |
 | `@byok-sdk/keys/package.json` | Package metadata | — | forbidden | 1779 B |
@@ -239,10 +241,10 @@ Third-party dependencies and code-generation evidence follow static dependency e
 | `@byok-sdk/server/execution-core/canonical` | Worker-safe canonical JSON hash | — | forbidden | 632 B |
 | `@byok-sdk/server/package.json` | Package metadata | — | forbidden | 2138 B |
 | `@byok-sdk/server#byok-embedded-blob-storage` | Private embedded blob store composition | `@cfworker/json-schema`, `zod` | allowed | 313357 B |
-| `@byok-sdk/watch-worker` | Watch Worker template for workerd: createWatchWorker, WatchHub, pull channels and signed vendor ingress | — | forbidden | 81553 B |
+| `@byok-sdk/watch-worker` | Watch Worker template for workerd: createWatchWorker, WatchHub, pull channels and signed vendor ingress | — | forbidden | 105000 B |
 | `@byok-sdk/watch-worker/custody` | Watch Worker admin-route operations for the custody role process | — | forbidden | 44867 B |
 | `@byok-sdk/watch-worker/inbox` | Host outbound watch-inbox.v1 reader | — | forbidden | 48714 B |
-| `@byok-sdk/watch-worker/package.json` | Package metadata | — | forbidden | 1735 B |
+| `@byok-sdk/watch-worker/package.json` | Package metadata | — | forbidden | 1850 B |
 | `bin:byok-agent` | Device daemon CLI | `@cfworker/json-schema`, `@modelcontextprotocol/client`, `@modelcontextprotocol/core`, `eventsource`, `eventsource-parser`, `pkce-challenge`, `zod` | allowed | 3300318 B |
 | `bin:byok-agent-memory-mcp` | Agent memory MCP helper | — | forbidden | 53621 B |
 | `bin:byok-agent-message-mcp` | Agent message MCP helper | — | forbidden | 53625 B |

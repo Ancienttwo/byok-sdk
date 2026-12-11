@@ -1,4 +1,4 @@
-import { createHash, sign as signEd25519 } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import {
   DEVICE_PROOF_SCHEMA_ID,
   DeviceProofProtectedClaimsSchema,
@@ -8,6 +8,7 @@ import {
   type DeviceProofEnvelopeV1,
   type DeviceProofProtectedClaims,
 } from '@byok-sdk/core';
+import { signEd25519 } from '@byok-sdk/core/crypto';
 import { snapshotPlainData } from '../util/plain-data.js';
 import { importPrivateKeyPem } from './device-keys.js';
 import type { AuthManager } from './auth-manager.js';
@@ -46,9 +47,8 @@ export interface StoredDeviceProofSignerOptions {
  *
  * The authenticated enrollment authority is read for every signature rather
  * than cached: clearing the OS credential immediately removes local signing
- * authority. Canonicalization is
- * imported from `@byok-sdk/core`, the one frozen byte authority; this module only
- * supplies the Node Ed25519 operation.
+ * authority. Canonicalization and WebCrypto Ed25519 signing come from
+ * `@byok-sdk/core` and `@byok-sdk/core/crypto`.
  */
 export class StoredDeviceProofSigner implements DeviceProofSigner {
   readonly #tenantId: string;
@@ -116,11 +116,9 @@ function proofClaimsInput(request: DeviceProofRequest, identity: ProofClaimsIden
 }
 
 /** Signs validated claims over core's canonical bytes. The key is imported, used once and dropped. */
-function signProofClaims(claims: DeviceProofProtectedClaims, devicePrivateKeyPem: string): DeviceProofEnvelopeV1 {
-  const signature = signEd25519(
-    null,
-    deviceProofSigningInput(claims),
-    importPrivateKeyPem(devicePrivateKeyPem),
+async function signProofClaims(claims: DeviceProofProtectedClaims, devicePrivateKeyPem: string): Promise<DeviceProofEnvelopeV1> {
+  const signature = Buffer.from(
+    await signEd25519(await importPrivateKeyPem(devicePrivateKeyPem), deviceProofSigningInput(claims)),
   ).toString('base64url');
   return {
     schema: DEVICE_PROOF_SCHEMA_ID,
@@ -265,7 +263,7 @@ export function createStoredDeviceProofSigner(options: CreateStoredDeviceProofSi
       throw new DeviceProofSignerError('enrollment_changed');
     }
     try {
-      return signProofClaims(claims, read.record.devicePrivateKeyPem);
+      return await signProofClaims(claims, read.record.devicePrivateKeyPem);
     } catch {
       throw new DeviceProofSignerError('signing_failed');
     }

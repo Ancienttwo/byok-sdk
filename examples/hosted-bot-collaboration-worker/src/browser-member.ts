@@ -1,4 +1,5 @@
 /** Example-private browser member. Private CryptoKeys and pairing secrets live only in this tab. */
+import { generateEcdhP256KeyPair, generateEcdsaP256KeyPair, type WebCryptoKey } from '@byok-sdk/core/crypto';
 import {
   applyMemberChainEntries, emptyMemberChainState, createMemberKeyBundle, signMemberChainEntry,
   computeClientPairingMac, generatePairingVerificationSecret, formatPairingInput, verifyDevicePairingMac,
@@ -21,7 +22,7 @@ export class MemberFailure extends Error {
   constructor(reason: string, readonly scopeKey?: 'absent') { super(reason); }
 }
 function refuse(reason: string): never { throw new MemberFailure(reason); }
-type CryptoKey = Awaited<ReturnType<typeof crypto.subtle.importKey>>;
+type CryptoKey = WebCryptoKey;
 async function chainHash({ sig: _sig, ...entry }: MemberChainEntryV1): Promise<string> { return memberChainEntryHash(entry); }
 export const sha256 = async (bytes: Uint8Array): Promise<string> =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes))), b => b.toString(16).padStart(2, '0')).join('');
@@ -66,17 +67,11 @@ export class BrowserMember {
     this.#state = emptyMemberChainState(tenant);
   }
   static async create(tenant: string, host: MemberTransport): Promise<BrowserMember> {
-    const signing = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
-    const kem = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
-    const publicJwk = async (key: CryptoKey): Promise<PublicJwk> => {
-      const jwk = await crypto.subtle.exportKey('jwk', key);
-      return { kty: 'EC', crv: 'P-256', x: jwk.x!, y: jwk.y! };
-    };
-    const signingJwk = await publicJwk(signing.publicKey), kemJwk = await publicJwk(kem.publicKey);
-    const member = await createMemberKeyBundle({ signingPublicJwk: signingJwk, signingPrivateKey: signing.privateKey,
-      kemPublicJwk: kemJwk, kemEpoch: 1 });
-    return new BrowserMember(tenant as Tenant, member, { publicJwk: signingJwk, privateKey: signing.privateKey },
-      { publicJwk: kemJwk, privateKey: kem.privateKey }, host);
+    const signing = await generateEcdsaP256KeyPair();
+    const kem = await generateEcdhP256KeyPair();
+    const member = await createMemberKeyBundle({ signingPublicJwk: signing.publicJwk, signingPrivateKey: signing.privateKey,
+      kemPublicJwk: kem.publicJwk, kemEpoch: 1 });
+    return new BrowserMember(tenant as Tenant, member, signing, kem, host);
   }
   get chainLength(): number { return this.#state.head?.seq ?? 0; }
   async start(productId: string): Promise<string> {

@@ -33,7 +33,7 @@ import { CONTENT_HASH_PATTERN } from '../blob.js';
 import { ByokCoreError } from '../errors.js';
 import { isCanonicalTimestamp } from '../time.js';
 import { safeParseTotal } from '../total-parse.js';
-import { webCryptoSubtle } from '../webcrypto.js';
+import { aesGcmDecrypt, aesGcmEncrypt } from '../webcrypto.js';
 import { MEMBER_ID_PATTERN } from './member-chain.js';
 import {
   base64UrlBytes,
@@ -365,13 +365,9 @@ export async function aesGcm(
   aad: Uint8Array,
   data: Uint8Array,
 ): Promise<Bytes> {
-  const subtle = webCryptoSubtle();
-  const cryptoKey = await subtle.importKey('raw', copy(key), { name: 'AES-GCM' }, false, [mode]);
-  const params = { name: 'AES-GCM', iv: copy(nonce), additionalData: copy(aad), tagLength: 128 };
-  const out = mode === 'encrypt'
-    ? await subtle.encrypt(params, cryptoKey, copy(data))
-    : await subtle.decrypt(params, cryptoKey, copy(data));
-  return new Uint8Array(out) as Bytes;
+  return mode === 'encrypt'
+    ? aesGcmEncrypt({ key, nonce, aad, plaintext: data })
+    : aesGcmDecrypt({ key, nonce, aad, ciphertext: data });
 }
 
 export interface SealContentInput {

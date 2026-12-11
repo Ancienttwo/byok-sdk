@@ -1,3 +1,4 @@
+import { hmacSha256Verify, verifyEcdsaP256, verifyEd25519 } from '@byok-sdk/core/crypto';
 import {
   checkWatchConfig,
   WATCH_SOURCE_MAX_BYTES_DEFAULT,
@@ -69,12 +70,18 @@ async function verifySignature(
 ): Promise<boolean> {
   try {
     if (scheme === 'hmac-sha256') {
-      const imported = await crypto.subtle.importKey('raw', encoder.encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-      return await crypto.subtle.verify('HMAC', imported, signature, data);
+      return await hmacSha256Verify(encoder.encode(key), signature, data);
     }
-    const algorithm = scheme === 'ed25519' ? { name: 'Ed25519' } : { name: 'ECDSA', namedCurve: 'P-256' };
-    const imported = await crypto.subtle.importKey('jwk', JSON.parse(key), algorithm, false, ['verify']);
-    return await crypto.subtle.verify(scheme === 'ed25519' ? algorithm : { name: 'ECDSA', hash: 'SHA-256' }, imported, signature, data);
+    const jwk = JSON.parse(key) as Record<string, unknown> | null;
+    if (jwk === null || typeof jwk !== 'object' || 'd' in jwk) return false;
+    if (scheme === 'ed25519') {
+      if (jwk['kty'] !== 'OKP' || jwk['crv'] !== 'Ed25519' || typeof jwk['x'] !== 'string') return false;
+      return await verifyEd25519(jwk['x'], signature, data);
+    }
+    if (jwk['kty'] !== 'EC' || jwk['crv'] !== 'P-256' || typeof jwk['x'] !== 'string' || typeof jwk['y'] !== 'string') {
+      return false;
+    }
+    return await verifyEcdsaP256({ kty: 'EC', crv: 'P-256', x: jwk['x'], y: jwk['y'] }, signature, data);
   } catch {
     return false;
   }

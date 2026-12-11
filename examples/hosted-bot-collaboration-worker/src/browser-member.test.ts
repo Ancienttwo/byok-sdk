@@ -127,7 +127,7 @@ it('adds self at genesis and keeps both private keys non-extractable', async () 
   expect(entries[0]).toMatchObject({ op: 'add', signer: f.browser.member.memberId, subject: { member: f.browser.member } });
   for (const key of [f.browser.signing.privateKey, f.browser.kem.privateKey]) {
     expect(key.extractable).toBe(false);
-    await expect(crypto.subtle.exportKey('jwk', key)).rejects.toThrow();
+    await expect(crypto.subtle.exportKey('jwk', key as Parameters<typeof crypto.subtle.exportKey>[1])).rejects.toThrow();
   }
   await expect(f.browser.start('browser-product')).rejects.toThrow('fresh_tenant_required');
 });

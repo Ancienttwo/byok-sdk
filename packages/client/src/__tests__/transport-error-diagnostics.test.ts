@@ -11,7 +11,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthManager } from '../daemon/auth-manager';
-import { exportPrivateKeyPem } from '../daemon/device-keys';
 import { LongPollClient, LongPollRouteError } from '../daemon/long-poll-transport';
 import { seedAuthHoldingToken, seedDeviceEnrollment } from './fixtures/device-enrollment';
 import { describeEndpoint } from '../daemon/url';
@@ -57,7 +56,7 @@ describe('LongPollRouteError names the failing route', () => {
     await seedDeviceEnrollment(store, {
       deviceId: 'dev-expired',
       tenantId: 'tenant-transport',
-      devicePrivateKeyPem: exportPrivateKeyPem(keys.privateKey),
+      devicePrivateKeyPem: keys.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string,
       devicePublicKey: publicJwk.x ?? 'x',
     });
     const expired = new AuthManager({ serverUrl: 'http://example.invalid', store });

@@ -12,7 +12,6 @@
  * the quota a dead device held is exactly what a Host feels: before this, a
  * full mailbox stayed full and every new offer was refused.
  */
-import { generateKeyPairSync, sign } from 'node:crypto';
 import {
   DEVICE_ASSERTION_SCHEMA_ID,
   TASK_ASSERTION_SCHEMA_ID,
@@ -25,6 +24,7 @@ import {
   type DeviceAssertionClaims,
   type MailboxMessage,
 } from '@byok-sdk/core';
+import { generateEd25519KeyPair, signEd25519 } from '@byok-sdk/core/crypto';
 import {
   authenticateHostedDeviceAssertion,
   authenticateHostedTaskAssertion,
@@ -368,8 +368,8 @@ export function runDeviceRetirementConformance(factory: CloudCompositionFactory)
       it(`a ${lane} assertion spent before ${retire} stays spent after the same id and key register again`, async () => {
         await withCloudComposition(factory, async (handle) => {
           const { stores, replay } = handle;
-          const keys = generateKeyPairSync('ed25519');
-          const publicKey = keys.publicKey.export({ format: 'jwk' }).x!;
+          const keys = await generateEd25519KeyPair();
+          const publicKey = keys.publicKeyBase64Url;
           const register = async (deviceId: string, current: string | null = null) => stores.devices.register(TENANT, registration(deviceId, {
             devicePublicKey: publicKey,
             ...(retire === 'supersession'
@@ -394,19 +394,19 @@ export function runDeviceRetirementConformance(factory: CloudCompositionFactory)
             expected: { issuer: claims.issuer, productId: claims.productId, audience: claims.audience },
           };
           const present = lane === 'device'
-            ? () => authenticateHostedDeviceAssertion({
+            ? async () => authenticateHostedDeviceAssertion({
               schema: DEVICE_ASSERTION_SCHEMA_ID,
               algorithm: 'ed25519',
               protected: claims,
-              signature: sign(null, deviceAssertionSigningInput(claims), keys.privateKey).toString('base64url'),
+              signature: Buffer.from(await signEd25519(keys.privateKey, deviceAssertionSigningInput(claims))).toString('base64url'),
             }, deps)
-            : () => {
+            : async () => {
               const task = { ...claims, taskId: 'task-1', agentRef: AGENT_REF, toolsetId: 'toolset-1' };
               return authenticateHostedTaskAssertion({
                 schema: TASK_ASSERTION_SCHEMA_ID,
                 algorithm: 'ed25519',
                 protected: task,
-                signature: sign(null, taskAssertionSigningInput(task), keys.privateKey).toString('base64url'),
+                signature: Buffer.from(await signEd25519(keys.privateKey, taskAssertionSigningInput(task))).toString('base64url'),
               }, deps);
             };
 

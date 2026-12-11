@@ -67,7 +67,7 @@ describe.each(['OS entry', 'injected backend'] as const)('replacement pairing pr
     expect(retained).toEqual(prior);
     expect(attemptedKey).not.toBe(prior.devicePublicKey);
     const staged = await replacement.credentials.readPairingAttempt();
-    expect(staged && publicKeyOfPrivateKeyPem(staged.devicePrivateKeyPem)).toBe(attemptedKey);
+    expect(staged && await publicKeyOfPrivateKeyPem(staged.devicePrivateKeyPem)).toBe(attemptedKey);
 
     vi.unstubAllGlobals();
     // Renewal of the still-current enrollment must not erase the pending key.
@@ -163,7 +163,7 @@ describe.each(['OS entry', 'injected backend'] as const)('registration fence (#2
     const paired = await auth.pair('code-1');
     expect(bodies).toHaveLength(3);
     expect(bodies[2]).toEqual(bodies[0]);
-    expect(paired.devicePublicKey).toBe(publicKeyOfPrivateKeyPem(staged!.devicePrivateKeyPem));
+    expect(paired.devicePublicKey).toBe(await publicKeyOfPrivateKeyPem(staged!.devicePrivateKeyPem));
     await expect(credentials.readPairingAttempt()).resolves.toBeUndefined();
   });
 

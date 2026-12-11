@@ -12,7 +12,7 @@
  * hashing is WebCrypto SHA-256, as for every other core digest.
  */
 import { canonicalizeJsonBytes, type JsonObject } from './attestation.js';
-import { webCryptoSubtle } from './webcrypto.js';
+import { sha256 } from './webcrypto.js';
 
 /** Domain tag inside every agent memory intent operation digest. */
 export const AGENT_MEMORY_INTENT_DIGEST_VERSION = 'byok-agent-memory-intent-v1' as const;
@@ -50,9 +50,7 @@ export async function agentMemoryIntentOperationDigest(input: AgentMemoryIntentD
     targetRevision: input.targetRevision,
     approvalRef: input.approvalRef,
   };
-  const digest = new Uint8Array(
-    await webCryptoSubtle().digest('SHA-256', new Uint8Array(canonicalizeJsonBytes(canonical))),
-  );
+  const digest = await sha256(canonicalizeJsonBytes(canonical));
   let hex = '';
   for (const byte of digest) hex += byte.toString(16).padStart(2, '0');
   return `sha256:${hex}`;
