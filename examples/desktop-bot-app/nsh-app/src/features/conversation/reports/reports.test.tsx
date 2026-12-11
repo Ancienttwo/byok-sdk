@@ -1,5 +1,7 @@
 import { buildReportEnvelope, REPORT_LAYOUT_SCHEMA_VERSION, reportPayload, validateReportLayout } from "@byok-sdk/protocol/report-layout";
 import { describe, expect, open, test, type App } from "nsh/test";
+import brand from "../../../../../brand.config.ts";
+import nshConfig from "../../../../nsh.json";
 import type { BotView, ConversationItem } from "../../../../../src/host/conversation/view.ts";
 import type { ReportRead } from "../../../../../src/host/store/types.ts";
 import { GOLDEN } from "../../../../../src/widgets/fixtures.ts";
@@ -294,7 +296,7 @@ describe("the report's full view (ADR-056 D8)", () => {
     expect(html).toContain(`<script>${PRINT_SCRIPT}</script>`);
     expect(html.match(/<script>/g)!.length).toBe(1);
     // Paper reads the theme's light tokens, and AI text the ai-narrative ones.
-    expect(html).toContain("--ai-narrative:#f6eee6");
+    expect(html).toContain(`--ai-narrative:${nshConfig.theme.cssVars.light["ai-narrative"]}`);
     expect(html).toContain("background:var(--ai-narrative)");
     expect(shown(app, "report-print-status")).toBe("Opened in your browser to print or save as PDF.");
   });
@@ -752,7 +754,7 @@ describe("a report in the app's transcript and inspector (#2702 D11, ADR-056 D8)
       "ByokShell.call": (method: string, params: { botId?: string | null; itemKey?: string }) => {
         if (method === "keys.list") return [];
         if (method === "board.view") {
-          const view = { bots: [BOT], roles: [{ id: "writer" }], models: MODELS, groups: [], needsYou: 0, busy: false };
+          const view = { bots: [BOT], roles: [brand.roles[0]!], models: MODELS, groups: [], needsYou: 0, busy: false };
           return params.botId === "a" ? { ...view, ...mainThread("a", [row]) } : view;
         }
         if (method === "thread.report") return readOf(params.itemKey!, 1);

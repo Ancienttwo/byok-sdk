@@ -35,7 +35,7 @@ import { GoogleConnection } from './google/service.ts';
 import { MicrosoftOAuth } from './microsoft/oauth.ts';
 import { MicrosoftConnection } from './microsoft/service.ts';
 import { OneDriveArtifacts } from './onedrive/service.ts';
-import { platformSecretStore } from './keys/secret-store.ts';
+import { ciMacosKeychainPath, platformSecretStore } from './keys/secret-store.ts';
 import { EffectsTools } from './effects/tools.ts';
 import { k8LedgerTenant } from './k8/conversation.ts';
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
@@ -122,6 +122,8 @@ export interface HostCompositionOptions {
   readonly deviceCredentials?: DeviceCredentialBackend;
   /** Resolves a Bot-owned ADR-0070 HTML artifact from the Host's Page store. */
   readonly readNotionPageArtifact?: ReadNotionPageArtifact;
+  /** CI-only macOS keychain override (defaults to `BYOK_CI_MACOS_KEYCHAIN_PATH` when `CI=true` on macOS). */
+  readonly macosKeychainPath?: string;
   /** Called when a bridge domain's views changed (`HostContext.changed`). */
   readonly onChanged: () => void;
   /** Called when a domain emits a structured Host bridge push event (e.g. `watch.auth`). */
@@ -364,13 +366,21 @@ function hostingOf(options: SdkHostingOptions | undefined): SdkHosting | undefin
   }
 }
 
-const launcherOf = (hosting: SdkHosting | undefined, hostStorageRoot: string) =>
-  (hosting ? { piByokLauncher: piByokLauncher(hosting.daemon.sdkHelperHost, hostStorageRoot) } : {});
+const launcherOf = (hosting: SdkHosting | undefined, hostStorageRoot: string, macosKeychainPath?: string) =>
+  (hosting
+    ? { piByokLauncher: piByokLauncher(hosting.daemon.sdkHelperHost, hostStorageRoot, macosKeychainPath === undefined ? undefined : { macosKeychainPath }) }
+    : {});
 
 /** The DaemonConfig the Host runs its daemon with; `serverUrl` is the embedded server's loopback URL. */
-function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'productName' | 'storeDir' | 'hostStorageRoot' | 'releaseVersion'>,
+function hostDaemonConfig(
+  options: Pick<HostCompositionOptions, 'productId' | 'productName' | 'storeDir' | 'hostStorageRoot' | 'releaseVersion' | 'macosKeychainPath' | 'deviceCredentials'>,
   hosting: SdkHosting | undefined, serverUrl: string,
   registries?: Pick<DaemonConfig, 'mcpToolsets' | 'hostReservedToolsets' | 'readerToolsetDefaults' | 'resolveOfferOptions' | 'skills'>): DaemonConfig {
+  const macosKeychainPath = options.macosKeychainPath ?? ciMacosKeychainPath();
+  // DaemonConfig.deviceCredentials conflicts with an injected credential backend (`create-daemon/config.ts`).
+  const deviceCredentials = options.deviceCredentials === undefined && macosKeychainPath !== undefined
+    ? { deviceCredentials: { macosKeychainPath } }
+    : {};
   return {
     productId: options.productId,
     productName: options.productName,
@@ -401,7 +411,8 @@ function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'p
     deviceAssertion: { audiences: [WIDGET_TOOLSET_AUDIENCE, PAGE_TOOLSET_AUDIENCE, EFFECTS_TOOLSET_AUDIENCE] },
     localAgentRelease: { version: options.releaseVersion },
     ...hosting?.daemon,
-    ...launcherOf(hosting, options.hostStorageRoot),
+    ...deviceCredentials,
+    ...launcherOf(hosting, options.hostStorageRoot, macosKeychainPath),
     ...registries,
   };
 }
@@ -431,6 +442,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     remote?.changed();
   };
   const hosting = hostingOf(options.sdkHosting);
+  const macosKeychainPath = options.macosKeychainPath ?? ciMacosKeychainPath();
   const hostDir = path.join(options.hostStorageRoot, 'host');
   const serverDb = path.join(hostDir, 'server.sqlite');
   const hostStoreDb = path.join(hostDir, 'store.sqlite');
@@ -540,7 +552,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     }
   };
   try {
-    const launcher = launcherOf(hosting, options.hostStorageRoot);
+    const launcher = launcherOf(hosting, options.hostStorageRoot, macosKeychainPath);
     const toolsRoot = catalogToolsRoot(options.hostStorageRoot);
     const adapters = createRuntimeAdapters({
       ...hosting?.adapters,
@@ -648,6 +660,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         productId: options.productId,
         storeDir: options.storeDir,
         ...(daemonConfig.deviceCredentials ?? {}),
+        ...(macosKeychainPath === undefined ? {} : { macosKeychainPath }),
         ...(daemonConfig.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: daemonConfig.nativeAssetRoot }),
       }),
       serverUrl: NOTION_MCP_URL,
@@ -657,7 +670,10 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       onAuth: auth => options.onEvent?.({ event: 'notion.auth', auth }),
     }, store => {
       if (!googleConfig && !microsoftConfig) return {};
-      const secrets = platformSecretStore<string>({ nativeAssetRoot: hosting?.daemon.nativeAssetRoot });
+      const secrets = platformSecretStore<string>({
+        nativeAssetRoot: hosting?.daemon.nativeAssetRoot,
+        ...(macosKeychainPath === undefined ? {} : { macosKeychainPath }),
+      });
       const productHash = createHash('sha256').update(options.productId).digest('hex');
       const renderPdf = (html: string) => renderDrivePdf(effectsTools, html);
       const common = { secrets, store, shutdownSignal: shutdown.signal, changed };

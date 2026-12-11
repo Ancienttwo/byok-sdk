@@ -9,10 +9,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use byok_shell::{
-    BridgeClient, BridgeContract, BridgeErrorCode, EXPECTED_BRIDGE_VERSION,
+    BridgeClient, BridgeContract, BridgeErrorCode, DEFAULT_KEEP_AWAKE_WHO, EXPECTED_BRIDGE_VERSION,
     FOREIGN_RUNTIME_VARIABLES, HostCommandSpec,
     HostState, HostSupervisor, HostSupervisorConfig, KeepAwake, KeepAwakeBackend, KeepAwakeGuard,
-    LinuxInhibitBackend, MaintenanceBusyError, MaintenanceLock, PowerError, QuitOutcome,
+    LinuxInhibitBackend, MaintenanceBusyError, MaintenanceLock, PRODUCT_ID, PRODUCT_NAME,
+    PowerError, QuitOutcome,
     SecretBytes, ShellRouter, SupervisedHostState, filter_env_pairs, list_from_custody,
     run_restore, run_snapshot, run_snapshot_status, select_linux_backend, shell_restore,
     shell_start_fresh, spawn_host_child, submit_to_custody,
@@ -91,11 +92,11 @@ fn real_host_spec_with_temp_home(bundle: &Path, home: &Path) -> HostCommandSpec 
 
 fn host_storage_root_for(home: &Path) -> PathBuf {
     if cfg!(target_os = "macos") {
-        home.join("Library/Application Support/BYOK Bots")
+        home.join("Library/Application Support").join(PRODUCT_NAME)
     } else if cfg!(target_os = "linux") {
-        home.join(".local/share/byok-desktop-bots")
+        home.join(".local/share").join(PRODUCT_ID)
     } else {
-        home.join("AppData/Local/BYOK Bots")
+        home.join("AppData/Local").join(PRODUCT_NAME)
     }
 }
 
@@ -522,7 +523,7 @@ fn real_host_s1_snapshot_status_restore_roundtrip_under_temp_home() {
     let contract = BridgeContract::load().expect("contract loads");
     let spec = real_host_spec_with_temp_home(&bundle, home);
 
-    let store_dir = home.join(".byok/byok-desktop-bots");
+    let store_dir = home.join(".byok").join(PRODUCT_ID);
     let host_dir = host_storage_root_for(home).join("host");
     fs::create_dir_all(&store_dir).expect("create store dir");
     fs::create_dir_all(&host_dir).expect("create host dir");
@@ -1406,7 +1407,7 @@ fn router_shell_state_and_shell_restore_run_host_stopped_order_and_confirm_hando
     let contract = BridgeContract::load().expect("contract loads");
 
     // Populate temp home stores and capture real snapshot v1.0.0 before starting a stopped mock Host.
-    let store_dir = home.join(".byok/byok-desktop-bots");
+    let store_dir = home.join(".byok").join(PRODUCT_ID);
     let host_dir = host_storage_root_for(home).join("host");
     fs::create_dir_all(&store_dir).unwrap();
     fs::create_dir_all(&host_dir).unwrap();
@@ -1829,7 +1830,7 @@ fn keep_awake_respects_platform_invariants_and_fails_closed_when_headless() {
     ));
 
     let unique_reason = format!("byok-shell-e2e-keepawake-{}", std::process::id());
-    let guard = KeepAwake::acquire("byok-desktop-bots", &unique_reason);
+    let guard = KeepAwake::acquire(DEFAULT_KEEP_AWAKE_WHO, &unique_reason);
 
     #[cfg(target_os = "macos")]
     {

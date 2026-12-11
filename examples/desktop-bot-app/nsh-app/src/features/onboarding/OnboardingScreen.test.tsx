@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { firstRunRoleIds } from "../../../../brand.config.ts";
+import brand, { firstRunRoleIds, rolePreset } from "../../../../brand.config.ts";
 import type { ConnectView } from "../../../../src/bridge/domains/connect.ts";
 import type { ModelChoice, RolePreset } from "../../../../src/host/conversation/catalog.ts";
 import type { BoardView } from "../../../../src/host/conversation/types.ts";
@@ -11,7 +11,9 @@ import { mainThread } from "../threads/testkit.ts";
 
 type Call = { method: string; params: any };
 
-const ROLES: readonly RolePreset[] = [{ id: "writer" }];
+const ROLES: readonly RolePreset[] = brand.roles;
+const DEFAULT_FIRST_RUN_PRESETS = firstRunRoleIds(ROLES, brand.firstRun).map((id) => ({ id, ...rolePreset(id, "en") }));
+const ALL_ROLE_PRESETS = ROLES.map((role) => ({ id: role.id, ...rolePreset(role.id, "en") }));
 
 const CATALOG_MODELS: readonly ModelChoice[] = [
   { id: "pi", label: "Pi", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: false, resources: true },
@@ -137,19 +139,22 @@ describe("OnboardingScreen (#2547)", () => {
     expect(app.shows("id:settings-section")).toBe(false);
 
     const savePayloads = calls.filter((call) => call.method === "bot.save").map((call) => call.params);
-    expect(savePayloads).toHaveLength(2);
+    expect(savePayloads).toHaveLength(DEFAULT_FIRST_RUN_PRESETS.length + 1);
     expect(savePayloads[0]).toEqual(savePayloads[1]);
-    expect(savePayloads[1]).toEqual({
-      id: savePayloads[0].id,
-      name: "Writer",
-      role: "Writes and edits text",
-      persona: "Clear, short sentences. Ask when the audience is unclear.",
-      model: "claude",
-      preset: "writer",
-      autonomy: "auto",
-    });
-    expect(typeof savePayloads[0].id).toBe("string");
-    expect(savePayloads[0].id.length).toBeGreaterThan(0);
+    for (const [index, preset] of DEFAULT_FIRST_RUN_PRESETS.entries()) {
+      const saved = savePayloads[index + 1]!;
+      expect(typeof saved.id).toBe("string");
+      expect(saved.id.length).toBeGreaterThan(0);
+      expect(saved).toEqual({
+        id: index === 0 ? savePayloads[0].id : saved.id,
+        name: preset.label,
+        role: preset.role,
+        persona: preset.persona,
+        model: "claude",
+        preset: preset.id,
+        autonomy: "auto",
+      });
+    }
 
     await app.waitFor(`id:conv-bot-${savePayloads[0].id}`);
     expect(app.accessibility(`id:conv-bot-${savePayloads[0].id}`)?.selected).toBe(true);
@@ -222,7 +227,7 @@ describe("OnboardingScreen (#2547)", () => {
 
     await app.press("id:onboarding-continue");
     await app.waitFor("id:conversation-section");
-    expect(count(calls, "bot.save")).toBe(1);
+    expect(count(calls, "bot.save")).toBe(DEFAULT_FIRST_RUN_PRESETS.length);
   });
 
   test("hides not-installed and unreported runtimes, disables blocked/timed-out entries, and omits Pi from CLI rows", async () => {
@@ -454,11 +459,13 @@ describe("OnboardingScreen (#2547)", () => {
 
   test("bots: 'all' creates every preset once when Continue is pressed twice or retried after a mid-batch error (#2984)", async () => {
     const calls: Call[] = [];
-    const roles: readonly RolePreset[] = [{ id: "writer" }, { id: "researcher" }];
+    const roles: readonly RolePreset[] = ROLES;
+    const firstPreset = ALL_ROLE_PRESETS[0]!;
+    const failPreset = ALL_ROLE_PRESETS[1] ?? firstPreset;
     const savedById = new Map<string, BotView>();
     const savedBots = () => [...savedById.values()];
     let checkedWhileSaving: Promise<void> | undefined;
-    let researcherAttempts = 0;
+    let failAttempts = 0;
 
     const app = await open("./firstRunAll.fixture.tsx", {
       platform: "macos",
@@ -478,13 +485,13 @@ describe("OnboardingScreen (#2547)", () => {
             { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: true },
           ]),
         saveBot: async (profile) => {
-          if (profile.name === "Writer" && savedById.size === 0) {
+          if (profile.preset === firstPreset.id && savedById.size === 0) {
             checkedWhileSaving = checkWhileSaving();
             await checkedWhileSaving;
           }
-          if (profile.name === "Researcher") {
-            researcherAttempts += 1;
-            if (researcherAttempts === 1) {
+          if (profile.preset === failPreset.id) {
+            failAttempts += 1;
+            if (failAttempts === 1) {
               throw Object.assign(new Error("Transient save failure"), { code: "method_failed" });
             }
           }
@@ -514,33 +521,35 @@ describe("OnboardingScreen (#2547)", () => {
     await app.waitUntil(() => checkedWhileSaving !== undefined);
     await checkedWhileSaving;
 
-    // Bot #1 (Writer) saved, Bot #2 (Researcher) failed: onboarding stays mounted with the error and never reloaded board.view.
+    // Bot #1 saved, Bot #2 failed (when the brand has >= 2 presets): onboarding stays mounted with the error and never reloaded board.view.
     await app.waitFor("id:onboarding-save-error");
     expect(app.shows("id:onboarding-screen")).toBe(true);
-    expect(savedBots().map((bot) => bot.name)).toEqual(["Writer"]);
+    expect(savedBots().map((bot) => bot.name)).toEqual(ALL_ROLE_PRESETS.length > 1 ? [firstPreset.label] : []);
     expect(count(calls, "board.view")).toBe(boardReadsBeforeContinue);
 
-    // Retry Continue: re-saves Writer with its exact same id, then saves Researcher, creating each preset once in brand order.
+    // Retry Continue: re-saves Bot #1 with its exact same id, then finishes the remaining presets once in brand order.
     await app.press("id:onboarding-continue");
     await app.waitFor("id:onboarding-screen", { state: "gone" });
     await app.waitFor("id:conversation-section");
 
     const saves = calls.filter((call) => call.method === "bot.save").map((call) => call.params as { id: string; name: string; preset?: string });
-    const writerSaves = saves.filter((entry) => entry.name === "Writer");
-    const researcherSaves = saves.filter((entry) => entry.name === "Researcher");
-    expect(writerSaves).toHaveLength(2);
-    expect(researcherSaves).toHaveLength(2);
-    expect(writerSaves[0]!.id).toBe(writerSaves[1]!.id);
-    expect(researcherSaves[0]!.id).toBe(researcherSaves[1]!.id);
-    expect(writerSaves[0]!.id).not.toBe(researcherSaves[0]!.id);
-    expect(writerSaves[0]!.preset).toBe("writer");
-    expect(writerSaves[1]!.preset).toBe("writer");
-    expect(researcherSaves[0]!.preset).toBe("researcher");
-    expect(researcherSaves[1]!.preset).toBe("researcher");
-    expect(savedBots().map((bot) => bot.name)).toEqual(["Writer", "Researcher"]);
-    expect(app.shows(`id:conv-bot-${writerSaves[0]!.id}`)).toBe(true);
-    expect(app.shows(`id:conv-bot-${researcherSaves[0]!.id}`)).toBe(true);
-    expect(app.accessibility(`id:conv-bot-${writerSaves[0]!.id}`)?.selected).toBe(true);
+    const firstSaves = saves.filter((entry) => entry.preset === firstPreset.id);
+    expect(firstSaves).toHaveLength(2);
+    expect(firstSaves[0]!.id).toBe(firstSaves[1]!.id);
+    if (ALL_ROLE_PRESETS.length > 1) {
+      const failSaves = saves.filter((entry) => entry.preset === failPreset.id);
+      expect(failSaves).toHaveLength(2);
+      expect(failSaves[0]!.id).toBe(failSaves[1]!.id);
+      expect(firstSaves[0]!.id).not.toBe(failSaves[0]!.id);
+      for (const preset of ALL_ROLE_PRESETS.slice(2)) {
+        expect(saves.filter((entry) => entry.preset === preset.id)).toHaveLength(1);
+      }
+    }
+    expect(savedBots().map((bot) => bot.name)).toEqual(ALL_ROLE_PRESETS.map((preset) => preset.label));
+    for (const bot of savedBots()) {
+      expect(app.shows(`id:conv-bot-${bot.id}`)).toBe(true);
+    }
+    expect(app.accessibility(`id:conv-bot-${firstSaves[0]!.id}`)?.selected).toBe(true);
   });
 
   test("shows a skippable product account sign-in step only when the build composes one, and Skip enters the app (#2984)", async () => {
@@ -629,7 +638,7 @@ describe("OnboardingScreen (#2547)", () => {
     await accountApp.waitFor("id:onboarding-account-step");
     expect(accountApp.shows("id:connect-account-disconnected")).toBe(true);
     expect(accountApp.shows("id:onboarding-account-skip")).toBe(true);
-    expect(accountBots).toHaveLength(1);
+    expect(accountBots).toHaveLength(DEFAULT_FIRST_RUN_PRESETS.length);
 
     // Signing in inside the first-run account step reloads connectView live.
     await accountApp.press("id:connect-account-sign-in");
@@ -679,30 +688,32 @@ describe("OnboardingScreen (#2547)", () => {
     expect(app.shows("id:onboarding-account-error")).toBe(true);
     expect(app.accessibility("id:onboarding-account-error")?.role).toBe("alert");
     expect(app.shows("id:onboarding-account-skip")).toBe(true);
-    expect(count(calls, "bot.save")).toBe(1);
+    expect(count(calls, "bot.save")).toBe(DEFAULT_FIRST_RUN_PRESETS.length);
 
     // Retry re-reads connect.view without repeating bot.save.
     const connectReadsBeforeRetry = count(calls, "connect.view");
     await app.press("id:onboarding-account-retry");
     await app.waitUntil(() => count(calls, "connect.view") > connectReadsBeforeRetry);
-    expect(count(calls, "bot.save")).toBe(1);
+    expect(count(calls, "bot.save")).toBe(DEFAULT_FIRST_RUN_PRESETS.length);
     expect(app.shows("id:onboarding-account-skip")).toBe(true);
 
     // Skip finishes first run and opens Conversation with the saved Bot selected.
     await app.press("id:onboarding-account-skip");
     await app.waitFor("id:onboarding-screen", { state: "gone" });
     await app.waitFor("id:conversation-section");
-    expect(count(calls, "bot.save")).toBe(1);
+    expect(count(calls, "bot.save")).toBe(DEFAULT_FIRST_RUN_PRESETS.length);
     expect(app.accessibility(`id:conv-bot-${savedBots[0]!.id}`)?.selected).toBe(true);
   });
 
   test("a mid-batch board.view refresh and error after Bot #1 saves keep onboarding mounted so retry finishes the team (R2, #2988)", async () => {
     const calls: Call[] = [];
-    const roles: readonly RolePreset[] = [{ id: "writer" }, { id: "researcher" }];
+    const roles: readonly RolePreset[] = ROLES;
+    const firstPreset = ALL_ROLE_PRESETS[0]!;
+    const failPreset = ALL_ROLE_PRESETS[1] ?? firstPreset;
     const savedById = new Map<string, BotView>();
     const savedBots = () => [...savedById.values()];
     let boardReads = 0;
-    let researcherAttempts = 0;
+    let failAttempts = 0;
     let midBatchRefresh: Promise<void> | undefined;
 
     const app = await open("./firstRunAll.fixture.tsx", {
@@ -733,9 +744,9 @@ describe("OnboardingScreen (#2547)", () => {
             { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: true },
           ]),
         saveBot: async (profile) => {
-          if (profile.name === "Researcher") {
-            researcherAttempts += 1;
-            if (researcherAttempts === 1) {
+          if (profile.preset === failPreset.id) {
+            failAttempts += 1;
+            if (failAttempts === 1) {
               midBatchRefresh = runMidBatchRefresh();
               await midBatchRefresh;
               throw Object.assign(new Error("Transient save failure"), { code: "method_failed" });
@@ -772,25 +783,29 @@ describe("OnboardingScreen (#2547)", () => {
     await midBatchRefresh;
     await app.waitFor("id:onboarding-save-error");
     expect(app.shows("id:onboarding-screen")).toBe(true);
-    expect(savedBots().map((bot) => bot.name)).toEqual(["Writer"]);
+    expect(savedBots().map((bot) => bot.name)).toEqual(ALL_ROLE_PRESETS.length > 1 ? [firstPreset.label] : []);
 
-    // Retry saves Writer (same id) and Researcher, recovers board.view, and enters Conversation with both Bots.
+    // Retry re-saves Bot #1 (same id), saves the rest, recovers board.view, and enters Conversation with every preset Bot.
     await app.press("id:onboarding-continue");
     await app.waitFor("id:onboarding-screen", { state: "gone" });
     await app.waitFor("id:conversation-section");
 
     const saves = calls.filter((call) => call.method === "bot.save").map((call) => call.params as { id: string; name: string; preset?: string });
-    const writerSaves = saves.filter((entry) => entry.name === "Writer");
-    const researcherSaves = saves.filter((entry) => entry.name === "Researcher");
-    expect(writerSaves).toHaveLength(2);
-    expect(researcherSaves).toHaveLength(2);
-    expect(writerSaves[0]!.id).toBe(writerSaves[1]!.id);
-    expect(researcherSaves[0]!.id).toBe(researcherSaves[1]!.id);
-    expect(writerSaves[0]!.preset).toBe("writer");
-    expect(researcherSaves[0]!.preset).toBe("researcher");
-    expect(savedBots().map((bot) => bot.name)).toEqual(["Writer", "Researcher"]);
-    expect(app.shows(`id:conv-bot-${writerSaves[0]!.id}`)).toBe(true);
-    expect(app.shows(`id:conv-bot-${researcherSaves[0]!.id}`)).toBe(true);
-    expect(app.accessibility(`id:conv-bot-${writerSaves[0]!.id}`)?.selected).toBe(true);
+    const firstSaves = saves.filter((entry) => entry.preset === firstPreset.id);
+    expect(firstSaves).toHaveLength(2);
+    expect(firstSaves[0]!.id).toBe(firstSaves[1]!.id);
+    if (ALL_ROLE_PRESETS.length > 1) {
+      const failSaves = saves.filter((entry) => entry.preset === failPreset.id);
+      expect(failSaves).toHaveLength(2);
+      expect(failSaves[0]!.id).toBe(failSaves[1]!.id);
+      for (const preset of ALL_ROLE_PRESETS.slice(2)) {
+        expect(saves.filter((entry) => entry.preset === preset.id)).toHaveLength(1);
+      }
+    }
+    expect(savedBots().map((bot) => bot.name)).toEqual(ALL_ROLE_PRESETS.map((preset) => preset.label));
+    for (const bot of savedBots()) {
+      expect(app.shows(`id:conv-bot-${bot.id}`)).toBe(true);
+    }
+    expect(app.accessibility(`id:conv-bot-${firstSaves[0]!.id}`)?.selected).toBe(true);
   });
 });

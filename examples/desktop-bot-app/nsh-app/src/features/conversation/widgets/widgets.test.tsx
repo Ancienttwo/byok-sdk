@@ -1,4 +1,5 @@
 import { describe, expect, open, test, type App } from "nsh/test";
+import brand from "../../../../../brand.config.ts";
 import type { BotView, ConversationItem } from "../../../../../src/host/conversation/view.ts";
 import { GOLDEN } from "../../../../../src/widgets/fixtures.ts";
 import { RESOLVED_TOKENS } from "../../../ui/resolved-tokens.fixture.ts";
@@ -211,7 +212,7 @@ describe("read-only widget cards (ADR-053)", () => {
     for (const [name, id, title, component, version] of cases) {
       await show(app, name);
       expect(app.shows(`id:widget-${id} >> text:${title}`)).toBe(true);
-      expect(app.shows(`id:widget-${id} >> text:This widget needs a newer version of BYOK Bots.`)).toBe(true);
+      expect(app.shows(`id:widget-${id} >> text:This widget needs a newer version of ${brand.productName}.`)).toBe(true);
       expect(notice(app, `widget-${id}`, "Update the app to see this widget.")).toBe(true);
       // Only Check for updates… and Expand: no control of the component it cannot draw.
       expect(app.count(`id:widget-${id} >> role:button`)).toBe(2);
@@ -567,7 +568,7 @@ describe("the detail panel in the app's inspector (#2702 D11)", () => {
       "ByokShell.call": (method: string, params: { botId?: string | null }) => {
         if (method === "keys.list") return [];
         if (method === "board.view") {
-          const view = { bots: [BOT], roles: [{ id: "writer" }], models: MODELS, groups: [], needsYou: 0, busy: false };
+          const view = { bots: [BOT], roles: [brand.roles[0]!], models: MODELS, groups: [], needsYou: 0, busy: false };
           return params.botId === "a" ? { ...view, ...mainThread("a", [row]) } : view;
         }
         if (method === "activity.cards") return [];

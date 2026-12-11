@@ -1,4 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
+import brand, { rolePreset } from "../../../../brand.config.ts";
 import type { ToolsetRegistryView } from "../../../../src/bridge/domains/settings.ts";
 import type { DeviceView, DreamingSetting, RuntimeView } from "../../../../src/host/settings/types.ts";
 import {
@@ -9,7 +10,11 @@ import {
 } from "./runtimeStatus.ts";
 import { skillsTranslations } from "./skillsLabels.ts";
 import { shelfColumns } from "./ToolsCatalog.tsx";
+import { lookup } from "../../i18n.ts";
 import { AUTO_UPDATE_FIRST_MS, IDLE_INSTALL_MS } from "../../store.ts";
+
+const FIRST_ROLE = brand.roles[0]!;
+const FIRST_PRESET_HANS = rolePreset(FIRST_ROLE.id, "zh-Hans");
 
 const SNAPSHOT_AT = "2026-12-01T08:30:00.000Z";
 const ASIDE_AT = "2026-11-30T18:00:00.000Z";
@@ -78,7 +83,7 @@ function settingsShell(
         calls.push({ method, params });
         if (method === "keys.list" || method === "routine.list") return [];
         if (method === "bot.library") return { botId: params?.botId, threads: [] };
-        if (method === "board.view") return { bots: [RETURNING_BOT], roles: [{ id: "writer" }], models: MODELS, groups: [], needsYou: 0, busy: false, deviceName: "Studio Mac" };
+        if (method === "board.view") return { bots: [RETURNING_BOT], roles: [FIRST_ROLE], models: MODELS, groups: [], needsYou: 0, busy: false, deviceName: "Studio Mac" };
         if (method === "settings.device") return options.device ? options.device(params) : DEVICE;
         if (method === "settings.get") return { dreaming: (options.dreaming ?? (() => ({ enabled: true, models: ["m1"] })))() };
         if (method === "settings.setDreaming") return options.save?.(params) ?? { dreaming: params };
@@ -134,14 +139,14 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     const reads = calls.slice();
 
     await app.press("id:settings-language");
-    await app.press("text:简体中文");
+    await app.press(`text:${lookup("language.name", { locale: "zh-Hans" })}`);
     await app.waitFor("text:通用");
     expect(app.shows("text:设备和诊断")).toBe(true);
     expect(app.shows("text:运行中（1,234 个活动任务）")).toBe(true);
     expect(app.storage().language).toBe("zh-Hans");
 
     await app.press("id:settings-language");
-    await app.press("text:繁體中文");
+    await app.press(`text:${lookup("language.name", { locale: "zh-Hant" })}`);
     await app.waitFor("text:一般");
     expect(app.shows("text:裝置和診斷")).toBe(true);
     expect(app.storage().language).toBe("zh-Hant");
@@ -165,9 +170,9 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await reopened.press("id:conv-new-bot");
     await reopened.waitFor("text:新建 Bot");
     await reopened.press("id:conv-profile-start");
-    await reopened.press("label:写作助手");
-    expect(reopened.value("id:conv-profile-role")).toBe("撰写和编辑文本");
-    expect(reopened.value("id:conv-profile-persona")).toBe("用清晰的短句表达。读者不明确时先询问。");
+    await reopened.press(`label:${FIRST_PRESET_HANS.label}`);
+    expect(reopened.value("id:conv-profile-role")).toBe(FIRST_PRESET_HANS.role);
+    expect(reopened.value("id:conv-profile-persona")).toBe(FIRST_PRESET_HANS.persona);
   });
 
   test("loads the stored price colors and saves the user's choice", async () => {
@@ -852,7 +857,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
         "byok-nsh-adapter": {
           ...base,
           "ByokShell.call": (method: string, params: any) => {
-            if (method === "board.view") return { bots: [RETURNING_BOT], roles: [{ id: "writer" }], models, groups: [], needsYou: 0, busy: false };
+            if (method === "board.view") return { bots: [RETURNING_BOT], roles: [FIRST_ROLE], models, groups: [], needsYou: 0, busy: false };
             if (method === "settings.skills") return { revision: "r1", skills: [entry] };
             if (method !== "settings.reloadSkills") return base["ByokShell.call"](method, params);
             calls.push({ method, params });
@@ -1518,7 +1523,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
           },
           "ByokShell.call": (method: string, params: any) => {
             calls.push({ method, params });
-            if (method === "board.view") return { bots: [RETURNING_BOT], roles: [{ id: "writer" }], models: MODELS, groups: [], needsYou: 0, busy: false };
+            if (method === "board.view") return { bots: [RETURNING_BOT], roles: [FIRST_ROLE], models: MODELS, groups: [], needsYou: 0, busy: false };
             if (method === "settings.device") return DEVICE;
             if (method === "settings.get") return { dreaming: { enabled: true, models: ["m1"] } };
             if (method === "settings.loginItem") return { supported: true, enabled: false };

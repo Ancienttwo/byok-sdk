@@ -996,11 +996,12 @@ fn hosted_ci_update_swaps_and_reinstalled_old_build_restores_its_snapshot() {
     let work = dir.path().canonicalize().unwrap();
     let home = work.join("home");
     let xdg_data = home.join(".local/share");
-    let store = home.join(".byok/byok-desktop-bots");
+    let store = home.join(".byok").join(byok_shell::PRODUCT_ID);
     let host_root = if cfg!(target_os = "macos") {
-        home.join("Library/Application Support/BYOK Bots")
+        home.join("Library/Application Support")
+            .join(byok_shell::PRODUCT_NAME)
     } else {
-        xdg_data.join("byok-desktop-bots")
+        xdg_data.join(byok_shell::PRODUCT_ID)
     };
     let host_store = host_root.join("host");
     fs::create_dir_all(&store).unwrap();
