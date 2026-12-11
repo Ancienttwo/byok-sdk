@@ -1366,3 +1366,13 @@ board m3 in `/mnt/project-files/mira-borrow/`.
 | Quiet hours row appears / leaves | Mounts at once under its switch | Identical |
 | Menu-bar title appears, changes or leaves | `Tray.set` on the next `board.view` read | Identical |
 | Drag / swipe / throw | None | N/A |
+
+## 33. Bring in another app's setup — cc-switch and Magpie (ADR-0071)
+
+Settings › AI accounts, in the group under the AI rows, after "Add other models with an API key" (owner 2026-12-11, after Mira's "Other ways"). Two plain rows, no cards, like every Settings row:
+
+- **Import from cc-switch** · "Bring over the providers and keys you set up in cc-switch, once" · `Import`. The dialog lists every Claude Code and Codex provider cc-switch holds: a checkbox, the name, then `host · model`. Providers that can come in start picked. The rest stay listed, unchecked and disabled, with the reason after the model: "Uses the AI's own sign-in, nothing to import", "No key saved in cc-switch", "Doesn't say which model; add it by hand with an API key", "Already added". The key never shows; the dialog says it goes straight into the system password storage.
+- **Magpie** · its state as the row's line: "Running on this computer · 12 models", "Magpie isn't running. Open it, then come back.", or, when it is not installed, what Magpie is. `Connect` shows only while it runs. Its dialog lists the gateway's chat models, none picked: Magpie can serve dozens, so the owner picks.
+- Both dialogs end with "This copies the setup once. Changes you make later in cc-switch don't carry over." and `Cancel` / `Add n`. After Add, the dialog closes and the row group says how many came in; the AI list below reloads.
+- The first import becomes the default AI only when no default exists yet.
+- There is no "Follow cc-switch" switch and no "Copy to another device" (ADR-0071 D1).

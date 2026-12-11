@@ -18,7 +18,7 @@ export type RemoteBridgeMethod = (typeof REMOTE_BRIDGE_METHODS)[number];
 type DeniedMethod = Exclude<keyof BridgeMethods, RemoteBridgeMethod>;
 const LOCAL_SETUP_HINTS = {
   hello: 'desktop', shutdown: 'desktop',
-  'keys.submit': 'settings.accounts', 'keys.list': 'settings.accounts', 'keys.profilesChanged': 'settings.accounts',
+  'keys.submit': 'settings.accounts', 'keys.list': 'settings.accounts', 'keys.sources': 'settings.accounts', 'keys.magpie': 'settings.accounts', 'keys.profilesChanged': 'settings.accounts',
   'agents.view': 'settings.accounts', 'agents.signInStart': 'settings.accounts', 'agents.signInCancel': 'settings.accounts',
   'agents.signInSubmitCode': 'settings.accounts', 'agents.rename': 'settings.accounts', 'agents.setPaused': 'settings.accounts',
   'agents.remove': 'settings.accounts',

@@ -14,6 +14,7 @@ import {
   type RuntimeStatusMeta,
 } from "./runtimeStatus.ts";
 import { Row, SettingsGroup, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
+import { ImportProviders } from "./ImportProviders.tsx";
 import {
   Avatar, Badge, Button, DropdownMenu, DropdownMenuItem, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Icon, Input, QrCode, showAlertDialog,
 } from "../../ui/index.ts";
@@ -482,6 +483,7 @@ export function AgentsPanel(props: AgentsPanelProps) {
             <Icon name="chevron-right" />
           </Button>
         </Row>
+        <ImportProviders />
       </SettingsGroup>
       <If when={clis().length > 0}>
         <TechnicalDetails id="agents" testID="settings-agents-details" facts={technicalFacts(clis())} />
