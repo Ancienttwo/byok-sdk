@@ -28,6 +28,7 @@ const BROWSER_ARGS = {
   agent_browser_screenshot: ['path'],
   agent_browser_get_url: [],
   agent_browser_tab_list: [],
+  agent_browser_tab_switch: ['tab'],
   agent_browser_close: [],
   agent_browser_eval: ['script'],
 };

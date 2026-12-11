@@ -1,66 +1,35 @@
 /**
- * Leftover `agent-browser` session cleanup on POSIX (ADR-058 D5).
- *
- * `agent-browser` owns its daemon's lifecycle: on POSIX its daemon calls `setsid()`, so killing the runner's process
- * group does not reach it, and a daemon left alone exits by itself at `idleTimeout` (<= 11 min). Every browser session
- * this Host owns lives under its verified private `0700` `runtimeRoot` (`/tmp/byok-<uid>-<8 hex>/<session>`).
- *
- * Cleanup asks `agent-browser` to close each owned `b<16hex>` session through `agent-browser`'s own CLI `close` command
- * with that session's environment (`AGENT_BROWSER_SOCKET_DIR`, `TMPDIR`, `AGENT_BROWSER_SESSION`,
- * `AGENT_BROWSER_NAMESPACE`) built via `backendEnvironment` — the same way the runner invokes `agent-browser`, so there
- * is no second copy of its socket protocol. It waits a short bounded time for the owned socket to disappear and removes
- * the session directory only once the socket is gone.
- *
- * The Host never inspects process tables or signals any daemon or Chrome process: a daemon that does not answer `close`
- * (or when no `agent-browser` executable is configured) is left to its `idleTimeout`, and its session directory stays
- * in place until the socket is gone. On Windows the runner's kill-on-close Job Object owns the whole session tree, so
- * nothing here runs on `win32`.
+ * On POSIX agent-browser's daemon calls setsid(), so killing the runner cannot reach it. Route close through
+ * agent-browser's CLI with the shared session's private socket directory. Remove that runtime only once its
+ * socket has disappeared. On Windows the runner's kill-on-close Job Object owns the whole process tree.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { lstatSync } from 'node:fs';
-import { readdir, rm, rmdir } from 'node:fs/promises';
+import { rm, rmdir } from 'node:fs/promises';
 import path from 'node:path';
-import { BROWSER_SESSION_NAME, browserRuntimePaths } from '../../effects/private-dir.ts';
+import { SHARED_BROWSER_SESSION, browserRuntimePaths } from '../../effects/private-dir.ts';
 import { backendEnvironment } from '../../effects/runner/environment.ts';
 
-/** Default bounded wait for `agent-browser close` and socket removal before leaving the daemon to `idleTimeout`. */
+/** Default bounded wait for `agent-browser close` and socket removal before leaving the daemon running. */
 export const BROWSER_CLEANUP_GRACE_MS = 2_000;
 const POLL_MS = 25;
 
 export interface CleanupBrowserSessionOptions {
   readonly session: string;
   readonly runtimeDir: string;
-  /** Absolute path of the registered `agent-browser` executable. When omitted, live sockets are left to `idleTimeout`. */
+  /** Absolute path of the registered `agent-browser` executable. When omitted, live sockets are left alone. */
   readonly executable?: string;
-  /** The Bot's `stateDir` (`<botDir>/run`), when known; defaults to `runtimeDir` so `HOME` never points at the user's home. */
+  /** The shared browser's `stateDir`, when known; defaults to `runtimeDir` so `HOME` never points at the user's home. */
   readonly stateDir?: string;
   readonly platform?: NodeJS.Platform;
   readonly env?: NodeJS.ProcessEnv;
   /** Bounded wait for `agent-browser close` and socket removal; tests shorten this. */
-  readonly graceMs?: number;
-  /** Remove `runtimeDir` once no owned socket remains and the private-dir checks pass (default true). */
-  readonly removeRuntimeDir?: boolean;
-}
-
-export interface CleanupLeftoverBrowserSessionsOptions {
-  /** The Host's private short runtime root (`/tmp/byok-<uid>-<8 hex>`), or undefined on win32. */
-  readonly runtimeRoot: string | undefined;
-  /** Absolute path of the registered `agent-browser` executable, when browser effects are configured. */
-  readonly executable?: string;
-  readonly platform?: NodeJS.Platform;
-  readonly env?: NodeJS.ProcessEnv;
   readonly graceMs?: number;
 }
 
 export interface BrowserSessionCleanupResult {
   readonly closeSent: boolean;
   readonly removed: boolean;
-}
-
-export interface BrowserCleanupResult {
-  readonly sessions: number;
-  readonly closeSent: number;
-  readonly removed: number;
 }
 
 const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -165,15 +134,23 @@ export async function removeEmptyPrivateRuntimeRoot(runtimeRoot: string | undefi
   await rmdir(runtimeRoot).catch(() => undefined);
 }
 
+export function browserRuntimeExists(dir: string): boolean {
+  try { lstatSync(dir); return true; }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
 /**
  * Asks `agent-browser` to close one owned POSIX session under this Host's verified `0700` `runtimeRoot`, waits briefly
  * for its socket to disappear, and removes `runtimeDir` only once the socket is gone. Leaves unsafe/foreign directories
- * untouched and leaves any daemon that does not answer to its `idleTimeout`.
+ * untouched, including the runtime of a daemon that does not answer.
  */
 export async function cleanupBrowserSession(options: CleanupBrowserSessionOptions): Promise<BrowserSessionCleanupResult> {
   const platform = options.platform ?? process.platform;
   if (platform === 'win32') return { closeSent: false, removed: false };
-  if (!BROWSER_SESSION_NAME.test(options.session)) return { closeSent: false, removed: false };
+  if (options.session !== SHARED_BROWSER_SESSION) return { closeSent: false, removed: false };
   const uid = process.getuid?.();
   if (uid === undefined) return { closeSent: false, removed: false };
 
@@ -214,48 +191,9 @@ export async function cleanupBrowserSession(options: CleanupBrowserSessionOption
     }
   }
 
-  if (options.removeRuntimeDir !== false
-    && privateDirState(parentDir, uid) === 'ok'
-    && privateDirState(options.runtimeDir, uid) === 'ok') {
+  if (privateDirState(parentDir, uid) === 'ok' && privateDirState(options.runtimeDir, uid) === 'ok') {
     await rm(options.runtimeDir, { recursive: true, force: true });
     return { closeSent, removed: true };
   }
   return { closeSent, removed: false };
-}
-
-/**
- * Host startup cleanup (POSIX): for each `b<16hex>` session directory under this Host's verified `0700` `runtimeRoot`,
- * asks `agent-browser` CLI to close it, removes the session directory only once its socket is gone, and removes
- * `runtimeRoot` once empty. Foreign or unsafe entries stay untouched, and unresponsive daemons are left to `idleTimeout`.
- */
-export async function cleanupLeftoverBrowserSessions(options: CleanupLeftoverBrowserSessionsOptions): Promise<BrowserCleanupResult> {
-  const platform = options.platform ?? process.platform;
-  if (platform === 'win32' || options.runtimeRoot === undefined) return { sessions: 0, closeSent: 0, removed: 0 };
-  const uid = process.getuid?.();
-  if (uid === undefined) return { sessions: 0, closeSent: 0, removed: 0 };
-  if (privateDirState(options.runtimeRoot, uid) !== 'ok') return { sessions: 0, closeSent: 0, removed: 0 };
-
-  let entries;
-  try {
-    entries = await readdir(options.runtimeRoot, { withFileTypes: true });
-  } catch {
-    return { sessions: 0, closeSent: 0, removed: 0 };
-  }
-  const sessions = entries.filter(entry => entry.isDirectory() && !entry.isSymbolicLink() && BROWSER_SESSION_NAME.test(entry.name));
-  let closeSent = 0;
-  let removed = 0;
-  for (const entry of sessions) {
-    const result = await cleanupBrowserSession({
-      session: entry.name,
-      runtimeDir: path.join(options.runtimeRoot, entry.name),
-      ...(options.executable === undefined ? {} : { executable: options.executable }),
-      platform,
-      ...(options.env === undefined ? {} : { env: options.env }),
-      ...(options.graceMs === undefined ? {} : { graceMs: options.graceMs }),
-    });
-    if (result.closeSent) closeSent += 1;
-    if (result.removed) removed += 1;
-  }
-  await removeEmptyPrivateRuntimeRoot(options.runtimeRoot, platform);
-  return { sessions: sessions.length, closeSent, removed };
 }

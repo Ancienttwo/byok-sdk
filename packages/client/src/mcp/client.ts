@@ -8,6 +8,7 @@ import {
   SdkErrorCode,
   StreamableHTTPClientTransport,
   serializeMessage,
+  type AuthProvider,
   type CallToolResult,
   type Implementation,
   type JSONRPCMessage,
@@ -32,8 +33,8 @@ export { McpAuthorityError };
  * place for the framing, the bounds and the name rules to diverge.
  *
  * Protocol, framing and request correlation come from
- * the pinned `@modelcontextprotocol/client`. Only the process layer is ours, and
- * only because the bounds below cannot be expressed through the package's own
+ * the pinned `@modelcontextprotocol/client`. The stdio process layer is ours
+ * because the bounds below cannot be expressed through the package's own
  * `StdioClientTransport`: it exposes a per-frame `maxBufferSize` and the
  * child's stderr, but no hook on stdout, so the total-stdout cap that
  * `mcp-tools-probe.ts` has always enforced would be silently lost. Spawning
@@ -41,7 +42,10 @@ export { McpAuthorityError };
  * falls back to `getDefaultEnvironment()` when `env` is omitted, and this SDK
  * never lets an MCP child inherit the daemon's ambient environment.
  *
- * stdio only. No HTTP, no SSE, no OAuth, no unix socket.
+ * Streamable HTTP uses the package's transport, including its SSE parser.
+ * A JSON response or SSE event has the same byte ceiling as a stdio frame.
+ * The observation stdout budget only applies to stdio: HTTP responses have
+ * separate bodies and an SSE session can legitimately outlive many requests.
  */
 
 /**
@@ -384,13 +388,55 @@ interface ManagedMcpTransport extends Transport {
   finishObservation(): void;
 }
 
-function createHttpMcpTransport(server: McpHttpServerSpec): ManagedMcpTransport {
+function createHttpMcpTransport(server: McpHttpServerSpec, authProvider?: AuthProvider): ManagedMcpTransport {
   const headers = server.headers !== undefined && Object.keys(server.headers).length > 0 ? { ...server.headers } : undefined;
+  let failure: Error | undefined;
   const inner = new StreamableHTTPClientTransport(new URL(server.url), {
     redirectPolicy: 'same-origin',
     ...(headers === undefined ? {} : { requestInit: { headers } }),
+    ...(authProvider === undefined ? {} : { authProvider, onInsufficientScope: 'throw' }),
+    async fetch(url, init) {
+      const response = await fetch(url, init);
+      if (response.body === null || (response.status >= 300 && response.status < 400)) return response;
+      const sse = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() === 'text/event-stream';
+      let bytes = 0;
+      let lineHasData = false;
+      let previousCR = false;
+      const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          if (sse) {
+            for (const byte of chunk) {
+              if (byte === 10 && previousCR) {
+                previousCR = false;
+                continue;
+              }
+              previousCR = byte === 13;
+              if (++bytes > MCP_MAX_FRAME_BYTES) break;
+              if (byte === 10 || byte === 13) {
+                if (!lineHasData) bytes = 0;
+                lineHasData = false;
+              } else {
+                lineHasData = true;
+              }
+            }
+          } else {
+            bytes += chunk.byteLength;
+          }
+          if (bytes > MCP_MAX_FRAME_BYTES) {
+            failure = new McpAuthorityError(`MCP HTTP frame exceeds ${MCP_MAX_FRAME_BYTES} bytes`);
+            controller.error(failure);
+            void inner.close();
+            return;
+          }
+          controller.enqueue(chunk);
+        },
+      }));
+      return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+    },
   });
-  return Object.assign(inner, { stderr: '', failure: undefined as Error | undefined, finishObservation() {} });
+  return Object.defineProperty(Object.assign(inner, { stderr: '', finishObservation() {} }), 'failure', {
+    get: () => failure,
+  });
 }
 
 export class McpStdioClient {
@@ -401,11 +447,11 @@ export class McpStdioClient {
   private connected = false;
   private deadline: number | undefined;
 
-  constructor(server: McpServerSpec, options: McpStdioClientOptions) {
+  constructor(server: McpServerSpec, options: McpStdioClientOptions, authProvider?: AuthProvider) {
     this.label = options.label ?? 'MCP server';
     this.timeoutMs = options.timeoutMs ?? MCP_DEFAULT_REQUEST_TIMEOUT_MS;
     this.transport = 'url' in server
-      ? createHttpMcpTransport(server)
+      ? createHttpMcpTransport(server, authProvider)
       : new BoundedStdioTransport(server, options, this.label, () => this.checkDeadline());
     this.client = new Client(CLIENT_INFO, {
       // No `sampling`, no `elicitation`, no `roots`. Declaring a capability is

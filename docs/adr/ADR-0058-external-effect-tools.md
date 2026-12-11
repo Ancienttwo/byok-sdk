@@ -126,7 +126,7 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
 | 限制 | 保护的不变量 | 下游如何在此限制内完成同样的事 |
 | --- | --- | --- |
 | 浏览器、桌面与用户启用的 MCP 工具统一走 Host 单层权限（`allow` / `ask` / `deny`）；原生 shell 与文件工具（含经 shell 调用的 `cf`）在 Claude Code、Pi 上由 Host 门禁执行，在 Codex、agy 上由 runtime 沙盒/模式约束；写操作默认 `ask`，站点/应用首次问一次，支付、提交、发布、删除等不可逆动作每次都问，复用现有确认卡 | MCP 与 Host 提供工具的授权及高风险确认只有一个跨运行时成立的权威，原生工具边界如实声明 | 为 MCP 与 Host 工具配置 Host 权限策略并复用现有确认卡（`Daemon.requestToolAuthorization`）；不依赖具体 runtime 的专有审批开关，也不另造第二套审批 UI |
-| 浏览器资料由隔离 runner 托管（所有 Bot 共用一份，ADR-0073 D1）；桌面经唯一后端 `cua-driver mcp` 托管并全局串行化 | 模型参数改不了浏览器会话与资料；第三方二进制的原始解析与进程生命周期不污染 Host 与 Shell | 通过 Host 管理的 runner 入口向各 runtime 注入 MCP 配置，由 runner 按 `botId` 绑定 profile 与 session，不向模型暴露原始路径或跨 Bot 会话参数 |
+| 浏览器资料由隔离 runner 托管（所有 Bot 共用一份，ADR-0073 D1）；桌面经唯一后端 `cua-driver mcp` 托管并全局串行化 | 模型参数改不了浏览器会话与资料；第三方二进制的原始解析与进程生命周期不污染 Host 与 Shell | 通过 Host 管理的 runner 入口向各 runtime 注入 MCP 配置，由 runner 按 botId 绑定页签和 session，资料共用，不向模型暴露原始路径或跨 Bot 会话参数 |
 | K8 卡片执行统一采用两段 connector 契约（`start` + `settleCard` + `cancelCard`） | K8 的 `pass()` 不阻塞等待外部效果 | 短动作在 `start` 内完成后立即调用 `settleCard` |
 | 具备原生 CLI 登录的工具或连接器一律走原生登录且优先 device-code 流程（如 Cloudflare 默认走 `cf auth login --no-browser`，应用和 SDK 不保存 token）；仅无原生登录的密钥（如 Worker 数据源密钥与 admin key）经 custody 进程保存并写入，不进 Host 内存与模型 | 应用和 SDK 不扩大账号 token 托管面；模型和提示词注入无法读取或外泄账号凭据、数据源密钥或 Worker admin key；桌面、无界面与云端 Host 走同一认证路径 | 在应用内展示 device-code 授权链接、一次性码和二维码（有本机浏览器时提供本机打开便利项），通过 `cf auth whoami` 等状态命令展示登录态；仅对无原生登录的密钥走 custody 表单与 custody 进程经 `cf` 下发 Worker secret |
 | 预览不嵌 WebView，Shell 仅解码隔离进程重编码的规范 PNG | 不向 Shell 暴露网页渲染面或任意原始图片解析面（ADR-052 D2） | 截图统一在执行进程内缩放并重编码为规范 PNG 后按 id 交付 Shell |

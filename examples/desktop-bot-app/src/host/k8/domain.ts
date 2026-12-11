@@ -118,6 +118,8 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       server: context.server,
       serverUrl: context.daemonConfig.serverUrl,
       activeTurn: (taskId, agentRef) => conversation.widgetCaller(taskId, agentRef).activeTurn(),
+      threadTitle: threadId => conversation.bot.snapshot().threads[threadId]?.title ?? null,
+      askPerson: (task, reason) => conversation.bot.askFromTask(task, reason),
     }, store.bots().filter(bot => bot.archived).map(bot => bot.id));
     // ADR-059 D6: the inbox reader starts once K8 can commit what it reads.
     await watches?.bind({

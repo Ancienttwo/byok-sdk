@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OsCredentialEntry } from '../daemon/device-credential-store.js';
+import { MCP_MAX_FRAME_BYTES } from '../mcp/frame-limit.js';
+import { McpRemoteOAuth, type McpAuthorizationEvent } from '../daemon/remote-mcp-oauth.js';
+import { startFakeRemoteMcp } from './fixtures/fake-remote-mcp.js';
+
+const remote = () => new McpRemoteOAuth({ productId: 'test', storeDir: '/unused' });
+const openUrl = async (url: string) => {
+  const response = await fetch(url);
+  expect(response.status).toBe(200);
+  await response.text();
+};
+
+describe('remote MCP OAuth', () => {
+  let server: Awaited<ReturnType<typeof startFakeRemoteMcp>>;
+  let stored: string | undefined;
+
+  beforeEach(async () => {
+    stored = undefined;
+    vi.spyOn(OsCredentialEntry.prototype, 'read').mockImplementation(async () => stored);
+    vi.spyOn(OsCredentialEntry.prototype, 'replace').mockImplementation(async value => { stored = value; });
+    vi.spyOn(OsCredentialEntry.prototype, 'delete').mockImplementation(async () => { stored = undefined; });
+    server = await startFakeRemoteMcp();
+  });
+
+  afterEach(() => {
+    server?.close();
+    vi.restoreAllMocks();
+  });
+
+  it('registers a public client, authorizes through PKCE and calls tools over HTTP', async () => {
+    server.close();
+    server = await startFakeRemoteMcp({ resourceMetadataPath: '/protected-resource' });
+    const oauth = remote();
+    const phases: McpAuthorizationEvent[] = [];
+    expect(await oauth.status(server.url)).toBe('none');
+    expect(await oauth.authorize({ serverUrl: server.url, openUrl, onProgress: event => phases.push(event) }))
+      .toEqual({ state: 'succeeded' });
+    expect(phases.map(event => event.state)).toEqual(['starting', 'challenge', 'succeeded']);
+    expect(server.registrations).toEqual([expect.objectContaining({
+      token_endpoint_auth_method: 'none', redirect_uris: [expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/callback$/)],
+    })]);
+    expect(stored).toContain('refresh-1');
+    expect(stored).not.toContain('access-1');
+    const client = await oauth.connect(server.url);
+    try {
+      const [echo] = await client.listTools();
+      expect(echo?.name).toBe('echo');
+      expect(await client.callTool('echo', { value: 'Hello' }, { toolDefinition: echo! })).toMatchObject({
+        content: [{ type: 'text', text: '{"value":"Hello"}' }],
+      });
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('rotates on restart and revokes the latest refresh token on disconnect', async () => {
+    expect(await remote().authorize({ serverUrl: server.url, openUrl })).toEqual({ state: 'succeeded' });
+    const restarted = remote();
+    const [first, second] = await Promise.all([restarted.connect(server.url), restarted.connect(server.url)]);
+    await Promise.all([first.close(), second.close()]);
+    expect(server.refreshes).toEqual(['refresh-1']);
+    expect(stored).toContain('refresh-2');
+    const restartedAgain = remote();
+    await (await restartedAgain.connect(server.url)).close();
+    await restartedAgain.disconnect(server.url);
+    expect(server.refreshes).toEqual(['refresh-1', 'refresh-2']);
+    expect(server.revoked).toEqual(['refresh-3']);
+    expect(await restartedAgain.status(server.url)).toBe('none');
+  });
+
+  it('marks invalid_grant expired and never retries the rejected refresh token', async () => {
+    const oauth = remote();
+    expect(await oauth.authorize({ serverUrl: server.url, openUrl })).toEqual({ state: 'succeeded' });
+    const client = await oauth.connect(server.url);
+    server.rejectRefresh();
+    try {
+      await expect(client.listTools()).rejects.toThrow();
+    } finally {
+      await client.close();
+    }
+    expect(await oauth.status(server.url)).toBe('expired');
+    await expect(remote().connect(server.url)).rejects.toThrow();
+    expect(server.refreshes).toEqual(['refresh-1']);
+    expect(stored).not.toContain('refresh-1');
+  });
+
+  it('rejects a mismatched callback state and cancels without a stored grant', async () => {
+    const oauth = remote();
+    const controller = new AbortController();
+    const result = await oauth.authorize({
+      serverUrl: server.url, signal: controller.signal,
+      async openUrl(url) {
+        const location = new URL(url).searchParams.get('redirect_uri')!;
+        const response = await fetch(`${location}?code=another-code&state=wrong`);
+        expect(response.status).toBe(400);
+        controller.abort();
+      },
+    });
+    expect(result).toEqual({ state: 'cancelled' });
+    expect(stored).toBeUndefined();
+  });
+
+  it('rejects an oversized SSE event before parsing it', async () => {
+    const oauth = remote();
+    expect(await oauth.authorize({ serverUrl: server.url, openUrl })).toEqual({ state: 'succeeded' });
+    const client = await oauth.connect(server.url);
+    try {
+      server.oversizeSse(MCP_MAX_FRAME_BYTES + 1);
+      await expect(client.listTools()).rejects.toThrow('MCP HTTP frame exceeds');
+    } finally {
+      await client.close();
+    }
+  });
+});
