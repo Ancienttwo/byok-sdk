@@ -650,7 +650,7 @@ function DriveButton(props: {
             <Image src={driveMark} accessibilityElementsHidden class="w-4 h-[14px]" />
             <If when={saved()}>
               <View class="absolute -right-1 -bottom-1 size-2.5 items-center justify-center rounded-full bg-success">
-                <Icon name="check" class="size-2 text-white" />
+                <Icon name="check" class="size-2 text-background" />
               </View>
             </If>
           </View>

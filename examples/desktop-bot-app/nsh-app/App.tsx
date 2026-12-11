@@ -28,7 +28,7 @@ import { loadNotifyPrefs } from "./src/notifyPrefs.ts";
 import { ColumnHeader } from "./src/features/shell/ColumnHeader.tsx";
 import { ShellSidebar } from "./src/features/shell/ShellSidebar.tsx";
 import { BoardScreen } from "./src/features/threads/BoardScreen.tsx";
-import { RoomScreen } from "./src/features/rooms/RoomScreen.tsx";
+import { GroupScreen } from "./src/features/groups/GroupScreen.tsx";
 import { errorText } from "./src/statusCopy.ts";
 import {
   boardShown,
@@ -75,8 +75,8 @@ import {
   stepThread,
   stopSelectedTurn,
   threadStep,
-  roomList,
-  selectedRoomId,
+  groupList,
+  selectedGroupId,
   toggleInspector,
   totalPendingApprovals,
   type Route,
@@ -90,8 +90,8 @@ function routeTitle(current: Route): string {
   if (current.mode === "settings") return t(`settings.page.${current.page}`);
   if (current.mode === "gallery") return process.env.NODE_ENV !== "production" ? t("gallery.title") : "";
   if (boardShown()) return t("shell.all");
-  const roomId = selectedRoomId();
-  if (roomId !== null) return roomList()?.find((room) => room.id === roomId)?.name ?? t("rooms.title");
+  const groupId = selectedGroupId();
+  if (groupId !== null) return groupList()?.find((group) => group.id === groupId)?.name ?? t("groups.title");
   return selectedBot()?.name ?? t("shell.bots");
 }
 
@@ -369,11 +369,11 @@ export function App() {
             <If when={route().mode === "bots" && boardShown()}>
               <BoardScreen />
             </If>
-            <If when={route().mode === "bots" && !boardShown() && selectedRoomId() === null}>
+            <If when={route().mode === "bots" && !boardShown() && selectedGroupId() === null}>
               <ConversationScreen />
             </If>
-            <If when={route().mode === "bots" && !boardShown() && selectedRoomId() !== null}>
-              <RoomScreen />
+            <If when={route().mode === "bots" && !boardShown() && selectedGroupId() !== null}>
+              <GroupScreen />
             </If>
 
             <If when={settingsPage()}>

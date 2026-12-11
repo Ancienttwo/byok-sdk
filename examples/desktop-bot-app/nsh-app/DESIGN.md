@@ -336,7 +336,7 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   signals, so settings and back keep them.
 - **Bots mode**: left `BotList` sidebar (`w-60`): New Bot (`+`, `mod+n`: the Bot sheet, §14), Search field (`mod+f`; filters by Bot
   name, role and agent), the Bot rows (name on one line; then at most two lines, ending in an ellipsis, of the Host's preview of the latest row — `You: …`, the reply, Context
-  cleared, Turn ended — with its time, or the Bot's role while there is none, #2698 D1; which AI runs a Bot shows only in its settings, owner 2026-12-11; its status glyph and pending-approvals badge, §17), a usage line above the footer (`UsageButton`, P-Usage board: the two fullest AIs with their share, the warning colour from 80% and the words too; it opens a compact popover listing each AI's fullest window, when it resets and its share, each AI leading to AI accounts, and Add another account / Manage accounts at its foot; hidden when no AI reports; `usage.view` is read once the Host runs, hourly and on entering Settings › AI accounts), and a footer row with the live Host status (`HostStatus`: the state's symbol in its tone, then its words in muted text, "Running" alone while no work runs; aligned with the Rooms heading) and the Settings gear (`mod+,`). On Windows and
+  cleared, Turn ended — with its time, or the Bot's role while there is none, #2698 D1; which AI runs a Bot shows only in its settings, owner 2026-12-11; its status glyph and pending-approvals badge, §17), a usage line above the footer (`UsageButton`, P-Usage board: the two fullest AIs with their share, the warning colour from 80% and the words too; it opens a compact popover listing each AI's fullest window, when it resets and its share, each AI leading to AI accounts, and Add another account / Manage accounts at its foot; hidden when no AI reports; `usage.view` is read once the Host runs, hourly and on entering Settings › AI accounts), and a footer row with the live Host status (`HostStatus`: the state's symbol in its tone, then its words in muted text, "Running" alone while no work runs; aligned with the Groups heading) and the Settings gear (`mod+,`). On Windows and
   Linux, which show no global menu bar, a `…` button at the top of the sidebar opens the same application menu, each
   top-level menu (the app's, File, Bot, View, Debug) as a submenu as a menu bar's (`appMenuSections`), so it stays a
   handful of rows at any window height and display scale (150% on 1920×1080 cut a flat list off, win2 run #2516). Centre: the conversation header (sidebar toggle, Bot name, role pill, More menu, inspector toggle; the overview's and a room's header lead with the same toggle, `panel-left` "Hide sidebar" / "Show sidebar", owner 2026-12-11: it folds the whole sidebar away, the page then reaching the window's left edge and keeping clear of the traffic lights; Settings always shows its navigation, and Find Bot brings a folded sidebar back) over the
@@ -506,8 +506,7 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
   the dialog says so. The owner's bubble text is not selectable, because a selection takes the right click.
 - **Work card** (the `working` item): "Working on it · <elapsed>" from the item's `startedAt` (a store clock that ticks
   once a second while a card shows; `Intl.NumberFormat` units) and, at the trailing end in `text-xs` muted, "Turn N":
-  `activity.card(taskId).turnOrdinal`, the Turn's absolute 1-based position in its thread from K8 (#2847), absent for a
-  room seat; then the latest steps of `activity.card(taskId)`'s
+  `activity.card(taskId).turnOrdinal`, the Turn's absolute 1-based position in its thread from K8 (#2847); then the latest steps of `activity.card(taskId)`'s
   timeline as short phrases ("Ran a command", "Edited a file"; consecutive equal steps fold into one line with `×N`),
   a "Waiting for you to approve" line in `warning` while approvals wait, and "Show commands" (an inline `Collapsible`)
   holding the commands' text. `taskId` is read from the latest view each time; it changes when K8 runs the Turn again.
@@ -759,7 +758,7 @@ tokens, and reduced motion.
   the focus was inside; an inspector tab switch (`mod+alt+1..3`) while the focus was inside gives it to the newly
   selected tab (§12). Content (owner 2026-12-11: the header must not waste space): one header row with the title, its subtitle and
   report-level `Data as of` on one muted line under it, and at the row's end the tab's actions as `ghost` `icon-sm`
-  buttons with tooltips (Report: Print, printer; Data: Export CSV, download; then Google Drive, §38) and, in the
+  buttons with tooltips (Report: Print, printer; Data: Export CSV, download; then Google Drive, §39) and, in the
   inspector, Close; then the **Report** / **Data** tabs and the content. No kind label row, no action row and no
   Technical details. A block's line under it is only its own `Data as of`, never a tool or server name. The payload is read with
   `thread.report` and kept in `store.ts` by `(botId, itemKey, rev)`; a new rev reads it again. An unknown payload
@@ -837,8 +836,7 @@ Written before the phase 1 page code (`ShellSidebar.tsx`, `BoardScreen.tsx`, `Co
 of §16 and moved §17's Activity tab under Profile (retired 2026-12-06, §17). The design reference is the "改版 v2" board (V2-Main). Board >
 Bot > Thread: a Bot is a channel, a thread is one piece of its work. In phase 1 a Bot's threads are its `main` thread
 (the conversation it always had) and one thread per cross-Bot delegation it received (ADR-057 D5); a self-delegation
-is a continuation of the thread it runs in, never a thread. Rooms (group channels) arrive in phase 3 (#2707) and are
-not listed yet. §24 (#2712) makes a Bot's threads K8's `Thread` records: owner threads, threads a Bot opened, routine
+is a continuation of the thread it runs in, never a thread. Groups are boards of topics (§38). §24 (#2712) makes a Bot's threads K8's `Thread` records: owner threads, threads a Bot opened, routine
 threads, and the owner writing into any open thread.
 
 - **Status is the Host's.** `board.view` returns every thread with its status and a structured reason, already
@@ -856,8 +854,8 @@ threads, and the owner writing into any open thread.
   the activity pill selects its Bot and opens that thread in the right panel's Threads tab. Over the overview (owner
   2026-12-10) a thread of any Bot opens in the right panel and the centre stays on the overview: `selectedBotId()` is
   then that thread's Bot, `centreBotId()` stays null (the sidebar and the Bots menu mark no Bot), and ‹ Back returns the
-  panel to every Bot's list; a `main` row opens its Bot. Another Bot, the overview or a room takes the panel's thread
-  and the documents away.
+  panel to every Bot's list; a `main` row opens its Bot. A group (§38) keeps the same every-Bot panel
+  (`allBotsPanel()`). Another Bot takes the panel's thread and the documents away.
 - **Left pane** (`w-60`, §16's frame): the `…` and `+` row, the search field, then **Summaries** (概览; `Item` with the
   `layout-dashboard` icon; trailing `warning` `Badge` `! n` while threads need the owner, its label "n need you"), then the
   **Bots** header and the plain Bot list (§16, §17; no pinned avatar grid). The footer is unchanged.
@@ -1051,7 +1049,7 @@ through the thread shown (often `main`, the coordinator).
 - **What `@` offers**: the Bot's other open threads, `main` included when another thread shows, most recent first. They
   are the same-Bot entries of the thread's forward targets (`board.view`'s `forwardTargets`, §24), so the composer and
   Forward offer one list; the Host caps it at the 8 most recent. Other Bots' threads are not offered: writing to another
-  Bot is Forward's (§24) or a room's (§23). A Bot with no other open thread offers nothing, and its placeholder stays
+  Bot is Forward's (§24) or a group topic's (§38). A Bot with no other open thread offers nothing, and its placeholder stays
   "Message".
 - **When the list shows**: while the field has the focus and its text ends with an `@` at the start of a word (the
   text's start, or after a space or an opening bracket) followed by at most 80 characters on one line (K8's title
@@ -1418,7 +1416,43 @@ Settings › General › Notifications, under "Notify me when something needs me
 - **Never sends.** Done or Return ends listening and leaves the text to check; Cancel or Escape puts the draft back as it was; typing ends listening and keeps the field as it shows.
 - **Problems.** A warning `Alert` under the box says why in one sentence: permission off (macOS: allow microphone and speech recognition in Privacy & Security; Windows: online speech recognition or the microphone is off) with `Open System Settings` / `Open Settings` (`shell.openVoiceSettings`), didn't catch that, no microphone, can't reach recognition, language not supported, not working right now. ✕ dismisses it; the next session clears it.
 
-## 38. Save to Google Drive (ADR-0075, owner 2026-12-11)
+## 38. Groups: boards of topics (ADR-0077, #3048)
+
+A group looks like a group to the owner and works like a BBS: no members, no host, no one talks over another. It
+replaces the Rooms group chat (archived at tag `archive/rooms`).
+
+- **Sidebar**: the **Groups** header with `+` (New Group: name and announcement only) under the Bot list; a row shows
+  `#`, the name, "n topics", and the unread dot while a Bot replied in a topic the owner has not opened.
+- **Group page** (centre): header `#` name and `…` (Edit Group, Archive Group); no rule line, the composer's
+  recipient chip already shows where a post goes. Then the announcement, the new-topic composer, and the topic list. Topics that need
+  the owner lead, then pinned ones, then the latest; archived topics fold under "n archived topics". `#tag` chips above
+  the list filter it; tags come from the owner's posts.
+- **Topic row**: title (semibold while unread), time, the latest reply's first sentence as "Bot: …" (the topic's
+  current conclusion), the Bots on it, the status glyph and words (§23's thread statuses: the most pressing of the
+  Bots' `main` and the threads they opened for it), a reply-count icon and number, tags. One control; its label says
+  title, status, replies and "new replies".
+- **Topic page**: ‹ Back to the group, the title, `…` (Pin / Unpin, Archive Topic: closes the threads working it).
+  **Who's on it** (a bordered box, no heading) lists each called Bot with its status and the threads its `main` opened
+  for the topic; a thread chip opens that thread in the right panel (the every-Bot panel, as over the overview) and the topic
+  stays, so a question or a card is answered beside the topic. Then the **timeline** (owner 2026-12-11 picked it over forum rows, after GitHub's timeline and
+  Slack-style grouping): everyone sits on the left, no boxes, no bubbles, no zebra. Each **speaker run** (one speaker's
+  consecutive items, cut after a 10-minute pause) hangs its avatar on a rail that runs down the page, with the name and
+  time once at its start; space between runs and the rail say where a speaker changes. The owner's runs show "You" with
+  a primary-filled avatar, the one place colour marks a speaker. Under each owner post, `›` and the avatars and names it
+  went to; a Bot's call is a reply icon with the called Bots' avatars and names (label "Writer called Reader"). The reply composer sits at the foot.
+- **Composer**: placeholder "New post…" / "Reply to this topic…". The chip shows who gets the post as avatars and
+  names: the Bots it names with `@`, or else the Bots on the topic, or else the Main Bot (the oldest unarchived Bot);
+  its label says it in words. The `@` button lists every Bot. Return sends, Shift-Return adds a line (no hint line);
+  the action id is kept until the send succeeds.
+- **Text**: the page explains itself through layout, shade and avatars (owner 2026-12-11, 不言自明); words that only
+  restate what the layout shows go to accessibility labels.
+- **Bots**: a post goes to the called Bot's `main`, which only splits and dispatches: the work runs in its threads.
+  A Bot reads a topic only when called, and its `main` Turn for a topic sees only that topic's history. A Bot calls
+  another by writing `@Name` in its reply, at most twice per owner post.
+- **Attention**: no notification for a reply; only "needs you" items notify (§32). Unread dots and the status-first
+  order carry the rest.
+
+## 39. Save to Google Drive (ADR-0075, owner 2026-12-11)
 
 Mocks (light/dark): project files `google-drive-connector/`.
 
