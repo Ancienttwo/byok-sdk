@@ -9,7 +9,7 @@ export const REMOTE_BRIDGE_METHODS = Object.freeze([
   'thread.markViewed', 'thread.forward', 'thread.cancel', 'thread.decideCard', 'thread.cancelCard',
   'thread.act', 'thread.report', 'thread.retryReportBlock',
   'routine.list', 'routine.setLifecycle',
-  'room.list', 'room.view', 'room.save', 'room.archive', 'room.send',
+  'group.list', 'group.view', 'group.save', 'group.archive', 'group.topic', 'group.post', 'group.pinTopic', 'group.archiveTopic',
   'activity.cards', 'activity.card', 'activity.approve', 'activity.reject',
   'watch.view', 'watch.setState', 'usage.view',
 ] as const satisfies readonly (keyof HostMethods & RendererMethod)[]);
@@ -44,6 +44,9 @@ const LOCAL_SETUP_HINTS = {
   'shell.openVoiceSettings': 'desktop',
   'tools.scan': 'settings.tools', 'tools.import': 'settings.tools', 'tools.catalog': 'settings.tools', 'tools.add': 'settings.tools',
   'tools.install': 'settings.tools', 'tools.installCancel': 'settings.tools', 'tools.installed': 'settings.tools', 'tools.uninstall': 'settings.tools',
+  'google.view': 'settings.connectors', 'google.connect': 'settings.connectors', 'google.cancel': 'settings.connectors',
+  'google.disconnect': 'settings.connectors',
+  'drive.view': 'settings.connectors', 'drive.save': 'settings.connectors', 'drive.saved': 'settings.connectors',
   'usage.refresh': 'settings.usage',
   'watch.refresh': 'settings.connectors', 'watch.login': 'settings.connectors', 'watch.cancelLogin': 'settings.connectors',
   'watch.logout': 'settings.connectors', 'watch.connect': 'settings.connectors', 'watch.putSecret': 'settings.connectors',

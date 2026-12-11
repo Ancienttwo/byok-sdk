@@ -1594,7 +1594,7 @@ rl.on('line', line => {{
 }
 
 #[test]
-fn supervisor_forwards_watch_auth_pushes_in_order_and_a_malformed_one_fails_the_bridge() {
+fn supervisor_forwards_auth_pushes_in_order_and_a_malformed_one_fails_the_bridge() {
     let tmp = TempDir::new("byok-host-event");
     let script = r#"
 import readline from 'node:readline';
@@ -1608,9 +1608,10 @@ rl.on('line', line => {
   } else if (msg.method === 'watch.login') {
     process.stdout.write(JSON.stringify({ event: 'watch.auth', auth: { state: 'starting', mode: 'device-code' } }) + '\n');
     process.stdout.write(JSON.stringify({ event: 'watch.auth', auth: { state: 'challenge', mode: 'device-code', verificationUrl: 'https://dash.cloudflare.com/device', userCode: 'ABCD-1234' } }) + '\n');
+    process.stdout.write(JSON.stringify({ event: 'google.auth', auth: { state: 'challenge', verificationUrl: 'https://www.google.com/device', userCode: 'GOOG-1234' } }) + '\n');
     process.stdout.write(JSON.stringify({ id: msg.id, result: null }) + '\n');
-  } else if (msg.method === 'watch.cancelLogin') {
-    process.stdout.write(JSON.stringify({ event: 'watch.auth', auth: 'cancelled' }) + '\n');
+  } else if (msg.method === 'google.cancel') {
+    process.stdout.write(JSON.stringify({ event: 'google.auth', auth: 'cancelled' }) + '\n');
   } else if (msg.method === 'shutdown') {
     process.stdout.write(JSON.stringify({ id: msg.id, result: null }) + '\n');
     process.exit(0);
@@ -1636,18 +1637,22 @@ rl.on('line', line => {
     supervisor
         .call_renderer_forwarded("watch.login", Value::Null)
         .expect("watch.login answers");
-    assert!(wait_until(Duration::from_secs(3), || events.lock().unwrap().len() == 2));
+    assert!(wait_until(Duration::from_secs(3), || events.lock().unwrap().len() == 3));
     let seen = events.lock().unwrap().clone();
     assert_eq!(seen[0], json!({ "event": "watch.auth", "auth": { "state": "starting", "mode": "device-code" } }));
     assert_eq!(seen[1]["auth"]["userCode"], json!("ABCD-1234"));
 
+    assert_eq!(seen[2], json!({ "event": "google.auth", "auth": {
+        "state": "challenge", "verificationUrl": "https://www.google.com/device", "userCode": "GOOG-1234"
+    } }));
+
     // An event whose `auth` is not an object with a string `state` is a framing failure, like any unknown event.
-    let _ = supervisor.call_renderer_forwarded("watch.cancelLogin", Value::Null);
+    let _ = supervisor.call_renderer_forwarded("google.cancel", Value::Null);
     assert!(wait_until(Duration::from_secs(5), || !matches!(
         supervisor.last_state(),
         Some(SupervisedHostState::Running { .. })
     )));
-    assert_eq!(events.lock().unwrap().len(), 2);
+    assert_eq!(events.lock().unwrap().len(), 3);
     let _ = supervisor.stop();
 }
 

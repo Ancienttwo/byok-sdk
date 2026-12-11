@@ -146,6 +146,11 @@ export function formatNumber(value: number, options?: Intl.NumberFormatOptions):
   return new Intl.NumberFormat(formattingLocale(), options).format(value);
 }
 
+/** Names as one list in the current language: "A, B and C", "A、B 和 C". */
+export function formatNames(names: readonly string[]): string {
+  return new Intl.ListFormat(formattingLocale(), { type: "conjunction" }).format(names);
+}
+
 /** A list row's time (#2698 D1): the time of day for today, else the short date. */
 export function formatListTime(at: number, now: number = Date.now()): string {
   const day = (value: number) => new Date(value).toDateString();
