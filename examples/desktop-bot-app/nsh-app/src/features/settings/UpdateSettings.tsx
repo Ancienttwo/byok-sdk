@@ -23,8 +23,8 @@ import { Button, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTi
  * Settings › Updates (Settings-Updates board, #2694 D7; settings review 2026-12-10): one row with this version, its
  * update status and the one action that fits (Check for updates, Download, Restart and update), then the Update
  * automatically switch (#2929, on by default). Only the switch's rounds (`store.ts`
- * `runAutoUpdate`) check and download by themselves; nothing runs on mount, on a Host hint or on quit, and install
- * always follows a press and asks first.
+ * `runAutoUpdate`) check and download by themselves, and with it on a staged update installs once the app is idle
+ * (`idleForInstall`, ADR-0072); nothing runs on mount, on a Host hint or on quit, and a press here asks first.
  */
 export function UpdateSettings(props: { releasePageUrl: string | undefined; allowedOrigins: readonly string[] }) {
   const confirming = signal(false);

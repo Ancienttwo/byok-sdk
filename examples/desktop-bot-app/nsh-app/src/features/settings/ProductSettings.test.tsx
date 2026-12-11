@@ -47,7 +47,10 @@ function usage(overrides: Partial<UsageView> = {}): UsageView {
           kind: "available",
           plan: "Max",
           rateLimited: false,
-          windows: [{ id: "five_hour", label: "5-hour window", usedRatio: 0.42, resetsAt: new Date(Date.now() + 2 * 3_600_000 - 60_000).toISOString() }],
+          windows: [
+            { id: "five_hour", label: "5-hour window", usedRatio: 0.42, resetsAt: new Date(Date.now() + 2 * 3_600_000 - 60_000).toISOString() },
+            { id: "seven_day", label: "Weekly", usedRatio: 0.18 },
+          ],
         },
       },
       { runtimeId: "codex", label: "Codex", fetchedAt: NOW, usage: { kind: "reauth_required", reason: "not_authenticated" } },
@@ -304,6 +307,14 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     // The window is named by its length in the app's language, never the AI's own English label.
     expect(app.shows("id:usage-window-claude-five_hour >> text:5-hour limit")).toBe(true);
     expect(app.shows("id:usage-window-claude-five_hour >> text:/^resets in 1h \\d+m$/")).toBe(true);
+    // Side by side: the weekly window sits beside the 5-hour one, each with its share used.
+    expect(app.shows("id:usage-window-claude-five_hour >> text:42%")).toBe(true);
+    expect(app.shows("id:usage-window-claude-seven_day >> text:Weekly limit")).toBe(true);
+    expect(app.shows("id:usage-window-claude-seven_day >> text:18%")).toBe(true);
+    const fiveHour = app.layout("id:usage-window-claude-five_hour")!;
+    const weekly = app.layout("id:usage-window-claude-seven_day")!;
+    expect(weekly.y).toBe(fiveHour.y);
+    expect(weekly.x).toBeGreaterThan(fiveHour.x);
     // A signed-out AI shows no quota, only what to do.
     expect(app.shows("id:usage-runtime-codex")).toBe(false);
     expect(app.shows("id:usage-product")).toBe(false);

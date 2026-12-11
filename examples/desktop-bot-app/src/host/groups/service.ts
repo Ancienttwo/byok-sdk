@@ -1,5 +1,5 @@
 /**
- * Groups as boards of topics (ADR-0073), on top of each Bot's `main` and threads. A group has no members. A post calls
+ * Groups as boards of topics (ADR-0074), on top of each Bot's `main` and threads. A group has no members. A post calls
  * Bots with `@`; one that calls nobody goes to the Bots already working the topic, or else to the Main Bot. Each called
  * Bot gets the post, with what it has not seen of the topic yet, as an input to its `main`: the coordinator splits the
  * work and opens threads for it, and its replies are the topic's replies. A Bot calls another Bot by writing `@name` in its

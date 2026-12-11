@@ -829,7 +829,7 @@ Written before the phase 1 page code (`ShellSidebar.tsx`, `BoardScreen.tsx`, `Co
 of §16 and moved §17's Activity tab under Profile (retired 2026-12-06, §17). The design reference is the "改版 v2" board (V2-Main). Board >
 Bot > Thread: a Bot is a channel, a thread is one piece of its work. In phase 1 a Bot's threads are its `main` thread
 (the conversation it always had) and one thread per cross-Bot delegation it received (ADR-057 D5); a self-delegation
-is a continuation of the thread it runs in, never a thread. Groups are boards of topics (§34). §24 (#2712) makes a Bot's threads K8's `Thread` records: owner threads, threads a Bot opened, routine
+is a continuation of the thread it runs in, never a thread. Groups are boards of topics (§36). §24 (#2712) makes a Bot's threads K8's `Thread` records: owner threads, threads a Bot opened, routine
 threads, and the owner writing into any open thread.
 
 - **Status is the Host's.** `board.view` returns every thread with its status and a structured reason, already
@@ -847,7 +847,7 @@ threads, and the owner writing into any open thread.
   the activity pill selects its Bot and opens that thread in the right panel's Threads tab. Over the overview (owner
   2026-12-10) a thread of any Bot opens in the right panel and the centre stays on the overview: `selectedBotId()` is
   then that thread's Bot, `centreBotId()` stays null (the sidebar and the Bots menu mark no Bot), and ‹ Back returns the
-  panel to every Bot's list; a `main` row opens its Bot. A group (§34) keeps the same every-Bot panel
+  panel to every Bot's list; a `main` row opens its Bot. A group (§36) keeps the same every-Bot panel
   (`allBotsPanel()`). Another Bot takes the panel's thread and the documents away.
 - **Left pane** (`w-60`, §16's frame): the `…` and `+` row, the search field, then **Summaries** (概览; `Item` with the
   `layout-dashboard` icon; trailing `warning` `Badge` `! n` while threads need the owner, its label "n need you"), then the
@@ -1039,7 +1039,7 @@ through the thread shown (often `main`, the coordinator).
 - **What `@` offers**: the Bot's other open threads, `main` included when another thread shows, most recent first. They
   are the same-Bot entries of the thread's forward targets (`board.view`'s `forwardTargets`, §24), so the composer and
   Forward offer one list; the Host caps it at the 8 most recent. Other Bots' threads are not offered: writing to another
-  Bot is Forward's (§24) or a group topic's (§34). A Bot with no other open thread offers nothing, and its placeholder stays
+  Bot is Forward's (§24) or a group topic's (§36). A Bot with no other open thread offers nothing, and its placeholder stays
   "Message".
 - **When the list shows**: while the field has the focus and its text ends with an `@` at the start of a word (the
   text's start, or after a space or an opening bracket) followed by at most 80 characters on one line (K8's title
@@ -1375,29 +1375,53 @@ Settings › AI accounts, in the group under the AI rows, after "Add other model
 - The first import becomes the default AI only when no default exists yet.
 - There is no "Follow cc-switch" switch and no "Copy to another device" (ADR-0071 D1).
 
-## 34. Groups: boards of topics (ADR-0073, #3048)
+## 34. First run picks, quota side by side, idle install (owner 2026-12-11, after Mira)
+
+- **First run.** "Choose where your Bots run" lists each AI found on this computer as a checkbox row: name, version or what to do, status badge. Every ready AI starts ticked. One ticked AI carries the `Default` badge; the others offer a quiet `Make default`. Unticking the default hands it to the next ticked AI. Continue names the default ("Continue with Codex"); an unticked AI is switched off for the Bots (its models' overlays `enabled: false`) before the Bots save. Under a rule, "Other ways to start" holds two ghost rows that leave first run for Settings › AI accounts without creating Bots: "Pi with your own key" and "Bring over a setup from cc-switch or Magpie" (§33).
+- **AI accounts quota.** An AI's windows sit side by side in its row, 5-hour beside weekly, more wrapping below. Each tile: the window's name with the share used on the right (warning colour from 80%), a thin bar, then when it resets.
+- **Updates.** With Update automatically on, a downloaded update installs by itself once the app has stayed out of the front for 10 minutes with no task running (ADR-0072); any return or task restarts the wait. The switch's line and the sidebar's ready notice say so in plain words. With the switch off, only `Restart and update` installs.
+
+## 35. Web pages in the right panel (ADR-0073, owner 2026-12-11)
+
+Mocks (light/dark): working, taking over for a sign-in, first import — project files `in-app-browser/`.
+
+- **Tabs.** Each web page is a top-level tab in the right panel's bar, after the fixed Threads and Library icons: the opener's Bot avatar and the page title, then `+`. There is no separate "Browser" tab and no second tab row. `×` shows only on the selected tab (and on hover). Width tiers, narrowing in order as tabs are added: selected ≤ 160 pt and others ≤ 120 pt (about 7 Chinese characters) → others 80 pt (about 4) → others avatar only, the selected one keeps avatar, at least 4 characters and `×` → the oldest move into a `»` menu. Titles cut with "…"; the full title is the hover tip and the `»` menu row. Threads, Library and `+` never compress. With the browser-use switch off, page tabs and `+` are hidden.
+- **Address row.** Back, forward, reload, the address (host in the foreground colour, path muted, lock for https), `Open in default browser`, `⋯`. Not "Open in Chrome": the system opens the default browser.
+- **Page area.** The NSH WebView showing the Host's viewer page; the page keeps its own colours in dark mode. Where the Bot is about to click, a 2 px accent ring with a soft halo and a one-line accent label ("<thread> · clicks "View all"") are drawn by the viewer, never into the page.
+- **Status strip** (52 pt, bottom, card colour). Bot working: avatar, "「<thread>」 is working on this page", second line "It stops as soon as you use the mouse or keyboard", ghost `Pause`, outline `Let me do it`. You in control: warning-tinted strip, hand icon, "You're in control · 「<thread>」 is paused", "Hand it back when you're signed in", primary `Hand back to Bot`. When a thread needs the person (sign-in, code, payment), the chat gets a "needs you" card with the key icon and an accent border.
+- **First import card** (centred on a new tab). Serif title "Stay signed in to the sites you use", one line on what it does and that it stays on this computer. Source segmented control (Chrome / Edge / Firefox; Windows shows Firefox only). A search field under it filters by site name or domain and shows the total. "Take care · not imported by default": mail, banks, sign-in providers, each with a warning-tinted tag, unchecked. "Other sites" with `Select none`, checked. "n more sites ›". Key icon line: "Your Mac will ask once; choose Allow." Buttons `Not now` / `Import n sites`.
+- **Page artifacts** open as a page tab labelled "Page · without your sign-ins"; the card's second button stays `Open in default browser`.
+
+## 36. Groups: boards of topics (ADR-0074, #3048)
 
 A group looks like a group to the owner and works like a BBS: no members, no host, no one talks over another. It
 replaces the Rooms group chat (archived at tag `archive/rooms`).
 
 - **Sidebar**: the **Groups** header with `+` (New Group: name and announcement only) under the Bot list; a row shows
   `#`, the name, "n topics", and the unread dot while a Bot replied in a topic the owner has not opened.
-- **Group page** (centre): header `#` name with the rule "Any Bot can be called with @ · no @ goes to the Main Bot" and
-  `…` (Edit Group, Archive Group). Then the announcement, the new-topic composer, and the topic list. Topics that need
+- **Group page** (centre): header `#` name and `…` (Edit Group, Archive Group); no rule line, the composer's
+  recipient chip already shows where a post goes. Then the announcement, the new-topic composer, and the topic list. Topics that need
   the owner lead, then pinned ones, then the latest; archived topics fold under "n archived topics". `#tag` chips above
   the list filter it; tags come from the owner's posts.
 - **Topic row**: title (semibold while unread), time, the latest reply's first sentence as "Bot: …" (the topic's
   current conclusion), the Bots on it, the status glyph and words (§23's thread statuses: the most pressing of the
-  Bots' `main` and the threads they opened for it), reply count, "No @ · Main Bot took it", tags. One control; its label
-  says title, status, replies and "new replies".
+  Bots' `main` and the threads they opened for it), a reply-count icon and number, tags. One control; its label says
+  title, status, replies and "new replies".
 - **Topic page**: ‹ Back to the group, the title, `…` (Pin / Unpin, Archive Topic: closes the threads working it).
-  **Who's on it** lists each called Bot with who called it, its status, and the threads its `main` opened for the
-  topic; a thread chip opens that thread in the right panel (the every-Bot panel, as over the overview) and the topic
-  stays, so a question or a card is answered beside the topic. Then the owner's posts (right, with whom they went to),
-  the Bots' replies, and "Writer called Reader" lines, in time order. The reply composer sits at the foot.
-- **Composer**: the chip says who gets the post: the Bots it names with `@`, or else the Bots on the topic, or else the
-  Main Bot (the oldest unarchived Bot). `@ Call a Bot` lists every Bot. Return sends, Shift-Return adds a line; the
-  action id is kept until the send succeeds.
+  **Who's on it** (a bordered box, no heading) lists each called Bot with its status and the threads its `main` opened
+  for the topic; a thread chip opens that thread in the right panel (the every-Bot panel, as over the overview) and the topic
+  stays, so a question or a card is answered beside the topic. Then the timeline in **speaker runs**: consecutive items of one
+  speaker share one block. The owner's posts are right-aligned bubbles tinted with the primary colour, each with its time,
+  `›` and the avatars it went to. A Bot's run is one card with one avatar, name and first time; neighbouring Bot cards
+  alternate a lifted shade (light: card + border; dark: darker than the page) and a sunken one (`foreground/10`), so the
+  step holds in both schemes. A call is a small pill inside the caller's card: reply icon, the called Bots' avatars and
+  names; its label reads "Writer called Reader". The reply composer sits at the foot.
+- **Composer**: placeholder "New post…" / "Reply to this topic…". The chip shows who gets the post as avatars and
+  names: the Bots it names with `@`, or else the Bots on the topic, or else the Main Bot (the oldest unarchived Bot);
+  its label says it in words. The `@` button lists every Bot. Return sends, Shift-Return adds a line (no hint line);
+  the action id is kept until the send succeeds.
+- **Text**: the page explains itself through layout, shade and avatars (owner 2026-12-11, 不言自明); words that only
+  restate what the layout shows go to accessibility labels.
 - **Bots**: a post goes to the called Bot's `main`, which only splits and dispatches: the work runs in its threads.
   A Bot reads a topic only when called, and its `main` Turn for a topic sees only that topic's history. A Bot calls
   another by writing `@Name` in its reply, at most twice per owner post.

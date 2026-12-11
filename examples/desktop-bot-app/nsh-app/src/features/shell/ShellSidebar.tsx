@@ -76,7 +76,7 @@ export function brandMarkSource(mark: BrandMark, scheme: "light" | "dark"): Imag
 }
 
 /**
- * The sidebar of the window (DESIGN.md §16, §23): All, the Bot list and the Groups (ADR-0073) in Bots mode, the settings
+ * The sidebar of the window (DESIGN.md §16, §23): All, the Bot list and the Groups (ADR-0074) in Bots mode, the settings
  * pages in Settings mode.
  */
 export function ShellSidebar(props: { appMenu: () => readonly DesktopMenuItem[] }) {

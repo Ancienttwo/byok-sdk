@@ -283,9 +283,9 @@ describe("app components on the kit", () => {
       await app.press("id:group-row-group-1");
       await app.press("id:topic-row-topic-1");
       await app.waitFor("id:topic-section");
-      await expectAvatar("id:topic-item-m-w-avatar", options.writerInitials, options.writerHasImage);
-      await expectAvatar("id:topic-item-m-c-avatar", "CH", false);
-      await expectAvatar("id:topic-item-m-r-avatar", "RL", false);
+      await expectAvatar("id:topic-run-m-w-avatar", options.writerInitials, options.writerHasImage);
+      await expectAvatar("id:topic-run-m-c-avatar", "CH", false);
+      await expectAvatar("id:topic-run-m-r-avatar", "RL", false);
 
       // 4. Delegation ThreadCard rows in transcript
       await app.press("id:conv-bot-c");

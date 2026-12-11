@@ -72,7 +72,7 @@ async function openApp(modules: ReturnType<typeof groupShell>) {
   return app;
 }
 
-describe("Groups (ADR-0073)", () => {
+describe("Groups (ADR-0074)", () => {
   test("a group lists what needs you first, filters by tag, and folds archived topics away", async () => {
     const calls: Call[] = [];
     const app = await openApp(groupShell(calls, [GROUP]));
@@ -88,7 +88,6 @@ describe("Groups (ADR-0073)", () => {
     expect(app.accessibility("id:topic-row-t-need")?.label).toBe("Pick a chart, Needs you, 1 reply");
     expect(app.accessibility("id:topic-row-t-pin")?.label).toBe("Weekly notes, Ready for review, 1 reply, new replies");
     expect(app.shows("text:Writer: Markets were calm.")).toBe(true);
-    expect(app.shows("text:No @ · Writer took it")).toBe(true);
     expect(app.shows("id:topic-row-t-old")).toBe(false);
     expect(app.shows("text:1 archived topic")).toBe(true);
 
@@ -112,11 +111,14 @@ describe("Groups (ADR-0073)", () => {
     await app.waitFor("id:topic-section");
     expect(calls.some((entry) => entry.method === "group.topic" && entry.params.topicId === "t-pin")).toBe(true);
     expect(app.shows("id:topic-item-post:p1 >> text:What happened today?")).toBe(true);
-    expect(app.shows("id:topic-item-call:1 >> text:Writer called Reader")).toBe(true);
-    expect(app.shows("id:topic-worker-writer >> text:Took it as the Main Bot")).toBe(true);
-    expect(app.shows("id:topic-worker-reader >> text:Called by Writer")).toBe(true);
+    expect(app.accessibility("id:topic-item-call:1")?.label).toBe("Writer called Reader");
+    // One card per speaker: Writer's reply and its call share a card, Reader's reply starts the next.
+    expect(app.accessibility("id:topic-run-reply:1")?.label).toBe("Writer, 1 reply");
+    expect(app.shows("id:topic-run-reply:1 >> id:topic-item-call:1")).toBe(true);
+    expect(app.accessibility("id:topic-run-reply:2")?.label).toBe("Reader, 1 reply");
+    expect(app.shows("id:topic-worker-reader")).toBe(true);
     expect(app.shows("id:topic-pinned")).toBe(true);
-    expect(app.shows("id:group-composer-to >> text:To Writer and Reader (working it)")).toBe(true);
+    expect(app.accessibility("id:group-composer-to")?.label).toBe("To Writer and Reader (working it)");
 
     await app.press("id:topic-thread-thread-w1");
     await app.waitUntil(() => calls.some((entry) => entry.method === "board.view" && entry.params?.threadId === "thread-w1"));
@@ -136,13 +138,13 @@ describe("Groups (ADR-0073)", () => {
     }));
     await app.press("id:group-row-group-1");
     await app.waitFor("id:group-composer-input");
-    expect(app.shows("id:group-composer-to >> text:To Writer (Main Bot)")).toBe(true);
+    expect(app.accessibility("id:group-composer-to")?.label).toBe("To Writer (Main Bot)");
 
     await app.press("id:group-mention");
     await app.press("id:group-mention-reader");
     expect(app.value("id:group-composer-input")).toBe("@Reader ");
     await app.type("id:group-composer-input", "check the numbers #markets");
-    expect(app.shows("id:group-composer-to >> text:To Reader")).toBe(true);
+    expect(app.accessibility("id:group-composer-to")?.label).toBe("To Reader");
     await app.press("id:group-send");
     await app.waitFor("id:group-composer-error");
     await app.press("id:group-send");

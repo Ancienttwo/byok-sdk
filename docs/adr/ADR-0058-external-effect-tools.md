@@ -13,6 +13,7 @@ appliesTo:
 > **来源与追踪**：[#2709](https://github.com/Ancienttwo/byok-sdk/issues/2709)，总 issue [#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707)。Worker 模板、触发配置和命中送达由 [#2710](https://github.com/Ancienttwo/byok-sdk/issues/2710) 的 [ADR-059](./ADR-0059-watch-triggers.md) 决定，本 ADR 规定浏览器、桌面、Cloudflare 及其他外部操作工具的接入方式、权限模型、进程隔离与凭据边界。
 > **承接**：[ADR-052](./ADR-0052-desktop-native-ui-nsh-mixed.md)（禁止 WebView；Host 与 custody 是独立 OS 进程；凭据方案 A）、[ADR-057](./ADR-0057-bot-threads.md)（线程、`threadStatus`）。[ADR-053](./ADR-0053-chat-dynamic-widgets.md) D8 和 [ADR-056](./ADR-0056-desktop-dynamic-reports.md) 的 `images: false` 不变。
 > **修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）**：依据 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（R1、R2c 及 Owner 2026-12-07 决定）更新外部工具接入方式、单层按工具权限模型、Cua Driver 唯一桌面后端、原生 CLI 登录与 device-code 优先原则，以及 Cloudflare `cf` CLI 登录流程。
+> **被 [ADR-0073](./ADR-0073-desktop-in-app-browser.md) 修订（2026-12-11）**：D4 的「浏览器按 Bot 隔离」改为所有 Bot 共用一份浏览器资料，可以从用户的常用浏览器导入登录（ADR-0073 D1、D6）。D6「不启用浏览器实时推流」与「不采用的方案」中的「实时推流」不再成立：Bot 正在用的页面以实时画面显示在右侧面板的网页页签里（ADR-0073 D2）。D6 的规范 PNG 与保护的不变量不变。
 > **补充说明**：D6 对 ADR-052 D2 的截图解码修订保持生效（已记入 ADR-052 修订一节）。
 
 ## 1. 背景
@@ -69,7 +70,9 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
   - 会话在以下任一情况结束：最后一次操作结束后空闲 10 分钟；owner 在 Preview 中主动关闭；Bot 被删除；Host 退出。
   - Windows 上由 kill-on-close Job Object 在内核级结束整棵会话进程树。POSIX 上因 `agent-browser` 的 daemon 会 `setsid()` 脱离进程组并自行管理生命周期，Host 在启动（`bind`）、新会话启动前和会话结束后通过 `agent-browser` CLI `close` 请求关闭归属本 Host 私有 `0700` `runtimeRoot` 的残留 session，等 socket 消失后再删目录；Host 不扫描进程表也不强杀 daemon，未响应的 daemon 交由其 `idleTimeout`（≤ 11 分钟）自行退出。
 
-**D4. 浏览器按 Bot 隔离与唯一桌面后端。**
+**D4. 浏览器资料与唯一桌面后端。**
+
+> **已由 ADR-0073 D1 修订**（Owner 2026-12-11）：所有 Bot 共用一份浏览器资料 `<hostStorageRoot>/host/effects/browser/profile`；可以按 ADR-0073 D6 从常用浏览器导入登录；改写同一页签的动作按序执行，不同页签可并行。下面按 Bot 隔离的一条已不再成立，保留供追溯；模型参数不能覆盖 `session`、`namespace`、`profile` 的约束不变。
 
 - **浏览器按 Bot 隔离。** 每个 Bot 在 Host 存储根下拥有独立的浏览器 profile 目录（`<hostStorageRoot>/host/effects/browser/bot-<botId>/profile`），`agent-browser` 的 `session` 与 `namespace` 固定由 `botId` 哈希推导为 `b` 加 `sha256(botId)` 前 16 位十六进制字符（以满足 POSIX 104 字节 `sun_path` 长度上限，且模型参数不可覆盖）。
   - **保护的不变量**：不同 Bot 的 cookie、本地存储和登录状态彼此完全隔离，防止一个 Bot 访问另一个 Bot 的已登录会话。
@@ -102,7 +105,7 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
 
 **D6. 预览与规范化截图（沿用 ADR-052 D2 修订）。**
 
-- Preview 页签按线程展示外部操作记录与截图；不嵌 WebView，不启用浏览器实时推流。
+- Preview 页签按线程展示外部操作记录与截图。浏览器的实时画面不在 Preview，而在右侧面板的网页页签里（ADR-0073）：画面在 WebView 的网页进程里解码，不进 Shell 进程。
 - **执行进程内规范化。** 执行进程用内存安全解码器读取工具返回的原始截图，缩放到不超过 1280×800，并用固定参数重编码为规范 PNG（8 位 RGBA、无辅助块、单张不超过 2 MiB）。非 PNG/JPEG、超尺寸或超字节的输入直接丢弃，该步标为「无截图」；SVG 从不接受。
 - **Host 不解码，Shell 只解码规范 PNG。** Host 按线程保存规范化后的字节并按 id 交给 Shell；Shell 仅通过 `EffectShot` 组件用 NSH `Image` 渲染这些字节，`fs.read` 能力保持为空。模型生成的图片、网页原图与 Markdown 图片均不到达此组件，ADR-053 D8 和 ADR-056 的 `images: false` 保持不变。
 - **保护的不变量**：页面或第三方二进制控制的原始图片容器不进入 Host 与 Shell 的进程内解析面（ADR-052 D2 修订）。下游展示外部操作截图时，均在隔离执行进程内重编码为规范 PNG 后再按 id 交付 Shell。
@@ -123,7 +126,7 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
 | 限制 | 保护的不变量 | 下游如何在此限制内完成同样的事 |
 | --- | --- | --- |
 | 浏览器、桌面与用户启用的 MCP 工具统一走 Host 单层权限（`allow` / `ask` / `deny`）；原生 shell 与文件工具（含经 shell 调用的 `cf`）在 Claude Code、Pi 上由 Host 门禁执行，在 Codex、agy 上由 runtime 沙盒/模式约束；写操作默认 `ask`，站点/应用首次问一次，支付、提交、发布、删除等不可逆动作每次都问，复用现有确认卡 | MCP 与 Host 提供工具的授权及高风险确认只有一个跨运行时成立的权威，原生工具边界如实声明 | 为 MCP 与 Host 工具配置 Host 权限策略并复用现有确认卡（`Daemon.requestToolAuthorization`）；不依赖具体 runtime 的专有审批开关，也不另造第二套审批 UI |
-| 浏览器按 Bot 隔离 profile 并由隔离 runner 托管；桌面经唯一后端 `cua-driver mcp` 托管并全局串行化 | 不同 Bot 的 cookie 与登录态互不可见；第三方二进制的原始解析与进程生命周期不污染 Host 与 Shell | 通过 Host 管理的 runner 入口向各 runtime 注入 MCP 配置，由 runner 按 `botId` 绑定 profile 与 session，不向模型暴露原始路径或跨 Bot 会话参数 |
+| 浏览器资料由隔离 runner 托管（所有 Bot 共用一份，ADR-0073 D1）；桌面经唯一后端 `cua-driver mcp` 托管并全局串行化 | 模型参数改不了浏览器会话与资料；第三方二进制的原始解析与进程生命周期不污染 Host 与 Shell | 通过 Host 管理的 runner 入口向各 runtime 注入 MCP 配置，由 runner 按 `botId` 绑定 profile 与 session，不向模型暴露原始路径或跨 Bot 会话参数 |
 | K8 卡片执行统一采用两段 connector 契约（`start` + `settleCard` + `cancelCard`） | K8 的 `pass()` 不阻塞等待外部效果 | 短动作在 `start` 内完成后立即调用 `settleCard` |
 | 具备原生 CLI 登录的工具或连接器一律走原生登录且优先 device-code 流程（如 Cloudflare 默认走 `cf auth login --no-browser`，应用和 SDK 不保存 token）；仅无原生登录的密钥（如 Worker 数据源密钥与 admin key）经 custody 进程保存并写入，不进 Host 内存与模型 | 应用和 SDK 不扩大账号 token 托管面；模型和提示词注入无法读取或外泄账号凭据、数据源密钥或 Worker admin key；桌面、无界面与云端 Host 走同一认证路径 | 在应用内展示 device-code 授权链接、一次性码和二维码（有本机浏览器时提供本机打开便利项），通过 `cf auth whoami` 等状态命令展示登录态；仅对无原生登录的密钥走 custody 表单与 custody 进程经 `cf` 下发 Worker secret |
 | 预览不嵌 WebView，Shell 仅解码隔离进程重编码的规范 PNG | 不向 Shell 暴露网页渲染面或任意原始图片解析面（ADR-052 D2） | 截图统一在执行进程内缩放并重编码为规范 PNG 后按 id 交付 Shell |
@@ -167,7 +170,7 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
 - **封闭的固定步数卡片脚本作为唯一浏览器/桌面入口。** 每次常规浏览和观察都要逐段确认，无法流畅完成真实网页和桌面任务。
 - **为具备原生 CLI 登录的工具保存用户手工创建的 API token。** 既扩大应用与 SDK 的凭据托管面，又增加用户配置门槛；优先走 `<tool> auth login` 的 device-code 流程（如 `cf auth login --no-browser`，有本机浏览器时附本机打开便利项），桌面、无界面与云端 Host 共享同一条安全路径。
 - **并存多套桌面后端并允许运行时切换。** 维护两套驱动和两套跨平台验收，违反单一事实来源。
-- **在 Preview 中嵌 WebView 或实时推流，或让 Host/Shell 直接解码原始截图。** 违反 ADR-052 D2，并把外部渲染/解码风险引入高权限进程。
+- **让 WebView 直接打开外部网站，或让 Host/Shell 直接解码原始截图。** 违反 ADR-052 D2，并把外部渲染/解码风险引入高权限进程。实时画面按 ADR-0073 D2 只在本机查看页里显示。
 - **打包或调用 Cua 的 `cua-perception`。** AGPL 许可不兼容。
 
 ## Deferred

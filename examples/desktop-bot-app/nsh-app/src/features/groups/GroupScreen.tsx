@@ -42,7 +42,7 @@ const nameOf = (id: string) => botName(id) ?? id;
 const callableBots = () => (boardView()?.bots ?? []).filter((bot) => !bot.archived).map((bot) => ({ id: bot.id, name: bot.name }));
 
 /**
- * One group in the centre (ADR-0073): a board of topics. The group list shows while no topic is open; a topic opens in
+ * One group in the centre (ADR-0074): a board of topics. The group list shows while no topic is open; a topic opens in
  * its place under ‹ Back. The right panel lists every Bot's threads, so a topic's thread opens there and the topic stays.
  */
 export function GroupScreen() {
@@ -137,7 +137,6 @@ function GroupHeader(props: { view: GroupView }) {
           <Text role="header" accessibilityLevel={1} class="min-w-0 shrink line-clamp-1 text-sm font-medium text-foreground">
             {props.view.group.name}
           </Text>
-          <Text class="min-w-0 shrink line-clamp-1 text-xs text-muted-foreground">{t("groups.rule")}</Text>
         </View>
         <DropdownMenu
           testID="group-more-menu"
@@ -181,7 +180,7 @@ function TopicList(props: { view: GroupView; tag: string | null; onTag: (tag: st
       <If when={shown(false).length > 0} else={<Text class="py-2 text-sm text-muted-foreground">{t("groups.noTopics")}</Text>}>
         <View role="list" accessibilityLabel={t("groups.topicsTitle")} class="gap-0">
           <Each of={shown(false)} key={(topic) => topic.id}>
-            {(topic) => <TopicRow topic={topic()} main={props.view.mainBotId} />}
+            {(topic) => <TopicRow topic={topic()} />}
           </Each>
         </View>
       </If>
@@ -197,7 +196,7 @@ function TopicList(props: { view: GroupView; tag: string | null; onTag: (tag: st
         >
           <View role="list" accessibilityLabel={t("groups.archivedTitle")} class="gap-0">
             <Each of={shown(true)} key={(topic) => topic.id}>
-              {(topic) => <TopicRow topic={topic()} main={props.view.mainBotId} />}
+              {(topic) => <TopicRow topic={topic()} />}
             </Each>
           </View>
         </Collapsible>
@@ -228,7 +227,7 @@ function firstSentence(text: string): string {
   return end === -1 ? line : line.slice(0, end + 1);
 }
 
-function TopicRow(props: { topic: TopicSummary; main: string | null }) {
+function TopicRow(props: { topic: TopicSummary }) {
   const id = () => `topic-row-${props.topic.id}`;
   const latest = () =>
     props.topic.latest.text.trim() === ""
@@ -278,11 +277,8 @@ function TopicRow(props: { topic: TopicSummary; main: string | null }) {
         </View>
         <View class="flex-row items-center gap-1">
           <Icon name="message-square" class="size-3.5 text-muted-foreground" />
-          <Text class="text-xs text-muted-foreground">{tCount("groups.replies", props.topic.replies)}</Text>
+          <Text class="text-xs text-muted-foreground tabular-nums">{String(props.topic.replies)}</Text>
         </View>
-        <If when={props.topic.toMain && props.main !== null}>
-          <Badge variant="secondary">{t("groups.toMain", { bot: nameOf(props.main!) })}</Badge>
-        </If>
         <Each of={props.topic.tags} key={(tag) => tag}>
           {(tag) => <Text class="text-xs text-muted-foreground">{`#${tag()}`}</Text>}
         </Each>
@@ -302,9 +298,9 @@ function TopicScreen() {
           {(view) => (
             <View class="gap-5">
               <Workers view={view()} />
-              <View role="list" accessibilityLabel={t("groups.items")} class="gap-4">
-                <Each of={view().items} key={(item) => item.id}>
-                  {(item) => <TopicEntry item={item()} main={view().mainBotId} />}
+              <View role="list" accessibilityLabel={t("groups.items")} class="gap-3">
+                <Each of={speakerRuns(view().items)} key={(run) => run.key}>
+                  {(run) => <SpeakerRun run={run()} main={view().mainBotId} />}
                 </Each>
               </View>
             </View>
@@ -401,26 +397,20 @@ function Workers(props: { view: TopicView }) {
   return (
     <If when={props.view.workers.length > 0}>
       <View testID="topic-workers" role="list" accessibilityLabel={t("groups.workers")} class="gap-2 rounded-xl border border-border px-4 py-3">
-        <Text class="text-xs font-medium text-muted-foreground">{t("groups.workers")}</Text>
         <Each of={props.view.workers} key={(worker) => worker.botId}>
-          {(worker) => <WorkerRow worker={worker()} main={props.view.mainBotId} />}
+          {(worker) => <WorkerRow worker={worker()} />}
         </Each>
       </View>
     </If>
   );
 }
 
-function WorkerRow(props: { worker: TopicWorker; main: string | null }) {
-  const calledBy = () =>
-    props.worker.calledBy === "user"
-      ? props.worker.botId === props.main ? t("groups.calledAsMain") : t("groups.calledByYou")
-      : t("groups.calledBy", { bot: nameOf(props.worker.calledBy) });
+function WorkerRow(props: { worker: TopicWorker }) {
   return (
     <View testID={`topic-worker-${props.worker.botId}`} class="gap-1.5">
       <View class="flex-row items-center gap-2">
         <BotAvatar size="xs" bot={botById(props.worker.botId) ?? { name: props.worker.botId }} />
         <Text class="text-sm font-medium text-foreground">{nameOf(props.worker.botId)}</Text>
-        <Text class="text-xs text-muted-foreground">{calledBy()}</Text>
         <View class="flex-1" />
         <StatusGlyph status={props.worker.status} />
         <Text testID={`topic-worker-${props.worker.botId}-status`} class="text-xs text-muted-foreground">{statusText(props.worker.status)}</Text>
@@ -448,46 +438,127 @@ function WorkerRow(props: { worker: TopicWorker; main: string | null }) {
   );
 }
 
-function TopicEntry(props: { item: TopicItem; main: string | null }) {
-  const testID = () => `topic-item-${props.item.id}`;
+/** One speaker's consecutive items: the owner's posts, or one Bot's replies with the calls it made. */
+interface Run {
+  readonly key: string;
+  readonly speaker: string;
+  /** The run's place among the runs, so neighbours alternate light and dark. */
+  readonly index: number;
+  readonly items: readonly TopicItem[];
+}
+
+/** Items in time order, cut where the speaker changes; a call joins the run of the Bot whose reply made it. */
+function speakerRuns(items: readonly TopicItem[]): Run[] {
+  const runs: Run[] = [];
+  for (const item of items) {
+    const speaker = item.kind === "post" ? "user" : item.botId;
+    const last = runs.at(-1);
+    if (last !== undefined && last.speaker === speaker) (last.items as TopicItem[]).push(item);
+    else runs.push({ key: item.id, speaker, index: runs.length, items: [item] });
+  }
+  return runs;
+}
+
+/**
+ * Neighbouring Bot cards sit on opposite sides of the page's shade, one a step brighter and one a step darker, so the
+ * alternation keeps its contrast in both schemes instead of two near beiges (owner 2026-12-11).
+ */
+const LIFTED = "border border-border bg-card dark:border-transparent dark:bg-black/30";
+const SUNKEN = "bg-foreground/10";
+
+/**
+ * One speaker's turn: the owner's posts as bubbles on the right, tinted with the accent colour, or a Bot's replies in
+ * one neutral card under a single avatar and name, so who is speaking reads at a glance (owner 2026-12-11).
+ */
+function SpeakerRun(props: { run: Run; main: string | null }) {
+  const id = () => `topic-run-${props.run.key}`;
+  return (
+    <If when={props.run.speaker !== "user"} else={<OwnerRun run={props.run} main={props.main} />}>
+      <View
+        testID={id()}
+        role="group"
+        accessibilityLabel={t("groups.runLabel", {
+          name: nameOf(props.run.speaker),
+          replies: tCount("groups.replies", props.run.items.filter((item) => item.kind === "reply").length),
+        })}
+        class={cn("flex-row gap-3 rounded-xl px-4 py-3.5", props.run.index % 2 === 0 ? LIFTED : SUNKEN)}
+      >
+        <BotAvatar bot={botById(props.run.speaker) ?? { name: props.run.speaker }} testID={`${id()}-avatar`} />
+        <View class="flex-1 min-w-0 gap-2">
+          <View class="flex-row items-center gap-2">
+            <Text class="text-sm font-semibold text-foreground">{nameOf(props.run.speaker)}</Text>
+            <Text class="text-xs text-muted-foreground">{formatListTime(props.run.items[0]!.at)}</Text>
+          </View>
+          <Each of={[...props.run.items]} key={(item) => item.id}>
+            {(item) => <RunItem item={item()} />}
+          </Each>
+        </View>
+      </View>
+    </If>
+  );
+}
+
+/** One reply of a Bot's card, or a call it made: an arrow to the called Bots, spoken in full to a screen reader. */
+function RunItem(props: { item: TopicItem }) {
   const item = props.item;
   if (item.kind === "call") {
     return (
-      <View testID={testID()} class="flex-row items-center gap-2 pl-10">
+      <View
+        testID={`topic-item-${item.id}`}
+        accessible
+        accessibilityLabel={t("groups.call", { bot: nameOf(item.botId), targets: formatNames(item.targets.map(nameOf)) })}
+        class="flex-row items-center gap-1.5 self-start rounded-full border border-border bg-background py-0.5 pl-1.5 pr-2.5"
+      >
         <Icon name="reply" class="size-3.5 text-muted-foreground" />
-        <Text class="text-xs text-muted-foreground">
-          {t("groups.call", { bot: nameOf(item.botId), targets: formatNames(item.targets.map(nameOf)) })}
-        </Text>
-      </View>
-    );
-  }
-  if (item.kind === "post") {
-    const to = () =>
-      item.mentioned
-        ? t("groups.postTo", { bots: formatNames(item.targets.map(nameOf)) })
-        : item.targets.length === 1 && item.targets[0] === props.main
-          ? t("groups.postToMain", { bot: nameOf(item.targets[0]!) })
-          : t("groups.postToWorking", { bots: formatNames(item.targets.map(nameOf)) });
-    return (
-      <View testID={testID()} class="items-end gap-1">
-        <Bubble class="max-w-xl">{item.text}</Bubble>
-        <Text class="text-xs text-muted-foreground">{`${formatListTime(item.at)} · ${to()}`}</Text>
+        <Recipients bots={item.targets} names />
       </View>
     );
   }
   return (
-    <View testID={testID()} class="flex-row gap-2.5">
-      <BotAvatar bot={botById(item.botId) ?? { name: item.botId }} testID={`${testID()}-avatar`} />
-      <View class="flex-1 min-w-0 gap-0.5">
-        <View class="flex-row items-center gap-2">
-          <Text class="text-sm font-semibold text-foreground">{nameOf(item.botId)}</Text>
-          <If when={item.botId === props.main}>
-            <Text class="text-xs text-muted-foreground">{t("groups.mainBot")}</Text>
-          </If>
-          <Text class="text-xs text-muted-foreground">{formatListTime(item.at)}</Text>
-        </View>
-        <MarkdownView markdown={item.text} selectable />
+    <View testID={`topic-item-${item.id}`}>
+      <MarkdownView markdown={item.kind === "reply" ? item.text : ""} selectable />
+    </View>
+  );
+}
+
+/** The owner's consecutive posts, right-aligned bubbles, each with whom it went to. */
+function OwnerRun(props: { run: Run; main: string | null }) {
+  const to = (item: Extract<TopicItem, { kind: "post" }>) =>
+    item.mentioned
+      ? t("groups.postTo", { bots: formatNames(item.targets.map(nameOf)) })
+      : item.targets.length === 1 && item.targets[0] === props.main
+        ? t("groups.postToMain", { bot: nameOf(item.targets[0]!) })
+        : t("groups.postToWorking", { bots: formatNames(item.targets.map(nameOf)) });
+  return (
+    <View testID={`topic-run-${props.run.key}`} class="items-end gap-2 py-1">
+      <Each of={props.run.items.filter((item): item is Extract<TopicItem, { kind: "post" }> => item.kind === "post")} key={(item) => item.id}>
+        {(item) => (
+          <View testID={`topic-item-${item().id}`} class="items-end gap-1">
+            <Bubble class="max-w-xl bg-primary/10 dark:bg-primary/20">{item().text}</Bubble>
+            <View accessible accessibilityLabel={`${formatListTime(item().at)}, ${to(item())}`} class="flex-row items-center gap-1.5">
+              <Text class="text-xs text-muted-foreground">{formatListTime(item().at)}</Text>
+              <Icon name="chevron-right" class="size-3 text-muted-foreground" />
+              <Recipients bots={item().targets} />
+            </View>
+          </View>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+/** Who something goes to, as avatars, with the names when `names` is set. Callers carry the sentence for screen readers. */
+function Recipients(props: { bots: readonly string[]; names?: boolean }) {
+  return (
+    <View class="flex-row items-center gap-1.5">
+      <View class="flex-row gap-0.5">
+        <Each of={[...props.bots]} key={(bot) => bot}>
+          {(bot) => <BotAvatar size="xs" bot={botById(bot()) ?? { name: bot() }} />}
+        </Each>
       </View>
+      <If when={props.names}>
+        <Text class="text-xs text-foreground line-clamp-1">{formatNames(props.bots.map(nameOf))}</Text>
+      </If>
     </View>
   );
 }
@@ -514,13 +585,14 @@ function PostComposer(props: { target: { groupId: string } | { topicId: string }
     if (sent.trim() === "" || command.busy() || disabled()) return;
     if ((await command.run(() => postToGroup(props.target, sent, mentions()))) && mounted && text() === sent) text.set("");
   };
+  const recipients = () => (mentions().length > 0 ? mentions() : props.defaults);
   const to = () => {
     const named = mentions();
     if (named.length > 0) return t("groups.sendTo", { bots: formatNames(named.map(nameOf)) });
     if (props.defaults.length === 1 && props.defaults[0] === props.main) return t("groups.sendToMain", { bot: nameOf(props.main!) });
     return t("groups.sendToWorking", { bots: formatNames(props.defaults.map(nameOf)) });
   };
-  const keys = () => ({ send: shortcutLabel("enter"), newline: shortcutLabel("shift+enter") });
+  const keys = () => ({ send: shortcutLabel("enter") });
   const placeholder = () => (!hostReady() ? t("conversation.hostOffline") : fresh ? t("groups.newTopic") : t("groups.reply"));
   return (
     <View class="gap-1.5">
@@ -537,12 +609,16 @@ function PostComposer(props: { target: { groupId: string } | { topicId: string }
         />
         <InputGroupAddon>
           <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-1.5">
-            <Badge variant="secondary" testID="group-composer-to">{to()}</Badge>
+            <If when={recipients().length > 0}>
+              <View testID="group-composer-to" accessible accessibilityLabel={to()} class="flex-row items-center gap-1 rounded-full bg-secondary py-0.5 pl-1 pr-2.5">
+                <Recipients bots={recipients()} names />
+              </View>
+            </If>
             <DropdownMenu
               testID="group-mention-menu"
               trigger={
-                <Button testID="group-mention" variant="ghost" size="xs" disabled={!hostReady()} class="rounded-full">
-                  {t("groups.mention")}
+                <Button testID="group-mention" variant="ghost" size="icon-xs" accessibilityLabel={t("groups.mention")} disabled={!hostReady()} class="rounded-full">
+                  <Text class="text-sm font-medium text-muted-foreground">@</Text>
                 </Button>
               }
             >
@@ -569,7 +645,6 @@ function PostComposer(props: { target: { groupId: string } | { topicId: string }
           </Button>
         </InputGroupAddon>
       </InputGroup>
-      <Text testID="group-composer-hint" class="px-4 text-xs text-muted-foreground">{t("groups.composerHint", keys())}</Text>
       <If when={command.error()}>
         <View role="alert" testID="group-composer-error" class="px-4">
           <Text class="text-xs text-destructive">{command.error()}</Text>

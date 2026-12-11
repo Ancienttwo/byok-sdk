@@ -16,6 +16,8 @@ appliesTo:
 > - Council 第 1 轮（2026-12-11，Carbon，`b041e3c6a`）：Go with conditions。七项阻断已并入本稿：外壳 CSP 对 `srcdoc` 的继承（D5）、MCP 1 MiB 帧上限（D2）、导出与打开的 bridge 权威（D5、D7）、条目 key 前缀冲突（D4）、缩略图不能复用 Bot 的浏览器会话（D6）、`readOnlyToolsets` 已移除（D3）、MCP Apps 握手字段（D5）。评审全文不入库。
 > - Owner 2026-12-11 按建议裁定 §6 的 O1–O4。
 >
+> **被 [ADR-0073](./ADR-0073-desktop-in-app-browser.md) 修订（2026-12-11，Owner 同日要求网页作品也在内置浏览器里看）**：卡片与 Library 的主按钮「打开」改为在右侧面板的网页页签里打开，在不带任何登录的干净会话里，页面由 Host 回环路由加一次性令牌提供（本 ADR O1 (b)）；「用默认浏览器打开」保留为第二个按钮。浏览器页签落地之前仍只在默认浏览器中打开。见 ADR-0073 D7。
+>
 > **承接**：ADR-052 D2（禁止 `webview`）、[ADR-056](./ADR-0056-desktop-dynamic-reports.md) D18（把自带样式的 HTML 交给浏览器）、[ADR-058](./ADR-0058-external-effect-tools.md)（截图在执行进程内重编码）、[ADR-068](./ADR-0068-gen-ui-a2ui.md)（A2UI 生成式 UI；§5 回链本 ADR）。
 >
 > 本文对现有实现的陈述以 `main @ af9f2eb` 为基线，与代码不一致时以代码为准。
