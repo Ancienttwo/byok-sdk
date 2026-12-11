@@ -64,15 +64,74 @@ export function buildOnboardingCliEntries(
 }
 
 /**
- * The AI configuration with every model of the `left` runtimes switched off, so the Bots never hand them work
- * (owner 2026-12-11, after Mira's "Choose local agents"). Other overlays stay as they are.
+ * A model whose `enabled: false` overlay was written by this onboarding flow, with its runtime and pre-flow `enabled`
+ * state (`true` or absent) so a retry that re-selects the runtime restores only this flow's disable.
  */
-export function withRuntimesOff(view: ProvidersView, left: ReadonlySet<string>): ProviderConfiguration {
+export interface OnboardingDisabledModel {
+  readonly runtime: string;
+  readonly priorEnabled: true | undefined;
+}
+
+/** Result of reconciling `ProvidersView` overlays against the runtimes currently left unticked in onboarding. */
+export interface ReconciledOnboardingProviders {
+  readonly configuration: ProviderConfiguration;
+  readonly disabled: ReadonlyMap<string, OnboardingDisabledModel>;
+  readonly changed: boolean;
+}
+
+function ownOverlay(
+  overlays: Readonly<Record<string, ModelProfileOverlay>>,
+  id: string,
+): ModelProfileOverlay | undefined {
+  return Object.hasOwn(overlays, id) ? overlays[id] : undefined;
+}
+
+/**
+ * Reconciles `view` against the runtimes left unticked (`left`) on a first-run submit or retry:
+ * - disables currently enabled models of runtimes in `left`, recording their pre-flow `enabled` state
+ * - reverts only models previously disabled by this flow (`previouslyDisabled`) whose runtime is no longer in `left`
+ * - leaves pre-existing user disables and unrelated overlays untouched
+ */
+export function reconcileOnboardingProviders(
+  view: ProvidersView,
+  left: ReadonlySet<string>,
+  previouslyDisabled: ReadonlyMap<string, OnboardingDisabledModel> = new Map(),
+): ReconciledOnboardingProviders {
   const overlays: Record<string, ModelProfileOverlay> = { ...view.configuration.overlays };
-  for (const model of view.models) {
-    if (left.has(model.runtime)) overlays[model.id] = { ...overlays[model.id], enabled: false };
+  const disabled = new Map(previouslyDisabled);
+  let changed = false;
+
+  for (const [modelId, record] of previouslyDisabled) {
+    if (left.has(record.runtime)) continue;
+    disabled.delete(modelId);
+    const current = ownOverlay(overlays, modelId);
+    if (current?.enabled !== false) continue;
+    changed = true;
+    if (record.priorEnabled === true) {
+      overlays[modelId] = { ...current, enabled: true };
+    } else {
+      const { enabled: _removed, ...rest } = current;
+      if (Object.keys(rest).length > 0) overlays[modelId] = rest;
+      else delete overlays[modelId];
+    }
   }
-  return { ...view.configuration, overlays };
+
+  for (const model of view.models) {
+    if (!left.has(model.runtime)) continue;
+    const current = ownOverlay(overlays, model.id);
+    if (current?.enabled === false) continue;
+    if (!disabled.has(model.id)) {
+      disabled.set(model.id, { runtime: model.runtime, priorEnabled: current?.enabled === true ? true : undefined });
+    }
+    overlays[model.id] = { ...current, enabled: false };
+    changed = true;
+  }
+
+  return {
+    configuration: changed ? { ...view.configuration, overlays } : view.configuration,
+    disabled,
+    changed,
+  };
 }
 
 /**
@@ -88,6 +147,8 @@ export function OnboardingScreen() {
   // Stable per-preset ids drawn once per mount so a retried Continue after a refusal saves the same profiles and never duplicates.
   const botIdsByRole = new Map<string, string>();
   const fallbackBotId = crypto.randomUUID();
+  // Models disabled by this onboarding mount, kept across retries so re-selecting an agent reverts only this flow's writes.
+  let disabledByFlow: ReadonlyMap<string, OnboardingDisabledModel> = new Map();
   const botIdForRole = (roleId: string): string => {
     let id = botIdsByRole.get(roleId);
     if (id === undefined) {
@@ -211,9 +272,15 @@ export function OnboardingScreen() {
     const profiles = buildProfiles(entry);
     const left = new Set(cliEntries().filter((candidate) => candidate.selectable && !used(candidate)).map((candidate) => candidate.choice.runtime));
     const saved = await saveCommand.run(async () => {
-      if (left.size > 0) {
+      if (left.size > 0 || disabledByFlow.size > 0) {
         const view = providersView() ?? (await bridge.call("settings.providers", undefined));
-        if (view) await saveProviders(withRuntimesOff(view, left));
+        if (view) {
+          const reconciled = reconcileOnboardingProviders(view, left, disabledByFlow);
+          if (reconciled.changed) {
+            await saveProviders(reconciled.configuration);
+          }
+          disabledByFlow = reconciled.disabled;
+        }
       }
       for (const profile of profiles) {
         await saveBot({ ...profile, autonomy: "auto" });
