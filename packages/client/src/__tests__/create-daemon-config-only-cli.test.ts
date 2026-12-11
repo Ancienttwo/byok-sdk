@@ -115,7 +115,7 @@ describe('Salesko-shaped CLI config sets isolation and static auto from the file
     const daemon = createDaemon(config);
     const effective = daemon.status().config;
     expect(effective.runtimes).toEqual([
-      { id: 'pi', source: 'sdk-built', toolAuthorizationAuto: true, isolation: { agentUserContext: 'excluded' }, versionPolicy: { minimumVersion: '1.8.0' }, runtimeEnvironment: { base: 'login-shell' } },
+      { id: 'pi', source: 'sdk-built', toolAuthorizationAuto: true, isolation: { agentUserContext: 'excluded' }, versionPolicy: { minimumVersion: '1.9.1' }, runtimeEnvironment: { base: 'login-shell' } },
       { id: 'claude', source: 'sdk-built', toolAuthorizationAuto: true, isolation: { agentUserContext: 'excluded', agentSessionPersistence: 'disabled' }, versionPolicy: { minimumVersion: '2.1.336' }, runtimeEnvironment: { base: 'login-shell' } },
     ]);
     expect(effective.toolAuthorization).toEqual({
