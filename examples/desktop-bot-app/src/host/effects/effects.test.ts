@@ -1050,7 +1050,7 @@ it.skipIf(process.platform === 'win32')('next Host start closes owned leftover b
   expect(await cli.invocations()).toEqual([]);
 
   const writerPaths = browserRuntimePaths(killed.sessionDir, killed.session);
-  const writerDirReal = realpathSync(effectsLayout(killed.root).browserStateDir);
+  const writerDirReal = realpathSync(killed.sessionDir);
 
   const killSpy = vi.spyOn(process, 'kill');
   const nextStore = HostStore.open(':memory:');
