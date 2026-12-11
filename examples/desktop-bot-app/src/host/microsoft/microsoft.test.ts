@@ -241,7 +241,7 @@ describe('Microsoft 365 Host', () => {
       });
     }
     expect(parameters.get('client_id')).toBe(CLIENT);
-    const view = f.m['microsoft.view'](undefined);
+    const view = await f.m['microsoft.view'](undefined);
     expect(view.services).toEqual({ onedrive: true, outlook: true });
     expect(() => checkConnectorSwitch(undefined, undefined, 'outlook', true, view)).not.toThrow();
     expect(f.store.setBotConnector(BOT, 'outlook', true)).toEqual(['outlook']);
@@ -266,7 +266,7 @@ describe('Microsoft 365 Host', () => {
     f.refreshErrors.denied = true;
     f.advance();
     await expect(f.save(CSV)).rejects.toMatchObject({ code: 'microsoft_expired' });
-    expect(f.m['microsoft.view'](undefined).state).toBe('expired');
+    expect((await f.m['microsoft.view'](undefined)).state).toBe('expired');
     expect(f.calls.at(-1)?.url.pathname).toBe(OAUTH + '/token');
   });
 
@@ -340,7 +340,7 @@ describe('Microsoft 365 Host', () => {
   it('only connects granted switches and clears local Microsoft custody, switches and receipts on disconnect', async () => {
     const f = await fixture();
     await f.signIn();
-    const view = f.m['microsoft.view'](undefined);
+    const view = await f.m['microsoft.view'](undefined);
     expect(connectorsView(f.store, undefined, undefined, BOT, 0, view).connectors).toEqual([
       { id: 'onedrive', connection: 'connected', enabled: false, watches: 0 },
       { id: 'outlook', connection: 'none', enabled: false, watches: 0 },
