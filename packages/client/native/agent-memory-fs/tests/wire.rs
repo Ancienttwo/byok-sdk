@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
@@ -188,7 +188,10 @@ fn request_frame_limit_and_unterminated_last_token() {
     let reply: Value = serde_json::from_slice(&process.raw(&padded)).unwrap();
     refusal(reply, "protocol_sequence");
     padded.insert(BUFFER - 1, b' ');
-    process.input.take().unwrap().write_all(&padded).unwrap();
+    // The helper exits as soon as it reads past the frame limit, which can close stdin mid-write.
+    if let Err(error) = process.input.take().unwrap().write_all(&padded) {
+        assert_eq!(error.kind(), ErrorKind::BrokenPipe, "unexpected write failure: {error}");
+    }
     assert!(!process.child.wait().unwrap().success());
 
     let (_temp, home) = temp_home();
