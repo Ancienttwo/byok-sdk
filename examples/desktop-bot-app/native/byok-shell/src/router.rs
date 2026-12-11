@@ -9,18 +9,19 @@ use serde_json::Value;
 
 use crate::bridge::BridgeErrorCode;
 use crate::contract::BridgeContract;
-use crate::custody::{DEFAULT_CUSTODY_DEADLINE, SecretBytes, list_from_custody, submit_to_custody};
+use crate::custody::{DEFAULT_CUSTODY_DEADLINE, SecretBytes, list_from_custody, sources_from_custody, submit_to_custody};
 use crate::host::HostSupervisor;
 use crate::maintenance::MaintenanceLock;
 use crate::recovery::{shell_restore, shell_start_fresh, shell_state};
 
-/// Exact list of `mainMethods` dispatched by [`ShellRouter`] (`keys.list` and `shell.state` via
+/// Exact list of `mainMethods` dispatched by [`ShellRouter`] (`keys.list`, `keys.sources` and `shell.state` via
 /// [`ShellRouter::dispatch_renderer`]; `keys.submit`, `shell.restore`, and `shell.startFresh` via
 /// dedicated `ShellRouter` methods). `settings.loginItem` and `settings.setLoginItem` execute
 /// exclusively on the NSH engine thread in `byok-nsh-adapter`.
 pub const HANDLED_MAIN_METHODS: &[&str] = &[
     "keys.submit",
     "keys.list",
+    "keys.sources",
     "shell.state",
     "shell.restore",
     "shell.startFresh",
@@ -157,6 +158,22 @@ impl ShellRouter {
                     )
                     .map_err(|err| ShellRouteError::new(err.code, err.message))?;
                     Ok(Value::Array(statuses))
+                }
+                "keys.sources" => {
+                    if !params.is_null() {
+                        return Err(ShellRouteError::new(
+                            BridgeErrorCode::InvalidParams.as_str(),
+                            "keys.sources takes no params",
+                        ));
+                    }
+                    sources_from_custody(
+                        self.supervisor.command_spec(),
+                        contract.host_commands.custody.as_str(),
+                        self.custody_deadline,
+                        Some(&self.maintenance),
+                        Some(&self.supervisor),
+                    )
+                    .map_err(|err| ShellRouteError::new(err.code, err.message))
                 }
                 "keys.submit" => Err(ShellRouteError::new(
                     BridgeErrorCode::InvalidParams.as_str(),

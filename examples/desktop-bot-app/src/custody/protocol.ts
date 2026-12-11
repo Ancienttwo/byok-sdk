@@ -4,6 +4,7 @@
  * runtime code.
  */
 import type { ProviderConfiguration, ProviderStatus } from '@byok-sdk/keys';
+import type { ImportSource, ImportSources } from '../keys/import-sources.ts';
 import type { WatchCredential } from '../watch/custody/protocol.ts';
 
 /** The argv command under which the Host executable re-enters as the custody child. */
@@ -13,6 +14,8 @@ export const CUSTODY_COMMAND = 'byok-desktop-custody';
 export type CustodyChange =
   | { readonly op: 'configure'; readonly configuration: ProviderConfiguration; readonly secret?: string }
   | { readonly op: 'replace_secret'; readonly profileRef: string; readonly secret: string }
+  /** Writes a profile with a key custody reads from the owner's cc-switch provider (ADR-0071): no key crosses the bridge. */
+  | { readonly op: 'import'; readonly configuration: ProviderConfiguration; readonly source: ImportSource }
   /** Removes a provider profile and its key from the OS store together (#2840). It carries no secret. */
   | { readonly op: 'remove'; readonly profileRef: string }
   /** A data-source API secret for watches (ADR-058 D5): stored in the OS store and read only by the Cloudflare custody role. */
@@ -25,18 +28,23 @@ export interface WatchCredentialStored { readonly credential: WatchCredential; r
 export interface ProviderRemoved { readonly profileRef: string; readonly removed: boolean }
 
 /** A change that writes a provider profile or its key, and answers with the profile's status. */
-export type ProviderWrite = Extract<CustodyChange, { readonly op: 'configure' | 'replace_secret' }>;
+export type ProviderWrite = Extract<CustodyChange, { readonly op: 'configure' | 'replace_secret' | 'import' }>;
 
 /** The status a change answers with: a watch credential's receipt, a removal's receipt, or the provider profile's status. */
 export type CustodyStatusOf<C extends CustodyChange> = C extends { readonly op: 'watch_credential' } ? WatchCredentialStored
   : C extends { readonly op: 'remove' } ? ProviderRemoved : ProviderStatus;
 
-/** `list` carries nothing but its op: no secret goes in, and the statuses that come out hold none. */
-
-export type CustodyRequest = CustodyChange | { readonly op: 'list' };
+/**
+ * `list` and `sources` carry nothing but their op: no secret goes in, and what comes out holds none. `sources` reads
+ * the setups an owner has elsewhere (ADR-0071); custody reads them because cc-switch keeps keys beside the rest.
+ */
+export type CustodyRequest = CustodyChange | { readonly op: 'list' } | { readonly op: 'sources' };
 
 /** A change's committed profile status, or a list's statuses: secret-free, as the registry reports them. */
-export type CustodyResult = { readonly status: ProviderStatus | WatchCredentialStored | ProviderRemoved } | { readonly statuses: readonly ProviderStatus[] };
+export type CustodyResult =
+  | { readonly status: ProviderStatus | WatchCredentialStored | ProviderRemoved }
+  | { readonly statuses: readonly ProviderStatus[] }
+  | { readonly sources: ImportSources };
 
 /** What crosses back to the shell: the result, or the refusal. */
 export type CustodyReceipt =
