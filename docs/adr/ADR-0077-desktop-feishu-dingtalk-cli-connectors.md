@@ -6,7 +6,7 @@ appliesTo:
   - capability.desktop.desktop-bot-app
 ---
 
-# ADR-0076 · Desktop Feishu and DingTalk connectors through vendor CLIs
+# ADR-0077 · Desktop Feishu and DingTalk connectors through vendor CLIs
 
 The owner approved native CLI sign-in for Feishu and DingTalk in [#3062](https://github.com/aimpact-inc/byok-sdk/issues/3062). This applies the tool-auth rule in [ADR-0058 D5](./ADR-0058-external-effect-tools.md). The vendor CLI manages its own configuration, credentials, refresh and revocation. The Host uses separate CLI configuration directories per connector and keeps account identifiers and remote artifact receipts in its store. Authentication pushes use the same envelope as `watch.auth` and add a step. Starting and challenge events include the mode. Challenges carry the HTTPS approval link and the user-facing code when available. The device polling code, CLI output and local paths stay on the Host.
 
