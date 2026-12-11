@@ -1,9 +1,9 @@
 import type { MethodHandlers } from '../../bridge/domain.ts';
 import { BRIDGE_VERSION, bridgeCallFailure, type BridgeErrorCode, type BridgeMethods, type HostMethods, type HostState, type RendererMethod } from '../../bridge/protocol.ts';
 import type { DraftUpdate } from '../conversation/view.ts';
-import { sanitizePhoneBridgeEvent, sanitizePhoneCallResult } from './phone-sanitize.ts';
+import { PHONE_RESULT_PROJECTORS, sanitizePhoneBridgeEvent, sanitizePhoneCallResult } from './phone-sanitize.ts';
 
-export { sanitizePhoneBridgeEvent, sanitizePhoneCallResult };
+export { PHONE_RESULT_PROJECTORS, sanitizePhoneBridgeEvent, sanitizePhoneCallResult };
 
 export const REMOTE_BRIDGE_METHODS = Object.freeze([
   'status', 'board.view',
@@ -297,7 +297,7 @@ export function createPhoneRemoteBridge(host: RemoteBridgeHost, signal?: AbortSi
       if (refusal !== null) return refusal;
     }
     const result = await scoped.call(method, params, options);
-    return sanitizePhoneCallResult(result as RemoteCallResult<PhoneRemoteMethod>);
+    return sanitizePhoneCallResult(method, result as RemoteCallResult<PhoneRemoteMethod>);
   };
   return {
     bridgeVersion: scoped.bridgeVersion,
