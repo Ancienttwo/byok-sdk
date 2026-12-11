@@ -11,7 +11,7 @@ import type { ActiveTask, OfferPhaseContext } from './support.js';
 import { outboundErrorMessage } from '../outbound-error.js';
 import { pendingCancelBeforeActive } from './support.js';
 import type { TaskRunner } from '../task-runner.js';
-import type { AcceptedOfferPayload } from './support.js';
+import type { AcceptedOfferPayload } from './deps.js';
 import type { OfferHeld, OfferLimits, OfferManifest, OfferRequest, OfferRuntime, OfferWorkspace } from './offer.js';
 import { hostFor } from './host.js';
 import { beginTerminal, drainApprovals } from './finish.js';

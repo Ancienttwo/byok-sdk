@@ -1,4 +1,29 @@
 /**
+ * M5 batch-3 (workstream 2): default cap (64 MiB) on accumulated
+ * (approximate) agent-event output bytes this daemon tolerates for a single
+ * task before tearing it down as a resource-limit violation — see
+ * `TaskRunnerDeps.maxTaskOutputBytes` and `DaemonConfig.maxTaskOutputBytes`
+ * (`create-daemon.ts`) for the full contract, including the
+ * zero/negative-is-a-config-error / `Number.POSITIVE_INFINITY`-is-the-real-
+ * opt-out pin.
+ */
+export const DEFAULT_MAX_TASK_OUTPUT_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Default number of `memory-reader` Attempts that may run concurrently in one
+ * canonical Agent home. Readers are counted apart from the writer. A home has
+ * at most one writer Attempt, fixed: the writer runs in the home itself, so a
+ * second writer would co-write `MEMORY.md`, `notes/` and `.git`.
+ */
+export const DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME = 8;
+
+/**
+ * Default number of tasks one daemon runs at once, across every Agent home and
+ * runtime: active tasks plus offers already admitted past this cap.
+ */
+export const DEFAULT_MAX_CONCURRENT_TASKS = 16;
+
+/**
  * M4 Phase 3: default wait for `requestApproval` (see its own doc comment)
  * before force-resolving an unanswered out-of-band approval as a fail-closed
  * rejection — generous enough for a real human to actually notice and act on

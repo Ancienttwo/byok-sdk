@@ -30,8 +30,8 @@ import { settleAgentMemoryCommitCopy } from './agent-memory.js';
 import type { PreparedExecutionObservation, ActiveTask, ClaimedAgentFailureContext, OfferPhaseContext } from './support.js';
 import { outboundErrorMessage } from '../outbound-error.js';
 import { offeredInstruction, errorMessage, pendingCancelBeforeActive } from './support.js';
-import type { TaskRunner, TaskRunnerDeps } from '../task-runner.js';
-import type { AcceptedOfferPayload } from './support.js';
+import type { TaskRunner } from '../task-runner.js';
+import type { AcceptedOfferPayload, TaskRunnerDeps } from './deps.js';
 import type { OfferClaim, OfferHeld, OfferLimits, OfferManifest, OfferRequest, OfferRuntime, OfferWorkspace } from './offer.js';
 import { activateOffer, type OfferActivationInput } from './offer-activation.js';
 import {

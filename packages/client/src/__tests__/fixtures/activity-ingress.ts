@@ -1,4 +1,4 @@
-import type { TaskRunnerDeps } from '../../daemon/task-runner';
+import type { TaskRunnerDeps } from '../../daemon/task-runner/deps';
 import type { ActivityIngress, HarnessInfo } from '@byok-sdk/protocol';
 import type { RuntimeAdapter } from '../../types';
 
