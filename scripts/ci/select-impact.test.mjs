@@ -1169,3 +1169,32 @@ test('device setup guide selects schema/example admission and generator checks',
     assert.deepEqual(reviewedScripts[path].tests, ['scripts/docs/device-setup.test.mjs']);
   }
 });
+
+test('#3088: mobile keychain nshm and TSX binding paths select root CI checks without desktop fan-out', () => {
+  for (const path of [
+    'examples/mobile-remote-app/.gitignore',
+    'examples/mobile-remote-app/nsh.json',
+    'examples/mobile-remote-app/nsh.lock',
+    'examples/mobile-remote-app/tsconfig.json',
+    'examples/mobile-remote-app/App.tsx',
+    'examples/mobile-remote-app/src/platform/keychain.ts',
+    'examples/mobile-remote-app/src/platform/keychain.test.tsx',
+    'examples/mobile-remote-app/ext/byok-keychain/Cargo.toml',
+    'examples/mobile-remote-app/ext/byok-keychain/Cargo.lock',
+    'examples/mobile-remote-app/ext/byok-keychain/rust-toolchain.toml',
+    'examples/mobile-remote-app/ext/byok-keychain/src/lib.rs',
+    'examples/mobile-remote-app/ext/byok-keychain/src/ios.rs',
+    'examples/mobile-remote-app/ext/byok-keychain/src/android.rs',
+  ]) {
+    assert.deepEqual(selectImpact([path]), {
+      dirs: [], files: [path], families: [], reason: 'root-ci-scripts',
+    }, path);
+  }
+  for (const path of [
+    'examples/mobile-remote-app/other.json',
+    'examples/mobile-remote-app/ext/byok-keychain/build.rs',
+    'examples/mobile-remote-app/ext/other/src/lib.rs',
+  ]) {
+    assert.throws(() => selectImpact([path]), /Reviewed CI mapping required/i, path);
+  }
+});

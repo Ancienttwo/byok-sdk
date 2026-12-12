@@ -1,0 +1,12 @@
+{
+  "name": "BYOK Mobile Remote",
+  "id": "io.byok-sdk.mobile-remote-app",
+  "version": "0.1.0",
+  "build": 1,
+  "capabilities": {},
+  "dependencies": {
+    "byok-keychain": {
+      "path": "ext/byok-keychain"
+    }
+  }
+}

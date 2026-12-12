@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "byok-keychain",
+      "version": "0.1.0",
+      "path": "ext/byok-keychain",
+      "module": "byok-keychain"
+    }
+  ]
+}
