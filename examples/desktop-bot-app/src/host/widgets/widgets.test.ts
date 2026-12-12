@@ -574,6 +574,8 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
     const patched = await settle(() => handlers['thread.report']({ botId: WRITER.id, itemKey: 'r1' }));
     expect(surfaceOf(patched).dataModel.bindings).toEqual(surfaceOf(after).dataModel.bindings);
     expect(surfaceOf(patched).dataModel.status).toEqual(surfaceOf(after).dataModel.status);
+    // A retry and a patch keep the requests each held block pinned at compose.
+    expect(store.report(WRITER.id, 'r1')!.requests).toEqual({ b_done: { widgetId: 'w1' }, b_waiting: { widgetId: 'w2' } });
     await expect(settle(() => handlers['thread.report']({ botId: WRITER.id, itemKey: 'r2' }))).rejects.toMatchObject({ code: 'invalid_params' });
     await expect(handlers['thread.retryReportBlock']({ botId: WRITER.id, itemKey: 'r1', componentId: 'ghost' })).rejects.toMatchObject({ code: 'invalid_params' });
   });

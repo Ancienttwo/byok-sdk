@@ -114,7 +114,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
   - 重试机制本身完整实现（`k8.retryReportBlock`，D7），供绑定可以重跑的注册表（例如定制版的配方）使用。
 - **Host 的重试流程**（`src/host/reports/service.ts` 的 `ReportService`）：
   1. 读已存研报，调 `canRetryReportBlock`。`block_ready` 返回当前 `rev`；其他拒绝按 D7 映射，不重跑。
-  2. 调注册表的 `rerun(block, "a<n+1>", { botId, turnId })`，这一步可以等待。
+  2. 调注册表的 `rerun(block, "a<n+1>", { botId, turnId })`，这一步可以等待。（已由 [ADR-068](./ADR-0068-gen-ui-a2ui.md) D5 修订：scope 还带上该块解析时固定的数据请求。）
   3. 在 store 事务内，对当时最新的已存研报调 `retryReportBlock(payload, blockId, attempt 或 null)`。接受后再用 L1 的 `reportEnvelopeFits` 按该研报的 `subjects` 检查新载荷的信封，放不下时按载荷超限拒绝（D7 的 `method_failed`）。都通过时写入新载荷，追加 `ready` 尝试的条目副本，`rev` 加 1。拒绝时什么都不写，研报保持原来的 `rev` 与载荷。
 - **研报 `rev`**：接受时为 1，每次被接受的重试加 1。单块重试下每块至多 4 次尝试、至多 8 块（D6），`rev` 自然有界；引入跨 Turn `patch_report` 后由 [ADR-062](./ADR-0062-report-patches.md) 统一增设 `WIDGET_LIMITS.revsPerReport = 100` 上限。
 - **配额**：重试是 Host 的动作，不是模型的工具调用，不经模型，不经 K8，不产生输入条目，不计入 ADR-053 的 `widgetsPerTurn`。被重试的块原先没有证据，叙述的白名单不可能依赖它，所以重试后不重做白名单检查。
