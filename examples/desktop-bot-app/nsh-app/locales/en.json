@@ -994,6 +994,7 @@
   "threads.reason.watchPaused": "Watch paused",
   "threads.reason.watching": "Watching",
   "threads.refusal.bot_active_thread_limit": "This Bot is already doing as many things as it can. Wait for one to finish, or close one.",
+  "threads.refusal.budget_exhausted": "This topic's budget is used up.",
   "threads.refusal.forward_limit": "This message has been passed on as often as it may.",
   "threads.refusal.invalid_text": "That text can't be used: it's empty or too long.",
   "threads.refusal.invalid_title": "Give the thread a title of 1 to 80 characters.",
