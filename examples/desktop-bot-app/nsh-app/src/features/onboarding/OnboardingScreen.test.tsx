@@ -36,6 +36,19 @@ function makeDevice(runtimes: readonly RuntimeView[]): DeviceView {
   };
 }
 
+function makeProviderModel(id: string, label: string, enabled = true): ProviderModelView {
+  return {
+    id,
+    label,
+    runtime: id.split(":")[0]!,
+    executor: true,
+    effort: false,
+    keyProfile: false,
+    admitted: true,
+    effective: { status: "classified", baseSource: "sdk", routes: [], tier: { value: "deep", source: "sdk" }, capabilities: [], enabled, unavailable: false },
+  };
+}
+
 function onboardingShell(
   calls: Call[],
   options: {
@@ -47,6 +60,7 @@ function onboardingShell(
     providers?: ProvidersView;
   },
 ) {
+  let currentProviders = options.providers ?? null;
   return {
     "byok-nsh-adapter": {
       "ByokShell.start": {
@@ -60,8 +74,12 @@ function onboardingShell(
         if (method === "board.view") return options.view(params);
         if (method === "settings.device") return options.device(params);
         if (method === "bot.save") return options.saveBot ? options.saveBot(params) : null;
-        if (method === "settings.providers") return options.providers ?? null;
-        if (method === "settings.setProviders") return options.providers ? { ...options.providers, configuration: params.configuration } : null;
+        if (method === "settings.providers") return currentProviders;
+        if (method === "settings.setProviders") {
+          if (currentProviders === null) return null;
+          currentProviders = { ...currentProviders, configuration: params.configuration };
+          return currentProviders;
+        }
         if (method === "connect.view") return options.connect ? options.connect() : { account: null, inboundMcp: null };
         if (method.startsWith("connect.") && options.onConnectCall) return options.onConnectCall(method, params);
         if (method === "bot.library") return { botId: params?.botId, threads: [] };
@@ -302,20 +320,10 @@ describe("OnboardingScreen (#2547)", () => {
   test("several ready agents start ticked; Make default moves the default, and an unticked agent is switched off before the Bots save", async () => {
     const calls: Call[] = [];
     const savedBots: BotView[] = [];
-    const providerModel = (id: string, label: string): ProviderModelView => ({
-      id,
-      label,
-      runtime: id.split(":")[0]!,
-      executor: true,
-      effort: false,
-      keyProfile: false,
-      admitted: true,
-      effective: { status: "classified", baseSource: "sdk", routes: [], tier: { value: "deep", source: "sdk" }, capabilities: [], enabled: true, unavailable: false },
-    });
     const providers: ProvidersView = {
       deviceId: "dev-1",
       configuration: { overlays: { "codex:gpt": { priority: 2 } } },
-      models: [providerModel("claude:opus", "Claude Opus"), providerModel("claude:sonnet", "Claude Sonnet"), providerModel("codex:gpt", "Codex")],
+      models: [makeProviderModel("claude:opus", "Claude Opus"), makeProviderModel("claude:sonnet", "Claude Sonnet"), makeProviderModel("codex:gpt", "Codex")],
       exhausted: [],
     };
 
@@ -370,6 +378,214 @@ describe("OnboardingScreen (#2547)", () => {
     const saveIndex = calls.findIndex((call) => call.method === "bot.save");
     expect(calls.findIndex((call) => call.method === "settings.setProviders")).toBeLessThan(saveIndex);
     expect(calls[saveIndex]?.params.model).toBe("claude");
+  });
+
+  test("retry after settings.setProviders succeeds and bot.save fails reverts only this flow's disables when the agent is re-selected as default (#3053)", async () => {
+    const calls: Call[] = [];
+    const savedById = new Map<string, BotView>();
+    const savedBots = () => [...savedById.values()];
+    let saveAttempts = 0;
+    const providers: ProvidersView = {
+      deviceId: "dev-1",
+      configuration: {
+        overlays: {
+          "codex:gpt": { priority: 2 },
+          "codex:fast": { enabled: true, note: "quick" },
+          "codex:mini": { enabled: false },
+          "opencode:default": { enabled: false },
+        },
+      },
+      models: [
+        makeProviderModel("claude:opus", "Claude Opus"),
+        makeProviderModel("codex:gpt", "Codex"),
+        makeProviderModel("codex:o3", "Codex o3"),
+        makeProviderModel("codex:fast", "Codex Fast"),
+        makeProviderModel("codex:mini", "Codex Mini", false),
+        makeProviderModel("opencode:default", "OpenCode", false),
+      ],
+      exhausted: [],
+    };
+
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 860,
+      modules: onboardingShell(calls, {
+        view: (params) => ({
+          bots: savedBots(),
+          roles: ROLES,
+          models: CATALOG_MODELS,
+          groups: [], needsYou: 0, busy: false, deviceName: "Studio Mac",
+          ...(params.botId !== null && savedById.has(params.botId) ? { ...mainThread(params.botId) } : {}),
+        }),
+        device: () =>
+          makeDevice([
+            { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: true },
+            { id: "codex", present: true, outcome: "available", version: "0.9.0", verdict: "allow", authPresent: true },
+          ]),
+        saveBot: (profile) => {
+          saveAttempts += 1;
+          if (saveAttempts === 1) {
+            throw Object.assign(new Error("Transient save failure"), { code: "method_failed" });
+          }
+          savedById.set(profile.id, { ...profile, archived: false, state: "idle", pendingApprovals: 0, mainThreadId: `main:${profile.id}` });
+          return null;
+        },
+        providers,
+      }),
+    });
+
+    await app.waitFor("id:onboarding-cli-codex");
+    await app.press("id:onboarding-cli-codex");
+    await app.waitUntil(() => app.accessibility("id:onboarding-cli-codex")?.checked === "false");
+
+    // Attempt 1: settings.setProviders disables Codex models, then bot.save fails and keeps onboarding mounted.
+    await app.press("id:onboarding-continue");
+    await app.waitFor("id:onboarding-save-error");
+    expect(app.shows("id:onboarding-screen")).toBe(true);
+    expect(savedBots()).toHaveLength(0);
+
+    // Re-check Codex, make it default (all ready agents ticked -> left.size === 0), and retry Continue.
+    await app.press("id:onboarding-cli-codex");
+    await app.waitUntil(() => app.accessibility("id:onboarding-cli-codex")?.checked === "true");
+    await app.press("id:onboarding-cli-codex-default");
+    await app.waitFor("id:onboarding-cli-codex-is-default");
+    await app.press("id:onboarding-continue");
+    await app.waitFor("id:onboarding-screen", { state: "gone" });
+    await app.waitFor("id:conversation-section");
+
+    const writes = calls.filter((call) => call.method === "settings.setProviders");
+    expect(writes).toHaveLength(2);
+    expect(writes[0]?.params.configuration).toEqual({
+      overlays: {
+        "codex:gpt": { priority: 2, enabled: false },
+        "codex:o3": { enabled: false },
+        "codex:fast": { enabled: false, note: "quick" },
+        "codex:mini": { enabled: false },
+        "opencode:default": { enabled: false },
+      },
+    });
+    expect(writes[1]?.params.configuration).toEqual({
+      overlays: {
+        "codex:gpt": { priority: 2 },
+        "codex:fast": { enabled: true, note: "quick" },
+        "codex:mini": { enabled: false },
+        "opencode:default": { enabled: false },
+      },
+    });
+
+    const providerWriteIndices = calls.flatMap((call, index) => (call.method === "settings.setProviders" ? [index] : []));
+    const botSaveIndices = calls.flatMap((call, index) => (call.method === "bot.save" ? [index] : []));
+    expect(providerWriteIndices[0]).toBeLessThan(botSaveIndices[0]!);
+    expect(providerWriteIndices[1]).toBeLessThan(botSaveIndices[1]!);
+
+    const savePayloads = calls.filter((call) => call.method === "bot.save").map((call) => call.params as { id: string; model: string });
+    expect(savePayloads).toHaveLength(DEFAULT_FIRST_RUN_PRESETS.length + 1);
+    expect(savePayloads[0]!.id).toBe(savePayloads[1]!.id);
+    expect(savePayloads[0]!.model).toBe("claude");
+    expect(savePayloads.slice(1).every((payload) => payload.model === "codex")).toBe(true);
+    expect(savedBots()).toHaveLength(DEFAULT_FIRST_RUN_PRESETS.length);
+    expect(savedBots().every((bot) => bot.model === "codex")).toBe(true);
+  });
+
+  test("retry with another agent still unticked re-enables the re-selected default while keeping the remaining unticked agent off (#3053)", async () => {
+    const calls: Call[] = [];
+    const savedById = new Map<string, BotView>();
+    const savedBots = () => [...savedById.values()];
+    let saveAttempts = 0;
+    const providers: ProvidersView = {
+      deviceId: "dev-1",
+      configuration: {
+        overlays: {
+          "codex:gpt": { priority: 2 },
+          "codex:mini": { enabled: false },
+        },
+      },
+      models: [
+        makeProviderModel("claude:opus", "Claude Opus"),
+        makeProviderModel("codex:gpt", "Codex"),
+        makeProviderModel("codex:mini", "Codex Mini", false),
+        makeProviderModel("opencode:pro", "OpenCode Pro"),
+      ],
+      exhausted: [],
+    };
+
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 860,
+      modules: onboardingShell(calls, {
+        view: (params) => ({
+          bots: savedBots(),
+          roles: ROLES,
+          models: CATALOG_MODELS,
+          groups: [], needsYou: 0, busy: false, deviceName: "Studio Mac",
+          ...(params.botId !== null && savedById.has(params.botId) ? { ...mainThread(params.botId) } : {}),
+        }),
+        device: () =>
+          makeDevice([
+            { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: true },
+            { id: "codex", present: true, outcome: "available", version: "0.9.0", verdict: "allow", authPresent: true },
+            { id: "opencode", present: true, outcome: "available", version: "1.0.0", verdict: "allow", authPresent: true },
+          ]),
+        saveBot: (profile) => {
+          saveAttempts += 1;
+          if (saveAttempts === 1) {
+            throw Object.assign(new Error("Transient save failure"), { code: "method_failed" });
+          }
+          savedById.set(profile.id, { ...profile, archived: false, state: "idle", pendingApprovals: 0, mainThreadId: `main:${profile.id}` });
+          return null;
+        },
+        providers,
+      }),
+    });
+
+    await app.waitFor("id:onboarding-cli-opencode");
+    await app.press("id:onboarding-cli-codex");
+    await app.waitUntil(() => app.accessibility("id:onboarding-cli-codex")?.checked === "false");
+    await app.press("id:onboarding-cli-opencode");
+    await app.waitUntil(() => app.accessibility("id:onboarding-cli-opencode")?.checked === "false");
+
+    await app.press("id:onboarding-continue");
+    await app.waitFor("id:onboarding-save-error");
+
+    // Re-check Codex and make it default while OpenCode stays unticked (left.size > 0).
+    await app.press("id:onboarding-cli-codex");
+    await app.waitUntil(() => app.accessibility("id:onboarding-cli-codex")?.checked === "true");
+    await app.press("id:onboarding-cli-codex-default");
+    await app.waitFor("id:onboarding-cli-codex-is-default");
+    await app.press("id:onboarding-continue");
+    await app.waitFor("id:onboarding-screen", { state: "gone" });
+    await app.waitFor("id:conversation-section");
+
+    const writes = calls.filter((call) => call.method === "settings.setProviders");
+    expect(writes).toHaveLength(2);
+    expect(writes[0]?.params.configuration).toEqual({
+      overlays: {
+        "codex:gpt": { priority: 2, enabled: false },
+        "codex:mini": { enabled: false },
+        "opencode:pro": { enabled: false },
+      },
+    });
+    expect(writes[1]?.params.configuration).toEqual({
+      overlays: {
+        "codex:gpt": { priority: 2 },
+        "codex:mini": { enabled: false },
+        "opencode:pro": { enabled: false },
+      },
+    });
+
+    const providerWriteIndices = calls.flatMap((call, index) => (call.method === "settings.setProviders" ? [index] : []));
+    const botSaveIndices = calls.flatMap((call, index) => (call.method === "bot.save" ? [index] : []));
+    expect(providerWriteIndices[0]).toBeLessThan(botSaveIndices[0]!);
+    expect(providerWriteIndices[1]).toBeLessThan(botSaveIndices[1]!);
+
+    const savePayloads = calls.filter((call) => call.method === "bot.save").map((call) => call.params as { id: string; model: string });
+    expect(savePayloads).toHaveLength(DEFAULT_FIRST_RUN_PRESETS.length + 1);
+    expect(savePayloads[0]!.id).toBe(savePayloads[1]!.id);
+    expect(savePayloads.slice(1).every((payload) => payload.model === "codex")).toBe(true);
+    expect(savedBots()).toHaveLength(DEFAULT_FIRST_RUN_PRESETS.length);
+    expect(savedBots().every((bot) => bot.model === "codex")).toBe(true);
   });
 
   test("import from cc-switch or Magpie leaves first run for Settings › AI accounts without creating Bots", async () => {

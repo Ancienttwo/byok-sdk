@@ -7,6 +7,9 @@ publish = false
 
 [workspace]
 
+# Caret ranges match byok-shell and stay composable inside NSH's generated
+# workspace (reproducibility comes from Cargo.lock --locked). Only nsh-*
+# crates use exact pins matching scripts/nsh-pin.json (ADR-0052).
 [dependencies]
 byok-shell = { path = "../../../native/byok-shell" }
 nsh-core = "=0.9.0"

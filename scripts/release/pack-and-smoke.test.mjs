@@ -105,7 +105,7 @@ test('release graph rejects dev-only declaration dependencies and off-train keys
   const releaseVersion = manifestOf('packages/core').version;
   const keysRecord = /("packages\/keys": \{\r?\n\s+"name": "@byok-sdk\/keys",\r?\n\s+"version": ")[^"]+(")/;
   assert.match(lockText, keysRecord);
-  const runGraph = (keysVersion, mutatePiRecord, referenceDevOnlyCloud = false) => {
+  const runGraph = (keysVersion, mutatePiRecord, referenceDevOnlyCloud = false, mutateFixture) => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'byok-release-graph-'));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const copy = (relative) => {
@@ -125,7 +125,7 @@ test('release graph rejects dev-only declaration dependencies and off-train keys
       mutatePiRecord(record);
       writeFileSync(recordPath, JSON.stringify(record));
     }
-    for (const relative of ['LICENSE', 'packages/client/tsup.config.ts']) copy(relative);
+    for (const relative of ['.node-version', 'LICENSE', 'package.json', 'packages/client/tsup.config.ts']) copy(relative);
     for (const directory of workspaces) copy(`${directory}/package.json`);
     for (const directory of publicDirectories) {
       for (const name of ['README.md', 'LICENSE']) copy(`${directory}/${name}`);
@@ -147,6 +147,7 @@ test('release graph rejects dev-only declaration dependencies and off-train keys
     writeFileSync(keysManifestPath, `${JSON.stringify({ ...manifestOf('packages/keys'), version: keysVersion }, null, 2)}\n`);
     // Keep the lock record equal to the manifest, so only the version rule can fail.
     writeFileSync(path.join(root, 'bun.lock'), lockText.replace(keysRecord, `$1${keysVersion}$2`));
+    if (mutateFixture) mutateFixture(root);
     // This synthetic manifest fixture has no Git history; CI_BASE belongs to
     // the real checkout, whose shrink-only history check runs separately.
     const env = { ...process.env };
@@ -172,6 +173,26 @@ test('release graph rejects dev-only declaration dependencies and off-train keys
   });
   assert.equal(forgedPi.status, 1, 'release graph must reject recorded Pi integrity drift');
   assert.match(forgedPi.stderr, /pi-mcp.*recorded integrity differs from bun\.lock/);
+
+  const floorDrift = runGraph(releaseVersion, undefined, false, (root) => {
+    writeFileSync(path.join(root, '.node-version'), '24.25.0\n');
+  });
+  assert.equal(floorDrift.status, 1, 'release graph must derive engines.node from .node-version');
+  for (const manifestPath of ['package.json', 'packages/core/package.json', 'packages/testkit/package.json', 'examples/desktop-bot-app/package.json']) {
+    assert.match(floorDrift.stderr, new RegExp(`${manifestPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: engines\\.node must be >=24\\.25\\.0`));
+  }
+
+  const crlfNodePin = runGraph(releaseVersion, undefined, false, (root) => {
+    const pin = path.join(root, '.node-version');
+    writeFileSync(pin, `${readFileSync(pin, 'utf8').trimEnd()}\r\n`);
+  });
+  assert.equal(crlfNodePin.status, 0, crlfNodePin.stderr);
+
+  const badNodePin = runGraph(releaseVersion, undefined, false, (root) => {
+    writeFileSync(path.join(root, '.node-version'), 'v24.22.3\n');
+  });
+  assert.equal(badNodePin.status, 1, 'release graph must reject a non-exact .node-version');
+  assert.match(badNodePin.stderr, /\.node-version: must hold one exact X\.Y\.Z version/);
 });
 
 test('release pack accepts exact prerelease versions while Pi remains a stable pin', () => {

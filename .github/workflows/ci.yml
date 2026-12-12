@@ -2539,7 +2539,6 @@ jobs:
           path: &rust-app-targets |
             examples/desktop-bot-app/native/byok-shell/target
             examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/target
-            examples/desktop-bot-app/native/nsh-kline/target
           key: >-
             rust-app-${{ runner.os }}-${{ steps.runner-image.outputs.image }}-${{ runner.arch }}-${{ hashFiles(
             'examples/desktop-bot-app/native/byok-shell/Cargo.lock',
@@ -2547,10 +2546,7 @@ jobs:
             'examples/desktop-bot-app/native/byok-shell/rust-toolchain.toml',
             'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/Cargo.lock',
             'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/Cargo.toml',
-            'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/rust-toolchain.toml',
-            'examples/desktop-bot-app/native/nsh-kline/Cargo.lock',
-            'examples/desktop-bot-app/native/nsh-kline/Cargo.toml',
-            'examples/desktop-bot-app/native/nsh-kline/rust-toolchain.toml') }}
+            'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/rust-toolchain.toml') }}
       - name: Install verified cargo-nextest
         if: matrix.lane == 'app'
         shell: bash
