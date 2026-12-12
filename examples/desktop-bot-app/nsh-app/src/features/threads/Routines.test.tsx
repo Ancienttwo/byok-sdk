@@ -128,7 +128,7 @@ describe("Threads › Routines and Suggested, and Edit Bot's Act on its own (#27
     };
     const app = await openBot(shell, "mod+alt+1");
     await app.waitFor("id:threads-suggested-w2");
-    expect(app.shows("id:threads-suggested-w2 >> text:Open the thread “Check sources”")).toBe(true);
+    expect(app.shows("id:threads-suggested-w2 >> text:Open the task “Check sources”")).toBe(true);
     expect(app.shows("id:threads-suggested-w1 >> text:Schedule “Summarise the news”: Every day at 8:30 AM (UTC)")).toBe(true);
     expect(app.layout("id:threads-routines")!.y).toBeLessThan(app.layout("id:threads-suggested")!.y);
     // The right panel holds no switch: the Bot's settings are Edit Bot's.
