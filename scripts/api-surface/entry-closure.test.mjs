@@ -40,6 +40,31 @@ function fixture(t) {
   return { root, write, json, policies, loadZod, read: file => readFileSync(path.join(root, file), 'utf8') };
 }
 
+test('portable QuickJS policy checks nested workspace modules and rejects Node-only edges', t => {
+  const f = fixture(t);
+  f.policies(entries => {
+    Object.assign(entries['@byok-sdk/core'].policy, {
+      portableQuickJS: true, nodeBuiltins: { workspace: false, thirdParty: false },
+    });
+  });
+  f.write('packages/core/dist/index.js', "export * from './helper.js';");
+  const helper = 'packages/core/dist/helper.js';
+  f.write(helper, '/* Buffer */ export const bytes = new ArrayBuffer(1);');
+  assert.deepEqual(checkEntryClosure(f.root, { update: true }).failures, []);
+  for (const [source, reason] of [
+    ["import 'node:fs';", /node:fs/],
+    ["import 'fs';", /Node builtins are forbidden/],
+    ["import '@byok-sdk/core/sqlite-node';", /not a portable QuickJS entry/],
+    ["import '@byok-sdk/core/system-tool';", /not a portable QuickJS entry/],
+    ["export const load = () => import('./node-only.js');", /imports must be static/],
+    ["export const bytes = Buffer.alloc(1);", /Buffer/],
+    ["export const clone = globalThis['structuredClone'];", /structuredClone/],
+  ]) {
+    f.write(helper, source);
+    assert.match(checkEntryClosure(f.root, { update: true }).failures.join('\n'), reason, source);
+  }
+});
+
 const normalized = (source, sourceType = 'module') => normalizedModuleBytes(source, scanModule(source, { sourceType }).program);
 
 test('private suffix widths 9→10, 99→100 and 96→103 do not change normalized bytes', () => {

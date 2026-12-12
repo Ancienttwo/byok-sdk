@@ -18,8 +18,12 @@ export type CustodyChange =
   | { readonly op: 'import'; readonly configuration: ProviderConfiguration; readonly source: ImportSource }
   /** Removes a provider profile and its key from the OS store together (#2840). It carries no secret. */
   | { readonly op: 'remove'; readonly profileRef: string }
+  /** A reviewed local MCP program. The secret never enters the Host bridge. */
+  | { readonly op: 'tool_credential'; readonly revision: string; readonly secret: string }
   /** A data-source API secret for watches (ADR-058 D5): stored in the OS store and read only by the Cloudflare custody role. */
   | { readonly op: 'watch_credential'; readonly credential: WatchCredential; readonly secret: string };
+
+export interface ToolCredentialStored { readonly revision: string; readonly stored: true }
 
 /** The receipt of a stored watch credential: which one, never its value. */
 export interface WatchCredentialStored { readonly credential: WatchCredential; readonly stored: true }
@@ -32,6 +36,7 @@ export type ProviderWrite = Extract<CustodyChange, { readonly op: 'configure' | 
 
 /** The status a change answers with: a watch credential's receipt, a removal's receipt, or the provider profile's status. */
 export type CustodyStatusOf<C extends CustodyChange> = C extends { readonly op: 'watch_credential' } ? WatchCredentialStored
+  : C extends { readonly op: 'tool_credential' } ? ToolCredentialStored
   : C extends { readonly op: 'remove' } ? ProviderRemoved : ProviderStatus;
 
 /**
@@ -42,7 +47,7 @@ export type CustodyRequest = CustodyChange | { readonly op: 'list' } | { readonl
 
 /** A change's committed profile status, or a list's statuses: secret-free, as the registry reports them. */
 export type CustodyResult =
-  | { readonly status: ProviderStatus | WatchCredentialStored | ProviderRemoved }
+  | { readonly status: ProviderStatus | WatchCredentialStored | ToolCredentialStored | ProviderRemoved }
   | { readonly statuses: readonly ProviderStatus[] }
   | { readonly sources: ImportSources };
 

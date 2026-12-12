@@ -115,6 +115,27 @@ describe('dependency isolation', () => {
     expect(builtins).toEqual({ workspace: [], thirdParty: [] });
   });
 
+  it('exercises exactly the portable SDK entries in the hardened QuickJS smoke suite', () => {
+    const root = new URL('../../../', SRC_URL);
+    const smoke = new URL('packages/core/tests/nsh-quickjs/portable-subpaths.test.ts', root);
+    const imports = [...readFileSync(smoke, 'utf8').matchAll(/import \* as \w+ from '([^']+)'/g)]
+      .map(match => new URL(match[1]!, smoke).href).sort();
+    const entries = JSON.parse(readFileSync(new URL('api-surface/entries.json', root), 'utf8')) as Record<string, {
+      policy: { portableQuickJS?: boolean };
+      facts: { target: string };
+    }>;
+    const portable = Object.keys(entries).filter(name => entries[name]!.policy.portableQuickJS).sort();
+    // The protocol root needs Intl.Segmenter, its testing fixtures use
+    // structuredClone, and the keys root and two other core entries need Node.
+    expect(portable).toEqual([
+      '@byok-sdk/core', '@byok-sdk/core/crypto', '@byok-sdk/core/provider-model', '@byok-sdk/core/sealed-payload',
+      '@byok-sdk/keys/model-route', '@byok-sdk/keys/pi-catalog',
+      '@byok-sdk/protocol/agent-memory', '@byok-sdk/protocol/constants', '@byok-sdk/protocol/report-layout',
+      '@byok-sdk/protocol/watch',
+    ]);
+    expect(imports).toEqual(portable.map(name => new URL(entries[name]!.facts.target, root).href).sort());
+  });
+
   it('never imports any other @byok package', () => {
     const offenders = ALL_SOURCES.filter((file) =>
       /from\s+'@byok\//.test(stripComments(file.text)),

@@ -1,9 +1,11 @@
 import { cleanup, resource, signal, View } from "nsh";
+import type { ToolConnection } from "../../../../src/bridge/domains/tools.ts";
 import type { SkillsMutationResult } from "../../../../src/host/settings/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { addSkillFolder, boardView, locateSkill, pickFolder, readSkills, reloadSkills, removeSkill } from "../../store.ts";
 import { ImportFromAgents } from "./ImportFromAgents.tsx";
 import { SkillsPanel, type Skill } from "./SkillsPanel.tsx";
+import { ToolConnectionDialog, type ReviewTool } from "./ToolConnectionDialog.tsx";
 import { ToolsCatalog } from "./ToolsCatalog.tsx";
 
 type Refusal = Exclude<SkillsMutationResult, { readonly ok: true }>;
@@ -13,6 +15,10 @@ type Refusal = Exclude<SkillsMutationResult, { readonly ok: true }>;
  * revision conflict, never on a Host hint, as the MCP registry does.
  */
 export function SkillsSettings() {
+  const review = signal<{ name: string; connection: ToolConnection } | null>(null);
+  const onReview: ReviewTool = (name, connection) => review.set({ name, connection });
+  // A toolset changes both discovery views without changing the skill library revision.
+  const toolRevision = signal(0);
   const library = resource(() => readSkills());
   const running = signal<"add" | "locate" | "reload" | "remove" | null>(null);
   const refusal = signal<Refusal | null>(null);
@@ -109,8 +115,20 @@ export function SkillsSettings() {
     <SkillsPanel
       discover={
         <View class="gap-6">
-          <ImportFromAgents onImported={() => library.refetch()} />
-          <ToolsCatalog libraryRevision={library()?.revision} onAdded={() => library.refetch()} />
+          <ImportFromAgents onImported={() => library.refetch()} onReview={onReview} toolRevision={toolRevision()} />
+          <ToolsCatalog libraryRevision={library()?.revision} onAdded={() => library.refetch()} onReview={onReview} toolRevision={toolRevision()} />
+          <If when={review()}>
+            {(selected) => (
+              <ToolConnectionDialog
+                name={selected().name}
+                connection={selected().connection}
+                onClose={(refresh) => {
+                  review.set(null);
+                  if (refresh) toolRevision.update((value) => value + 1);
+                }}
+              />
+            )}
+          </If>
         </View>
       }
       library={library()}

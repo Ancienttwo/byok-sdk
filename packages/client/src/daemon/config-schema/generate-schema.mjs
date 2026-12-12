@@ -124,10 +124,19 @@ class SchemaBuilder {
     if (values.length === 1) options.push({ const: values[0] });
     else if (values.length > 1) options.push({ enum: values });
     const embedded = [];
+    let connection;
     for (const member of rest) {
       const result = this.typeSchema(member);
       if (result.embeddedOnly) embedded.push(member);
+      // The CLI admits only stdio. A connection needs the embedded Host's resolver.
+      else if (member.getSymbol()?.name === 'McpToolsetConnectionRef') connection = result.schema;
       else options.push(result.schema);
+    }
+    if (connection) {
+      if (embedded.length || options.length !== 1 || !options[0].properties?.command) {
+        throw new Error('Expected a user toolset server to be stdio or a Host connection');
+      }
+      return data({ ...options[0], 'x-byok-embeddedAlternative': connection });
     }
     if (options.length === 0) return embedded.length > 0 ? embeddedOnly() : { schema: {}, embeddedOnly: false };
     const schema = options.length === 1 ? options[0] : { anyOf: options };

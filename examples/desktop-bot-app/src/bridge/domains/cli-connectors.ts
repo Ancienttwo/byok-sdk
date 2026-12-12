@@ -6,6 +6,12 @@ export type CliConnectionState = 'none' | 'signing_in' | 'connected' | 'needs_ad
 export type CliLoginMode = 'device-code' | 'browser';
 export type CliLoginStep = 'create_app' | 'authorize';
 
+/** The pages each CLI's sign-in may send the owner to; the app opens only these. */
+export const CLI_LINK_ORIGINS: Readonly<Record<CliConnectorId, readonly string[]>> = {
+  feishu: ['https://open.feishu.cn', 'https://accounts.feishu.cn', 'https://www.feishu.cn', 'https://open.larksuite.com', 'https://accounts.larksuite.com'],
+  dingtalk: ['https://login.dingtalk.com', 'https://open.dingtalk.com', 'https://www.dingtalk.com', 'https://oapi.dingtalk.com'],
+};
+
 export type CliAuthProgress = { readonly step: CliLoginStep } & (
   | { readonly state: 'starting'; readonly mode: CliLoginMode }
   | { readonly state: 'challenge'; readonly mode: CliLoginMode; readonly verificationUrl: string; readonly userCode?: string }

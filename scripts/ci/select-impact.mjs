@@ -1029,6 +1029,9 @@ export function selectImpact(paths, context = {}) {
   if (dependencyDirs.size && dirs.has('packages/client')) {
     for (const family of knownFamilies) if (family !== 'build-test' && family !== 'macos-client') families.add(family);
   }
+  // #3087: core's isolated NSH suite imports built keys and protocol entries.
+  // This is test coverage only, not a reverse runtime dependency.
+  if (dirs.has('packages/keys') || dirs.has('packages/protocol')) leafDirs.add('packages/core');
   for (const dir of leafDirs) dirs.add(dir);
   // #793 O5: the hosted example also runs in the dataplane job, the only job with a real Postgres.
   // #794 D3: so does its Worker composition, which needs that Postgres and wrangler.

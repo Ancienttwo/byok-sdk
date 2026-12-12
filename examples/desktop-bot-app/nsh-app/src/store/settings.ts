@@ -15,6 +15,8 @@ import type {
   CatalogInstallKind,
   ToolsAddResult,
   ToolsCatalogView,
+  ToolsConnectParams,
+  ToolsConnectResult,
   ToolsImportResult,
   ToolsScanView,
 } from "../../../src/bridge/domains/tools.ts";
@@ -153,6 +155,15 @@ export function scanAgentTools(): Promise<ToolsScanView | null> {
 
 export function importAgentTools(keys: readonly string[]): Promise<ToolsImportResult> {
   return bridge.call("tools.import", { keys });
+}
+
+/** Credentials travel only to custody. The Host receives the reviewed connection reference. */
+export function connectTool({ key, revision }: ToolsConnectParams): Promise<ToolsConnectResult> {
+  return bridge.call("tools.connect", { key, revision });
+}
+
+export function cancelToolConnection({ key, revision }: ToolsConnectParams): Promise<{ cancelled: boolean }> {
+  return bridge.call("tools.cancelConnect", { key, revision });
 }
 
 /** #2896: the Tools catalog this repository maintains, with what this app already has. Null from an older Host. */

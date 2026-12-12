@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
-const NSH_TEST_FILE = fileURLToPath(new URL('../../tests/nsh-quickjs/hpke-vectors.test.ts', import.meta.url));
+const NSH_TEST_DIR = fileURLToPath(new URL('../../tests/nsh-quickjs/', import.meta.url));
 const NSH_PIN_PATH = path.join(REPO_ROOT, 'examples/desktop-bot-app/scripts/nsh-pin.json');
 const REQUIRE_NSH = process.env.BYOK_REQUIRE_NSH === '1';
 
@@ -72,16 +72,19 @@ function resolveNsh(): string | undefined {
 
 const nshBin = resolveNsh();
 
-describe('HPKE vectors under hardened NSH QuickJS (Policy::harden)', () => {
-  it.skipIf(nshBin === undefined)('passes RFC 9180, @hpke/core, Wycheproof ECDH+AES-GCM, and rust-hpke vectors in nsh test', () => {
-    const result = spawnSync(nshBin!, ['test', NSH_TEST_FILE], {
+describe('Portable SDK entries and HPKE vectors under hardened NSH QuickJS (Policy::harden)', () => {
+  it.skipIf(nshBin === undefined).each([
+    { file: 'hpke-vectors.test.ts', passed: 7 },
+    { file: 'portable-subpaths.test.ts', passed: 3 },
+  ])('runs $file in nsh test', ({ file, passed }) => {
+    const result = spawnSync(nshBin!, ['test', path.join(NSH_TEST_DIR, file)], {
       encoding: 'utf8',
       timeout: 60_000,
     });
     if (result.error) throw result.error;
     expect(result.status, `nsh test failed:\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`).toBe(0);
     const combined = `${result.stdout}\n${result.stderr}`;
-    expect(combined).toMatch(/7 passed, 0 failed/);
+    expect(combined).toContain(`tests: ${passed} passed, 0 failed`);
   });
 
   it('is wired into CI targeted and build-test jobs with BYOK_REQUIRE_NSH=1', () => {
