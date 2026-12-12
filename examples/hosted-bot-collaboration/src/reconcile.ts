@@ -340,7 +340,7 @@ export async function decideFinish(client: PoolClient, scope: string, intentKey:
       if (turn?.provider && turn.threadId !== undefined && !isMainThread(state, turn.botId, turn.threadId)) {
         const thread = state.threads[turn.threadId];
         const { executor, sessionRef } = envelope.payload;
-        if (thread && thread.provider === turn.provider && sessionRef && executor?.id) {
+        if (thread && sessionRef && executor?.id) {
           recordThreadSession(state, turn, { provider: turn.provider, runtimeId: executor.id,
             profileRevision: row.input.payload.agentRef.profileRevision, sessionRef });
         }

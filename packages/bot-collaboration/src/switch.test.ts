@@ -194,6 +194,12 @@ it('refuses a stored copy that differs from the value it is derived from, and st
     change(dump);
     expect(() => switchContent(dump, tenant, headerOf(exported!)), what).toThrow(message);
   }
+  // A malformed idle clock would make the auto-close due time NaN.
+  for (const [field, value] of [['idleFrom', 'soon'], ['reopened', false]] as const) {
+    const dump = structuredClone(base);
+    Object.assign(Object.values(stateOf(dump.body.application).threads)[0]!, { [field]: value });
+    expect(() => sealSwitchExport(switchContent(dump, tenant, headerOf(exported!))), field).toThrow('thread idle clock');
+  }
 });
 
 it('writes nothing after the export, refuses each entry, and commits away only on an unchanged ledger', async () => {

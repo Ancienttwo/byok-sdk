@@ -471,6 +471,7 @@ function checkCollaboration(content: SwitchContent): void {
     ensure(optional(thread.session, session => object(session) && text(session.provider) && text(session.runtimeId)
       && optional(session.account, text) && text(session.profileRevision) && text(session.sessionRef)), 'thread session');
     ensure(optional(thread.account, account => account === null || text(account)), 'thread account');
+    ensure(optional(thread.idleFrom, time) && optional(thread.reopened, value => value === true), 'thread idle clock');
   }
   for (const bot of Object.values(state.team.bots)) {
     const main = Object.values(state.threads).find(thread => thread.botId === bot.id && thread.origin === 'main');

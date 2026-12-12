@@ -726,6 +726,46 @@ it('gives the session of a Turn that ends after its close to that close only, so
   expect(bot.core.intent(next)!.execution.payload.session).toEqual({ mode: 'fresh' });
 });
 
+it('arms the idle auto-close timer when a view or a reopen makes a thread idle, with no pass of its own (#3144)', async () => {
+  const DAY = 86_400_000;
+  let now = Date.now();
+  bot = openBot({}, { now: () => now, dreaming: false });
+  botDocument = () => ({});
+  const { threadId } = await threadInput(bot, 'main', 'idle-timer');
+  await bot.drain();
+  now += 5_000;
+  await bot.drain();
+  expect(bot.threadStatus(threadId).status).toBe('ready_for_review');
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => { vi.useRealTimers(); });
+  await bot.markThreadViewed(threadId);
+  expect(bot.threadStatus(threadId).status).toBe('idle');
+  now += 7 * DAY + 1;
+  await vi.advanceTimersByTimeAsync(60_000);
+  await vi.waitFor(() => expect(bot!.snapshot().threads[threadId]?.state).toBe('closed'));
+  await bot.reopenThread(threadId);
+  now += 7 * DAY + 1;
+  await vi.advanceTimersByTimeAsync(60_000);
+  await vi.waitFor(() => expect(bot!.snapshot().threads[threadId]?.state).toBe('closed'));
+});
+
+it('concludes a declined resume that a close waits on, so the first offer after the reopen keeps sessionReset reopen (#3144)', async () => {
+  bot = openBot({});
+  const { threadId } = await completeReader(bot);
+  const waited = await bot.input('waited', 'Continue', { threadId });
+  const resume = bot.core.intent(waited)!;
+  expect(resume.execution.payload.session).toMatchObject({ mode: 'resume' });
+  await bot.closeThread(threadId);
+  await bot.reopenThread(threadId);
+  const next = await bot.input('after-reopen', 'Start again', { threadId });
+  botTerminals.set(resume.taskId, { type: 'task.decline', payload: { code: 'reader_session_unavailable', retryable: false } });
+  await bot.drain();
+  expect(bot.core.intent(`${waited}:fresh`)).toBeUndefined();
+  expect(bot.snapshot().turns[waited]?.conclusion).toBeDefined();
+  expect(bot.snapshot().turns[next]?.sessionReset).toBe('reopen');
+  expect(bot.core.intent(next)!.execution.payload.session).toEqual({ mode: 'fresh' });
+});
+
 it('keeps the last Turns of a closed thread through retention, so its reopened fresh offer still gets the digest (#3144)', async () => {
   let now = Date.now();
   bot = openBot({}, { now: () => now, dreaming: false, contextTurnLimit: 1, handoff: { recentBytes: 200, earlyBytes: 0, totalBytes: 1024 } });
