@@ -363,7 +363,7 @@ describe('runTurn', () => {
 });
 
 describe('mcpCalls', () => {
-  const use = (id: string, server: string, tool: string) => ({ type: 'tool_use' as const, mcp: { server, tool }, toolCallId: id, input: {} });
+  const use = (id: string, server: string, tool: string, input: Record<string, unknown> = {}) => ({ type: 'tool_use' as const, mcp: { server, tool }, toolCallId: id, input });
   const result = (id: string, server: string, tool: string, isError: boolean, output: unknown) => ({ type: 'tool_result' as const, mcp: { server, tool }, toolCallId: id, isError, output });
 
   it('keeps the text of an error result that carries no Host refusal body, capped', () => {
@@ -399,19 +399,26 @@ describe('mcpCalls', () => {
     expect(calls[1]?.refusal).toMatchObject({ tool: PATCH_REPORT_TOOL, code: 'REPORT_REV_CONFLICT', rule: 'rev-conflict', pointer: '/baseRev', currentRev: 3 });
   });
 
-  it('pairs a report or card figure refusal with the next call of the same tool', () => {
+  it('pairs a report or card figure refusal with the next attempt at the same surface', () => {
     const refusal = (error: string, reason: string, message: string) => ({ content: [{ type: 'text', text: JSON.stringify({ error, reason, issues: [{ pointer: '/elements/2/props/markdown', message }] }) }] });
     const calls = mcpCalls([
       use('a', WIDGET_TOOLSET_ID, COMPOSE_REPORT_TOOL),
       result('a', WIDGET_TOOLSET_ID, COMPOSE_REPORT_TOOL, true, refusal('REPORT_NARRATIVE_UNSUPPORTED_NUMBER', 'unsupported_number',
         'Report Narrative "reading" contains unsupported number "2.4 倍". No block that this text can draw on shows this number. Cite the block that shows it')),
-      use('b', WIDGET_TOOLSET_ID, RENDER_WIDGET_TOOL),
+      use('b', WIDGET_TOOLSET_ID, RENDER_WIDGET_TOOL, { component: 'price_chart' }),
       result('b', WIDGET_TOOLSET_ID, RENDER_WIDGET_TOOL, true, refusal('WIDGET_INVALID', 'unsupported_number', 'Card Text "title" text contains unsupported number "60". This text shows a number')),
       use('c', WIDGET_TOOLSET_ID, COMPOSE_REPORT_TOOL),
       result('c', WIDGET_TOOLSET_ID, COMPOSE_REPORT_TOOL, false, { content: [{ type: 'text', text: '{"id":"r1","rev":1}' }] }),
+      use('d', WIDGET_TOOLSET_ID, RENDER_WIDGET_TOOL, { component: 'shareholding' }),
+      result('d', WIDGET_TOOLSET_ID, RENDER_WIDGET_TOOL, true, refusal('SNAPSHOT_INVALID', 'schema-mismatch', 'The snapshot does not fit')),
+      use('e', WIDGET_TOOLSET_ID, RENDER_WIDGET_TOOL, { component: 'price_chart' }),
+      result('e', WIDGET_TOOLSET_ID, RENDER_WIDGET_TOOL, false, { content: [{ type: 'text', text: '{"id":"w2","rev":1}' }] }),
+      use('f', WIDGET_TOOLSET_ID, RENDER_WIDGET_TOOL, { component: 'event_timeline' }),
+      result('f', WIDGET_TOOLSET_ID, RENDER_WIDGET_TOOL, true, refusal('WIDGET_INVALID', 'unsupported_number', 'Card Text "title" text contains unsupported number "2026". This text shows a number')),
     ]);
     expect(figureRefusals(calls)).toEqual([
       { tool: COMPOSE_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', pointer: '/elements/2/props/markdown', next: 'ok' },
+      { tool: RENDER_WIDGET_TOOL, code: 'WIDGET_INVALID', pointer: '/elements/2/props/markdown', next: 'ok' },
       { tool: RENDER_WIDGET_TOOL, code: 'WIDGET_INVALID', pointer: '/elements/2/props/markdown', next: 'none' },
     ]);
   });

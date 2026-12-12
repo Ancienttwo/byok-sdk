@@ -37,11 +37,11 @@
 ## 2. Harness changes found necessary by the runs
 
 - **Effects runner loader.** The harness started the desktop effects runner child with plain Node, which cannot load the Host sources (parameter properties). Pi probes every reader toolset at preparation and declined every Turn (`required MCP toolset server "agent-browser" could not be observed`). claude does not probe that way and ran. The child now gets the same esbuild loader (`ts-hooks.mjs`). Earlier runs were discarded and every engine reran on the fixed harness.
-- **Runtime disposal between Turns.** K8 concludes a Turn before the daemon disposes its runtime. The agent-home execution lease lasts until then. A Turn 2 sent within that window was declined (`Agent session already has an active execution lease`). The harness now waits for `whenTaskSettled` of each task, up to 120 s, before the next Turn. Measured waits were 0–0.9 s, and every wait settled. No user can send in that window after reading a reply.
+- **Runtime disposal between Turns.** K8 concludes a Turn before the daemon disposes its runtime. The agent-home execution lease lasts until then. A Turn 2 sent within that window was declined (`Agent session already has an active execution lease`). The harness now waits for `whenTaskSettled` of each task, up to 120 s, before the next Turn. Measured waits were 0–0.9 s, and every wait settled. Pi round 1 main runs (`9a35c9c32`) ran before this wait; Pi was never declined, because its runtime disposes within 0.1 s. No user can send in that window after reading a reply.
 - **Refused send.** A `thread.send` refusal is recorded as the Turn's result (`send_refused`) and ends the scenario; it no longer crashes the run. The thread's K8 state is recorded after each Turn.
 - **Discovery route.** Each later Turn records how it found the report: `listed` (`read_report` without an id), `session_memory` (an id the prompt does not give, from its resumed engine session, without a listing) or `none`. Only `listed` passes gate 3.
 - **Fresh-session variant.** `--fresh-session` closes and reopens the thread before each later Turn. A reopened thread drops its engine session (ADR-057 D4) and keeps its reports, so Turn 2 can find the report only through `read_report`. This is also the app's own path after a thread is resolved: the conversation offers Reopen.
-- **No refusal token.** Figure refusals are scored by code and by whether the next call of the same tool was accepted. Parsing gen-ui's message text is gone (#3124 `62de88311`).
+- **No refusal token.** Figure refusals are scored by code and by whether the model's next attempt at the same surface was accepted: the next `render_widget` of the same component, the next `compose_report`, or the next `patch_report` of the same report. A Turn renders several cards, so the next `render_widget` alone is often a different card. Parsing gen-ui's message text is gone (#3124 `62de88311`).
 
 ## 3. Main dataset results (`27c92e6fa`)
 
@@ -52,9 +52,11 @@ Gate 1 counts a Turn as formed when it creates a report or raises an existing re
 | claude | en | 7 / 8 | 7 / 7 | 8 / 8 | 3 / 35 = 0.09 | ≤ 0.09 |
 | claude | zh-Hans | 6 / 8 | 6 / 6 | 8 / 8 | 2 / 31 = 0.06 | ≤ 0.09 |
 | codex | en | 6 / 8 | 6 / 6 | 7 / 8 | 8 / 32 = 0.25 | ≤ 0.49 |
-| codex | zh-Hans | 6 / 8 | 6 / 7 | 7 / 8 | 12 / 42 = 0.29 | ≤ 0.49 |
+| codex | zh-Hans | 6 / 8 | **6 / 7** (Turn 1 without a report, §4.3) | 7 / 8 | 12 / 42 = 0.29 | ≤ 0.49 |
 | pi | en | 8 / 8 | 8 / 8 | 8 / 8 | 6 / 48 = 0.13 | ≤ 0.25 |
 | pi | zh-Hans | 8 / 8 | 8 / 8 | 8 / 8 | 4 / 46 = 0.09 | ≤ 0.25 |
+
+The fresh-session variant runs only `dashboard-extension`, which has more patching than the other scenarios, so its ratios are not directly comparable with the thresholds: claude formed 8 / 8 and was refused 7 / 42 = 0.17, codex 7 / 8 and 0.21, Pi 8 / 8 and 0.10. The main dataset's own `dashboard-extension` runs, resumed and fresh together, were refused at claude 0.13, codex 0.25 and Pi 0.12.
 
 Gates 3–6 over the same runs:
 
@@ -84,7 +86,7 @@ All datasets together (main, fresh-session, targeted rerun). The rate is over th
 | pi | `WIDGET_INVALID` (`unsupported_number`) | 16 | 16 / 120 `render_widget` = 0.13 |
 | pi | `REPORT_SPEC_INVALID` (`schema`) on `patch_report` | 2 | 2 / 15 |
 
-**Figure refusals (`evidence_unsupported`).** 35 in all: claude 15, codex 4, Pi 16. The next call of the same tool was accepted in 35 of 35, so every figure refusal was fixed in one retry.
+**Figure refusals (`evidence_unsupported`).** 35 in all: claude 15, codex 4, Pi 16. The next attempt at the same surface was accepted in 35 of 35, so every figure refusal was fixed in one retry.
 
 - All 33 card refusals (`WIDGET_INVALID`, `unsupported_number`, at `/props`) were a period count in a card title: "近 60 個交易日", "Last 60 Sessions", "60-Session ...". The retry dropped the count ("近期", "Daily closing price").
 - claude's two report refusals were a rescaled figure in a narrative: "約 139 億港元" for revenue the block shows as 13,900 HKD million.
@@ -94,7 +96,7 @@ All datasets together (main, fresh-session, targeted rerun). The rate is over th
 
 - Pi: 20 `compose_report` calls without the constant `schemaVersion: "dynamic_report.v1"`, about one per run. Some also had an unknown element type or a title or body over its limit. Each was followed by a valid call.
 - claude and codex: none.
-- No codex Turn hit a content filter.
+- No codex Turn ended in a content-filter refusal: every codex Turn concluded `replied` or `send_refused`, and no codex log or record mentions a filter or policy refusal.
 
 ## 4. Findings
 
@@ -112,7 +114,7 @@ On the resumed path a model may reuse the report id from its own session (claude
 
 ### 4.3 codex Turn 1 without a report
 
-Twice (main `zh-Hans` round 1, fresh `en` round 2), codex got `SNAPSHOT_REF_AMBIGUOUS` on `render_widget` and ended Turn 1 promising a retry, without a report. §13.1 had the same class once (8 refused snapshot references, no report). This is snapshot lookup in the desktop Host's observation index, not gen-ui admission. In both cases Turn 2 then listed, found no report and composed one.
+Twice (main `zh-Hans` round 1, fresh `en` round 2), codex got `SNAPSHOT_REF_AMBIGUOUS` on `render_widget` and ended Turn 1 promising a retry, without a report. §13.1 had the same class once (8 refused snapshot references, no report). This is snapshot lookup in the desktop Host's observation index (`src/host/widgets/snapshot.ts`, unchanged between main and `27c92e6fa`), not gen-ui admission, and not new in #3124. In both cases Turn 2 then listed, found no report and composed one. It is the only cause of a codex Turn without a surface other than §4.1, and it puts codex `zh-Hans` below its gate 1 threshold even with §4.1 excluded.
 
 ### 4.4 Model differences
 
@@ -128,7 +130,7 @@ Twice (main `zh-Hans` round 1, fresh `en` round 2), codex got `SNAPSHOT_REF_AMBI
 | codex | 7 / 8 | 12 / 16 (12 / 13) | 33 / 67 = 0.49 | 20 / 74 = 0.27 |
 | pi | 8 / 8 | 16 / 16 | 15 / 59 = 0.25 | 10 / 94 = 0.11 |
 
-§16's id-free discovery (6 / 6 on fresh-per-Turn sessions) holds in the fresh-session variant: 11 / 12 listed and edited in place, and the twelfth had no Turn 1 report.
+§16 found id-free discovery in 6 / 6 runs, on fresh-per-Turn sessions. The fresh-session variant found it in 11 / 12; the twelfth (codex) had no Turn 1 report to find.
 
 ## 5. Targeted rerun on `ac4e0b349`
 

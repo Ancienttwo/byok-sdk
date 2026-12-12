@@ -344,12 +344,12 @@ export interface CitedText {
 export const citedTextResolved = (text: CitedText) =>
   text.citations.length > 0 && text.citations.every(({ bindingName, status }) => bindingName !== undefined && status === 'ready');
 
-/** A figure refusal and what the next call of the same tool in the Turn did: the one-retry recovery of the refusal text. */
+/** A figure refusal and what the model's next attempt at the same surface did: the one-retry recovery of the refusal text. */
 export interface FigureRefusal {
   readonly tool: string;
   readonly code: string;
   readonly pointer?: string;
-  /** The outcome of the next call of the same tool in the Turn, or `none`. */
+  /** The outcome of the next attempt at the same surface in the Turn (`sameSurface`), or `none`. */
   readonly next: McpCall['outcome'] | 'none';
 }
 
@@ -363,12 +363,22 @@ export function rawValueKeys(value: unknown, at = ''): string[] {
   return Object.entries(value).flatMap(([key, item]) => [...(RAW_VALUE_KEYS.has(key) ? [`${at}/${key}`] : []), ...rawValueKeys(item, `${at}/${key}`)]);
 }
 
-/** Each figure refusal of a Turn's calls, paired with the next call of the same tool. */
+/**
+ * Whether `later` retries the surface `call` tried: a card of the same component, any next `compose_report`, or a patch
+ * of the same report. A Turn renders several cards, so the next `render_widget` alone is often another card.
+ */
+function sameSurface(call: McpCall, later: McpCall): boolean {
+  if (later.server !== call.server || later.tool !== call.tool) return false;
+  const key = call.tool === RENDER_WIDGET_TOOL ? 'component' : call.tool === PATCH_REPORT_TOOL ? 'reportId' : undefined;
+  return key === undefined || (call.input as Record<string, unknown> | undefined)?.[key] === (later.input as Record<string, unknown> | undefined)?.[key];
+}
+
+/** Each figure refusal of a Turn's calls, paired with the model's next attempt at the same surface. */
 export function figureRefusals(calls: readonly McpCall[]): FigureRefusal[] {
   return calls.flatMap((call, index): FigureRefusal[] => {
     const refusal = call.refusal;
     if (refusal === undefined || !isFigureRefusal(refusal.code, refusal.rule)) return [];
-    const next = calls.slice(index + 1).find(later => later.server === call.server && later.tool === call.tool);
+    const next = calls.slice(index + 1).find(later => sameSurface(call, later));
     return [{
       tool: call.tool, code: refusal.code, ...(refusal.pointer === undefined ? {} : { pointer: refusal.pointer }),
       next: next?.outcome ?? 'none',
@@ -823,7 +833,7 @@ export interface S3Summary extends S3Measures {
   readonly byLocale: Readonly<Partial<Record<Locale, S3Measures>>>;
   /** First-call admission: the first create-and-edit call of each Turn that made one, accepted. */
   readonly firstCallAdmitted: { readonly turns: number; readonly admitted: number };
-  /** Figure refusals by code: how many, and how many the next call of the same tool fixed (accepted). */
+  /** Figure refusals by code: how many, and how many the next attempt at the same surface fixed (accepted). */
   readonly figureRefusals: Readonly<Record<string, { readonly count: number; readonly nextAccepted: number; readonly noNextCall: number }>>;
   readonly idFreeDiscovery: { readonly turns: number; readonly pass: number; readonly sessionMemory: number };
   readonly bindingAdded: { readonly turns: number; readonly pass: number };
