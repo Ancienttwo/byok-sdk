@@ -123,7 +123,7 @@ describe("Settings › Connections › Microsoft 365, Notion, 飞书, 钉钉", (
     expect(sent(calls, "notion.").map((call) => call.method)).toEqual(["notion.connect", "notion.cancel"]);
   });
 
-  test("飞书: Connect shows step 1 of 2 with its code and a QR code, then step 2", async () => {
+  test("飞书: Connect shows step 1 of 2 with its code and a QR code", async () => {
     const calls: Call[] = [];
     let current: CliConnectorView = { state: "none" };
     const app = await openConnections(
