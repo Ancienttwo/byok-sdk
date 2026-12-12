@@ -54,11 +54,12 @@ function groups(threads: readonly ThreadSummary[]): ThreadGroup[] {
 
 const input = (key: string, text: string): ConversationItem => ({ kind: "input", key, text, at: 1, folded: false, forwardable: false, reactions: [] });
 
-/** Each thread's transcript: Writer's `main` shows thread cards. */
+/** Each thread's transcript: Researcher's `main` shows references to the tasks it handed out. */
 function items(threadId: string): readonly ConversationItem[] {
-  if (threadId === WRITER_MAIN.id) {
+  if (threadId === WRITER_MAIN.id) return [input("i1", "Research this for me")];
+  if (threadId === RESEARCHER_MAIN.id) {
     return [
-      input("i1", "Research this for me"),
+      input(`i-${threadId}`, "Work"),
       { kind: "threads", key: "sd", folded: false, threads: [RUNNING, ASKING] },
     ];
   }
@@ -263,16 +264,15 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     expect(lastView(calls)).toEqual({ botId: null, threadId: null });
   });
 
-  test("a thread card in the conversation opens the target Bot's thread, and the activity pill opens the Bot's work", async () => {
+  test("a task reference in the conversation opens the Bot's task, and the activity pill opens the Bot's work", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
-    await app.press("id:conv-bot-w");
+    await app.press("id:conv-bot-r");
     await app.waitFor("id:conv-row-sd-0");
     const card = app.accessibility("id:conv-row-sd-0")!;
     expect(card.role).toBe("button");
-    expect(card.label).toBe("Researcher: Find sources, Working · 2 approvals pending, 3 of 6 steps done");
-    expect(app.accessibility("id:conv-row-sd-1")?.label).toBe("Researcher: Check the quote, Needs you · Asks: Which year?");
-    expect(app.accessibility("id:conv-activity-pill")?.label).toBe("Waiting · Main");
+    expect(card.label).toBe("Find sources, Working · 2 approvals pending, 3 of 6 steps done");
+    expect(app.accessibility("id:conv-row-sd-1")?.label).toBe("Check the quote, Needs you · Asks: Which year?");
 
     await app.press("id:conv-row-sd-1");
     await app.waitFor("id:conv-thread-row");
@@ -1133,7 +1133,7 @@ describe("Live thread status (#2751, DESIGN.md §27)", () => {
   test("a working thread's icon is a turning spinner, its todo progress shows as done/total, and reduced motion holds it still (§27)", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
-    await app.press("id:conv-bot-w");
+    await app.press("id:conv-bot-r");
     await app.waitFor("id:conv-row-sd-0");
     expect(app.layout("id:conv-row-sd-0-working") !== null).toBe(true);
     expect(app.shows("id:conv-row-sd-0 >> text:3/6")).toBe(true);
@@ -1150,7 +1150,7 @@ describe("Live thread status (#2751, DESIGN.md §27)", () => {
     expect(app.shows("id:conv-activity-pill >> text:Working · Find sources · 3/6")).toBe(true);
 
     const still = await openApp([], { reducedMotion: true });
-    await still.press("id:conv-bot-w");
+    await still.press("id:conv-bot-r");
     await still.waitFor("id:conv-row-sd-0");
     expect(still.layout("id:conv-row-sd-0-working") !== null).toBe(false);
     expect(still.shows("id:conv-row-sd-0 >> text:3/6")).toBe(true);

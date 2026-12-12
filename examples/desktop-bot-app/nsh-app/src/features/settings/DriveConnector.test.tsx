@@ -2,7 +2,7 @@ import { signal } from "nsh";
 import { describe, expect, open, test } from "nsh/test";
 import type { DriveView } from "../../../../src/bridge/domains/drive.ts";
 import type { GoogleView } from "../../../../src/bridge/domains/google.ts";
-import { autoSaveToDrive } from "../conversation/reports/drive.ts";
+import { autoSaveReports } from "../conversation/reports/drive.ts";
 import { READY } from "../conversation/reports/fixtures.ts";
 
 type Call = { method: string; params: any };
@@ -147,7 +147,8 @@ describe("Settings › Connections › Google Drive (ADR-0075)", () => {
     const saved: string[] = [];
     let releaseFirst!: () => void;
     const firstEntered = new Promise<void>((resolve) => {
-      autoSaveToDrive({
+      autoSaveReports({
+        service: "Google Drive",
         tick: () => tick(),
         connected: () => connected(),
         pending: async () => [...pending],

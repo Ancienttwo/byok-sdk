@@ -1304,12 +1304,11 @@ answers what the Bots ask without opening each thread, and sees at once what the
   read** marks each one viewed.
   Empty: one muted line.
 - **Task references** (`ThreadRefs`, owner 2026-12-12, Claude Projects style; replaces the "Handed out n tasks" card):
-  the threads one Turn of a conversation opened, delegations included, hang under that Turn's reply (the Host places
+  the threads one Turn of a conversation opened hang under that Turn's reply (the Host places
   the `{kind: "threads"}` row after the reply; a thread with no Turn is a group of one). One line each, `pl-5`, hung by
   a hairline `border` elbow (a stem past every line but the last, which ends in a rounded corner): the task's title,
   its status glyph (§27's spinner while working), the status in words while it needs the owner (`status-attention`)
-  or is done (`status-review`), and the todo progress (§27). Another Bot's task leads with that Bot's avatar and
-  "Bot · task". A line opens its task (the target Bot's for a delegation). Statuses change in place.
+  or is done (`status-review`), and the todo progress (§27). A line opens its task. Statuses change in place.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -1359,6 +1358,10 @@ board m3 in `/mnt/project-files/mira-borrow/`.
   to go on", "Needs you", "No news for a while; it may be stuck"), never what the Bot wrote. Asks already waiting when
   the app starts, and snoozed ones, stay quiet. Pressing a notification brings the window forward on that thread.
   NSH's notifications carry no buttons, so nothing is decided from the notification itself.
+- **Urgent now, the rest twice a day (ADR-0069 D6, #3049).** Only an ask that holds up two threads or more (the thread
+  and the threads waiting behind it) or that expires notifies at once. Every other new ask waits for the digest at
+  9:00 and 18:00 local time: one notification titled with the app's name, "n things are waiting for you", counting
+  what is still unanswered then; pressing it opens the overview's inbox. Same switch, quiet hours and window rule.
 - **Settings › General › Notifications**: a `Switch` row "Notify me when something needs me" (on by default) whose
   description says what a notification contains; a `Switch` row "Quiet hours" (off by default; disabled while
   notifications are off), and while on, a "From [22:00] to [8:00]" row of two hour `Select`s. Kept on the device.
@@ -1460,6 +1463,24 @@ replaces the Rooms group chat (archived at tag `archive/rooms`).
   another by writing `@Name` in its reply, at most twice per owner post.
 - **Attention**: no notification for a reply; only "needs you" items notify (§32). Unread dots and the status-first
   order carry the rest.
+- **Follow-ups (#3049)**: the topic header carries a gauge: with a budget it shows "spent / limit" in tokens (warning
+  colour from 80 %), and its menu picks 100K / 500K / 1M / 5M or No budget; a topic row repeats the gauge. Under
+  *Who's on it*, **n decisions** (open) lists what was decided here: the kind's icon, the question muted, the answer,
+  a clock when the question expired into its default, a shield when a standing rule approved it. Opening a topic with
+  news since the last look draws a primary line with "New" above the first unseen run. The Host's own asks sit in the
+  run before them like a call: a sparkle ("asked Writer to sum up") or a badge-check ("asked Reader to check"). A
+  worker or thread chip working with no new row for 30 minutes gets a warning clock with the quiet time. Under the
+  new-topic composer, up to three look-alike topics show as chips (archived ones with the archive icon) that open them.
+- **Decision cards (ADR-0082)**: a choice shows a lock and "Can't undo" (warning) or a history icon and "Can undo";
+  one that expires shows a clock with the time left, and its default option carries the clock too. Answered on
+  expiry: a clock before "Answered: …". A question that can't be undone is marked like such a card in §30 and stays
+  out of "handle as suggested". A thread done with evidence shows a green badge-check and its items as chips (icon
+  per kind, the note or the reference; a web link opens) under its head, and a badge-check with the count on its
+  receipt row.
+- **Standing rules (ADR-0084)**: a confirmation card adds **Always confirm** beside Confirm (not for a new Bot or a
+  rule proposal), and a step approval adds **Always allow**. A Bot's rule proposal is a card with a shield, the action
+  and the Bot's reason. Settings › What Bots can do › **Always approved** lists each rule (action, the Bot or "Every
+  Bot") with a remove button; it shows only once a rule exists.
 
 ## 39. Save to Google Drive (ADR-0075, owner 2026-12-11)
 
@@ -1521,8 +1542,13 @@ tile, its name, and once connected a success badge and `⋯`. No description lin
   its name. The Report tab offers Google Drive and OneDrive (a PDF), Notion (a page), 飞书 and 钉钉 (a document from the
   report's Markdown); the Data tab offers Google Drive (a Google Sheet) and OneDrive (a spreadsheet). A service that
   holds this rev shows a `check` at the row's end, and a press opens the copy there; otherwise a press saves, into the
-  same file, page or document when an older rev is there. Notion, 飞书 and 钉钉 keep no rev on the Host, so their check
-  lasts for this run of the app. A failure shows under the header row's end, naming the service.
+  same file, page or document when an older rev is there. Every service's check comes from the rev the Host keeps, so
+  a copy a Bot's switch saved by itself shows its check too. A failure shows under the header row's end, naming the
+  service.
+- **Per Bot** (ADR-0087). Bot settings › Tools holds a switch per connected service (OneDrive, Notion, 飞书, 钉钉,
+  Outlook), the same row as Google Drive's (§39). On: every report the Bot makes is saved there by itself, again when
+  it changes; Outlook lets the Bot write drafts and read the calendar. Off: the owner saves from the report view.
+  Notion's root page is named in the app's language at sign-in ("作品" or "Artifacts").
 
 ## 42. The conversation in the Claude Projects style (owner 2026-12-12)
 

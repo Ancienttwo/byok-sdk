@@ -101,7 +101,7 @@ describe('Notion connector', () => {
       oauth: new McpRemoteOAuth({ productId: 'test-notion', storeDir: '/unused' }),
       store, serverUrl, productName: 'BYOK',
       readPage: async (botId, key) => botId === 'b1' && key === 'gone'
-        ? { title: 'Page artifact', html: '<h1>Saved page</h1>' } : undefined,
+        ? { title: 'Page artifact', html: '<h1>Saved page</h1>', rev: 1 } : undefined,
       openUrl: async url => { await (await fetch(url)).text(); },
       onAuth: event => {
         attempts.push(event);
@@ -112,13 +112,13 @@ describe('Notion connector', () => {
     const { handlers } = createNotionDomain(service);
     try {
       expect(await handlers['notion.view'](undefined)).toEqual({ state: 'none' });
-      expect(await handlers['notion.connect'](undefined)).toEqual({ state: 'signing_in' });
+      expect(await handlers['notion.connect']({ locale: 'zh' })).toEqual({ state: 'signing_in' });
       expect(await signedIn).toEqual({ state: 'succeeded' });
       expect(attempts.map(attempt => attempt.state)).toEqual(['starting', 'challenge', 'succeeded']);
       expect(await handlers['notion.view'](undefined)).toEqual({ state: 'connected' });
-      const report = { botId: 'b1', artifactKey: 'r1', kind: 'report', locale: 'zh' };
+      const report = { botId: 'b1', artifactKey: 'r1', kind: 'report' };
       const first = await handlers['notion.save'](report);
-      expect(first.pageId).toBe('notion-3');
+      expect(first).toMatchObject({ pageId: 'notion-3', rev: 1 });
       expect(calls.slice(0, 3)).toEqual([
         { name: 'notion-create-pages', arguments: {
           allow_async: false, pages: [{ properties: { title: 'BYOK 作品' } }],
@@ -161,7 +161,7 @@ describe('Notion connector', () => {
       expect(calls.at(-1)).toMatchObject({
         name: 'notion-update-page', arguments: { new_str: '<file source="file-upload://2" />', page_id: savedPage.pageId },
       });
-      expect((await handlers['notion.saved']({ botId: 'b1' })).map(row => row.pageId).sort()).toEqual(['notion-7', 'notion-8']);
+      expect((await handlers['notion.saved']({ botId: 'b1' })).map(row => [row.pageId, row.rev]).sort()).toEqual([['notion-7', 1], ['notion-8', 1]]);
       store.setBotConnector('b1', 'notion', true);
 
       // Closing drains an in-flight save before returning so store.close() never races with setNotionSaved().
@@ -210,9 +210,9 @@ describe('Notion connector', () => {
     });
     const { handlers } = createNotionDomain(service);
     try {
-      await handlers['notion.connect'](undefined);
+      await handlers['notion.connect']({ locale: 'en' });
       expect(await signedIn).toEqual({ state: 'succeeded' });
-      await handlers['notion.save']({ botId: 'b1', artifactKey: 'r1', kind: 'report', locale: 'en' });
+      await handlers['notion.save']({ botId: 'b1', artifactKey: 'r1', kind: 'report' });
       store.setBotConnector('b1', 'notion', true);
       expect(await handlers['notion.disconnect'](undefined)).toEqual({ state: 'none' });
       expect(server.revoked).toEqual(['refresh-1']);

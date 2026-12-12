@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { InMemorySecretStore } from '@byok-sdk/keys';
+import { composeReportPayload } from '@byok-sdk/protocol/report-layout';
+import { RETRY_SCENARIO, VALID_SPEC } from '@byok-sdk/protocol/report-layout/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MICROSOFT_LINK_ORIGINS, MICROSOFT_SERVICE_SCOPES, type MicrosoftService } from '../../bridge/domains/microsoft.ts';
 import type { OneDriveSaveTarget } from '../../bridge/domains/onedrive.ts';
@@ -195,6 +197,7 @@ describe('Microsoft 365 Host', () => {
       state: 'unavailable', email: null, services: { onedrive: false, outlook: false }, login: null,
     });
     expect(d['onedrive.view'](undefined)).toEqual({ saved: 0, lastSavedAt: null, folderUrl: null });
+    expect(d['onedrive.pending'](undefined)).toEqual([]);
     expect(() => d['onedrive.save']({ botId: BOT, target: CSV })).toThrow('OneDrive is unavailable in this app.');
   });
 
@@ -337,6 +340,47 @@ describe('Microsoft 365 Host', () => {
     expect(calendar?.url.searchParams.get('endDateTime')).toBe(DAY.to);
     expect(next?.url.searchParams.get('$skiptoken')).toBe('2');
     expect([draft, calendar, next].map(call => call?.authorization)).toEqual(Array(3).fill('Bearer first-access'));
+  });
+
+  it("lists a switched-on Bot's reports whose newest rev is not in OneDrive as a PDF, and none while OneDrive is not granted", async () => {
+    const f = await fixture();
+    const caller = { activeTurn: () => ({ id: 't1', botId: BOT, source: 'answer' as const, threadId: `main:${BOT}` }), inputRoot: () => undefined };
+    const written = f.store.writeReport(caller, id => {
+      const payload = composeReportPayload(id, VALID_SPEC, RETRY_SCENARIO.firstAttempts);
+      if (!payload.ok) throw new Error(JSON.stringify(payload.error));
+      return { ok: true, value: { payload: payload.value, subjects: [], items: [] } };
+    });
+    expect(written).toMatchObject({ ok: true, value: { id: 'r1', rev: 1 } });
+    // Disconnected: empty even if the switch were on.
+    expect(f.d['onedrive.pending'](undefined)).toEqual([]);
+    // Outlook-only grant: OneDrive is not granted, so still empty.
+    await f.signIn(['outlook']);
+    f.store.setBotConnector(BOT, 'onedrive', true);
+    expect(f.d['onedrive.pending'](undefined)).toEqual([]);
+    // Grant OneDrive: report is now pending.
+    await f.signIn(['onedrive']);
+    expect(f.d['onedrive.pending'](undefined)).toEqual([{ botId: BOT, key: 'r1' }]);
+    // Saving CSV or page HTML does not satisfy report_pdf.
+    await f.save({ ...CSV, key: 'r1' });
+    await f.save({ ...PAGE, key: 'r1' });
+    expect(f.d['onedrive.pending'](undefined)).toEqual([{ botId: BOT, key: 'r1' }]);
+    // Saving report_pdf at rev 1 clears it.
+    await f.save({ ...PDF, key: 'r1', rev: 1 });
+    expect(f.d['onedrive.pending'](undefined)).toEqual([]);
+    // Bumping the report rev makes it pending again.
+    const updated = f.store.updateReport(BOT, 'r1', record => ({
+      ok: true, value: { payload: record.payload, subjects: record.subjects, items: record.items },
+    }));
+    expect(updated).toEqual({ ok: true, rev: 2 });
+    expect(f.d['onedrive.pending'](undefined)).toEqual([{ botId: BOT, key: 'r1' }]);
+    // Switch off clears it.
+    f.store.setBotConnector(BOT, 'onedrive', false);
+    expect(f.d['onedrive.pending'](undefined)).toEqual([]);
+    // Switch back on, then archiving the Bot clears it.
+    f.store.setBotConnector(BOT, 'onedrive', true);
+    expect(f.d['onedrive.pending'](undefined)).toEqual([{ botId: BOT, key: 'r1' }]);
+    f.store.archiveBot(BOT);
+    expect(f.d['onedrive.pending'](undefined)).toEqual([]);
   });
 
   it('only connects granted switches and clears local Microsoft custody, switches and receipts on disconnect', async () => {

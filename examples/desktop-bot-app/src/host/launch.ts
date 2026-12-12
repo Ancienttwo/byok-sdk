@@ -23,6 +23,8 @@ import { EFFECTS_RUNNER_COMMAND } from '../effects/protocol.ts';
 import { HostStoreRefusedError } from './precheck.ts';
 import { INBOUND_MCP_STDIO } from './connect/types.ts';
 import { runInboundMcpStdio } from './connect/stdio.ts';
+import { runOutlookMcpServer } from './outlook/mcp-server.ts';
+import { OUTLOOK_MCP_COMMAND } from './outlook/protocol.ts';
 import { runPageMcpServer } from './pages/mcp-server.ts';
 import { PAGE_MCP_COMMAND } from './pages/protocol.ts';
 import { runWidgetMcpServer } from './widgets/mcp-server.ts';
@@ -235,6 +237,10 @@ export async function runDesktopHost(
     exit(await runPageMcpServer(args.slice(1)));
     return;
   }
+  if (args[0] === OUTLOOK_MCP_COMMAND) {
+    exit(await runOutlookMcpServer(args.slice(1)));
+    return;
+  }
   if (args[0] === EFFECTS_RUNNER_COMMAND) {
     exit(await runEffectsRunner(args.slice(1)));
     return;
@@ -322,6 +328,7 @@ export async function runDesktopHost(
     sdkHosting,
     widgetServer: { command: executable, args: [...(entry === undefined ? [] : [entry]), WIDGET_MCP_COMMAND] },
     pageServer: { command: executable, args: [...(entry === undefined ? [] : [entry]), PAGE_MCP_COMMAND] },
+    outlookServer: { command: executable, args: [...(entry === undefined ? [] : [entry]), OUTLOOK_MCP_COMMAND] },
     effectsRunner: { command: executable, args: [...(entry === undefined ? [] : [entry]), EFFECTS_RUNNER_COMMAND] },
     effectsToolsFetch: fetch,
     ...watchesOf(executable, entry),

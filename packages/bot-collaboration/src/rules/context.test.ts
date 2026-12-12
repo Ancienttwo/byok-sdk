@@ -290,7 +290,6 @@ it('#3049: preserves attributed forwarded external results across session reset 
       notes: [],
       homeOperations: [],
     },
-    replies: {},
     threads: {
       thread: { id: 'thread', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0, lastTurnOrdinal: 3 },
     },

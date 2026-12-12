@@ -31,6 +31,10 @@ export async function createOneDriveDomain({ onedrive }: Pick<HostContext, 'oned
         if (!result.success) throw new BridgeError('invalid_params', 'onedrive.saved needs { botId }');
         return onedrive?.saved(result.data.botId) ?? [];
       },
+      'onedrive.pending': params => {
+        if (params != null) throw new BridgeError('invalid_params', 'onedrive.pending takes no params');
+        return onedrive?.pending() ?? [];
+      },
     },
   };
 }

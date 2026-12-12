@@ -27,4 +27,4 @@ Graph provisions `Apps/<app name>` at `/me/drive/special/approot`. The Host crea
 
 Browser links use the existing exact HTTPS origin policy. The Microsoft brand configuration adds common OneDrive, Outlook, sign-in and app-permission origins. A brand serving Microsoft 365 work or school accounts must add its tenant's exact OneDrive for Business origin, such as `https://contoso-my.sharepoint.com`, to `externalOrigins`.
 
-Both connectors use the unreleased Host store schema 17 and bridge version 31.
+Both connectors use the unreleased Host store schema 17 and bridge version 31. OneDrive report auto-save (`onedrive.pending`) and the Host-reserved Outlook Bot toolset (`byok-desktop-outlook`, drafts and agenda only) are defined in [ADR-0087](./ADR-0087-connector-switches-act-by-themselves.md).

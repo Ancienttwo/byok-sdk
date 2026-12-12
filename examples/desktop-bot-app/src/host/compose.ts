@@ -33,6 +33,7 @@ import { renderDrivePdf } from './drive/pdf.ts';
 import { GoogleOAuth, type GoogleOAuthClients } from './google/oauth.ts';
 import { GoogleConnection } from './google/service.ts';
 import { MicrosoftOAuth } from './microsoft/oauth.ts';
+import { Outlook } from './microsoft/outlook.ts';
 import { MicrosoftConnection } from './microsoft/service.ts';
 import { OneDriveArtifacts } from './onedrive/service.ts';
 import { ciMacosKeychainPath, platformSecretStore } from './keys/secret-store.ts';
@@ -53,6 +54,10 @@ import { WATCH_CATALOG } from '../watch/sources.ts';
 import { WatchBindingDamagedError, watchBindingFile, watchBindingStore } from './watch/binding.ts';
 import { custodyProcess, type CustodyCommand } from './watch/custody-process.ts';
 import { WatchService } from './watch/service.ts';
+import {
+  OUTLOOK_AGENDA_TOOL, OUTLOOK_TOOL_ROUTES, OUTLOOK_TOOLSET_AUDIENCE, OUTLOOK_TOOLSET_ID, outlookToolset, type OutlookServerCommand,
+} from './outlook/protocol.ts';
+import { lateOutlookRoute } from './outlook/service.ts';
 import {
   PAGE_TOOL_ROUTES, PAGE_TOOLSET_AUDIENCE, PAGE_TOOLSET_ID, pageToolset, READ_PAGE_TOOL, type PageServerCommand,
 } from './pages/protocol.ts';
@@ -96,6 +101,10 @@ export interface HostCompositionOptions {
    * How to start the pages MCP server (ADR-0070 D3). Omitted, the Host has no pages toolset and its routes do not exist.
    */
   readonly pageServer?: PageServerCommand;
+  /**
+   * How to start the Outlook MCP server (ADR-0087). Omitted, the Host has no Outlook toolset and its routes do not exist.
+   */
+  readonly outlookServer?: OutlookServerCommand;
   /** Rules for MCP tools supplied by an embedding Host, alongside the app's built-in tool rules. */
   readonly mcpToolRules?: OfferMcpToolRules;
   /** How to start the external-operations runner (ADR-058 D5): this Host's executable under `byok-effects-runner`. */
@@ -408,10 +417,11 @@ function hostDaemonConfig(
         allowWithoutAsking: [
           { id: 'desktop-widgets', match: { mcpServer: WIDGET_TOOLSET_ID } },
           { id: 'desktop-pages', match: { mcpServer: PAGE_TOOLSET_ID } },
+          { id: 'desktop-outlook', match: { mcpServer: OUTLOOK_TOOLSET_ID } },
         ],
       },
     },
-    deviceAssertion: { audiences: [WIDGET_TOOLSET_AUDIENCE, PAGE_TOOLSET_AUDIENCE, EFFECTS_TOOLSET_AUDIENCE] },
+    deviceAssertion: { audiences: [WIDGET_TOOLSET_AUDIENCE, PAGE_TOOLSET_AUDIENCE, OUTLOOK_TOOLSET_AUDIENCE, EFFECTS_TOOLSET_AUDIENCE] },
     localAgentRelease: { version: options.releaseVersion },
     ...hosting?.daemon,
     ...deviceCredentials,
@@ -463,8 +473,8 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     if (error instanceof McpToolsetsDamagedError) throw new HostStoppedError(error.message, { cause: error });
     throw error;
   });
-  // Product toolsets may not take the id or server name of the Host's own widget, pages, and external-operations toolsets.
-  const productToolsets = productToolsetPolicy(options.productToolsets ?? [], [WIDGET_TOOLSET_ID, PAGE_TOOLSET_ID, ...EFFECTS_READER_TOOLSET_IDS]);
+  // Product toolsets may not take the id or server name of the Host's own widget, pages, outlook, and external-operations toolsets.
+  const productToolsets = productToolsetPolicy(options.productToolsets ?? [], [WIDGET_TOOLSET_ID, PAGE_TOOLSET_ID, OUTLOOK_TOOLSET_ID, ...EFFECTS_READER_TOOLSET_IDS]);
   const conflict = reservedToolsetConflict(toolsets, productToolsets.names);
   if (conflict !== undefined) {
     throw new HostStoppedError(`MCP toolset ${JSON.stringify(conflict)} in ${toolsetStore.file} uses an id or a server name that this app reserves`);
@@ -513,6 +523,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
 
   const widgets = options.widgetServer && lateWidgetRoute();
   const pages = options.pageServer && latePageRoute();
+  const outlookTools = options.outlookServer && lateOutlookRoute();
   const late = lateServerConsumers();
   const server = createByokServer({
     productId: options.productId, storage: { kind: 'sqlite', path: serverDb },
@@ -524,8 +535,9 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     createHandler: () => request =>
       widgets?.matches(request) ? widgets.handle(request)
         : pages?.matches(request) ? pages.handle(request)
-          : effects.matchesRoute(request) ? effects.handleRoute(request)
-            : server.hono.fetch(request),
+          : outlookTools?.matches(request) ? outlookTools.handle(request)
+            : effects.matchesRoute(request) ? effects.handleRoute(request)
+              : server.hono.fetch(request),
   }).catch(async (error: unknown) => {
     await server.close();
     throw error;
@@ -587,10 +599,19 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
           decision: 'allow' as const,
         }))
       : [];
+    // ADR-0087: outlook_agenda is a read; outlook_create_draft is an allowed write (drafts never send).
+    const outlookRules = options.outlookServer
+      ? Object.keys(OUTLOOK_TOOL_ROUTES).map(tool => ({
+          server: OUTLOOK_TOOLSET_ID,
+          tool,
+          access: tool === OUTLOOK_AGENDA_TOOL ? 'read' as const : 'write' as const,
+          decision: 'allow' as const,
+        }))
+      : [];
     const offerMcpToolRules = () => {
       const overrides = toolDecisions.current();
       return Object.freeze([
-        ...widgetRules, ...pageRules, ...effectsMcpToolRules(overrides),
+        ...widgetRules, ...pageRules, ...outlookRules, ...effectsMcpToolRules(overrides),
         ...productToolRules(productToolsets.mcpToolRules, overrides), ...(options.mcpToolRules ?? []),
       ]);
     };
@@ -602,6 +623,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         ...productToolsets.configs,
         ...(options.widgetServer ? { [WIDGET_TOOLSET_ID]: widgetToolset(options.widgetServer, listener.serverUrl) } : {}),
         ...(options.pageServer ? { [PAGE_TOOLSET_ID]: pageToolset(options.pageServer, listener.serverUrl) } : {}),
+        ...(options.outlookServer ? { [OUTLOOK_TOOLSET_ID]: outlookToolset(options.outlookServer, listener.serverUrl) } : {}),
         ...effectsReservedToolsets(options.effectsRunner, listener.serverUrl),
       },
       readerToolsetDefaults: [...EFFECTS_READER_TOOLSET_IDS],
@@ -647,6 +669,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       [
         ...(options.widgetServer ? [WIDGET_TOOLSET_ID] : []),
         ...(options.pageServer ? [PAGE_TOOLSET_ID] : []),
+        ...(options.outlookServer ? [OUTLOOK_TOOLSET_ID] : []),
         ...EFFECTS_READER_TOOLSET_IDS,
         ...productToolsets.requiredIds,
       ],
@@ -665,6 +688,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       connect: options.connect, usage: options.usage, productToolsets, permissions: permissionsStore(permissions), toolDecisions, sdkHelperHost: options.sdkHosting?.helperHost,
       ...(widgets ? { widgets } : {}),
       ...(pages ? { pages } : {}),
+      ...(outlookTools ? { outlookTools } : {}),
       reportExtensions: options.reportExtensions ?? defaultReportExtensions,
       mcpToolsets, skills, toolConnections,
       effects,
@@ -704,7 +728,8 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       const onedrive = microsoft && microsoftConfig && new OneDriveArtifacts({
         microsoft, store, externalOrigins: microsoftConfig.externalOrigins, renderPdf, shutdownSignal: shutdown.signal,
       });
-      return { google, drive, microsoft, onedrive };
+      const outlook = microsoft && new Outlook(microsoft);
+      return { google, drive, microsoft, onedrive, outlook };
     });
     const status = () => runningHostState(started);
     const bridge = createRemoteBridge({ ...domains.handlers, status }, status, shutdown.signal);
