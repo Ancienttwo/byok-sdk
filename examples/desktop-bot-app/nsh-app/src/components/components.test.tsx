@@ -288,7 +288,7 @@ describe("app components on the kit", () => {
       await expectAvatar("id:topic-run-m-c-avatar", "CH", false);
       await expectAvatar("id:topic-run-m-r-avatar", "RL", false);
 
-      // 4. Delegation ThreadCard rows in transcript
+      // 4. Opened ThreadCard rows in transcript
       await app.press("id:conv-bot-c");
       await app.waitFor("id:conv-row-sc-0");
       await expectAvatar("id:conv-row-sc-0-avatar", options.writerInitials, options.writerHasImage);
