@@ -336,12 +336,19 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
     await topics.recover();
     expect(fx.store.topicPosts(pinnedSolo).filter(post => post.kind === 'verify')).toEqual([]);
 
-    // Finish and resolve (close) the child thread so its reply acts as resolved-thread evidence.
+    // Resolve the child thread with typed completion evidence (ADR-0082).
     const auditThreadId = topics.topic(pinnedSolo).workers[0]!.threads[0]!.threadId;
     const auditTurnId = Object.values(fx.conversation.bot.snapshot().turns).find(t => t.threadId === auditThreadId)!.id;
-    await (await running(fx, auditTurnId)).finish({}, true, 'Invoice #1=$3000, #2=$4500, #3=$3000.');
+    await (await running(fx, auditTurnId)).finish({
+      resolve_thread: [{
+        threadId: auditThreadId,
+        evidence: [
+          { kind: 'file', ref: 'invoices/q3.csv', note: '3 invoices totaling $10,500' },
+          { kind: 'test', ref: 'audit-check: 3/3 matched' },
+        ],
+      }],
+    }, true, 'Invoice #1=$3000, #2=$4500, #3=$3000.');
     await ended(fx, auditTurnId, WRITER.id);
-    await fx.conversation.closeThread(auditThreadId);
 
     await topics.recover();
     const verifyPosts = fx.store.topicPosts(pinnedSolo).filter(post => post.kind === 'verify');
@@ -353,7 +360,9 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
     const verifyForward = forwardsOf(fx, MAIN.id).at(-1)!;
     expect(verifyForward.authority).toBe('bot');
     expect(verifyForward.request).toContain('Total is $10,500 across 3 invoices.');
-    expect(verifyForward.request).toContain('Invoice #1=$3000, #2=$4500, #3=$3000.');
+    expect(verifyForward.request).toContain('[file] invoices/q3.csv — 3 invoices totaling $10,500');
+    expect(verifyForward.request).toContain('[test] audit-check: 3/3 matched');
+    expect(verifyForward.request).not.toContain('Invoice #1=$3000');
 
     // Verifier replies -> shows in topic like any reply and does NOT trigger synthesis or a second verification.
     await (await running(fx, verifyForward.id)).finish({}, true, 'Passes: 3000 + 4500 + 3000 = 10500.');

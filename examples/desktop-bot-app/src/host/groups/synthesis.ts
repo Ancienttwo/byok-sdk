@@ -332,13 +332,9 @@ async function maybeVerify(ctx: TopicSynthesisContext): Promise<boolean> {
   for (const worker of workers) {
     for (const thread of worker.threads) {
       const k8Thread = state.threads[thread.threadId];
-      if (k8Thread?.state !== 'closed') continue;
-      // TODO(Job A): include typed `k8Thread.evidence` items here once Job A lands on main.
-      for (const reply of store.transcript(k8Thread.id)) {
-        if (reply.kind === 'reply') {
-          evidenceLines.push(`- Resolved thread "${k8Thread.title}" (${name(worker.botId)}): ${reply.text}`);
-        }
-      }
+      if (k8Thread?.state !== 'closed' || k8Thread.evidence === undefined) continue;
+      const items = k8Thread.evidence.map(item => `[${item.kind}] ${item.ref}${item.note === undefined ? '' : ` — ${item.note}`}`);
+      evidenceLines.push(`- Resolved thread "${k8Thread.title}" (${name(worker.botId)}): ${items.join('; ')}`);
     }
   }
   for (const reply of windowReplies) {
