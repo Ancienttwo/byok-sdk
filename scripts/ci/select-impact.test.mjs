@@ -111,6 +111,16 @@ test('the retained DSH wake evidence selects only docs checks and unknown siblin
   assert.throws(() => selectImpact([`${dir}/unknown.jsonl`]), /Reviewed CI mapping required/);
 });
 
+test('the main chat design mockups select only docs checks and unknown siblings fail closed', () => {
+  const dir = 'docs/researches/2026-12-12-main-chat-claude-style';
+  for (const name of ['index.html', 'now-receipt-light.png', 'desktop-main-light.png', 'desktop-main-dark.png', 'desktop-thread-light.png',
+    'desktop-thread-dark.png', 'phone-main-light.png', 'phone-main-dark.png', 'phone-thread-light.png', 'phone-thread-dark.png']) {
+    const path = `${dir}/${name}`;
+    assert.deepEqual(selectImpact([path]), { dirs: [], files: [path], families: [], reason: 'docs-only' });
+  }
+  assert.throws(() => selectImpact([`${dir}/unknown.png`]), /Reviewed CI mapping required/);
+});
+
 test('a published package LICENSE selects the release pack; a LICENSE outside the published set does not map', () => {
   assert.deepEqual(selectImpact(['packages/server/LICENSE']).families, ['npm-release-pack']);
   assert.throws(() => selectImpact(['packages/unknown/LICENSE']), /Reviewed CI mapping required/);

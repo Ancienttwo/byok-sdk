@@ -55,6 +55,10 @@ export function DropdownMenu(props: DropdownMenuProps) {
 export interface DropdownMenuItemProps {
   /** A leading Lucide icon, muted as shadcn/ui's. */
   icon?: IconName;
+  /** A leading picture in place of `icon`, such as a connector's mark. */
+  leading?: JSX.Element;
+  /** A Lucide icon at the end, such as a check for a state the item names. */
+  trailingIcon?: IconName;
   /** `destructive`: the item deletes or ends something (shadcn/ui's `variant="destructive"`). */
   variant?: "default" | "destructive";
   disabled?: boolean;
@@ -84,16 +88,36 @@ export function DropdownMenuItem(props: DropdownMenuItemProps) {
       onSelect={props.onSelect}
       class={cn(popupItem, destructive() && "hover:bg-destructive/10 focus:bg-destructive/10 dark:hover:bg-destructive/20 dark:focus:bg-destructive/20")}
     >
-      <ItemContent icon={props.icon} shortcut={props.shortcut} destructive={destructive()} text={props.children} description={props.description} />
+      <ItemContent
+        icon={props.icon}
+        leading={props.leading}
+        trailingIcon={props.trailingIcon}
+        shortcut={props.shortcut}
+        destructive={destructive()}
+        text={props.children}
+        description={props.description}
+      />
     </BaseMenuItem>
   );
 }
 
-function ItemContent(props: { icon?: IconName; shortcut?: string; destructive?: boolean; text: string; description?: string }) {
+function ItemContent(props: {
+  icon?: IconName | undefined;
+  leading?: JSX.Element | undefined;
+  trailingIcon?: IconName | undefined;
+  shortcut?: string | undefined;
+  destructive?: boolean;
+  text: string;
+  description?: string | undefined;
+}) {
   return (
     <View class={cn("min-w-0 flex-1 flex-row gap-2", props.description === undefined ? "items-center" : "items-start py-0.5")}>
-      <If when={props.icon !== undefined}>
-        <Icon name={props.icon!} class={props.destructive ? "text-destructive" : "text-muted-foreground"} />
+      <If when={props.leading !== undefined} else={
+        <If when={props.icon !== undefined}>
+          <Icon name={props.icon!} class={props.destructive ? "text-destructive" : "text-muted-foreground"} />
+        </If>
+      }>
+        {props.leading}
       </If>
       <If
         when={props.description}
@@ -105,6 +129,9 @@ function ItemContent(props: { icon?: IconName; shortcut?: string; destructive?: 
             <Text class="text-xs text-muted-foreground">{description()}</Text>
           </View>
         )}
+      </If>
+      <If when={props.trailingIcon !== undefined}>
+        <Icon name={props.trailingIcon!} class="text-muted-foreground" />
       </If>
       <If when={Boolean(props.shortcut)}>
         <DropdownMenuShortcut>{props.shortcut!}</DropdownMenuShortcut>

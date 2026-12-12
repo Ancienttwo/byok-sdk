@@ -1,0 +1,1 @@
+- **Changed (desktop, #3062).** A report's full view has one 存到… button in place of the Google Drive icon. It lists every connected service: Google Drive and OneDrive (a PDF, or the Data tab's tables), Notion (a page), 飞书 and 钉钉 (a document). A service that holds the report as shown has a check, and choosing it opens the copy there.

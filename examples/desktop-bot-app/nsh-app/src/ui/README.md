@@ -44,21 +44,21 @@ The app adds only what shadcn/ui has no token for:
 | `status-attention` | `#ab6400` | `var(--warning)` | thread needs you (`circle-alert`) |
 | `status-working` / `status-idle` | `var(--muted-foreground)` | same | working spinner; waiting and idle (`circle-pause`, `circle-dashed`) |
 | `status-unread` | `var(--primary)` | same | the dot on a result not seen yet |
-| `bubble-user` / `-foreground` | `var(--secondary)` / `var(--secondary-foreground)` | same | the user's own message bubble |
+| `bubble-user` / `-foreground` | `#f8ece6` / `var(--foreground)` | `#2c1f19` / `var(--foreground)` | the user's own message bubble, clay-tinted so it never reads as the Bot's `muted` bubble (owner 2026-12-12) |
 | `ai-narrative` / `-foreground` / `-rule` | `#f6eee6` / `foreground` / `var(--primary)` | `#2b221c` / `foreground` / `var(--primary)` | model-written report text (ADR-056 D9, `AiNarrative` only) |
 | `price-up` / `price-down` | `#008932` / `#d70015` | `#30db5b` / `#ff6961` | price colors (convention-aware) |
 
 ### Fonts
 
 The app bundles its brand-owned fonts under `brand/assets/fonts` (SIL OFL 1.1, licenses beside them); `brand/ui.ts` imports them, which
-registers them before the first frame, and `fonts.ts` derives `SERIF` / `SERIF_READING` from `brand/ui.ts` (`serif: null` drops serif everywhere and bundles no serif files). Static instances only (NSH draws a variable font at its default weight); the
+registers them before the first frame, and `fonts.ts` derives `SERIF` from `brand/ui.ts` (`serif: null` drops serif everywhere and bundles no serif files). Static instances only (NSH draws a variable font at its default weight); the
 Chinese serif is subset to the 10,000 most used characters.
 
 | Where | Families | Weights | Used by |
 | --- | --- | --- | --- |
 | `theme.cssVars.theme["font-sans"]` | Geist | 400, 500, 600 | NSH's default font, before the root's `uiFont` |
 | `tailwind.fontFamily.ui-hans` / `ui-hant` (`uiFont(language)`) | Geist, then PingFang SC / TC, Microsoft YaHei UI / JhengHei UI, Noto Sans CJK SC / TC | Geist's; the system's for Chinese | all UI text, fields and plain Markdown: set once on each window's root view, inherited |
-| `tailwind.fontFamily.serif` (`font-serif`) | Source Serif 4, Noto Serif SC (思源宋体) | 500, 600 | `SERIF`: display titles (dialogs, sheets, whole-window screens, the first-Bot page); `SERIF_READING` (`MarkdownView serif`): the Bot's replies |
+| `tailwind.fontFamily.serif` (`font-serif`) | Source Serif 4, Noto Serif SC (思源宋体) | 500, 600 | `SERIF`: display titles (dialogs, sheets, whole-window screens, the first-Bot page); never the conversation (the Bot's replies are the sans `READING`, owner 2026-12-12) |
 
 NSH keeps only the first family of a theme font token, so `font-sans` names Geist alone, and Chinese would take the
 OS's fallback, which mixes faces inside one label (a Traditional Chinese Windows takes JhengHei UI, then YaHei UI for

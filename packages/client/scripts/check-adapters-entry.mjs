@@ -76,7 +76,13 @@ assert.equal(manifest.dependencies?.['@modelcontextprotocol/client'], '2.4.0');
 assert.equal(manifest.dependencies?.['@agentclientprotocol/sdk'], '1.4.0');
 assert.equal(manifest.dependencies?.['pi-mcp-adapter'], undefined);
 assert.equal(manifest.dependencies?.['@juicesharp/rpiv-todo'], undefined);
-assert.equal(manifest.dependencies?.['@juicesharp/rpiv-i18n'], '2.15.0');
+// Bundled TS-only inputs for `dist/bin/pi-todo-runtime.js` stay dev-only so
+// `rpiv-i18n`'s unpinned `@earendil-works/pi-tui: "*"` peer never enters a
+// consumer's runtime install graph.
+assert.equal(manifest.dependencies?.['@juicesharp/rpiv-i18n'], undefined);
+assert.equal(manifest.dependencies?.['@juicesharp/rpiv-config'], undefined);
+assert.equal(manifest.devDependencies?.['@juicesharp/rpiv-i18n'], '2.15.0');
+assert.equal(manifest.devDependencies?.['@juicesharp/rpiv-config'], '2.15.0');
 assert.equal(manifest.dependencies?.['@earendil-works/pi-tui'], undefined);
 assert.equal(manifest.devDependencies?.['@earendil-works/pi-tui'], undefined);
 // Upstream publishes its packages in lockstep, so every direct Pi dependency
