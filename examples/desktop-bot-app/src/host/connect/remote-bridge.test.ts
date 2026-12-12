@@ -139,7 +139,7 @@ describe('PHONE_REMOTE_METHODS gate & thread.act restriction', () => {
         setupHint: expect.any(String),
       });
     }
-    expect(REMOTE_BRIDGE_METHODS.filter(method => !phoneAllowed.has(method))).toHaveLength(29);
+    expect(REMOTE_BRIDGE_METHODS.filter(method => !phoneAllowed.has(method))).toHaveLength(30);
     await expect(phone.call('constructor', undefined)).resolves.toMatchObject({ ok: false, code: 'unknown_method' });
     expect(handler).not.toHaveBeenCalled();
   });
