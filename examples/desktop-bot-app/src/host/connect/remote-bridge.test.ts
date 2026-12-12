@@ -680,6 +680,7 @@ describe('outbound phone sanitizer', () => {
           { status: 'resolved', threads: [resolvedThread], total: 1 },
         ],
         needsYou: 1,
+        topicNeedsYou: [],
         bot: {
           botId: 'b1',
           groups: [

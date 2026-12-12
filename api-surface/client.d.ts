@@ -629,6 +629,7 @@
 //   isRuntimeStartupDisposalFailure -> dist/runtime-failure.d.ts
 //   journalHash -> dist/daemon/journal/journal.d.ts
 //   localStateRelocation -> dist/local-state-relocation.d.ts
+//   mcpToolApprovalSummary -> dist/daemon/task-runner/host-mcp-permissions.d.ts
 //   nodeAgentProgram -> dist/lifecycle/service-types.d.ts
 //   normalizeMcpToolSchemaForGemini -> dist/mcp/schema-normalizer.d.ts
 //   parseInputPreparationCancelParams -> dist/daemon/control-protocol.d.ts
@@ -4226,6 +4227,8 @@ export type DaemonTaskMcpObservations = {
 } | {
     readonly status: 'unavailable';
 };
+// ==== @byok-sdk/client dist/daemon/task-runner/host-mcp-permissions.d.ts ====
+export declare function mcpToolApprovalSummary(server: string, tool: string): string;
 // ==== @byok-sdk/client dist/daemon/task-runner/result-reason-prefixes.d.ts ====
 export declare const RESULT_NOT_SUBMITTED_REASON_PREFIX = "result_not_submitted";
 export declare const RESULT_UNREADABLE_REASON_PREFIX = "result_unreadable";
@@ -4750,6 +4753,7 @@ export { copySdkNativeAssets, sdkNativeAssetTargets, sdkDistributionManifest, sd
 export { resolveSdkHosting, SdkHostingAssetsMissingError, type SdkHosting, type SdkHostingOptions } from './sdk-hosting.js';
 export type { AgentMemoryExportOptions } from './daemon/agent-memory-export.js';
 export { classifyToolCall, createAutoToolAuthorizationGate, parseToolAuthorizationMode, parseToolAuthorizationPolicy, SENSITIVE_HOME_PATHS, } from './tool-authorization.js';
+export { mcpToolApprovalSummary } from './daemon/task-runner/host-mcp-permissions.js';
 export type { ToolAuthorizationDenialCode, ToolAuthorizationGate, ToolAuthorizationHomeAccess, ToolAuthorizationLane, ToolAuthorizationMode, ToolAuthorizationTask, ToolAuthorizationVerdict, ToolCall, ToolReminder, ToolRisk, ToolRiskReason, HostMcpToolRule, ToolAuthorizationDecision, ToolAuthorizationPolicy, ToolAuthorizationReason, ToolAuthorizationRules, ToolRule, } from './tool-authorization.js';
 export { OpenCodeAdapter, type OpenCodeAdapterOptions } from './adapters/opencode/opencode-adapter.js';
 export { CursorAdapter, type CursorAdapterOptions } from './adapters/cursor/cursor-adapter.js';
