@@ -130,7 +130,7 @@ describe('PHONE_REMOTE_METHODS gate & thread.act restriction', () => {
       'group.list', 'group.save', 'topic.setBudget',
       'watch.view', 'watch.setState',
       'usage.view',
-      'thread.clear', 'thread.rename', 'thread.close', 'thread.reopen', 'thread.forward', 'thread.retryReportBlock',
+      'thread.clear', 'thread.rename', 'thread.close', 'thread.reopen', 'thread.review', 'thread.forward', 'thread.retryReportBlock',
       'keys.submit', 'keys.list', 'settings.get', 'settings.device',
     ]) {
       await expect(phone.call(excluded, {})).resolves.toMatchObject({
