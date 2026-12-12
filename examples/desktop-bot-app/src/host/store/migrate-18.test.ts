@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -131,27 +132,27 @@ describe('migrateHostStore', () => {
   let dir: string | undefined;
   afterEach(() => { if (dir !== undefined) rmSync(dir, { recursive: true, force: true }); });
 
-  /** A schema-17 store whose rows sit in an uncheckpointed WAL. */
-  function store17(item: string): { file: string; db: DatabaseSync } {
+  /** A schema-17 store whose rows sit in a WAL that a writer left without a checkpoint, as a crash does. */
+  function store17(item: string): string {
     dir = mkdtempSync(path.join(os.tmpdir(), 'host-store-18-'));
     const file = path.join(dir, 'store.sqlite');
-    const db = new DatabaseSync(file);
-    db.exec(`PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; ${OLD_SCHEMA}`);
-    db.exec(`INSERT INTO entries (action_id) VALUES ('k1'), ('k2'); DELETE FROM entries WHERE seq = 2;`);
-    db.prepare(`INSERT INTO widgets VALUES (1, 'b', 't', 'u', 0, ?)`).run(item);
-    db.exec(`INSERT INTO widget_actions VALUES (1, '"go"', 'k1')`);
-    return { file, db };
+    execFileSync(process.execPath, ['-e', `
+      const { DatabaseSync } = require('node:sqlite');
+      const db = new DatabaseSync(process.argv[1]);
+      db.exec(process.argv[2]);
+      db.prepare("INSERT INTO widgets VALUES (1, 'b', 't', 'u', 0, ?)").run(process.argv[3]);
+      process.exit(0);
+    `, file, `PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; ${OLD_SCHEMA}
+      INSERT INTO entries (action_id) VALUES ('k1'), ('k2'); DELETE FROM entries WHERE seq = 2;
+      INSERT INTO widget_actions VALUES (1, '"go"', 'k1');`, item]);
+    return file;
   }
   const digest = (file: string) => (existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex') : null);
 
   it('folds the WAL, copies every other table and its sequence, and replaces the file', () => {
-    const { file, db } = store17(JSON.stringify({ ...finance, id: 'w1' }));
-    try {
-      expect(existsSync(`${file}-wal`)).toBe(true);
-      migrateHostStore(file, NEW_SCHEMA, convertStoreRows);
-    } finally {
-      db.close();
-    }
+    const file = store17(JSON.stringify({ ...finance, id: 'w1' }));
+    expect(existsSync(`${file}-wal`)).toBe(true);
+    migrateHostStore(file, NEW_SCHEMA, convertStoreRows);
     const migrated = new DatabaseSync(file, { readOnly: true });
     try {
       expect(migrated.prepare(`SELECT key, value FROM meta ORDER BY key`).all()).toEqual([{ key: 'schema', value: 18 }, { key: 'widget_seq', value: 1 }]);
@@ -165,14 +166,10 @@ describe('migrateHostStore', () => {
   });
 
   it('refuses a row that cannot move and leaves the store and its WAL byte-identical', () => {
-    const { file, db } = store17(oldWidget('table', { columns: 'nope' }));
-    try {
-      const before = [digest(file), digest(`${file}-wal`)];
-      expect(() => migrateHostStore(file, NEW_SCHEMA, convertStoreRows)).toThrow(StoreMigrationRefused);
-      expect([digest(file), digest(`${file}-wal`)]).toEqual(before);
-      expect(existsSync(`${file}.schema-18`)).toBe(false);
-    } finally {
-      db.close();
-    }
+    const file = store17(oldWidget('table', { columns: 'nope' }));
+    const before = [digest(file), digest(`${file}-wal`)];
+    expect(() => migrateHostStore(file, NEW_SCHEMA, convertStoreRows)).toThrow(StoreMigrationRefused);
+    expect([digest(file), digest(`${file}-wal`)]).toEqual(before);
+    expect(existsSync(`${file}.schema-18`)).toBe(false);
   });
 });
