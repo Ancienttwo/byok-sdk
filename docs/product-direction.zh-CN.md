@@ -2,22 +2,26 @@
 
 2026-12-11 · 产品方向 · [产品规格](spec.md) · [本轮重构 #3094](https://github.com/aimpact-inc/byok-sdk/issues/3094)
 
+> **English summary.** This page records why the foundation refactor ([#3094](https://github.com/aimpact-inc/byok-sdk/issues/3094)) happens and where the product is heading. It adds no scope, release condition or public API: current scope, order and acceptance stay with the linked issues, accepted ADRs and [the product spec](spec.md). AiphaBee is the first real downstream. An ordinary user installs the desktop app, tells a Bot what they need, approves with a click and reviews the result, while their own computer acts as the first Host. The same generic Host, Bot collaboration, approval and delivery flow should later serve other SaaS products, open-source public desktop and phone apps, a user-owned server and community extensions. The phone first connects back to the user's own computer ([ADR-0079](adr/ADR-0079-mobile-remote-control.md), [#3078](https://github.com/aimpact-inc/byok-sdk/issues/3078)); guided cloud deployment comes later. Work goes to one owner Bot that returns one conclusion with evidence, which saves the user's attention without replacing authorization.
+
 **给接手任务的 Agent**　先用 AiphaBee（AlphaB）把实际业务跑通。普通用户下载桌面软件，告诉 Bot 想做什么，点按授权，最后看结果、做判断。电脑在线时就是第一台服务器。让同一套能力以后可以用于其他 SaaS、公版桌面和手机、用户自己的服务器及社区扩展。
 
 本页记录用户意图和取舍依据。**当前工作范围、顺序和验收沿用对应 Issue、已采纳的 ADR 与产品规格。** “以后”是产品方向，“建议”是可验证的提案，均不自动增加本轮交付、发版条件或公共 API。发生冲突时在原任务标明差异，由负责人裁定。只做拆分的任务保持行为不变。
 
-[S1 路线与用户](#s1-路线与用户) · [S2 首个产品验证](#s2-首个产品验证) · [S3 重构取舍](#s3-重构取舍) · [S4 协作与注意力预算](#s4-协作与注意力预算) · [S5 授权与恢复](#s5-授权与恢复) · [S6 手机与部署](#s6-手机与部署) · [S7 社区扩展](#s7-社区扩展) · [S8 验收与证据](#s8-验收与证据) · [S9 执行索引](#s9-执行索引)
+[S1 路线与用户](#s1-路线与用户) · [S2 首个产品验证](#s2-首个产品验证) · [S3 重构取舍](#s3-重构取舍) · [S4 协作与注意力预算](#s4-协作与注意力预算) · [S5 授权与恢复](#s5-授权与恢复) · [S6 手机与部署](#s6-手机与部署) · [S7 社区扩展](#s7-社区扩展) · [S8 验收与证据](#s8-验收与证据) · [S9 任务入口](#s9-任务入口)
 
 ## S1 路线与用户
 
 目标用户会用 AI，希望把工作交出去，很少愿意维护开发环境。优先服务已经有可用 Agent、运行时登录或模型 Key 的人。没有可用入口时，引导完成一种支持的登录或配置即可。首发不承诺在没有可用 Agent 或模型的情况下自动部署整套服务。
 
-| 顺序 | 用户能做什么 | 本阶段验证什么 |
+| 演进方向 | 用户能做什么 | 要证明什么 |
 | --- | --- | --- |
 | 现在，AiphaBee 优先 | 从 SaaS 和本地 App 发起真实金融研究，授权、收结果、追问 | 通用 SDK 服务真实下游。先重构基础，再按既有计划恢复手机工作 |
 | AiphaBee 整套产品发布后 | 使用开源公版桌面和手机 App。桌面运行 Host，手机先连接自己的电脑 | 拿掉特定品牌与业务，通用流程仍成立。手机无需自己跑编码 Agent |
 | 形成持续运行需求后 | 手机引导把 Agent 部署到已有 VPS，或选择云服务器购买入口。可自带模型或选购模型额度 | 电脑关机后，云端具备的任务可继续运行。本地文件、浏览器等依赖离线设备的工作要说明限制 |
 | 逐步开放创作工具 | 普通用户用对话组合工作流，社区开发者提供新能力 | 官方金融样板能被其他行业替换，复用相同的协作、授权和交付流程 |
+
+表格只描述方向和每一步要证明的事。排期、阶段任务和延后目标记在 [S9](#s9-任务入口) 列出的父 Issue。
 
 保留原有 SaaS 云端与本地设备组合。不同产品可选择不同的账号、服务和部署方式。购买选项属于产品层。普通的本地使用、已有模型和自备服务器路径都应有独立价值。
 
@@ -58,7 +62,7 @@
 - **建议一件事由一个负责 Bot 汇总。** 默认交付一条结论、可核查的证据、必要的分歧与下一步。过程可展开。跨天重开能看到已做决定、理由和当前阻塞。结果不足就标明待补充。
 - **注意力预算是设计原则。** 与 Token、算力分开考虑。优先减少用户被迫切换上下文的次数。可自行处理的常规进度留在帖内，同一问题合并询问，有截止时间或阻塞多个任务的决定优先。预算不能代替授权，也不表示沉默即同意。
 
-建议先用一组相同任务比较群聊与定向投递，记录每件被验收成果的追问次数、必要审批次数、重复提醒、Token 用量和一次验收率。回到旧帖时观察用户多久能决定下一步。减少提醒同时检查是否漏掉阻塞、超时和错误。不预设节省比例，不要求本轮建设遥测、推送或预算引擎。
+本轮不建设遥测、推送或预算引擎。群聊与定向投递的对比验证记在 [#3049](https://github.com/aimpact-inc/byok-sdk/issues/3049#issuecomment-7640813343)。
 
 ## S5 授权与恢复
 
@@ -81,7 +85,7 @@
 - 桌面 Agent 引导连接，用户授权，Host 确认可达后再配对。手机首版仅使用获准的远程方法。不要暴露完整桌面桥接、登录材料或桌面管理能力。
 - 手机优先看待判断事项和结果。回到前台先与 Host 对账，已在别端处理的卡不能再次生效。当前无后台推送承诺，手机关闭不表示任务取消。
 - **第二步才是让手机引导云端部署。** 用户选择自己的 VPS 或可选购买入口，确认费用和位置，完成安装、模型授权与真实任务验证。只有执行环境、必要数据和定时任务已在服务器可用，才可称为全天运行。远程访问只解决连接问题。
-- 后续方案再验证断线续做、重复请求不重复创建资源、升级失败恢复、换机接管、备份还原和停用清理。购买云服务器和模型额度分别可选。供应商、结算、权益和价格留在产品层。
+- 购买云服务器和模型额度分别可选，供应商、结算、权益和价格留在产品层。云端阶段要验证的恢复与清理场景记在 [#3078](https://github.com/aimpact-inc/byok-sdk/issues/3078#issuecomment-7640814451)。
 
 ## S7 社区扩展
 
@@ -106,20 +110,15 @@ AiphaBee 金融板块先做官方样板。通用协作、工具授权、定时�
 
 执行 Agent 在原 PR 中可以用三句话交接：这次保护了哪个用户动作？哪项变化仍由产品或设备决定？用什么证据验证、哪些尚未验证？发现后续需求时回到父 Issue，不把路线图变成隐性依赖。
 
-## S9 执行索引
+## S9 任务入口
 
-按工作内容查阅，含已落地的前置工作。实际进度看 GitHub，表格不改变任务状态或合并顺序。
+范围、子任务和进度以 GitHub 为准。本页只列长期入口，子 Issue 和 PR 从父 Issue 进入。
 
-| 工作 | 建议先读 | Issue 与 PR |
+| 工作 | 建议先读 | 父 Issue |
 | --- | --- | --- |
-| 基础重构与白标 | [S3 重构取舍](#s3-重构取舍) | [#3094](https://github.com/aimpact-inc/byok-sdk/issues/3094) · [#3083](https://github.com/aimpact-inc/byok-sdk/issues/3083) · [PR #3106](https://github.com/aimpact-inc/byok-sdk/pull/3106) · [#3102](https://github.com/aimpact-inc/byok-sdk/issues/3102) · [#3100](https://github.com/aimpact-inc/byok-sdk/issues/3100) · [#3099](https://github.com/aimpact-inc/byok-sdk/issues/3099) · [#3097](https://github.com/aimpact-inc/byok-sdk/issues/3097) · [#3101](https://github.com/aimpact-inc/byok-sdk/issues/3101) · [#3071](https://github.com/aimpact-inc/byok-sdk/issues/3071) · [PR #3076](https://github.com/aimpact-inc/byok-sdk/pull/3076) |
-| 构建、兼容与可靠性 | [S3 重构取舍](#s3-重构取舍) | [#3084](https://github.com/aimpact-inc/byok-sdk/issues/3084) · [#3086](https://github.com/aimpact-inc/byok-sdk/issues/3086) · [#3104](https://github.com/aimpact-inc/byok-sdk/issues/3104) · [PR #3105](https://github.com/aimpact-inc/byok-sdk/pull/3105) |
-| 信箱、帖子与协作 | [S4 协作与注意力预算](#s4-协作与注意力预算) | [#3048](https://github.com/aimpact-inc/byok-sdk/issues/3048) · [PR #3050](https://github.com/aimpact-inc/byok-sdk/pull/3050) · [#3049](https://github.com/aimpact-inc/byok-sdk/issues/3049) |
-| 首用、建 Bot 与确认 | [S5 授权与恢复](#s5-授权与恢复) | [#3021](https://github.com/aimpact-inc/byok-sdk/issues/3021) · [#3053](https://github.com/aimpact-inc/byok-sdk/issues/3053) · [#3045](https://github.com/aimpact-inc/byok-sdk/issues/3045) · [PR #3112](https://github.com/aimpact-inc/byok-sdk/pull/3112) · [PR #3077](https://github.com/aimpact-inc/byok-sdk/pull/3077) · [#2874](https://github.com/aimpact-inc/byok-sdk/issues/2874) |
-| 手机、引导和设备验证 | [S6 手机与部署](#s6-手机与部署) | [#3078](https://github.com/aimpact-inc/byok-sdk/issues/3078) · [#3090](https://github.com/aimpact-inc/byok-sdk/issues/3090) · [#3091](https://github.com/aimpact-inc/byok-sdk/issues/3091) · [#3092](https://github.com/aimpact-inc/byok-sdk/issues/3092) · [#3093](https://github.com/aimpact-inc/byok-sdk/issues/3093) · [#3089](https://github.com/aimpact-inc/byok-sdk/issues/3089) · [#3088](https://github.com/aimpact-inc/byok-sdk/issues/3088) · [#2849](https://github.com/aimpact-inc/byok-sdk/issues/2849) · [#2906](https://github.com/aimpact-inc/byok-sdk/issues/2906) |
-| 可移植基础与验证 | [S6 手机与部署](#s6-手机与部署) | [#3081](https://github.com/aimpact-inc/byok-sdk/issues/3081) · [PR #3103](https://github.com/aimpact-inc/byok-sdk/pull/3103) · [#3082](https://github.com/aimpact-inc/byok-sdk/issues/3082) · [#3087](https://github.com/aimpact-inc/byok-sdk/issues/3087) |
-| 工具与连接器 | [S7 社区扩展](#s7-社区扩展) | [#2978](https://github.com/aimpact-inc/byok-sdk/issues/2978) · [#3058](https://github.com/aimpact-inc/byok-sdk/issues/3058) · [#3062](https://github.com/aimpact-inc/byok-sdk/issues/3062) · [PR #3067](https://github.com/aimpact-inc/byok-sdk/pull/3067) · [PR #3069](https://github.com/aimpact-inc/byok-sdk/pull/3069) · [PR #3072](https://github.com/aimpact-inc/byok-sdk/pull/3072) · [PR #3080](https://github.com/aimpact-inc/byok-sdk/pull/3080) |
-| 交付物与生成界面 | [S7 社区扩展](#s7-社区扩展) | [#2968](https://github.com/aimpact-inc/byok-sdk/issues/2968) · [#2974](https://github.com/aimpact-inc/byok-sdk/issues/2974) · [#2975](https://github.com/aimpact-inc/byok-sdk/issues/2975) · [#3039](https://github.com/aimpact-inc/byok-sdk/issues/3039) · [PR #3051](https://github.com/aimpact-inc/byok-sdk/pull/3051) · [#3054](https://github.com/aimpact-inc/byok-sdk/issues/3054) · [PR #3064](https://github.com/aimpact-inc/byok-sdk/pull/3064) |
-| 桌面真机与可用性 | [S8 验收与证据](#s8-验收与证据) | [#3018](https://github.com/aimpact-inc/byok-sdk/issues/3018) · [#3020](https://github.com/aimpact-inc/byok-sdk/issues/3020) |
+| 基础重构、白标、构建与可移植 | [S3 重构取舍](#s3-重构取舍) | [#3094 Foundation refactor](https://github.com/aimpact-inc/byok-sdk/issues/3094) |
+| 信箱、帖子与协作 | [S4 协作与注意力预算](#s4-协作与注意力预算) | [#3048 BBS 方案](https://github.com/aimpact-inc/byok-sdk/issues/3048) · [#3049 注意力后续](https://github.com/aimpact-inc/byok-sdk/issues/3049) |
+| 首用、建 Bot 与确认 | [S5 授权与恢复](#s5-授权与恢复) | [#3021 Main Bot 建 Bot 确认卡](https://github.com/aimpact-inc/byok-sdk/issues/3021) |
+| 手机、远程连接与部署 | [S6 手机与部署](#s6-手机与部署) | [#3078 Mobile remote control](https://github.com/aimpact-inc/byok-sdk/issues/3078) |
 
 **阅读顺序**　产品取舍从本页开始。具体执行回到对应任务、[产品规格](spec.md) 和相关 ADR。无关的文档、测试或维护任务照原范围完成即可。
