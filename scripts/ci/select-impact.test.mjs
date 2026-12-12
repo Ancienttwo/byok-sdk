@@ -528,6 +528,7 @@ test('a platform family is selected only by a path it owns', () => {
     'packages/core/tests/nsh-quickjs/package.json',
     'packages/core/tests/nsh-quickjs/App.tsx',
     'packages/core/tests/nsh-quickjs/hpke-vectors.test.ts',
+    'packages/core/tests/nsh-quickjs/portable-subpaths.test.ts',
     'packages/core/vitest.config.ts',
   ]) {
     const impact = selectImpact([path]);
@@ -761,6 +762,12 @@ test('no routine selection ever includes the complete test suite', () => {
   const all = selectImpact(selectable);
   assert.ok(!all.families.includes('build-test'));
   assert.notDeepEqual(all.families, [...knownFamilies].sort());
+});
+
+test('portable keys and protocol changes run the core QuickJS gate', () => {
+  for (const path of ['packages/keys/src/model-route.ts', 'packages/protocol/src/report-layout.ts']) {
+    assert.ok(selectImpact([path]).dirs.includes('packages/core'), path);
+  }
 });
 
 test('shared protocol changes propagate through multiple dependency levels', () => {

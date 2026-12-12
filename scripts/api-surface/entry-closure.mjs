@@ -1,5 +1,6 @@
 import { existsSync, globSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { builtinModules, isBuiltin } from 'node:module';
+import { tokenizer } from 'acorn';
 import { build } from 'esbuild';
 import path from 'node:path';
 import { normalizedModuleBytes, scanModule } from './module-scan.mjs';
@@ -191,7 +192,9 @@ function mappedTarget(map, key, conditions) {
   return undefined;
 }
 
-export function createWalker(root) {
+// The portable walker has a separate cache: a module visited via an ordinary
+// Node entry must still be checked when reached via a portable entry.
+export function createWalker(root, { portableQuickJS } = {}) {
   const workspace = new Map(publicPackages(root).map(pkg => [pkg.manifest.name, pkg]));
   const tokenCache = new Map(), packageCache = new Map(), closureCache = new Map();
   function installedPackage(from, name) {
@@ -275,6 +278,26 @@ export function createWalker(root) {
         try {
           const source = readFileSync(file, 'utf8');
           const { program, ...scan } = scanModule(source, { sourceType });
+          if (portableQuickJS && pkg.workspace) {
+            // Lazy edges normally stop at the closure boundary. None of these
+            // entries need them, so reject them rather than miss a Node module.
+            if (scan.lazyImports.length || scan.codegen.some(hit => hit.rule.startsWith('opaque '))) {
+              throw new Error('portable QuickJS imports must be static');
+            }
+            for (const { specifier } of scan.imports) {
+              if (specifier.startsWith('@byok-sdk/') && !portableQuickJS[specifier]?.policy.portableQuickJS) {
+                throw new Error(`not a portable QuickJS entry: ${specifier}`);
+              }
+            }
+            // Acorn decodes escapes and ignores comments. Also cover bracket
+            // access and process.getBuiltinModule('node:sqlite').
+            for (const { type, value } of tokenizer(source, { ecmaVersion: 'latest', sourceType })) {
+              if ((type.label === 'name' || type.label === 'string') &&
+                  (value === 'Buffer' || value === 'structuredClone' || value.startsWith('node:'))) {
+                throw new Error(`unsupported in portable QuickJS: ${value}`);
+              }
+            }
+          }
           if (pkg.workspace) scan.normalizedBytes = normalizedModuleBytes(source, program);
           tokenCache.set(file, scan);
         } catch (error) { throw new Error(`${file}: ${error.message}`); }
@@ -341,6 +364,7 @@ export function checkEntryClosure(root, { update = false, calibrateReleaseBudget
   const file = path.join(root, 'api-surface', 'entries.json');
   if (!existsSync(file)) throw new Error('api-surface/entries.json is missing; author entry policies before --update');
   const contract = readJson(file), entries = manifestEntries(root), walk = createWalker(root), failures = [], measured = [], updated = {};
+  const walkPortable = createWalker(root, { portableQuickJS: contract });
   const ids = new Set(entries.map(entry => entry.id));
   for (const id of Object.keys(contract)) if (!ids.has(id)) failures.push(`${id}: orphan entry policy`);
   for (const entry of entries) {
@@ -361,7 +385,11 @@ export function checkEntryClosure(root, { update = false, calibrateReleaseBudget
         const target = path.resolve(root, type);
         if (!inside(path.join(entry.pkg.directory, 'dist'), target) || !existsSync(target)) throw new Error(`missing or escaped declaration target ${type}`);
       }
-      const result = walk(entry);
+      if (policy.portableQuickJS !== undefined && (typeof policy.portableQuickJS !== 'boolean'
+        || policy.portableQuickJS && (policy.nodeBuiltins.workspace || policy.nodeBuiltins.thirdParty))) {
+        throw new Error('portable QuickJS entries must forbid Node builtins');
+      }
+      const result = policy.portableQuickJS ? walkPortable(entry) : walk(entry);
       const budgetBytes = calibrateReleaseBudgets && !authoredPolicy ? result.normalizedBytes + Math.ceil(result.normalizedBytes / 10) : policy.budgetBytes;
       measured.push({ id: entry.id, rawBytes: result.rawBytes, normalizedBytes: result.normalizedBytes, budgetBytes });
       const via = result.bareImports.join(', ');
