@@ -51,7 +51,7 @@ export interface OutcomePorts {
   /** User-adjustable per-root duration/cost budget policy (ADR-041 §6.2). Absent uses `DEFAULT_ROOT_BUDGET`. */
   rootBudget?: RootBudgetPolicy;
 }
-/** Formats an `ask_user` prompt for delivery, preserving `recommended` and per-option `consequence` on `single_choice` (ADR-057 D5, D10). */
+/** Formats an `ask_user` prompt for delivery, preserving `recommended`, `consequence`, `undoable` and `expires` on `single_choice` (ADR-057 D5/D10, ADR-0082). */
 function formatAskUser(question: AskUserAction): string {
   if (question.answerKind !== 'single_choice') return question.question;
   const lines = question.options.map(option => {
@@ -59,13 +59,27 @@ function formatAskUser(question: AskUserAction): string {
     const consequence = option.consequence ? ` — ${option.consequence}` : '';
     return `- ${option.label}${rec}${consequence}`;
   });
-  return [question.question, ...lines].join('\n');
+  const notes: string[] = [];
+  if (!question.undoable) notes.push('Note: this choice cannot be undone.');
+  if (question.expires !== undefined) {
+    const label = question.options.find(option => option.id === question.expires!.default)?.label ?? question.expires.default;
+    notes.push(`Defaults to "${label}" after ${question.expires.minutes} min if unanswered.`);
+  }
+  return [question.question, ...lines, ...notes].join('\n');
 }
 export function recordAskUser(
   state: Pick<OutcomeState, 'questions'>, turn: Turn, id: string, question: AskUserAction,
-  ports: Pick<OutcomePorts, 'publish' | 'deliver'>,
+  ports: Pick<OutcomePorts, 'now' | 'publish' | 'deliver'>,
 ): void {
-  state.questions[id] = { id, turnId: turn.id, value: question };
+  const expiresAt = question.answerKind === 'single_choice' && question.expires !== undefined
+    ? ports.now() + question.expires.minutes * 60_000
+    : undefined;
+  state.questions[id] = {
+    id,
+    turnId: turn.id,
+    value: question,
+    ...(expiresAt === undefined ? {} : { expiresAt }),
+  };
   ports.publish(`question:${id}`, json(state.questions[id]));
   ports.deliver?.(turn, `question:${id}`, formatAskUser(question));
 }

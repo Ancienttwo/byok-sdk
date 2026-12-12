@@ -1,5 +1,5 @@
 import { hash } from '@byok-sdk/server/execution-core/canonical';
-import { addBatchTurns, addTurn, json, stampTurnEnded, type Json, type Turn } from './turn.js';
+import { addBatchTurns, json, stampTurnEnded, type Json, type Turn } from './turn.js';
 import { activeBot, archiveBot, profileRevision, refuseExternalTeam, refuseSuspended, requireMain, teamSnapshot, TeamModeError,
   type ExternalTeam, type TeamSnapshot, type TeamSnapshotBot } from './team.js';
 import { sealBatchForCancel, validateInputImages, type InputFields } from './coalesce.js';
@@ -7,6 +7,7 @@ import { abandonDelegation, arbitrateCancel, releaseRootBudget, type IntentFacts
 import { applyTurnOutcome, type OutcomePorts, type OutcomeState } from './outcome.js';
 import { acceptMessage, type MessageDisposition, type MessageFields } from './message.js';
 import { cancelCardRun, expireCard } from './cards.js';
+import { recordQuestionAnswer } from './questions.js';
 import { admitWatchDecision, applyWatchWrite, WatchError } from './watches.js';
 import type { Autonomy } from './autonomy.js';
 import { mainThreadId, openThreadOf, ThreadError } from './threads.js';
@@ -26,6 +27,7 @@ export { collaborationDue } from './due.js';
 export { compactVeto, type CompactFacts, type CompactState } from './compaction.js';
 export { cancelCardRun, cardCallDue, cardRunning, CONNECTOR_OUTCOME_UNKNOWN, endCardRun, expireCardRuns, expireCards, reportCardDecisions, settleCardCall, settleCardRun,
   startCardRun } from './cards.js';
+export { expireQuestions, questionDue, recordQuestionAnswer } from './questions.js';
 
 /** Commands with a caller key or a K4 key. The store records them, so a retry replays the first result. */
 export type KeyedCommand =
@@ -328,18 +330,16 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
       if (!answer.trim() || question.value.answerKind === 'single_choice' && !question.value.options.some(o => o.id === answer)) throw new Error('Invalid answer');
       // D4a: a question of a closed thread takes no answer. The answer Turn joins the question's thread.
       if (question.closed) throw new ThreadError('thread_closed', 'The question\'s thread is closed');
-      const { botId, threadId } = state.turns[question.turnId]!;
+      const { botId } = state.turns[question.turnId]!;
       refuseSuspended(state.team, botId);
-      question.answer = answer;
-      const turnId = hash(['answer', command.questionId]);
-      addTurn(state, { id: turnId, root: turnId, source: 'answer', request: JSON.stringify({ question: question.value, answer }),
-        botId, threadId: threadId!, hop: 0, authority: 'owner' });
+      recordQuestionAnswer(state, question, answer, 'owner', ports.now(), publish);
       return accepted();
     }
     case 'decide': {
       const card = state.cards[command.cardId];
       if (!card) throw new Error('Card not found');
-      expireCard(card, ports.now());
+      const now = ports.now();
+      expireCard(card, now);
       // The Host throws a refused decision after its process pass, so an expiry still commits.
       if (card.state === 'expired') return { outcome: 'refused', reasonCode: 'card_expired', reason: 'Card expired' };
       if (card.state !== 'pending') {
@@ -353,6 +353,7 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
         }
       }
       card.state = command.decision;
+      card.decidedAt = now;
       return accepted();
     }
     case 'cancel_card': {

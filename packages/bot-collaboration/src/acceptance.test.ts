@@ -197,7 +197,7 @@ it('applies routine policy on main and publishes cards before questions on execu
   });
   await finish(root, {
     confirmable_action: [action],
-    ask_user: { question: 'Choose', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], recommended: 'a' },
+    ask_user: { question: 'Choose', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], recommended: 'a', undoable: true },
     delegate: [{ to: 'main', title: 'Task', request: 'continue' }],
   });
   expect(bot!.snapshot().rejected.map(r => r.action)).toEqual(['create_routine', 'delegate']);

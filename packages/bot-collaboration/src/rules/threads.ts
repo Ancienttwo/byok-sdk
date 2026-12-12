@@ -2,7 +2,7 @@ import { BOT_TURN_OUTCOME_LIMITS, isReactionEmoji, REACTION_EMOJI_MAX_BYTES } fr
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import type { WatchHealth } from '@byok-sdk/protocol/watch';
 import type { InputBatch } from './coalesce.js';
-import type { Card, MessageRef, Question, Turn, TurnFailure } from './turn.js';
+import type { Card, MessageRef, Question, QuestionAnsweredBy, Turn, TurnFailure } from './turn.js';
 
 /**
  * Bot threads as pure rules (ADR-057). A thread splits one Bot's conversation; it never splits its Agent, home, memory or
@@ -457,6 +457,59 @@ export interface ThreadRuntimeFacts {
   /** Explicit side-fact override for runtime session reset. */
   readonly sessionReset?: ThreadSessionReset;
 }
+/** Summary facts of one `ask_user` question of a thread, for Host projections (ADR-0082). */
+export interface ThreadQuestionFact {
+  readonly id: string;
+  readonly turnId: string;
+  readonly answerKind: Question['value']['answerKind'];
+  readonly undoable?: boolean;
+  readonly expiresAt?: number;
+  readonly default?: string;
+  readonly answer?: string;
+  readonly answeredBy?: QuestionAnsweredBy;
+  readonly answeredAt?: number;
+  readonly closed?: true;
+}
+/** Projects one stored `Question` into its Host-readable `ThreadQuestionFact`. */
+export function questionFact(question: Question): ThreadQuestionFact {
+  const choice = question.value.answerKind === 'single_choice' ? question.value : undefined;
+  return {
+    id: question.id,
+    turnId: question.turnId,
+    answerKind: question.value.answerKind,
+    ...(choice === undefined ? {} : { undoable: choice.undoable }),
+    ...(question.expiresAt === undefined ? {} : { expiresAt: question.expiresAt }),
+    ...(choice?.expires === undefined ? {} : { default: choice.expires.default }),
+    ...(question.answer === undefined ? {} : { answer: question.answer }),
+    ...(question.answeredBy === undefined ? {} : { answeredBy: question.answeredBy }),
+    ...(question.answeredAt === undefined ? {} : { answeredAt: question.answeredAt }),
+    ...(question.closed ? { closed: true as const } : {}),
+  };
+}
+/** Summary facts of one `confirmable_action` card of a thread, for Host projections (ADR-0082). */
+export interface ThreadCardFact {
+  readonly id: string;
+  readonly turnId: string;
+  readonly action: string;
+  readonly summary: string;
+  readonly state: Card['state'];
+  readonly expiresAt: number;
+  readonly decidedAt?: number;
+  readonly conclusion?: Card['conclusion'];
+}
+/** Projects one stored `Card` into its Host-readable `ThreadCardFact`. */
+export function cardFact(card: Card): ThreadCardFact {
+  return {
+    id: card.id,
+    turnId: card.turnId,
+    action: card.action.action,
+    summary: card.action.summary,
+    state: card.state,
+    expiresAt: card.expiresAt,
+    ...(card.decidedAt === undefined ? {} : { decidedAt: card.decidedAt }),
+    ...(card.conclusion === undefined ? {} : { conclusion: card.conclusion }),
+  };
+}
 /**
  * Everything `threadStatus` reads (ADR-057 D9). The Host builds it from the ledger, K4 and runtime scheduler;
  * `turns` are this thread's Turns in ledger order.
@@ -465,8 +518,12 @@ export interface ThreadFacts extends ThreadRuntimeFacts {
   turns: readonly ThreadTurnFact[];
   /** Unanswered ask_user questions of this thread, oldest first. */
   questions: readonly string[];
+  /** All ask_user questions of this thread (open and answered) with undoability, expiry and answerer facts (ADR-0082). */
+  readonly questionFacts?: readonly ThreadQuestionFact[];
   /** Pending confirmation cards of this thread, oldest first. */
   cards: readonly string[];
+  /** All confirmation cards of this thread with state, expiry and decision timestamp facts (ADR-0082). */
+  readonly cardFacts?: readonly ThreadCardFact[];
   /** Open delegations that this thread started. */
   delegations: readonly string[];
   /** This thread's open input batch. */
@@ -627,6 +684,9 @@ export function stateThreadFacts(
   const lastViewedSeq = options?.viewer !== undefined
     ? views?.[options.viewer]
     : views && Object.keys(views).length ? Math.max(...Object.values(views)) : undefined;
+  const thread = state.threads[threadId];
+  const threadQuestions = Object.values(state.questions ?? {}).filter(q => inThread(q.turnId));
+  const threadCards = Object.values(state.cards ?? {}).filter(c => inThread(c.turnId));
   return {
     turns: turns.map(turn => {
       const note = outcomeStatusNote(turn.outcome);
@@ -644,9 +704,11 @@ export function stateThreadFacts(
         ...(turn.sessionReset === undefined ? {} : { sessionReset: turn.sessionReset }),
       };
     }),
-    questions: Object.values(state.questions ?? {}).filter(q => q.answer === undefined && !q.closed && inThread(q.turnId)).map(q => q.id),
-    cards: Object.values(state.cards ?? {}).filter(c => c.state === 'pending' && inThread(c.turnId)).map(c => c.id),
-    actions: Object.values(state.cards ?? {}).filter(c => c.state === 'confirmed' && c.result === undefined && c.error === undefined && inThread(c.turnId)).map(c => c.id),
+    questions: threadQuestions.filter(q => q.answer === undefined && !q.closed).map(q => q.id),
+    questionFacts: threadQuestions.map(questionFact),
+    cards: threadCards.filter(c => c.state === 'pending').map(c => c.id),
+    cardFacts: threadCards.map(cardFact),
+    actions: threadCards.filter(c => c.state === 'confirmed' && c.result === undefined && c.error === undefined).map(c => c.id),
     delegations: Object.values(state.delegations ?? {}).filter(d => !d.verdict && inThread(d.fromTurnId)).map(d => d.id),
     ...(batch ? { batch: { id: batch.id, sealAt: batch.sealAt } } : {}),
     ...(running === undefined ? {} : { running }),

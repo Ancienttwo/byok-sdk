@@ -8,7 +8,7 @@ import { outcomeSchema, type ContextState } from './schema';
 import { applyBotForward, applyBotReact, applyMessageThread, applyOpenThread, applyResolveThread, applyRetargetThread, applyRetitleThread,
   closeThread, markThreadViewed, openOwnerThread, ownerForward, reopenThread, type ThreadActionState } from './thread-actions';
 import { addMainThread, addThread, BOT_ACTIVE_THREADS_MAX, cutTitle, forwardRefs, mainThreadId, REACT_TARGETS_MAX, REACTION_MAX_PER_MESSAGE, reactRefs,
-  reactionMessageKey, routineThreadId, THREAD_OPEN_LIMIT, THREAD_OVERVIEW_MAX, ThreadError, threadMessageTurnId, threadOverview, threadStatus,
+  reactionMessageKey, routineThreadId, stateThreadFacts, THREAD_OPEN_LIMIT, THREAD_OVERVIEW_MAX, ThreadError, threadMessageTurnId, threadOverview, threadStatus,
   type ThreadFacts, type ThreadStatus } from './threads';
 import { watchThreadId } from './watches';
 import { isAutonomous } from './priority';
@@ -192,8 +192,10 @@ it('D7 / #3144: a resolve_thread item from a model Turn is refused, and a reopen
   const { state, owner, refused, accept } = setup();
   const tA = openOwnerThread(state, 'main', { requestId: 'a', title: 'A' }, 1);
   const turnA = addTurn(state, { id: 'ta', root: 'ta', source: 'user', request: 'Do A', botId: 'main', threadId: tA, hop: 0, authority: 'owner' });
-  applyResolveThread({ resolve_thread: [{ threadId: tA }] }, accept);
-  applyResolveThread({ resolve_thread: [{ threadId: tA }] }, accept);
+  // Evidence does not change the refusal (ADR-0082 §2 as revised by #3144).
+  const evidence = [{ kind: 'test' as const, ref: 'vitest: 12 passed' }];
+  applyResolveThread({ resolve_thread: [{ threadId: tA, evidence }] }, accept);
+  applyResolveThread({ resolve_thread: [{ threadId: tA, evidence }] }, accept);
   expect(state.threads[tA]!.state).toBe('open');
   expect(turnA.conclusion).toBeUndefined();
   expect(owner.conclusion).toBeUndefined();
@@ -208,6 +210,66 @@ it('D7 / #3144: a resolve_thread item from a model Turn is refused, and a reopen
   expect(state.threads[tA]).toMatchObject({ state: 'open', idleFrom: 20, reopened: true });
   reopenThread(state, tA, 30);
   expect(state.threads[tA]!.idleFrom).toBe(20);
+});
+
+it('ADR-0082: stateThreadFacts exposes questionFacts (with answeredAt) and cardFacts (with decidedAt)', () => {
+  const { state, owner } = setup();
+  state.questions.q1 = {
+    id: 'q1',
+    turnId: owner.id,
+    value: {
+      question: 'Ship now?',
+      answerKind: 'single_choice',
+      options: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }],
+      recommended: 'yes',
+      undoable: false,
+      expires: { minutes: 10, default: 'no' },
+    },
+    expiresAt: 600_000,
+  };
+  state.questions.q2 = {
+    id: 'q2',
+    turnId: owner.id,
+    value: {
+      question: 'Style?',
+      answerKind: 'single_choice',
+      options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
+      recommended: 'a',
+      undoable: true,
+      expires: { minutes: 5, default: 'a' },
+    },
+    expiresAt: 300_000,
+    answer: 'a',
+    answeredBy: 'expiry',
+    answeredAt: 300_000,
+  };
+  state.cards.c1 = {
+    id: 'c1',
+    turnId: owner.id,
+    action: { action: 'send_message', summary: 'Send note', draft: { text: 'hi' } },
+    state: 'pending',
+    expiresAt: 900_000,
+  };
+  state.cards.c2 = {
+    id: 'c2',
+    turnId: owner.id,
+    action: { action: 'send_message', summary: 'Send alert', draft: { text: 'go' } },
+    state: 'confirmed',
+    expiresAt: 900_000,
+    decidedAt: 420_000,
+    conclusion: 'succeeded',
+  };
+  const facts = stateThreadFacts(state, MAIN);
+  expect(facts.questions).toEqual(['q1']);
+  expect(facts.questionFacts).toEqual([
+    { id: 'q1', turnId: owner.id, answerKind: 'single_choice', undoable: false, expiresAt: 600_000, default: 'no' },
+    { id: 'q2', turnId: owner.id, answerKind: 'single_choice', undoable: true, expiresAt: 300_000, default: 'a', answer: 'a', answeredBy: 'expiry', answeredAt: 300_000 },
+  ]);
+  expect(facts.cards).toEqual(['c1']);
+  expect(facts.cardFacts).toEqual([
+    { id: 'c1', turnId: owner.id, action: 'send_message', summary: 'Send note', state: 'pending', expiresAt: 900_000 },
+    { id: 'c2', turnId: owner.id, action: 'send_message', summary: 'Send alert', state: 'confirmed', expiresAt: 900_000, decidedAt: 420_000, conclusion: 'succeeded' },
+  ]);
 });
 
 it('D7 R5: threadOverview caps at 16, orders needs_you first then most recently active, and excludes main and closed threads', () => {

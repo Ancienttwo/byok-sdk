@@ -96,12 +96,13 @@ describe('confirmation cards (DESIGN.md §26)', () => {
 
   it('projects a card item and its thread activity without closed-draft browser/desktop subjects (ADR-058 D1)', () => {
     const watch = card('watch_create', {}, {
-      state: 'confirmed', run: { deadlineAt: 5 },
+      state: 'confirmed', decidedAt: 4, run: { deadlineAt: 5 },
       watch: { watchId: 'w1', version: 1, config, state: 'active', threadId: 'th' },
     });
     expect(cardItem(watch, EMPTY_LABELS)).toMatchObject({
-      key: 'kc1', id: 'c1', phase: 'running', deadlineAt: 5, subject: { kind: 'watch', watchId: 'w1' },
+      key: 'kc1', id: 'c1', phase: 'running', decidedAt: 4, deadlineAt: 5, subject: { kind: 'watch', watchId: 'w1' },
     });
+    expect(cardItem(card('send_message', { text: 'hi' }), EMPTY_LABELS).decidedAt).toBeUndefined();
     expect(cardActivity(watch)).toEqual({ subject: 'watch', target: 'EUR above 1.2' });
     expect(cardActivity(card('cloudflare_put_secret', { name: 'FX_KEY' }))).toEqual({ subject: 'secret', target: 'FX_KEY' });
     expect(cardActivity(card('send_message', { text: 'hi' }))).toEqual({ subject: 'other', target: 'send_message' });

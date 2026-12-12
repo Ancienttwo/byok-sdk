@@ -447,6 +447,7 @@ export async function cancelOneTurnInHost(
 export function askFromTaskInHost(
   task: { taskId: string; turnId: string; botId: string; threadId: string },
   reason: string,
+  now: () => number,
   write: <T>(apply: (state: LedgerState, rows: ApplicationRows) => T) => T,
   deliverPort: (state: CollaborationState, taskId: string) => Pick<CommandPorts, 'deliver' | 'promote'>,
   schedulePass: () => void,
@@ -466,6 +467,7 @@ export function askFromTaskInHost(
     if (previous) return previous.answer === undefined && !previous.closed;
     const { deliver } = deliverPort(state, task.taskId);
     recordAskUser(state, turn, id, { answerKind: 'text', question: reason }, {
+      now,
       publish: (key, value) => project(s, key, value),
       ...(deliver ? { deliver: (owner, key, text) => deliver(owner, key, text, false) } : {}),
     });

@@ -14,6 +14,7 @@ import { botLedgerOptions } from './compaction';
 import { settlingConnector } from './card-connector.test-support';
 import type { CardStart } from './commit';
 import { mainThreadId } from './rules/threads';
+import { threadFacts } from './thread-status';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jFJ0AAAAASUVORK5CYII=', 'base64');
 
@@ -161,20 +162,23 @@ it('returns ask_user answers and keeps rejected and expired cards free of connec
   await setup({ now: () => now, connector: settlingConnector(() => bot, run) });
   const threadId = await workThread();
   const root = await bot.input('questions', 'Ask me', { threadId });
-  await finish(root, { ask_user: { question: 'Choose', answerKind: 'single_choice', options: [{ id: 'a', label: 'A', consequence: 'Fast path' }, { id: 'b', label: 'B' }], recommended: 'a' },
+  await finish(root, { ask_user: { question: 'Choose', answerKind: 'single_choice', options: [{ id: 'a', label: 'A', consequence: 'Fast path' }, { id: 'b', label: 'B' }], recommended: 'a', undoable: true },
     confirmable_action: [{ action: 'send_message', summary: 'Reject this', draft: { text: 'a' } }] });
   const question = Object.values(bot.snapshot().questions)[0]!;
   await expect(bot.answer(question.id, 'invalid')).rejects.toThrow('Invalid answer');
   await bot.answer(question.id, 'a');
+  expect(bot.snapshot().questions[question.id]).toMatchObject({ answeredBy: 'owner', answeredAt: now });
   const answer = Object.values(bot.snapshot().turns).find(t => t.source === 'answer')!;
-  expect(JSON.parse(answer.request)).toMatchObject({ answer: 'a', question: { recommended: 'a', options: [{ id: 'a', label: 'A', consequence: 'Fast path' }, { id: 'b', label: 'B' }] } });
+  expect(JSON.parse(answer.request)).toMatchObject({ answer: 'a', answeredBy: 'owner', question: { recommended: 'a', undoable: true, options: [{ id: 'a', label: 'A', consequence: 'Fast path' }, { id: 'b', label: 'B' }] } });
   await finish(answer.id, { confirmable_action: [{ action: 'send_message', summary: 'Expire this', draft: { text: 'b' } }] });
   const cards = Object.values(bot.snapshot().cards);
   await bot.decide(cards[0]!.id, 'rejected');
+  expect(bot.snapshot().cards[cards[0]!.id]!.decidedAt).toBe(now);
   now += 86_400_001;
   await expect(bot.decide(cards[1]!.id, 'confirmed')).rejects.toThrow('Card expired');
   expect(bot.snapshot().cards[cards[0]!.id]!.state).toBe('rejected');
   expect(bot.snapshot().cards[cards[1]!.id]!.state).toBe('expired');
+  expect(bot.snapshot().cards[cards[1]!.id]!.decidedAt).toBeUndefined();
   expect(run).not.toHaveBeenCalled();
 });
 
@@ -533,4 +537,95 @@ it('recovers one self continuation from a durable pre-submit failure with the sa
   expect(fixture.adapter.starts.filter(start => start.manifest.taskId === intent.taskId)).toHaveLength(1);
   expect(submit.mock.calls.filter(([input]) => input.taskId === intent.taskId)).toHaveLength(1);
   expect(Object.values(bot.snapshot().turns).filter(turn => turn.source === 'continuation')).toHaveLength(1);
+});
+
+it('ADR-0082: answers overdue expiring questions on recovery, lets owner answers win before expiry, and refuses resolve_thread even with evidence', async () => {
+  let now = Date.now();
+  const options = await setup({ now: () => now });
+  const mainThread = bot.mainThreadId();
+
+  // 1. Overdue expiring question is answered with default on Host restart recovery, idempotently.
+  const q1Turn = await bot.input('expiring-question', 'Decide with expiry', { threadId: mainThread });
+  await finish(q1Turn, {
+    ask_user: {
+      question: 'Ship tonight?',
+      answerKind: 'single_choice',
+      options: [{ id: 'ship', label: 'Ship' }, { id: 'hold', label: 'Hold' }],
+      recommended: 'ship',
+      undoable: false,
+      expires: { minutes: 5, default: 'hold' },
+    },
+  });
+  const q1 = Object.values(bot.snapshot().questions)[0]!;
+  expect(q1.expiresAt).toBe(now + 5 * 60_000);
+  expect(threadFacts(fixture.ledger.snapshot(), mainThread, 'owner', []).questionFacts).toContainEqual({
+    id: q1.id, turnId: q1Turn, answerKind: 'single_choice', undoable: false, expiresAt: q1.expiresAt, default: 'hold',
+  });
+  await vi.waitFor(() => expect(fixture.daemon.status().activeTaskCount).toBe(0), { timeout: 5000 });
+  await bot.close();
+
+  now += 5 * 60_000;
+  const expiredAt = now;
+  extra = new HostLedger(`${fixture.root}/host.sqlite`, fixture.ledger.tenant, botLedgerOptions);
+  bot = new BotCollaboration(fixture.server, extra, options);
+  await bot.recover();
+  expect(bot.snapshot().questions[q1.id]).toMatchObject({ answer: 'hold', answeredBy: 'expiry', answeredAt: expiredAt });
+  const q1AnswerId = hash(['answer', q1.id]);
+  expect(JSON.parse(bot.snapshot().turns[q1AnswerId]!.request)).toMatchObject({ answer: 'hold', answeredBy: 'expiry' });
+  await finish(q1AnswerId);
+  await bot.recover();
+  await bot.drain();
+  expect(Object.values(bot.snapshot().turns).filter(turn => turn.source === 'answer')).toHaveLength(1);
+  await expect(bot.answer(q1.id, 'ship')).rejects.toThrow('Answer identity conflict');
+  now += 1_000;
+  await bot.answer(q1.id, 'hold');
+  expect(bot.snapshot().questions[q1.id]).toMatchObject({ answeredBy: 'expiry', answeredAt: expiredAt });
+  expect(threadFacts(extra.snapshot(), mainThread, 'owner', []).questionFacts).toContainEqual({
+    id: q1.id, turnId: q1Turn, answerKind: 'single_choice', undoable: false, expiresAt: q1.expiresAt, default: 'hold', answer: 'hold', answeredBy: 'expiry', answeredAt: expiredAt,
+  });
+
+  // 2. Owner answer before expiry wins and stays answeredBy: 'owner' with owner's answeredAt after expiresAt passes.
+  const q2Turn = await bot.input('owner-wins', 'Decide before expiry', { threadId: mainThread });
+  await finish(q2Turn, {
+    ask_user: {
+      question: 'Mode?',
+      answerKind: 'single_choice',
+      options: [{ id: 'fast', label: 'Fast' }, { id: 'deep', label: 'Deep' }],
+      recommended: 'fast',
+      undoable: true,
+      expires: { minutes: 5, default: 'deep' },
+    },
+  });
+  const q2 = Object.values(bot.snapshot().questions).find(q => q.turnId === q2Turn)!;
+  const ownerAnsweredAt = now;
+  await bot.answer(q2.id, 'fast');
+  await finish(hash(['answer', q2.id]));
+  now += 5 * 60_000;
+  await bot.drain();
+  expect(bot.snapshot().questions[q2.id]).toMatchObject({ answer: 'fast', answeredBy: 'owner', answeredAt: ownerAnsweredAt });
+
+  // 3. confirmable_action card records decidedAt on confirm and exposes it via threadFacts.cardFacts; resolve_thread with evidence is refused (#3144).
+  const threadId = await workThread('evidence-work');
+  const cardTurn = await bot.input('card-decide', 'Propose action', { threadId });
+  await finish(cardTurn, { confirmable_action: [{ action: 'send_message', summary: 'Send update', draft: { text: 'done' } }] });
+  const card = Object.values(bot.snapshot().cards).find(c => c.turnId === cardTurn)!;
+  const decidedAt = now;
+  await bot.decide(card.id, 'confirmed');
+  await vi.waitFor(() => expect(Object.values(bot.snapshot().turns).some(t => t.source === 'action_result' && t.threadId === threadId)).toBe(true));
+  const actionResultTurn = Object.values(bot.snapshot().turns).find(t => t.source === 'action_result' && t.threadId === threadId)!;
+  await finish(actionResultTurn.id);
+  now += 1_000;
+  await bot.decide(card.id, 'confirmed');
+  expect(bot.snapshot().cards[card.id]!.decidedAt).toBe(decidedAt);
+  expect(threadFacts(extra.snapshot(), threadId, 'owner', []).cardFacts).toContainEqual(
+    expect.objectContaining({ id: card.id, turnId: cardTurn, action: 'send_message', state: 'confirmed', decidedAt }),
+  );
+  const workTurn = await bot.input('evidence-done', 'Complete task', { threadId });
+  const evidence = [
+    { kind: 'diff' as const, ref: 'abc1234', note: 'core change' },
+    { kind: 'test' as const, ref: 'vitest: 8 passed' },
+  ];
+  await finish(workTurn, { resolve_thread: [{ threadId, evidence }] });
+  expect(bot.snapshot().threads[threadId]).toMatchObject({ state: 'open' });
+  expect(bot.snapshot().threads[threadId]).not.toHaveProperty('evidence');
 });

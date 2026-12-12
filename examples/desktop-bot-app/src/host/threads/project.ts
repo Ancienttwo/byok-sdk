@@ -56,10 +56,16 @@ export type ThreadReason =
   /** A watch thread with nothing else to show (ADR-059 D7): K8's state, health and check times. */
   | Extract<ThreadStatusReason, { kind: 'watch' }>;
 
-/** A single-choice question's options and the one the Bot recommends (K8's `ask_user`). */
+/** A single-choice question's options, recommendation, undoability and optional expiry (K8's `ask_user`, ADR-0082). */
 export interface QuestionChoice {
   readonly options: readonly { readonly id: string; readonly label: string; readonly consequence?: string }[];
   readonly recommended: string;
+  /** Whether the owner can reverse the choice after it takes effect. */
+  readonly undoable: boolean;
+  /** Epoch ms when an unanswered choice auto-answers with `default`. */
+  readonly expiresAt?: number;
+  /** Option id chosen automatically when `expiresAt` passes with no owner answer. */
+  readonly default?: string;
 }
 
 /** One pending tool approval of a thread's running work, decided with `activity.approve` / `activity.reject` on its task. */
@@ -256,7 +262,13 @@ export class ThreadIndex {
         const value = question.value;
         return {
           kind: 'question', questionId: reason.questionId, question: value.question,
-          ...(value.answerKind === 'single_choice' ? { choice: { options: value.options, recommended: value.recommended } } : {}),
+          ...(value.answerKind === 'single_choice' ? { choice: {
+            options: value.options,
+            recommended: value.recommended,
+            undoable: value.undoable,
+            ...(question.expiresAt === undefined ? {} : { expiresAt: question.expiresAt }),
+            ...(value.expires === undefined ? {} : { default: value.expires.default }),
+          } } : {}),
         };
       }
       case 'card': {

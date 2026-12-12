@@ -2,7 +2,7 @@
   {
     "id": "remove-model-resolve-thread",
     "impact": "breaking",
-    "summary": "@byok-sdk/bot-collaboration host-kit TurnAction drops 'resolve_thread': no model role closes a thread, and K8 refuses a returned resolve_thread item with not_own_thread. Remove Host code that matches on 'resolve_thread'.",
+    "summary": "@byok-sdk/bot-collaboration host-kit TurnAction drops 'resolve_thread': no model role closes a thread, and K8 refuses a returned resolve_thread item, evidence included, with not_own_thread. The evidence is not stored: there is no Thread.evidence, ThreadFacts.evidence or desktop ThreadSummary.evidence. Remove Host code that matches on 'resolve_thread' or reads thread evidence.",
     "migration": "docs/releases/next/3144.md#only-the-owner-and-idle-expiry-close-bot-threads-3144",
     "items": [
       "export:@byok-sdk/bot-collaboration/host-kit#TurnAction"
