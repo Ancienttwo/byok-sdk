@@ -3,7 +3,6 @@ import type { FinanceItem } from "fin-ui";
 import { escapeHtml, markdownHtml, PRINT_SCRIPT, PRINT_SCRIPT_HASH, reportCsv, reportHeader, reportPrintHtml } from "./export.ts";
 import { dataBlocks } from "./data.ts";
 import { READY, TEXT, readOf } from "./fixtures.ts";
-import { allowLink } from "./renderer.tsx";
 import { contentOf } from "./surface.ts";
 
 type Call = { readonly method: string; readonly params: Readonly<Record<string, unknown>> };
@@ -112,8 +111,6 @@ describe("model text and links (ADR-053 D8)", () => {
   });
 
   test("a link outside the allow-list is refused, and Markdown on screen opens nothing", async () => {
-    expect(allowLink("https://evil.example/filing")).toBe(false);
-    expect(allowLink("http://evil.example/filing")).toBe(false);
     const app = await launch();
     await app.press("id:show-links");
     await app.waitFor("id:a2ui-w40-c1-link");

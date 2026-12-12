@@ -8,7 +8,7 @@ import brand from "../../../../../brand.config.ts";
 import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
 import type { RENDERER_CATALOG_IDS } from "../../../../../src/host/genui/wire.ts";
 import { t } from "../../../i18n.ts";
-import { openAllowedExternalUrl, parseAllowedExternalUrl } from "../../../links.ts";
+import { openAllowedExternalUrl } from "../../../links.ts";
 import { openSettings } from "../../../store.ts";
 import { Button } from "../../../ui/index.ts";
 import { financeBlockTables } from "./data.ts";
@@ -42,12 +42,6 @@ export function standardStrings(): StandardStrings {
     upgradeRequired: t("widget.notice.upgradeRequired"),
   };
 }
-
-/**
- * A model-written link opens only an `https:` URL of the app's allow-listed origins (`links.ts`); any other stays shown
- * and does not open.
- */
-export const allowLink = (url: string): boolean => parseAllowedExternalUrl(url, brand.externalOrigins) !== null;
 
 /**
  * fin-ui's components, each under a boundary: a chart that fails to draw shows its Data tables in its place (ADR-053
@@ -104,7 +98,9 @@ export function registryOf(
 ): CatalogRegistry {
   const strings = standardStrings();
   const registry = new CatalogRegistry();
-  registry.register(standardCatalog({ strings, allowLink, openLink: openAllowedExternalUrl }));
+  // A pressed Link opens only an `https:` URL of the app's allow-listed origins (`links.ts`); any other opens nothing.
+  // `openAllowedExternalUrl` reaches `openUrl` before its first await, so the press still counts as the user's.
+  registry.register(standardCatalog({ strings, openLink: (url) => void openAllowedExternalUrl(url) }));
   registry.register(
     withDataFallback(
       finance(financeCatalog({ strings, locale, ...(convention === undefined ? {} : { convention }), allowedOrigins: brand.externalOrigins })),
