@@ -8,8 +8,12 @@ import type { ActionSpec, BaseModelArgs, Block, FinanceModelArgs, ModelArgs, Sna
  * belong to fin-ui's snapshot components. `asOf` and `code` stay visible as a caption.
  */
 
-/** The binding name of a finance widget's one snapshot. */
-export const WIDGET_BINDING = 'data';
+/**
+ * A finance widget's bound component and its binding are named for the widget revision that bound them (`f2`, `d2`):
+ * gen-ui freezes a Host-bound component's id and binding name (ADR-068 D3.7), so `replaces` binds a new snapshot under
+ * a new pair and the `root` wrapper stays.
+ */
+export const widgetBinding = (rev: number) => `d${rev}`;
 
 /** The app-owned facts of an action that the catalog `Action` does not carry: whether it is destructive and its confirm. */
 export type WidgetActionTable = Readonly<Record<string, Pick<ActionSpec, 'destructive' | 'confirm' | 'label'>>>;
@@ -200,18 +204,23 @@ function translateBase(args: BaseModelArgs): WidgetSubmission {
   return { components: tree.components, uiInitial, actions };
 }
 
-function translateFinance(args: FinanceModelArgs): WidgetSubmission {
+function translateFinance(args: FinanceModelArgs, rev: number): WidgetSubmission {
+  const bound = `f${rev}`;
   return {
-    components: [{
-      id: 'root', component: catalogComponentOf(args.component), '@catalogId': FINANCE_CATALOG_ID,
-      snapshot: { '@path': `/bindings/${WIDGET_BINDING}` }, ...args.props,
-    }],
-    bindings: { [WIDGET_BINDING]: { snapshotRef: args.snapshotRef } },
+    components: [
+      { id: 'root', component: 'Column', children: [bound] },
+      {
+        id: bound, component: catalogComponentOf(args.component), '@catalogId': FINANCE_CATALOG_ID,
+        snapshot: { '@path': `/bindings/${widgetBinding(rev)}` }, ...args.props,
+      },
+    ],
+    bindings: { [widgetBinding(rev)]: { snapshotRef: args.snapshotRef } },
     uiInitial: {},
     actions: {},
   };
 }
 
-export function translateWidget(args: ModelArgs): WidgetSubmission {
-  return 'snapshotRef' in args ? translateFinance(args) : translateBase(args);
+/** `rev` is the widget revision this call writes: 1 for a new widget, one more for each `replaces`. */
+export function translateWidget(args: ModelArgs, rev: number): WidgetSubmission {
+  return 'snapshotRef' in args ? translateFinance(args, rev) : translateBase(args);
 }
