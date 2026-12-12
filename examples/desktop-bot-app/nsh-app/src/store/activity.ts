@@ -43,14 +43,15 @@ function setApprovalDecision(key: string, decision: ApprovalDecision | null): vo
  * cards and the conversation load again, so they show the decided state, and a refusal stays on the approval until the
  * next attempt.
  */
-export async function decideApproval(taskId: string, approvalId: string, decision: "approve" | "reject"): Promise<void> {
+export async function decideApproval(taskId: string, approvalId: string, decision: "approve" | "reject", always = false): Promise<void> {
   const key = decisionKey(taskId, approvalId);
   if (untracked(() => approvalDecisionsSignal().get(key)?.running)) {
     return;
   }
   setApprovalDecision(key, { running: decision, error: null });
   try {
-    await bridge.call(decision === "approve" ? "activity.approve" : "activity.reject", { taskId, approvalId });
+    if (decision === "approve") await bridge.call("activity.approve", { taskId, approvalId, ...(always ? { always } : {}) });
+    else await bridge.call("activity.reject", { taskId, approvalId });
     setApprovalDecision(key, null);
   } catch (error) {
     setApprovalDecision(key, { running: null, error: toBridgeCallError(error).code });
