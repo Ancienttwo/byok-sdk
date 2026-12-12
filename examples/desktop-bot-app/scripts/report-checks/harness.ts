@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Daemon, DaemonTaskMcpObservation, HostMcpToolRule, McpToolsetConfig } from '@byok-sdk/client';
 import type { RendererReadEnvelope } from '@aimpact-inc/gen-ui-host';
 import type { ComposedDomains } from '../../src/host/domains.ts';
+import type { HostStore } from '../../src/host/store/store.ts';
 import type { ConversationItem } from '../../src/host/conversation/view.ts';
 import type { RuntimeView } from '../../src/host/settings/types.ts';
 import {
@@ -25,6 +26,8 @@ import type { ToolBytes, ToolsListMeasurement } from './tools-list.ts';
 
 export type Handlers = ComposedDomains['handlers'];
 export type ObservationSource = Pick<Daemon, 'readTaskMcpObservations' | 'waitForTaskMcpObservations'>;
+/** The Host store's stored reports: the gen-ui record behind each `thread.report` read (citations, bindings, evidence). */
+export type ReportReader = Pick<HostStore, 'report'>;
 export type Locale = 'en' | 'zh-Hans';
 export const LOCALES: readonly Locale[] = ['en', 'zh-Hans'];
 
@@ -193,15 +196,19 @@ export interface Refusal {
   /** The Host's `reason`: the L1 or `block_ref_*` rule of a report refusal, the keyword of a widget refusal. */
   readonly rule: string;
   readonly pointer?: string;
-  /** The model's own number, for `REPORT_NARRATIVE_UNSUPPORTED_NUMBER`. */
+  /** The model's own number, for a figure refusal (`REPORT_NARRATIVE_UNSUPPORTED_NUMBER`, `WIDGET_INVALID` `unsupported_number`). */
   readonly token?: string;
   /** The Host's current revision, for `REPORT_REV_CONFLICT`. */
   readonly currentRev?: number;
   readonly message?: string;
 }
 
-/** gen-ui's message names the model's number; the Host appends its own advice (`genui/errors.ts`). */
-const TOKEN = /contains unsupported number "(.+)"\. No cited block shows this number; /s;
+/**
+ * gen-ui's `evidence_unsupported` message names the model's number; the Host appends its own advice (`genui/errors.ts`).
+ * A report answers it as `REPORT_NARRATIVE_UNSUPPORTED_NUMBER`, a card as `WIDGET_INVALID` with rule `unsupported_number`.
+ */
+const TOKEN = /contains unsupported number "([^"]+)"/;
+const isFigureRefusal = (code: string, rule: string) => code === 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER' || (code === 'WIDGET_INVALID' && rule === 'unsupported_number');
 
 function decodeOutput(output: unknown): unknown {
   if (typeof output !== 'object' || output === null) return undefined;
@@ -232,9 +239,10 @@ function refusalOf(tool: string, body: unknown): Refusal | undefined {
   };
   const issue = Array.isArray(issues) ? issues[0] : undefined;
   const message = typeof issue?.message === 'string' ? issue.message : undefined;
-  const token = error === 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER' && message !== undefined ? TOKEN.exec(message)?.[1] : undefined;
+  const rule = typeof reason === 'string' ? reason : '';
+  const token = isFigureRefusal(error, rule) && message !== undefined ? TOKEN.exec(message)?.[1] : undefined;
   return {
-    tool, code: error, rule: typeof reason === 'string' ? reason : '',
+    tool, code: error, rule,
     ...(typeof issue?.pointer === 'string' ? { pointer: issue.pointer } : {}),
     ...(token === undefined ? {} : { token }),
     ...(typeof currentRev === 'number' ? { currentRev } : {}),
@@ -328,6 +336,56 @@ export interface ReportRecordSummary {
   readonly blocks: readonly { readonly blockId: string; readonly kind: string; readonly status: string }[];
   readonly componentTypes: Readonly<Record<string, number>>;
   readonly narrativeChars: number;
+  /** UTF-8 bytes of the `thread.report` answer, `{ rev, surface }` with every bound snapshot, as the bridge sends it. */
+  readonly bridgeBytes?: number;
+  /** Each Narrative and Callout with citations, and what each cited component pins (from the stored record). */
+  readonly citedTexts?: readonly CitedText[];
+}
+
+export interface CitedText {
+  readonly componentId: string;
+  readonly component: string;
+  readonly citations: readonly { readonly componentId: string; readonly bindingName?: string; readonly status?: string; readonly evidence: number }[];
+}
+
+/** A cited text whose every citation is a Host-bound block with a pinned, ready binding (ADR-068 D3.5). */
+export const citedTextResolved = (text: CitedText) =>
+  text.citations.length > 0 && text.citations.every(({ bindingName, status }) => bindingName !== undefined && status === 'ready');
+
+/** A figure refusal and what the next call of the same tool in the Turn did: the one-retry recovery of the refusal text. */
+export interface FigureRefusal {
+  readonly tool: string;
+  readonly code: string;
+  readonly token?: string;
+  readonly pointer?: string;
+  /** The outcome of the next call of the same tool in the Turn, or `none`. */
+  readonly next: McpCall['outcome'] | 'none';
+  /** Whether that next call's arguments no longer carry the refused token. */
+  readonly nextDropsToken?: boolean;
+}
+
+/** Keys that would carry raw snapshot data; a `read_report` answer must hold none (#2974). */
+export const RAW_VALUE_KEYS: ReadonlySet<string> = new Set(['snapshot', 'snapshotRoot', 'evidence', 'digest', 'bindings', 'dataModel', 'sourceId']);
+
+/** Every key of `RAW_VALUE_KEYS` found anywhere in `value`, with its JSON Pointer. */
+export function rawValueKeys(value: unknown, at = ''): string[] {
+  if (Array.isArray(value)) return value.flatMap((item, index) => rawValueKeys(item, `${at}/${index}`));
+  if (typeof value !== 'object' || value === null) return [];
+  return Object.entries(value).flatMap(([key, item]) => [...(RAW_VALUE_KEYS.has(key) ? [`${at}/${key}`] : []), ...rawValueKeys(item, `${at}/${key}`)]);
+}
+
+/** Each figure refusal of a Turn's calls, paired with the next call of the same tool. */
+export function figureRefusals(calls: readonly McpCall[]): FigureRefusal[] {
+  return calls.flatMap((call, index): FigureRefusal[] => {
+    const refusal = call.refusal;
+    if (refusal === undefined || !isFigureRefusal(refusal.code, refusal.rule)) return [];
+    const next = calls.slice(index + 1).find(later => later.server === call.server && later.tool === call.tool);
+    return [{
+      tool: call.tool, code: refusal.code, ...(refusal.token === undefined ? {} : { token: refusal.token }), ...(refusal.pointer === undefined ? {} : { pointer: refusal.pointer }),
+      next: next?.outcome ?? 'none',
+      ...(next === undefined || refusal.token === undefined ? {} : { nextDropsToken: !JSON.stringify(next.input ?? null).includes(refusal.token) }),
+    }];
+  });
 }
 
 export interface TurnRecord {
@@ -351,11 +409,32 @@ export interface TurnRecord {
     readonly readReport: ReadReportCounts;
   };
   readonly refusals: readonly Refusal[];
+  readonly figureRefusals: readonly FigureRefusal[];
+  /** Raw-value keys found in the Turn's accepted `read_report` answers, by call: none is the expected result. */
+  readonly readReportRawKeys: readonly string[];
   readonly widgets: readonly { readonly key: string; readonly component: string; readonly rev: number }[];
   readonly reports: readonly ReportRecordSummary[];
 }
 
-function summarizeReport(item: Extract<ConversationItem, { kind: 'report' }>, surface: RendererReadEnvelope): ReportRecordSummary {
+function citedTexts(record: ReturnType<ReportReader['report']>): CitedText[] | undefined {
+  if (record === undefined) return undefined;
+  const { components, hostBoundByComponentId, bindings } = record.record;
+  return components.flatMap((component): CitedText[] => {
+    const cited = (component as { citations?: unknown }).citations;
+    if ((component.component !== 'Narrative' && component.component !== 'Callout') || !Array.isArray(cited)) return [];
+    return [{
+      componentId: component.id, component: component.component,
+      citations: cited.map(id => {
+        const bindingName = hostBoundByComponentId[String(id)]?.bindingName;
+        const binding = bindingName === undefined ? undefined : bindings[bindingName];
+        return { componentId: String(id), ...(bindingName === undefined ? {} : { bindingName }), ...(binding === undefined ? {} : { status: binding.status }), evidence: binding?.evidence.length ?? 0 };
+      }),
+    }];
+  });
+}
+
+function summarizeReport(item: Extract<ConversationItem, { kind: 'report' }>, read: { rev: number; surface: RendererReadEnvelope }, stored?: ReturnType<ReportReader['report']>): ReportRecordSummary {
+  const { surface } = read;
   if (surface.kind !== 'surface') throw new Error(`Report ${item.key} reads as upgrade_required: a Host defect`);
   const { components, dataModel } = surface.createSurface.createSurface;
   const componentTypes: Record<string, number> = {};
@@ -373,6 +452,8 @@ function summarizeReport(item: Extract<ConversationItem, { kind: 'report' }>, su
   return {
     key: item.key, rev: surface.rev, title: item.title, blockCount: envelope.blockCount, readyBlockCount: envelope.readyBlockCount,
     degradedBlockCount: envelope.degradedBlockCount, blocks, componentTypes, narrativeChars,
+    bridgeBytes: Buffer.byteLength(JSON.stringify(read), 'utf8'),
+    ...(stored === undefined ? {} : { citedTexts: citedTexts(stored)! }),
   };
 }
 
@@ -386,13 +467,15 @@ export interface TurnOptions {
   readonly timeoutMs: number;
   /** How often to read `board.view` while the Turn runs. */
   readonly pollMs?: number;
+  /** The Host store, for the gen-ui record behind each report; without it a record has no `citedTexts`. */
+  readonly reportReader?: ReportReader;
 }
 
 const workingOf = (items: readonly ConversationItem[], turnId: string) =>
   items.find((item): item is Extract<ConversationItem, { kind: 'working' }> => item.kind === 'working' && item.turnId === turnId);
 
 /** Sends one prompt and waits until K8 ends its Turn, or cancels it at the deadline; then records it. */
-export async function runTurn({ handlers, daemon, botId, threadId, turn, prompt, timeoutMs, pollMs = 250 }: TurnOptions): Promise<TurnRecord> {
+export async function runTurn({ handlers, daemon, botId, threadId, turn, prompt, timeoutMs, pollMs = 250, reportReader }: TurnOptions): Promise<TurnRecord> {
   const itemsOf = async () => (await handlers['board.view']({ botId, threadId })).thread?.items ?? [];
   const before = new Map((await itemsOf()).map(item => [item.key, item]));
   const started = Date.now();
@@ -450,7 +533,7 @@ export async function runTurn({ handlers, daemon, botId, threadId, turn, prompt,
     // Every stored record was admitted by this build, so a report without an envelope is a Host defect, not a model result.
     if (item.envelope === null) throw new Error(`Report ${item.key} has no envelope: a Host defect`);
     const read = await handlers['thread.report']({ botId, itemKey: item.key });
-    reports.push(summarizeReport(item, read.surface));
+    reports.push(summarizeReport(item, read, reportReader?.report(botId, item.key)));
   }
   return {
     turn, prompt, turnId, taskIds: [...followers.keys()], elapsedMs, conclusion,
@@ -466,6 +549,8 @@ export async function runTurn({ handlers, daemon, botId, threadId, turn, prompt,
       readReport: countReadReportCalls(of(READ_REPORT_TOOL)),
     },
     refusals: calls.flatMap(call => call.refusal === undefined ? [] : [call.refusal]),
+    figureRefusals: figureRefusals(calls),
+    readReportRawKeys: of(READ_REPORT_TOOL).flatMap(call => call.outcome === 'ok' ? rawValueKeys(call.value) : []),
     widgets, reports,
   };
 }
@@ -483,6 +568,99 @@ export interface RunRecord {
   readonly startedAt: string;
   readonly elapsedMs: number;
   readonly turns: readonly TurnRecord[];
+  readonly checks: RunChecks;
+}
+
+/** One single-block retry the harness drove through the bridge after the run, and what it changed. */
+export interface RetryAttempt {
+  readonly itemKey: string;
+  readonly componentId: string;
+  readonly answeredRev?: number;
+  readonly error?: string;
+  /** The stored gen-ui record (rev, bindings, `modelCalls`, `turnsOpened`) and the report spec are byte-identical. */
+  readonly recordUnchanged: boolean;
+  /** The thread's items (keys, kinds and revs) are unchanged and no Turn is running: no K8 input, no model call, no Turn. */
+  readonly threadUnchanged: boolean;
+}
+
+/** The S3 assertions of one run (#2974), each judged from the run's own records. */
+export interface RunChecks {
+  /** Each later Turn: it found the earlier report without an id (`read_report` listing) and edited that report in place. */
+  readonly idFreeDiscovery: readonly {
+    readonly turn: number; readonly pass: boolean; readonly firstWidgetCall?: string; readonly listed: boolean; readonly composeCalls: number;
+    readonly reportKey?: string; readonly revBefore?: number; readonly revAfter?: number; readonly newReports: number;
+  }[];
+  /** Each later Turn: the blocks its patches added are bound and ready. */
+  readonly bindingAdded: readonly { readonly turn: number; readonly pass: boolean; readonly added: readonly string[]; readonly ready: number }[];
+  /** No accepted `read_report` answer carried a raw-value key. */
+  readonly readReportRawValues: { readonly pass: boolean; readonly keys: readonly string[] };
+  /** Cited Narratives and Callouts of the final reports, and how many cite only Host-bound blocks with ready bindings. */
+  readonly citedTexts: { readonly texts: number; readonly resolved: number };
+  /** The harness-driven single-block retries; absent when the runner has no report reader. */
+  readonly retry?: { readonly pass: boolean; readonly attempts: readonly RetryAttempt[] };
+}
+
+const REPORT_ID_IN_PROMPT = /\br\d+\b/;
+
+function discoveryChecks(scenario: Scenario, locale: Locale, turns: readonly TurnRecord[]): Pick<RunChecks, 'idFreeDiscovery' | 'bindingAdded'> {
+  const idFreeDiscovery: RunChecks['idFreeDiscovery'][number][] = [];
+  const bindingAdded: RunChecks['bindingAdded'][number][] = [];
+  for (const [index, turn] of turns.entries()) {
+    if (index === 0) continue;
+    const earlier = new Map(turns.slice(0, index).flatMap(({ reports }) => reports.map(report => [report.key, report] as const)));
+    const widgetCalls = turn.mcpCalls.filter(({ server }) => server === WIDGET_TOOLSET_ID);
+    const first = widgetCalls[0];
+    const listed = widgetCalls.some(call => call.tool === READ_REPORT_TOOL && call.outcome === 'ok' && (call.input as { reportId?: unknown } | undefined)?.reportId === undefined);
+    const edited = turn.reports.find(report => earlier.has(report.key));
+    const before = edited === undefined ? undefined : earlier.get(edited.key)!;
+    const newReports = turn.reports.filter(report => !earlier.has(report.key)).length;
+    idFreeDiscovery.push({
+      turn: turn.turn,
+      pass: !REPORT_ID_IN_PROMPT.test(scenario.turns[index]![locale]) && listed && turn.counts.composeReport.calls === 0 && newReports === 0
+        && edited !== undefined && edited.rev > before!.rev,
+      ...(first === undefined ? {} : { firstWidgetCall: `${first.tool} ${JSON.stringify(first.input ?? {})}` }),
+      listed, composeCalls: turn.counts.composeReport.calls, newReports,
+      ...(edited === undefined ? {} : { reportKey: edited.key, revBefore: before!.rev, revAfter: edited.rev }),
+    });
+    const kept = new Set(before?.blocks.map(({ blockId }) => blockId) ?? []);
+    const added = edited?.blocks.filter(({ blockId }) => !kept.has(blockId)) ?? [];
+    bindingAdded.push({ turn: turn.turn, pass: added.length > 0 && added.every(({ status }) => status === 'ready'), added: added.map(({ blockId }) => blockId), ready: added.filter(({ status }) => status === 'ready').length });
+  }
+  return { idFreeDiscovery, bindingAdded };
+}
+
+const threadShape = (items: readonly ConversationItem[]) =>
+  JSON.stringify(items.map(item => [item.key, item.kind, (item as { rev?: number }).rev ?? null]));
+
+/**
+ * Drives `thread.retryReportBlock` for every Host-bound block of every report in the thread, as the renderer's Retry
+ * would, and records what each changed. A retry is the Host's own action (ADR-056 D7): it must make no model call, add
+ * no K8 input or Turn, and leave sibling blocks as they were. A ready block answers its current rev unchanged.
+ */
+export async function driveRetries(handlers: Handlers, reportReader: ReportReader, botId: string, threadId: string): Promise<RetryAttempt[]> {
+  const itemsOf = async () => (await handlers['board.view']({ botId, threadId })).thread?.items ?? [];
+  const attempts: RetryAttempt[] = [];
+  for (const item of await itemsOf()) {
+    if (item.kind !== 'report') continue;
+    for (const componentId of Object.keys(reportReader.report(botId, item.key)?.record.hostBoundByComponentId ?? {})) {
+      const record = JSON.stringify(reportReader.report(botId, item.key));
+      const thread = threadShape(await itemsOf());
+      let answeredRev: number | undefined;
+      let error: string | undefined;
+      try {
+        answeredRev = (await handlers['thread.retryReportBlock']({ botId, itemKey: item.key, componentId })).rev;
+      } catch (cause) {
+        error = cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause);
+      }
+      const after = await itemsOf();
+      attempts.push({
+        itemKey: item.key, componentId, ...(answeredRev === undefined ? {} : { answeredRev }), ...(error === undefined ? {} : { error }),
+        recordUnchanged: JSON.stringify(reportReader.report(botId, item.key)) === record,
+        threadUnchanged: threadShape(after) === thread && !after.some(({ kind }) => kind === 'working'),
+      });
+    }
+  }
+  return attempts;
 }
 
 export interface ScenarioOptions {
@@ -498,6 +676,8 @@ export interface ScenarioOptions {
   readonly pollMs?: number;
   /** Called with each Turn's record as soon as it ends. */
   readonly onTurn?: (record: TurnRecord) => void;
+  /** The Host store's reports: with it the run records cited texts and drives a single-block retry after its Turns. */
+  readonly reportReader?: ReportReader;
 }
 
 /** Runs one scenario's Turns, in order, in a new Bot. A Turn that ends without any MCP call stops the scenario. */
@@ -516,11 +696,30 @@ export async function runScenario(options: ScenarioOptions): Promise<RunRecord> 
   const turns: TurnRecord[] = [];
   for (const [index, prompts] of scenario.turns.entries()) {
     const prompt = prompts[locale];
-    const record = await runTurn({ handlers, daemon, botId, threadId, turn: index + 1, prompt, timeoutMs, ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }) });
+    const record = await runTurn({
+      handlers, daemon, botId, threadId, turn: index + 1, prompt, timeoutMs, ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }),
+      ...(options.reportReader === undefined ? {} : { reportReader: options.reportReader }),
+    });
     turns.push(record);
     options.onTurn?.(record);
     if (record.mcpCalls.length === 0 && record.conclusion !== 'replied') break;
   }
+  const finalReports = new Map(turns.flatMap(({ reports }) => reports.map(report => [report.key, report] as const)));
+  const cited = [...finalReports.values()].flatMap(report => report.citedTexts ?? []);
+  const rawKeys = turns.flatMap(turn => turn.readReportRawKeys);
+  const retries = options.reportReader === undefined ? undefined : await driveRetries(handlers, options.reportReader, botId, threadId);
+  const checks: RunChecks = {
+    ...discoveryChecks(scenario, locale, turns),
+    readReportRawValues: { pass: rawKeys.length === 0, keys: rawKeys },
+    citedTexts: { texts: cited.length, resolved: cited.filter(citedTextResolved).length },
+    ...(retries === undefined ? {} : {
+      retry: {
+        pass: retries.length > 0 && retries.every(({ error, answeredRev, itemKey, recordUnchanged, threadUnchanged }) =>
+          error === undefined && recordUnchanged && threadUnchanged && answeredRev === finalReports.get(itemKey)?.rev),
+        attempts: retries,
+      },
+    }),
+  };
   return {
     format: 'byok-report-check/v1', dataset: FIXTURE_DATASET,
     engine: {
@@ -528,7 +727,7 @@ export async function runScenario(options: ScenarioOptions): Promise<RunRecord> 
       ...(runtime?.executableSource === undefined ? {} : { executableSource: runtime.executableSource }),
     },
     labels: options.labels ?? {}, scenario: { id: scenario.id, revision: SCENARIO_REVISION }, locale, botId,
-    startedAt: startedAt.toISOString(), elapsedMs: Date.now() - startedAt.getTime(), turns,
+    startedAt: startedAt.toISOString(), elapsedMs: Date.now() - startedAt.getTime(), turns, checks,
   };
 }
 
@@ -562,6 +761,77 @@ export interface RunSummary {
   readonly incompleteObservations: number;
   /** Measured `tools/list` wire bytes, including `patch_report` and `read_report`. */
   readonly toolsList?: ToolsListSummary;
+  /** The S3 acceptance measures (#2974), over all runs and per locale. */
+  readonly s3: S3Summary;
+}
+
+/** Turns that formed or patched a report, and refused over all create-and-edit calls (`render_widget`, `compose_report`, `patch_report`). */
+export interface S3Measures {
+  readonly turns: number;
+  readonly formed: number;
+  readonly formedPerTurn: number | null;
+  readonly createEditCalls: number;
+  readonly createEditRefused: number;
+  readonly refusedRatio: number | null;
+}
+
+export interface S3Summary extends S3Measures {
+  readonly byLocale: Readonly<Partial<Record<Locale, S3Measures>>>;
+  /** First-call admission: the first create-and-edit call of each Turn that made one, accepted. */
+  readonly firstCallAdmitted: { readonly turns: number; readonly admitted: number };
+  /** Figure refusals by code: how many, and how many the next call of the same tool fixed (accepted, token dropped). */
+  readonly figureRefusals: Readonly<Record<string, { readonly count: number; readonly nextAccepted: number; readonly nextAcceptedWithoutToken: number; readonly noNextCall: number }>>;
+  readonly idFreeDiscovery: { readonly turns: number; readonly pass: number };
+  readonly bindingAdded: { readonly turns: number; readonly pass: number };
+  readonly readReportRawValues: { readonly runs: number; readonly pass: number };
+  readonly citedTexts: { readonly texts: number; readonly resolved: number };
+  readonly retry: { readonly runs: number; readonly pass: number; readonly attempts: number };
+  readonly maxBridgeBytes: number | null;
+}
+
+const CREATE_EDIT_TOOLS: ReadonlySet<string> = new Set([RENDER_WIDGET_TOOL, COMPOSE_REPORT_TOOL, PATCH_REPORT_TOOL]);
+
+function s3Measures(turns: readonly TurnRecord[]): S3Measures {
+  const createEdit = turns.flatMap(turn => turn.mcpCalls.filter(call => call.server === WIDGET_TOOLSET_ID && CREATE_EDIT_TOOLS.has(call.tool)));
+  const refused = createEdit.filter(({ outcome }) => outcome === 'refused').length;
+  const formed = turns.filter(turn => turn.reports.length > 0).length;
+  return { turns: turns.length, formed, formedPerTurn: ratio(formed, turns.length), createEditCalls: createEdit.length, createEditRefused: refused, refusedRatio: ratio(refused, createEdit.length) };
+}
+
+function s3Summary(runs: readonly RunRecord[]): S3Summary {
+  const turns = runs.flatMap(run => run.turns);
+  const byLocale: Partial<Record<Locale, S3Measures>> = {};
+  for (const locale of LOCALES) {
+    const of = runs.filter(run => run.locale === locale).flatMap(run => run.turns);
+    if (of.length > 0) byLocale[locale] = s3Measures(of);
+  }
+  const firsts = turns.flatMap(turn => {
+    const first = turn.mcpCalls.find(call => call.server === WIDGET_TOOLSET_ID && CREATE_EDIT_TOOLS.has(call.tool));
+    return first === undefined ? [] : [first];
+  });
+  const figures: Record<string, { count: number; nextAccepted: number; nextAcceptedWithoutToken: number; noNextCall: number }> = {};
+  for (const refusal of turns.flatMap(turn => turn.figureRefusals)) {
+    const entry = figures[refusal.code] ??= { count: 0, nextAccepted: 0, nextAcceptedWithoutToken: 0, noNextCall: 0 };
+    entry.count += 1;
+    if (refusal.next === 'ok') entry.nextAccepted += 1;
+    if (refusal.next === 'ok' && refusal.nextDropsToken === true) entry.nextAcceptedWithoutToken += 1;
+    if (refusal.next === 'none') entry.noNextCall += 1;
+  }
+  const discovery = runs.flatMap(run => run.checks.idFreeDiscovery);
+  const added = runs.flatMap(run => run.checks.bindingAdded);
+  const retried = runs.flatMap(run => run.checks.retry === undefined ? [] : [run.checks.retry]);
+  const bytes = turns.flatMap(turn => turn.reports.flatMap(({ bridgeBytes }) => bridgeBytes === undefined ? [] : [bridgeBytes]));
+  return {
+    ...s3Measures(turns), byLocale,
+    firstCallAdmitted: { turns: firsts.length, admitted: firsts.filter(({ outcome }) => outcome === 'ok').length },
+    figureRefusals: figures,
+    idFreeDiscovery: { turns: discovery.length, pass: discovery.filter(({ pass }) => pass).length },
+    bindingAdded: { turns: added.length, pass: added.filter(({ pass }) => pass).length },
+    readReportRawValues: { runs: runs.length, pass: runs.filter(run => run.checks.readReportRawValues.pass).length },
+    citedTexts: runs.reduce((sum, run) => ({ texts: sum.texts + run.checks.citedTexts.texts, resolved: sum.resolved + run.checks.citedTexts.resolved }), { texts: 0, resolved: 0 }),
+    retry: { runs: retried.length, pass: retried.filter(({ pass }) => pass).length, attempts: retried.reduce((sum, { attempts }) => sum + attempts.length, 0) },
+    maxBridgeBytes: bytes.length === 0 ? null : Math.max(...bytes),
+  };
 }
 
 const ratio = (part: number, whole: number) => whole === 0 ? null : Math.round(part / whole * 100) / 100;
@@ -624,7 +894,7 @@ export function summarizeRuns(engine: string, runs: readonly RunRecord[], toolsL
       other: mergeCounts(turns.map(turn => turn.counts.readReport.other)),
     },
     refusals: [...groups.values()].map(group => ({ ...group, rate: ratio(group.count, toolCalls[group.tool] ?? 0) ?? 0 })),
-    conclusions, incompleteObservations: turns.filter(turn => !turn.observationComplete).length,
+    conclusions, incompleteObservations: turns.filter(turn => !turn.observationComplete).length, s3: s3Summary(runs),
     ...(toolsList === undefined ? {} : {
       toolsList: {
         responseBytes: toolsList.responseBytes,
