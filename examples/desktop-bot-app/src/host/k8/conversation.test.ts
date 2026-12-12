@@ -718,7 +718,7 @@ it('answers a Bot without a home, a dream or a dream slot as unavailable, and re
 }, 30_000);
 
 it('places drafts, questions, outcome-less and cancelled Turns, folds above the clear, and derives each rail state', () => {
-  const turn = (id: string, fields: Record<string, unknown> = {}) => ({ id, root: id, botId: 'b', source: 'user', request: '', hop: 0, status: 'processing', ...fields }) as never;
+  const turn = (id: string, fields: Record<string, unknown> = {}) => ({ id, root: id, botId: 'b', source: 'user', request: '', status: 'processing', ...fields }) as never;
   const ended = (id: string, seq: number, conclusion: string, reply?: string) => ({ turnId: id, botId: 'b', root: id, seq,
     projection: { ...turn(id, { status: conclusion === 'succeeded' ? 'succeeded' : 'failed', conclusion }) as object, owner: 'b' }, ...(reply ? { reply } : {}) }) as never;
   const mainB = { id: mainThreadId('b'), botId: 'b', origin: 'main' as const, title: null, state: 'open' as const, status: 'idle' as const, approvals: [], at: 0 };
