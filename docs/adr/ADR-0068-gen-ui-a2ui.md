@@ -256,7 +256,7 @@ Host 绑定组件有四组要求。
 ### D7. Host store
 
 - **schema 升版。** `SCHEMA_VERSION` 从 14（`examples/desktop-bot-app/src/host/store/store.ts:36`）升一版，存 surface：组件表、绑定、呈现、`rev` 与块尝试。
-- **不写迁移器。** 按 ADR-057 D11 不写迁移器：旧 store 打开即拒绝，并提示新建 store 与 K8 账本（`store.ts:156-166`）。旧文件原样留着，新建时不删除也不覆盖。用户的旧对话与其中的 widget、研报不会带过来。
+- **一次性迁移器（[#2975 的迁移决定](https://github.com/aimpact-inc/byok-sdk/issues/2975#issuecomment-7642435307)取代原来的“不写迁移器”）。** schema 17 的 store 打开时迁到 18，迁移前的文件留作 `<store>.schema17`。没法如实迁移的 widget 变成 `UpgradeRequired` 占位，迁移后仍无法收下的研报连同它的保存回执一起丢掉，并记一行日志（研报 id 和原因代码）。低于 17 的 store 仍按 ADR-057 D11 打开即拒绝，提示新建 store 与 K8 账本，旧文件原样留着。
 - **GA 前提。** 这一代价只在桌面版 GA 之前可以接受。如果 GA 早于 S4，要重新评估。
 - **范围。** 本条只管桌面版的本地 store。AiphaBee 云端已存的研报怎么处置见 O4。
 

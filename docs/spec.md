@@ -6536,7 +6536,8 @@ report surface.
   containers `report_root`, `section`, `grid`, `tabs` and `tab_panel`, and the
   leaves `narrative`, `callout` (markdown with `citations` of block ids) and
   `data_block` (mounts one `blockId`), and the `filter_bar` leaf. Every object
-  is closed.
+  is closed. A `blockId` that two `data_block`s mount is refused as
+  `duplicate_block_id`.
 - Filters (#2798): at most one `filter_bar`, a direct child of the root, holds
   1 to 3 filters `{ id, label, options (2 to 8 { value, label }), defaultValue }`.
   `section`, `grid`, `tabs`, `narrative`, `callout` and `data_block` may take
@@ -6729,7 +6730,8 @@ renderer draws the A2UI surfaces gen-ui projects for its catalogs.
   migration.
 - **Projection.** `board.view` lists a widget as `{ kind, key, rev,
   component, surface, actions, acceptedActions?, folded }`, where `component`
-  is the `render_widget` component it was written with, and a report as
+  is the `render_widget` component it was written with and `surface` is `null`
+  for a stored widget that no longer restores, and a report as
   `{ kind, key, rev, title, layout, subjects, envelope, folded }`, where
   `envelope` is gen-ui's summary envelope, or `null` for a stored report that
   no longer restores. `thread.report` answers `{ rev, surface, spec, summary,
