@@ -16,6 +16,8 @@ export interface NotionSaved {
   readonly kind: NotionArtifactKind;
   readonly pageId: string;
   readonly url: string;
+  /** The artifact's rev that the Notion page holds. */
+  readonly rev: number;
   readonly savedAt: number;
 }
 

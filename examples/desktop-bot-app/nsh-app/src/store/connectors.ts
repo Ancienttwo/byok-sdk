@@ -307,7 +307,7 @@ export async function saveToNotion(botId: string, key: string, rev: number): Pro
 export async function saveToCliConnector(
   id: CliConnectorId, botId: string, key: string, rev: number, document: { title: string; markdown: string },
 ): Promise<void> {
-  const saved = await bridge.call(`${id}.save`, { artifactId: `${botId}/${key}`, format: "markdown", title: document.title, content: document.markdown });
+  const saved = await bridge.call(`${id}.save`, { artifactId: `${botId}/${key}`, format: "markdown", title: document.title, content: document.markdown, rev });
   keepCopy(id, botId, key, { rev, url: saved.url });
 }
 

@@ -33,4 +33,4 @@ An installed app requests consent again when adding a service. The request inclu
 
 Users initiate saves. Reports become PDFs from the renderer's print HTML, and report tables become Google Sheets from CSV. Page HTML follows the ADR-0070 page surface. Cards are outside the first release. The Host creates a product Artifacts folder in My Drive, localized as `作品` in Chinese, with one subfolder per Bot. Saving the same Bot, artifact key and kind uploads a revision to the existing file. The Host stores folder IDs and save receipts locally.
 
-A later Bot tool provides save only. Each Bot starts with its Google Drive switch off and can save only after the owner enables the switch for that Bot.
+A later Bot tool provides save only. Each Bot starts with its Google Drive switch off and can save only after the owner enables the switch for that Bot. Autonomous connector switch behavior across OneDrive, Notion, Feishu, DingTalk, and Outlook is defined in [ADR-0087](./ADR-0087-connector-switches-act-by-themselves.md).

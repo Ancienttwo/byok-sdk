@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { OneDriveSaved, OneDriveSaveTarget, OneDriveView } from '../../bridge/domains/onedrive.ts';
+import type { OneDrivePending, OneDriveSaved, OneDriveSaveTarget, OneDriveView } from '../../bridge/domains/onedrive.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import { parseHostExternalUrl } from '../external-url.ts';
 import { GRAPH_ORIGIN, graphReply, graphUrl } from '../microsoft/graph.ts';
@@ -47,6 +47,12 @@ export class OneDriveArtifacts {
 
   saved(botId: string): OneDriveSaved[] {
     return this.options.store.artifactsSaved('onedrive', botId);
+  }
+
+  /** What the owner's app saves by itself next: nothing unless OneDrive is connected now. */
+  pending(): OneDrivePending[] {
+    const microsoft = this.options.microsoft.view();
+    return microsoft.state === 'connected' && microsoft.services.onedrive ? this.options.store.oneDrivePending() : [];
   }
 
   async save(botId: string, target: OneDriveSaveTarget): Promise<OneDriveSaved> {

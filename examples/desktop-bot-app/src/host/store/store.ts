@@ -11,7 +11,7 @@ import { reportPayload } from '@byok-sdk/protocol/report-layout';
 import { PAGE_LIMITS } from '../../pages/limits.ts';
 import { pageTaskInactive, refusePage, type PageOutcome, type PageVersionSummary, type PageWriteResult } from '../../pages/types.ts';
 import { DRIVE_SAVE_KINDS, type DrivePending, type DriveSaved, type DriveView } from '../../bridge/domains/drive.ts';
-import { ONEDRIVE_SAVE_KINDS, type OneDriveSaved } from '../../bridge/domains/onedrive.ts';
+import { ONEDRIVE_SAVE_KINDS, type OneDrivePending, type OneDriveSaved } from '../../bridge/domains/onedrive.ts';
 import type { AccountStore, OAuthAccount } from '../oauth/connection.ts';
 import { checkWidgetAction, widgetActionText } from '../../widgets/actions.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
@@ -39,6 +39,17 @@ interface ArtifactReceipts {
 export interface StoredInboundMcpKey extends InboundMcpKeyView {
   readonly salt: string;
   readonly digest: string;
+}
+
+/** A report whose newest rev is not yet saved to an auto-save connector. */
+export interface PendingReport {
+  readonly botId: string;
+  readonly key: string;
+  readonly rev: number;
+}
+
+export interface StoredCliArtifactSave extends SavedRemote {
+  readonly rev: number;
 }
 
 const sqlEnum = (values: readonly string[]) => values.map(value => `'${value}'`).join(', ');
@@ -141,13 +152,15 @@ CREATE TABLE artifact_saves (
 ) STRICT;
 CREATE TABLE cli_artifact_saves (connector TEXT NOT NULL CHECK (connector IN (${sqlEnum(CLI_CONNECTORS)})),
   account TEXT NOT NULL, artifact_id TEXT NOT NULL, format TEXT NOT NULL CHECK (format IN (${sqlEnum(CLI_ARTIFACT_FORMATS)})),
-  remote_id TEXT NOT NULL, url TEXT, PRIMARY KEY (connector, account, artifact_id, format)) STRICT;
+  remote_id TEXT NOT NULL, url TEXT, rev INTEGER NOT NULL CHECK (rev >= 1),
+  PRIMARY KEY (connector, account, artifact_id, format)) STRICT;
 CREATE TABLE notion_root (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), page_id TEXT NOT NULL) STRICT;
 CREATE TABLE notion_bot_pages (bot_id TEXT PRIMARY KEY REFERENCES bots (id), page_id TEXT NOT NULL) STRICT;
 CREATE TABLE notion_saves (
   bot_id TEXT NOT NULL REFERENCES bots (id), artifact_key TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN (${sqlEnum(NOTION_ARTIFACT_KINDS)})),
   page_id TEXT NOT NULL, url TEXT NOT NULL, saved_at INTEGER NOT NULL,
+  rev INTEGER NOT NULL CHECK (rev >= 1),
   PRIMARY KEY (bot_id, artifact_key, kind)
 ) STRICT;
 CREATE TABLE effect_shots (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL, card_id TEXT NOT NULL,
@@ -1582,15 +1595,15 @@ export class HostStore {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(service, botId, file.key, file.kind, file.id, file.url, file.savedAt, file.rev);
   }
 
-  cliArtifactSave(connector: CliConnectorId, account: string, artifact: Pick<CliSaveParams, 'artifactId' | 'format'>): SavedRemote | undefined {
-    return this.db.prepare(`SELECT remote_id AS id, url FROM cli_artifact_saves WHERE connector = ? AND account = ? AND artifact_id = ? AND format = ?`)
-      .get(connector, account, artifact.artifactId, artifact.format) as unknown as SavedRemote | undefined;
+  cliArtifactSave(connector: CliConnectorId, account: string, artifact: Pick<CliSaveParams, 'artifactId' | 'format'>): StoredCliArtifactSave | undefined {
+    return this.db.prepare(`SELECT remote_id AS id, url, rev FROM cli_artifact_saves WHERE connector = ? AND account = ? AND artifact_id = ? AND format = ?`)
+      .get(connector, account, artifact.artifactId, artifact.format) as unknown as StoredCliArtifactSave | undefined;
   }
 
-  putCliArtifactSave(connector: CliConnectorId, account: string, artifact: Pick<CliSaveParams, 'artifactId' | 'format'>, remote: SavedRemote): void {
-    this.db.prepare(`INSERT INTO cli_artifact_saves (connector, account, artifact_id, format, remote_id, url) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT (connector, account, artifact_id, format) DO UPDATE SET remote_id = excluded.remote_id, url = excluded.url`)
-      .run(connector, account, artifact.artifactId, artifact.format, remote.id, remote.url);
+  putCliArtifactSave(connector: CliConnectorId, account: string, artifact: Pick<CliSaveParams, 'artifactId' | 'format'>, remote: StoredCliArtifactSave): void {
+    this.db.prepare(`INSERT INTO cli_artifact_saves (connector, account, artifact_id, format, remote_id, url, rev) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (connector, account, artifact_id, format) DO UPDATE SET remote_id = excluded.remote_id, url = excluded.url, rev = excluded.rev`)
+      .run(connector, account, artifact.artifactId, artifact.format, remote.id, remote.url, remote.rev);
   }
 
   notionRoot(): string | undefined {
@@ -1610,16 +1623,16 @@ export class HostStore {
   }
 
   notionSaved(botId: string): NotionSaved[] {
-    return this.db.prepare(`SELECT artifact_key AS artifactKey, kind, page_id AS pageId, url, saved_at AS savedAt
+    return this.db.prepare(`SELECT artifact_key AS artifactKey, kind, page_id AS pageId, url, rev, saved_at AS savedAt
       FROM notion_saves WHERE bot_id = ? ORDER BY saved_at DESC, artifact_key, kind`).all(botId) as unknown as NotionSaved[];
   }
 
-  setNotionSaved(ref: NotionArtifactRef, page: Pick<NotionSaved, 'pageId' | 'url'>): NotionSaved {
+  setNotionSaved(ref: NotionArtifactRef, page: Pick<NotionSaved, 'pageId' | 'url' | 'rev'>): NotionSaved {
     const { botId, artifactKey, kind } = ref;
     const savedAt = this.now();
-    this.db.prepare(`INSERT INTO notion_saves (bot_id, artifact_key, kind, page_id, url, saved_at) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT (bot_id, artifact_key, kind) DO UPDATE SET page_id = excluded.page_id, url = excluded.url, saved_at = excluded.saved_at`)
-      .run(botId, artifactKey, kind, page.pageId, page.url, savedAt);
+    this.db.prepare(`INSERT INTO notion_saves (bot_id, artifact_key, kind, page_id, url, rev, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (bot_id, artifact_key, kind) DO UPDATE SET page_id = excluded.page_id, url = excluded.url, rev = excluded.rev, saved_at = excluded.saved_at`)
+      .run(botId, artifactKey, kind, page.pageId, page.url, page.rev, savedAt);
     return { artifactKey, kind, ...page, savedAt };
   }
 
@@ -1629,13 +1642,48 @@ export class HostStore {
     });
   }
 
-  /** Reports of unarchived Bots with the Google Drive switch on whose newest rev is not in Drive as a PDF, oldest first. */
-  drivePending(): DrivePending[] {
+  private reportPdfPending(service: keyof ArtifactReceipts, connector: BotConnector): DrivePending[] {
     return this.db.prepare(`SELECT r.bot_id AS botId, 'r' || r.id AS key FROM reports r
       JOIN bots b ON b.id = r.bot_id AND b.archived = 0
-      JOIN bot_connectors c ON c.bot_id = r.bot_id AND c.connector = 'google_drive'
-      LEFT JOIN artifact_saves d ON d.service = 'drive' AND d.bot_id = r.bot_id AND d.artifact_key = 'r' || r.id AND d.kind = 'report_pdf'
-      WHERE d.rev IS NULL OR d.rev < r.rev ORDER BY r.id`).all() as unknown as DrivePending[];
+      JOIN bot_connectors c ON c.bot_id = r.bot_id AND c.connector = ?
+      LEFT JOIN artifact_saves d ON d.service = ? AND d.bot_id = r.bot_id AND d.artifact_key = 'r' || r.id AND d.kind = 'report_pdf'
+      WHERE d.rev IS NULL OR d.rev < r.rev ORDER BY r.id`).all(connector, service) as unknown as DrivePending[];
+  }
+
+  /** Reports of unarchived Bots with the Google Drive switch on whose newest rev is not in Drive as a PDF, oldest first. */
+  drivePending(): DrivePending[] {
+    return this.reportPdfPending('drive', 'google_drive');
+  }
+
+  /** Reports of unarchived Bots with the OneDrive switch on whose newest rev is not in OneDrive as a PDF, oldest first. */
+  oneDrivePending(): OneDrivePending[] {
+    return this.reportPdfPending('onedrive', 'onedrive');
+  }
+
+  /** Reports of unarchived Bots with the Notion switch on whose newest rev is not saved to Notion, oldest first. */
+  notionPending(): PendingReport[] {
+    return this.db.prepare(`SELECT r.bot_id AS botId, 'r' || r.id AS key, r.rev AS rev FROM reports r
+      JOIN bots b ON b.id = r.bot_id AND b.archived = 0
+      JOIN bot_connectors c ON c.bot_id = r.bot_id AND c.connector = 'notion'
+      LEFT JOIN notion_saves s ON s.bot_id = r.bot_id AND s.artifact_key = 'r' || r.id AND s.kind = 'report'
+      WHERE s.rev IS NULL OR s.rev < r.rev ORDER BY r.id`).all() as unknown as PendingReport[];
+  }
+
+  /** Whether any unarchived Bot with `connector` switched on has at least one report. */
+  hasConnectorReports(connector: BotConnector): boolean {
+    return this.db.prepare(`SELECT 1 FROM reports r
+      JOIN bots b ON b.id = r.bot_id AND b.archived = 0
+      JOIN bot_connectors c ON c.bot_id = r.bot_id AND c.connector = ?
+      LIMIT 1`).get(connector) !== undefined;
+  }
+
+  /** Reports of unarchived Bots with a CLI connector switch on whose newest rev is not saved to that account, oldest first. */
+  cliPending(connector: CliConnectorId, account: string): PendingReport[] {
+    return this.db.prepare(`SELECT r.bot_id AS botId, 'r' || r.id AS key, r.rev AS rev FROM reports r
+      JOIN bots b ON b.id = r.bot_id AND b.archived = 0
+      JOIN bot_connectors c ON c.bot_id = r.bot_id AND c.connector = ?
+      LEFT JOIN cli_artifact_saves s ON s.connector = ? AND s.account = ? AND s.artifact_id = r.bot_id || '/r' || r.id AND s.format = 'markdown'
+      WHERE s.rev IS NULL OR s.rev < r.rev ORDER BY r.id`).all(connector, connector, account) as unknown as PendingReport[];
   }
 
   private connectorRows(botId: string): BotConnector[] {

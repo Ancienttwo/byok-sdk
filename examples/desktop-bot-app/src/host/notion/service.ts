@@ -9,7 +9,7 @@ export const NOTION_MCP_URL = 'https://mcp.notion.com/mcp';
 
 export type ReadNotionPageArtifact = (
   botId: string, artifactKey: string,
-) => Promise<{ readonly title: string; readonly html: string } | undefined>;
+) => Promise<{ readonly title: string; readonly html: string; readonly rev: number } | undefined>;
 
 type NotionStore = Pick<HostStore, 'bots' | 'report' | 'notionRoot' | 'setNotionRoot'
   | 'notionBotPage' | 'setNotionBotPage' | 'notionSaved' | 'setNotionSaved' | 'clearNotion'>;
@@ -23,6 +23,7 @@ interface NotionOptions {
   readonly openUrl: (url: string) => void | Promise<void>;
   readonly shutdownSignal?: AbortSignal;
   readonly onAuth: (auth: McpAuthorizationEvent) => void;
+  readonly onConnected?: () => void;
   readonly changed: () => void;
 }
 
@@ -48,6 +49,7 @@ export class NotionService {
     const { oauth, serverUrl, shutdownSignal, onAuth, changed, openUrl } = this.options;
     const signal = shutdownSignal === undefined ? controller.signal : AbortSignal.any([controller.signal, shutdownSignal]);
     const completion = this.#exclusive(async () => {
+      let connected = false;
       try {
         const result = await oauth.authorize({
           serverUrl, signal,
@@ -57,10 +59,12 @@ export class NotionService {
           openUrl,
         });
         this.#active = undefined;
+        connected = result.state === 'succeeded';
         onAuth(result);
       } finally {
         this.#active = undefined;
         changed();
+        if (connected) this.options.onConnected?.();
       }
     });
     this.#active = { controller, completion };
@@ -121,7 +125,7 @@ export class NotionService {
           if (existing !== undefined) {
             try {
               await api.replaceContent(existing.pageId, content);
-              return store.setNotionSaved(ref, { pageId: existing.pageId, url: existing.url });
+              return store.setNotionSaved(ref, { pageId: existing.pageId, url: existing.url, rev: artifact.rev });
             } catch (error) {
               // Deleted or archived on the user's side: save a fresh page and remap.
               if (!(error instanceof NotionPageGoneError)) throw error;
@@ -155,7 +159,7 @@ export class NotionService {
             if (!(error instanceof NotionPageGoneError) || cachedBotPage === undefined) throw error;
             created = await api.createPage(artifact.title, content, await createBotPage());
           }
-          return store.setNotionSaved(ref, { pageId: created.id, url: created.url });
+          return store.setNotionSaved(ref, { pageId: created.id, url: created.url, rev: artifact.rev });
         } finally {
           await client.close();
         }
@@ -168,7 +172,7 @@ export class NotionService {
   async #artifact(ref: NotionArtifactRef) {
     if (ref.kind === 'report') {
       const report = this.options.store.report(ref.botId, ref.artifactKey);
-      if (report) return reportMarkdown(report);
+      if (report) return { ...reportMarkdown(report), rev: report.rev };
     } else {
       const page = await this.options.readPage?.(ref.botId, ref.artifactKey);
       if (page) return page;
