@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { botRoutines, stateOf, threadFacts, ThreadError, type Autonomy, type CollaborationState, type MessageRef, type Turn, type TurnCancelResult, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
+import { botRoutines, PROPOSE_RULE_ACTION, stateOf, threadFacts, ThreadError, type Autonomy, type CollaborationState, type MessageRef, type Turn, type TurnCancelResult, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import { buildReportEnvelope, REPORT_LAYOUT_SCHEMA_VERSION } from '@byok-sdk/protocol/report-layout';
 import { todoProgress, type ByokServer, type TodoProgress } from '@byok-sdk/server';
@@ -7,6 +7,7 @@ import type { LedgerState } from '@byok-sdk/server/execution-core';
 import type { BotResourceModelRefusal, BotSkillRefusal, BotToolsetRefusal } from '../../bridge/domains/bot.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import { OWNER_PRINCIPAL, type Conversation } from '../k8/conversation.ts';
+import { StandingRulesService } from '../rules/service.ts';
 import type { CheckBotSkills } from '../settings/skills-controller.ts';
 import { StoreConflictError, WidgetActionInputError, type HostStore } from '../store/store.ts';
 import type { BotProfile, ReportRecord, TranscriptEntry, TurnRecord } from '../store/types.ts';
@@ -88,6 +89,7 @@ export class ConversationService {
   readonly #watchFacts?: () => WatchFacts;
   readonly #toolLabels: () => ReadonlyMap<string, string>;
   readonly #skillLabels: () => ReadonlyMap<string, string>;
+  readonly #standingRules: StandingRulesService;
 
   constructor(options: {
     conversation: Conversation; store: HostStore; server: Pick<ByokServer, 'tasks'>; brand: Pick<ConversationBrand, 'roles'>;
@@ -114,10 +116,13 @@ export class ConversationService {
     toolLabels: () => ReadonlyMap<string, string>;
     /** Display labels for verified skills, used to project `create_bot` confirmation cards. */
     skillLabels: () => ReadonlyMap<string, string>;
+    /** Standing auto-confirm rules service (ADR-0084); defaults to a service over `store`. */
+    standingRules?: StandingRulesService;
   }) {
     this.#watchFacts = options.watchFacts;
     this.#toolLabels = options.toolLabels;
     this.#skillLabels = options.skillLabels;
+    this.#standingRules = options.standingRules ?? new StandingRulesService(options.store, options.changed);
     this.#desktopQueueReason = options.desktopQueueReason;
     this.#hasResources = options.hasResources;
     this.#archived = options.archived;
@@ -429,18 +434,37 @@ export class ConversationService {
    */
   async decideCard(params: unknown): Promise<null> {
     const value = record(params, 'thread.decideCard');
+    for (const key of Object.keys(value)) {
+      if (key !== 'cardId' && key !== 'decision' && key !== 'always') {
+        throw new BridgeError('invalid_params', 'thread.decideCard takes { cardId, decision, always? }');
+      }
+    }
     const cardId = text(value.cardId, 'cardId');
     if (value.decision !== 'confirmed' && value.decision !== 'rejected') throw new BridgeError('invalid_params', 'decision must be confirmed or rejected');
-    if (Object.keys(value).length !== 2) throw new BridgeError('invalid_params', 'thread.decideCard takes { cardId, decision }');
+    if (value.always !== undefined && typeof value.always !== 'boolean') throw new BridgeError('invalid_params', 'always must be a boolean');
     const decision = value.decision;
-    if (!Object.hasOwn(this.#conversation.bot.snapshot().cards, cardId)) throw new BridgeError('invalid_params', `card_not_found: Card ${cardId} not found`);
+    const always = value.always === true;
+    if (always && decision !== 'confirmed') throw new BridgeError('invalid_params', 'always requires decision confirmed');
+    const snapshot = this.#conversation.bot.snapshot();
+    if (!Object.hasOwn(snapshot.cards, cardId)) throw new BridgeError('invalid_params', `card_not_found: Card ${cardId} not found`);
+    const card = snapshot.cards[cardId]!;
+    if (always && card.action.action === PROPOSE_RULE_ACTION) {
+      throw new BridgeError('invalid_params', 'always cannot be used on a propose_rule card');
+    }
+    const botId = snapshot.turns[card.turnId]!.botId;
+    if (always && snapshot.team.bots[botId]?.archived) {
+      throw new BridgeError('invalid_params', `Bot ${botId} is archived`);
+    }
     try {
-      await this.#conversation.bot.decide(cardId, decision);
-    } catch (error) {
-      const card = this.#conversation.bot.snapshot().cards[cardId];
-      if (card?.state === 'expired') throw new BridgeError('invalid_params', `card_expired: ${(error as Error).message}`);
-      if (card !== undefined && card.state !== 'pending') throw new BridgeError('invalid_params', `card_decided: ${(error as Error).message}`);
-      throw error;
+      try {
+        await this.#conversation.bot.decide(cardId, decision);
+      } catch (error) {
+        const current = this.#conversation.bot.snapshot().cards[cardId];
+        if (current?.state === 'expired') throw new BridgeError('invalid_params', `card_expired: ${(error as Error).message}`);
+        if (current !== undefined && current.state !== 'pending') throw new BridgeError('invalid_params', `card_decided: ${(error as Error).message}`);
+        throw error;
+      }
+      if (always) this.#standingRules.add({ botId, action: card.action.action });
     } finally {
       this.changed();
     }

@@ -51,6 +51,7 @@ const LOCAL_SETUP_HINTS = {
   'effects.settings': 'settings.effects', 'effects.setEnabled': 'settings.effects', 'effects.retryInstall': 'settings.effects',
   'effects.closeSession': 'settings.effects', 'effects.shot': 'settings.effects',
   'permissions.view': 'settings.permissions', 'permissions.setToolDecision': 'settings.permissions',
+  'rules.list': 'settings.permissions', 'rules.add': 'settings.permissions', 'rules.remove': 'settings.permissions',
   'settings.device': 'settings.device', 'settings.get': 'settings', 'settings.setDreaming': 'settings',
   'settings.exportDiagnostics': 'settings.device', 'settings.loginItem': 'settings', 'settings.setLoginItem': 'settings',
   'settings.toolsets': 'settings.tools', 'settings.saveToolset': 'settings.tools', 'settings.removeToolset': 'settings.tools',

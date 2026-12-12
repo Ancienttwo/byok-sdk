@@ -3,6 +3,8 @@
  * embedded server and sends the result to the renderer, which renders it and folds nothing itself.
  */
 import type { ByokServer, TaskApprovalSnapshot, TaskTimelineSnapshot } from '@byok-sdk/server';
+import type { ProductToolsetPolicy } from '../permissions/product-toolsets.ts';
+import { approvalToolTarget } from '../permissions/tool-rules.ts';
 import type { InlineApproval, TaskOwner } from '../task-links.ts';
 
 type TaskRecord = NonNullable<Awaited<ReturnType<ByokServer['tasks']['get']>>>;
@@ -45,9 +47,20 @@ export function pendingApprovals(approvals: TaskApprovalSnapshot | null): TaskAp
 }
 
 /** The pending approvals one can decide by id, for an inline approval card. */
-export function inlineApprovals(approvals: TaskApprovalSnapshot | null): InlineApproval[] {
-  return pendingApprovals(approvals).flatMap(item => item.approvalId === undefined ? []
-    : [{ approvalId: item.approvalId, undoability: 'unknown', ...(item.summary === undefined ? {} : { summary: item.summary }) }]);
+export function inlineApprovals(
+  approvals: TaskApprovalSnapshot | null,
+  productToolsets?: Pick<ProductToolsetPolicy, 'rows' | 'mcpToolRules'>,
+): InlineApproval[] {
+  return pendingApprovals(approvals).flatMap(item => {
+    if (item.approvalId === undefined) return [];
+    const tool = productToolsets && item.summary !== undefined ? approvalToolTarget(item.summary, productToolsets) : undefined;
+    return [{
+      approvalId: item.approvalId,
+      undoability: 'unknown',
+      ...(item.summary === undefined ? {} : { summary: item.summary }),
+      ...(tool === undefined ? {} : { tool }),
+    }];
+  });
 }
 
 /** The task's start and end times from its server record: the offer time and the write-once terminal time. */

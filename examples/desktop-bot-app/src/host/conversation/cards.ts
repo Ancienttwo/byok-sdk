@@ -4,7 +4,7 @@
  * or a result. The Host knows each action it offers: K8's `watch_*` branches, `cloudflare_put_secret`, and `create_bot`.
  * An action it does not know shows as `other`. The view types are in `card-types.ts`, which the renderer reads.
  */
-import type { Card } from '@byok-sdk/bot-collaboration/host-kit';
+import { PROPOSE_RULE_ACTION, type Card, type ProposeRuleDraft } from '@byok-sdk/bot-collaboration/host-kit';
 import { CARD_CANCELLED_BEFORE_START } from '@byok-sdk/bot-collaboration/rules';
 import { WATCH_ACTIONS, type WatchAction } from '@byok-sdk/protocol/watch';
 import type { JsonValue as Json } from '@byok-sdk/core';
@@ -55,6 +55,10 @@ export function cardSubject(card: Card, labels: CardCatalogLabels): CardSubject 
       autonomy: parsed.autonomy,
     };
   }
+  if (action === PROPOSE_RULE_ACTION) {
+    const parsed = draft as unknown as ProposeRuleDraft;
+    return { kind: 'rule_proposal', botId: parsed.botId, action: parsed.action, reason: parsed.reason };
+  }
   if (action === CLOUDFLARE_PUT_SECRET && isRecord(draft) && typeof draft.name === 'string') return { kind: 'secret', name: draft.name };
   return { kind: 'other', action, draft: draft as Json };
 }
@@ -72,8 +76,8 @@ export function cardPhase(card: Card): CardPhase {
 
 function undoability(subject: CardSubject): Undoability {
   if (subject.kind === 'secret') return 'not-undoable';
-  // A created Bot can be archived afterwards.
-  if (subject.kind === 'bot') return 'undoable';
+  // A created Bot can be archived afterwards; a standing rule can be removed afterwards.
+  if (subject.kind === 'bot' || subject.kind === 'rule_proposal') return 'undoable';
   if (subject.kind === 'watch') {
     switch (subject.action) {
       case 'watch_pause':
@@ -93,6 +97,8 @@ export function cardItem(card: Card, labels: CardCatalogLabels): Omit<CardItem, 
     ...(card.run ? { deadlineAt: card.run.deadlineAt } : {}),
     ...(card.error === undefined ? {} : { error: card.error }),
     ...(card.runEnd === undefined ? {} : { runEnd: card.runEnd }),
+    ...(card.confirmedBy === undefined ? {} : { confirmedBy: card.confirmedBy }),
+    ...(card.confirmedRuleId === undefined ? {} : { confirmedRuleId: card.confirmedRuleId }),
   };
 }
 
@@ -100,6 +106,7 @@ export function cardActivity(card: Card): CardActivity {
   const { action, draft } = card.action;
   if (isWatchAction(action) && card.watch) return { subject: 'watch', target: card.watch.config.title };
   if (action === CREATE_BOT_ACTION) return { subject: 'bot', target: (draft as unknown as CreateBotDraft).name };
+  if (action === PROPOSE_RULE_ACTION) return { subject: 'rule_proposal', target: (draft as unknown as ProposeRuleDraft).action };
   if (action === CLOUDFLARE_PUT_SECRET && isRecord(draft) && typeof draft.name === 'string') return { subject: 'secret', target: draft.name };
   return { subject: 'other', target: action };
 }

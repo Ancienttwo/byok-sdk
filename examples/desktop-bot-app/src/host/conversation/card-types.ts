@@ -2,7 +2,7 @@
  * The view types of a thread's confirmation cards (DESIGN.md §26): what `board.view` carries to the renderer. Pure
  * types; `cards.ts` builds them from K8's cards.
  */
-import type { WatchCard } from '@byok-sdk/bot-collaboration/host-kit';
+import type { CardConfirmer, WatchCard } from '@byok-sdk/bot-collaboration/host-kit';
 import type { CardRunEnd } from '@byok-sdk/bot-collaboration/rules';
 import type { WatchAction, WatchConfig } from '@byok-sdk/protocol/watch';
 import type { JsonValue as Json } from '@byok-sdk/core';
@@ -44,10 +44,19 @@ export interface BotSubject {
   readonly autonomy: 'auto' | 'observe';
 }
 
+/** A Bot's proposal for a standing auto-confirm rule (`propose_rule` card, ADR-0084). */
+export interface RuleProposalSubject {
+  readonly kind: 'rule_proposal';
+  readonly botId: string;
+  readonly action: string;
+  readonly reason: string;
+}
+
 /** What a card would do, parsed from its draft by the action the Host offered. */
 export type CardSubject =
   | WatchSubject
   | BotSubject
+  | RuleProposalSubject
   /** `cloudflare_put_secret`: the data key's name, never its value (ADR-058 D5). */
   | { readonly kind: 'secret'; readonly name: string }
   | { readonly kind: 'other'; readonly action: string; readonly draft: Json };
@@ -73,6 +82,10 @@ export interface CardItem {
   readonly error?: string;
   /** Why a started card's outcome is unknown. */
   readonly runEnd?: CardRunEnd;
+  /** Who confirmed the card: the owner directly, or a standing rule (ADR-0084). */
+  readonly confirmedBy?: CardConfirmer;
+  /** Standing rule id that auto-confirmed the card when `confirmedBy === 'rule'`. */
+  readonly confirmedRuleId?: string;
 }
 
 /** The words a running card's thread status needs (ADR-058 D2): what runs and where. */

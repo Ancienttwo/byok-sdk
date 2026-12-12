@@ -258,3 +258,14 @@ export interface EffectShot {
   readonly width: number;
   readonly height: number;
 }
+
+/**
+ * One owner-defined standing auto-confirm rule for `confirmable_action` cards (ADR-0084).
+ * `botId: null` matches every Bot; otherwise only the named Bot.
+ */
+export interface StandingRule {
+  readonly id: string;
+  readonly botId: string | null;
+  readonly action: string;
+  readonly createdAt: number;
+}

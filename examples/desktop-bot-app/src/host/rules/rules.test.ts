@@ -1,0 +1,174 @@
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PROPOSE_RULE_ACTION } from '@byok-sdk/bot-collaboration/host-kit';
+import { createPermissionsController, permissionsStore, readPermissions, permissionsFile } from '../permissions/domain.ts';
+import { approvalToolTarget, toolDecisionStore } from '../permissions/tool-rules.ts';
+import type { ProductToolsetPolicy } from '../permissions/product-toolsets.ts';
+import { HostStore } from '../store/store.ts';
+import type { HostContext } from '../domains.ts';
+import { createRulesDomain } from './domain.ts';
+import { standingRuleConnector, StandingRulesService } from './service.ts';
+
+const dirs: string[] = [];
+afterEach(async () => {
+  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+
+async function tempDir(prefix: string): Promise<string> {
+  const dir = await mkdtemp(path.join(os.tmpdir(), prefix));
+  dirs.push(dir);
+  return dir;
+}
+
+describe('standing rules store, service and bridge domain (ADR-0084)', () => {
+  it('adds, deduplicates, prioritizes Bot-specific over wildcard, validates and removes rules', async () => {
+    const dir = await tempDir('standing-rules-');
+    let now = 1_000;
+    const store = HostStore.open(path.join(dir, 'store.sqlite'), () => ++now);
+    try {
+      store.saveBot({ id: 'bot-a', name: 'A', role: 'Worker', persona: '', model: 'default' });
+      store.saveBot({ id: 'bot-b', name: 'B', role: 'Worker', persona: '', model: 'default' });
+      store.saveBot({ id: 'bot-archived', name: 'Old', role: 'Worker', persona: '', model: 'default' });
+      store.archiveBot('bot-archived');
+
+      const changed = vi.fn();
+      const standingRules = new StandingRulesService(store, changed);
+      const { handlers } = await createRulesDomain({ standingRules } as unknown as HostContext);
+
+      expect(await handlers['rules.list'](undefined)).toEqual([]);
+
+      // Wildcard rule matches any Bot; duplicate add is idempotent and returns the same row.
+      const wildcard = await handlers['rules.add']({ botId: null, action: 'create_bot' });
+      expect(wildcard).toMatchObject({ botId: null, action: 'create_bot' });
+      expect(await handlers['rules.add']({ botId: null, action: 'create_bot' })).toEqual(wildcard);
+      expect(standingRules.match('bot-a', 'create_bot')).toBe(wildcard.id);
+      expect(standingRules.match('bot-b', 'create_bot')).toBe(wildcard.id);
+
+      // Bot-specific rule takes precedence over wildcard for that Bot only.
+      const specific = await handlers['rules.add']({ botId: 'bot-a', action: 'create_bot' });
+      expect(specific.id).not.toBe(wildcard.id);
+      expect(await handlers['rules.add']({ botId: 'bot-a', action: 'create_bot' })).toEqual(specific);
+      expect(standingRules.match('bot-a', 'create_bot')).toBe(specific.id);
+      expect(standingRules.match('bot-b', 'create_bot')).toBe(wildcard.id);
+      expect(await handlers['rules.list'](undefined)).toEqual([wildcard, specific]);
+
+      // Removing a rule is idempotent and restores fallback to the remaining matching rule.
+      expect(await handlers['rules.remove']({ id: specific.id })).toEqual({ removed: true });
+      expect(await handlers['rules.remove']({ id: specific.id })).toEqual({ removed: false });
+      expect(standingRules.match('bot-a', 'create_bot')).toBe(wildcard.id);
+
+      // Refuses propose_rule itself, unknown/archived Bots, blank/whitespace actions, and malformed params.
+      for (const bad of [
+        { botId: null, action: PROPOSE_RULE_ACTION },
+        { botId: 'bot-a', action: PROPOSE_RULE_ACTION },
+        { botId: 'unknown-bot', action: 'create_bot' },
+        { botId: 'bot-archived', action: 'create_bot' },
+        { botId: 'bot-a', action: '' },
+        { botId: 'bot-a', action: 'has space' },
+        { botId: '', action: 'create_bot' },
+        { botId: 'bot-a', action: 'create_bot', extra: true },
+        null,
+      ]) {
+        await expect(Promise.resolve().then(() => handlers['rules.add'](bad as never))).rejects.toMatchObject({ code: 'invalid_params' });
+      }
+      for (const badRemove of [{}, { id: '' }, { id: 'r1', extra: 1 }, 'r1']) {
+        await expect(Promise.resolve().then(() => handlers['rules.remove'](badRemove as never))).rejects.toMatchObject({ code: 'invalid_params' });
+      }
+      expect(standingRules.match('bot-a', PROPOSE_RULE_ACTION)).toBeUndefined();
+    } finally {
+      store.close();
+    }
+  });
+
+  it('standingRuleConnector binds to K8 card owner (ignoring draft.botId) and refuses archived Bots', async () => {
+    const dir = await tempDir('standing-rule-conn-');
+    const store = HostStore.open(path.join(dir, 'store.sqlite'));
+    try {
+      store.saveBot({ id: 'bot-a', name: 'A', role: 'Worker', persona: '', model: 'default' });
+      const changed = vi.fn();
+      const rules = new StandingRulesService(store, changed);
+
+      let settled: unknown;
+      const connector = standingRuleConnector({ rules, changed, closed: () => false }, {
+        owner: id => (id === 'c-ok' ? { botId: 'bot-a', turnId: 't1' } : undefined),
+        settle: async (_id, outcome) => { settled = outcome; },
+      });
+      // Ignores non-propose_rule cards.
+      expect(connector({ id: 'c-other', action: 'create_bot', draft: {}, deadlineAt: Date.now() + 5_000 }, new AbortController().signal)).toBe(false);
+
+      // Even if draft carried another botId, connector uses K8's authoritative owner botId.
+      expect(connector({
+        id: 'c-ok',
+        action: PROPOSE_RULE_ACTION,
+        draft: { botId: 'spoofed', action: 'watch_create', reason: 'Confirmed twice' },
+        deadlineAt: Date.now() + 5_000,
+      }, new AbortController().signal)).toBe(true);
+      await vi.waitFor(() => expect(settled).toBeDefined());
+      expect(settled).toMatchObject({ result: { rule: { botId: 'bot-a', action: 'watch_create' } } });
+      expect(rules.list()).toHaveLength(1);
+      expect(rules.list()[0]!.botId).toBe('bot-a');
+
+      // Archived / unknown Bot owner settles as an error without writing a rule.
+      settled = undefined;
+      expect(connector({
+        id: 'c-archived',
+        action: PROPOSE_RULE_ACTION,
+        draft: { botId: 'bot-a', action: 'watch_pause', reason: 'Confirmed twice' },
+        deadlineAt: Date.now() + 5_000,
+      }, new AbortController().signal)).toBe(true);
+      await vi.waitFor(() => expect(settled).toBeDefined());
+      expect(settled).toEqual({ error: expect.stringMatching(/^bot_archived:/) });
+      expect(rules.list()).toHaveLength(1);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe('tool approval standing rules reuse existing per-tool allow rules (#2856, ADR-0084)', () => {
+  const productToolsets: Pick<ProductToolsetPolicy, 'rows' | 'mcpToolRules'> = {
+    rows: [{
+      id: 'prod-writer',
+      label: 'Product Writer',
+      source: 'product',
+      locked: true,
+      readOnly: true,
+      attachment: 'all_bots',
+      servers: [{ name: 'calendar', transport: 'http', approveTools: ['create_event', 'delete_all'] }],
+    }],
+    mcpToolRules: [
+      { server: 'calendar', tool: 'create_event', access: 'write', decision: 'ask' },
+      { server: 'calendar', tool: 'delete_all', access: 'high-risk', decision: 'ask' },
+    ],
+  };
+
+  it('matches only normal-risk Host MCP tool summaries and writes permissions.json via PermissionsController', async () => {
+    expect(approvalToolTarget('Authorize MCP tool calendar/create_event?', productToolsets)).toEqual({ server: 'calendar', tool: 'create_event' });
+    // High-risk tools, unknown tools, and arbitrary runtime/effects summaries never match.
+    expect(approvalToolTarget('Authorize MCP tool calendar/delete_all?', productToolsets)).toBeUndefined();
+    expect(approvalToolTarget('Authorize MCP tool calendar/unknown?', productToolsets)).toBeUndefined();
+    expect(approvalToolTarget('Allow access to example.com?', productToolsets)).toBeUndefined();
+
+    const root = await tempDir('perm-allow-');
+    await mkdir(path.join(root, 'host'));
+    const permissions = permissionsStore(await readPermissions(permissionsFile(root)));
+    const toolDecisions = toolDecisionStore({});
+    const changed = vi.fn();
+    const controller = createPermissionsController({
+      permissions, toolDecisions, productToolsets, hostStorageRoot: root, changed,
+    });
+
+    const first = await controller.allowTool('calendar', 'create_event');
+    expect(first).toMatchObject({ ok: true, view: { revision: 1 } });
+    expect(toolDecisions.current()).toEqual({ 'calendar/create_event': 'allow' });
+    expect(await readPermissions(permissionsFile(root))).toEqual({
+      schemaVersion: 2, revision: 1, tools: { 'calendar/create_event': 'allow' },
+    });
+    // Repeat allowTool is idempotent and does not bump revision.
+    const second = await controller.allowTool('calendar', 'create_event');
+    expect(second).toMatchObject({ ok: true, view: { revision: 1 } });
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+});

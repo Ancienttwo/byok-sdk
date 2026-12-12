@@ -60,3 +60,22 @@ export function productToolRules(rules: readonly HostMcpToolRule[], overrides: T
     return Object.freeze(decision === undefined ? rule : { ...rule, decision });
   });
 }
+
+/** Identifies a normal-risk Host MCP tool approval that an owner per-tool `allow` rule governs. */
+export interface ApprovalToolTarget {
+  readonly server: string;
+  readonly tool: string;
+}
+
+/**
+ * Matches an approval summary emitted by the Host MCP gateway (`Authorize MCP tool <server>/<tool>?`) against the
+ * Host's known tool catalog, excluding `high-risk` tools that per-tool `allow` never auto-approves.
+ */
+export function approvalToolTarget(
+  summary: string,
+  product: Pick<ProductToolsetPolicy, 'rows' | 'mcpToolRules'>,
+): ApprovalToolTarget | undefined {
+  const match = hostToolCatalog(product, {}).find(row =>
+    row.access !== 'high-risk' && `Authorize MCP tool ${row.server}/${row.tool}?` === summary);
+  return match ? { server: match.server, tool: match.tool } : undefined;
+}
