@@ -261,7 +261,7 @@ function blockAt(components: readonly Record<string, unknown>[], pointer: string
  * One schema-17 report row. A block that this app stored has one ready attempt that pins a copy of the cited finance
  * widget (`widgetBlockRegistry`), and the block keeps that copy, never the widget's current rev. A block without such
  * a copy, or whose copy fin-ui or admission refuses, becomes `UpgradeRequired` in place, named by its spec `kind`.
- * A report that is still not admitted, for any reason, is dropped.
+ * Only an explicit rejection from gen-ui can omit the report. A broken row or an exception stops the migration.
  */
 export function migrateReport(id: number, rev: number, payloadJson: string, itemsJson: string): MigratedReport | DroppedReport {
   const row = `r${id}`;
@@ -269,14 +269,10 @@ export function migrateReport(id: number, rev: number, payloadJson: string, item
   try { [payload, items] = [JSON.parse(payloadJson), JSON.parse(itemsJson)]; } catch { throw new StoreMigrationRefused(row, 'json', 'payload or items is not JSON'); }
   const parsed = storedPayload.safeParse(payload);
   if (!parsed.success || parsed.data.reportId !== row || !Array.isArray(items)) throw new StoreMigrationRefused(row, 'envelope', 'not a schema-17 report');
-  try {
-    return admitReport(row, rev, parsed.data, items);
-  } catch (error) {
-    return { dropped: error instanceof StoreMigrationRefused ? error.rule : 'exception' };
-  }
+  return admitReport(row, rev, parsed.data, items);
 }
 
-function admitReport(row: string, rev: number, payload: z.infer<typeof storedPayload>, items: readonly unknown[]): MigratedReport {
+function admitReport(row: string, rev: number, payload: z.infer<typeof storedPayload>, items: readonly unknown[]): MigratedReport | DroppedReport {
   const spec = validateReportLayout(payload.spec);
   if (!spec.ok) throw new StoreMigrationRefused(row, 'spec', JSON.stringify(spec.error));
   const copies = new Map<string, Record<string, unknown>>();
@@ -312,8 +308,9 @@ function admitReport(row: string, rev: number, payload: z.infer<typeof storedPay
     const admitted = admit(row, 'report', rev, submission, {}, snapshots);
     if (admitted.ok) return { spec: spec.value, record: admitted.record };
     const failed = admitted.errors.map(error => blockAt(submission.components, error.pointer));
-    if (failed.length === 0 || failed.some(blockId => blockId === undefined || pinned.get(blockId)?.kind !== 'bound')) {
-      throw new StoreMigrationRefused(row, admitted.errors[0]?.code ?? 'rejected', JSON.stringify(admitted.errors.slice(0, 3)));
+    if (!admitted.errors[0]) throw new StoreMigrationRefused(row, 'rejected', 'report admission returned no reason');
+    if (failed.some(blockId => blockId === undefined || pinned.get(blockId)?.kind !== 'bound')) {
+      return { dropped: admitted.errors[0].code };
     }
     for (const blockId of failed as string[]) pinned.set(blockId, { kind: 'upgrade', component: pinned.get(blockId)!.component });
   }
