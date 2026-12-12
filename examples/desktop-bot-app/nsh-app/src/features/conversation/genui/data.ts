@@ -33,11 +33,11 @@ const text = (value: unknown): string => (typeof value === "string" ? value : ""
 const list = (value: unknown): readonly Record<string, unknown>[] =>
   Array.isArray(value) ? value.filter((entry): entry is Record<string, unknown> => typeof entry === "object" && entry !== null) : [];
 
-function tableOf(component: SelectComponent): DataTableModel {
+function tableOf(component: SelectComponent, above: string): DataTableModel {
   const columns = list(component.columns);
   const numeric = columns.map((column) => column.align === "end");
   return {
-    title: text(component.title) || t("widget.component.table"),
+    title: text(component.title) || above || t("widget.component.table"),
     header: columns.map((column, index) => ({ text: text(column.label), numeric: numeric[index] })),
     rows: (Array.isArray(component.rows) ? (component.rows as unknown[]) : []).map((row) =>
       list(row).map((cell, index) => ({ text: text(cell.valueText), numeric: numeric[index] })),
@@ -45,9 +45,9 @@ function tableOf(component: SelectComponent): DataTableModel {
   };
 }
 
-function keyValueOf(component: SelectComponent): DataTableModel {
+function keyValueOf(component: SelectComponent, above: string): DataTableModel {
   return {
-    title: text(component.title) || t("widget.component.key_value"),
+    title: text(component.title) || above || t("widget.component.key_value"),
     header: [{ text: t("widget.column.label") }, { text: t("widget.column.value") }],
     rows: list(component.entries).map((entry) => [{ text: text(entry.label) }, { text: text(entry.valueText) }]),
   };
@@ -72,8 +72,17 @@ export function blockTitle(component: SelectComponent, locale: RoleLocale): stri
  * bound snapshot, so they keep the figures as numbers. The tiles of one container are one table.
  */
 export function dataBlocks(content: SurfaceContent, locale: RoleLocale): readonly DataBlock[] {
+  const byId = new Map(content.components.map((component) => [component.id, component]));
   const parents = new Map<string, string>();
   for (const component of content.components) for (const child of childIds(component)) parents.set(child, component.id);
+  // A standard table names itself after the nearest titled container (a widget's card, a report's section).
+  const titleAbove = (id: string): string => {
+    for (let at = parents.get(id); at !== undefined; at = parents.get(at)) {
+      const title = text(byId.get(at)?.title);
+      if (title !== "") return title;
+    }
+    return "";
+  };
   const blocks: DataBlock[] = [];
   const tiles = new Map<string, { componentId: string; rows: (readonly DataCell[])[] }>();
   for (const component of treeOrder(content)) {
@@ -89,12 +98,16 @@ export function dataBlocks(content: SurfaceContent, locale: RoleLocale): readonl
       continue;
     }
     switch (component.component) {
-      case "Table":
-        blocks.push({ componentId: component.id, title: tableOf(component).title, tables: [tableOf(component)] });
+      case "Table": {
+        const table = tableOf(component, titleAbove(component.id));
+        blocks.push({ componentId: component.id, title: table.title, tables: [table] });
         break;
-      case "KeyValue":
-        blocks.push({ componentId: component.id, title: keyValueOf(component).title, tables: [keyValueOf(component)] });
+      }
+      case "KeyValue": {
+        const table = keyValueOf(component, titleAbove(component.id));
+        blocks.push({ componentId: component.id, title: table.title, tables: [table] });
         break;
+      }
       case "MetricTile": {
         const parent = parents.get(component.id) ?? component.id;
         const group = tiles.get(parent);

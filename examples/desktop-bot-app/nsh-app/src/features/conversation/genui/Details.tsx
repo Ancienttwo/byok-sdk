@@ -1,5 +1,5 @@
 import { cleanup, Image, resource, Scroll, signal, Text, View, type JSX } from "nsh";
-import { GenUiItem, type ReadResult, type RendererSource } from "gen-ui";
+import { GenUiItem, type RendererSource } from "gen-ui";
 import driveMark from "../../../../assets/connectors/google-drive.svg";
 import brand from "../../../../../brand.config.ts";
 import { DRIVE_LINK_ORIGINS, type DriveSaveTarget } from "../../../../../src/bridge/domains/drive.ts";
@@ -256,7 +256,7 @@ export function ReportDetails(props: { testID: string; botId: string; item: Repo
   };
   const tab = () => (REPORT_TABS.includes(props.tab) ? props.tab : REPORT_TABS[0]!);
   const source: RendererSource = {
-    read: async () => (await readReport(props.botId, props.item.key, props.item.rev)).surface as unknown as ReadResult,
+    read: async () => (await readReport(props.botId, props.item.key, props.item.rev)).surface,
     act: (action) => submitAction({ botId: props.botId, itemKey: props.item.key, action: action.name, values: action.context }),
     retryBlock: (itemKey, componentId) => retryReportBlock(props.botId, itemKey, componentId),
   };

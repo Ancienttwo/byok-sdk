@@ -1,7 +1,7 @@
 import { CATALOG_COMPONENTS } from "@aimpact-inc/fin-ui-spec/adapters";
 import { cleanup, computed, Scroll, Text, untracked, View, type ViewRef } from "nsh";
 import { financeLabels } from "fin-ui";
-import { GenUiItem, type ItemProjection, type ReadResult, type RendererSource } from "gen-ui";
+import { GenUiItem, type ItemProjection, type RendererSource } from "gen-ui";
 import type { SelectComponent } from "gen-ui/select";
 import { appLocale, priceConventionOverride, t } from "../../../i18n.ts";
 import { errorText } from "../../../statusCopy.ts";
@@ -94,7 +94,7 @@ export function widgetKind(item: WidgetShape): string {
 /** gen-ui's read of a widget: the surface the transcript view carries, at the rev it is read. */
 export function widgetSource(item: () => WidgetShape, act: RendererSource["act"]): RendererSource {
   return {
-    read: async () => untracked(item).surface as unknown as ReadResult,
+    read: async () => untracked(item).surface,
     act,
     // A widget's blocks have no Host retry; the refusal stays a renderer diagnostic.
     retryBlock: async () => {
@@ -145,11 +145,12 @@ export function WidgetCard(props: WidgetCardProps) {
   });
   const restoreFocus: RestoreFocus = () => opener?.focus();
   const source = widgetSource(() => props.item, async (action) => props.onAct(action.name, action.context));
+  // An acceptance at this rev wins over a failure a lost reply left behind.
   const notice = () => {
+    if ((props.item.acceptedActions ?? []).length > 0) return { text: `✓ ${t("widget.notice.submitted")}`, failed: false };
     const draft = itemActionDraft(key());
     if (draft?.running) return { text: t("widget.notice.submitting"), failed: false };
-    if (draft?.error) return { text: `✕ ${errorText(draft.error)}`, failed: true };
-    return { text: (props.item.acceptedActions ?? []).length > 0 ? `✓ ${t("widget.notice.submitted")}` : "", failed: false };
+    return draft?.error ? { text: `✕ ${errorText(draft.error)}`, failed: true } : { text: "", failed: false };
   };
   return (
     <Card size="sm" testID={`widget-${key()}`} class="w-full max-w-xl">
