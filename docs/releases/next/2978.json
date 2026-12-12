@@ -23,12 +23,5 @@
       "export:@byok-sdk/client#McpToolsetConnectionResolver",
       "export:@byok-sdk/client#connectMcpStdio"
     ]
-  },
-  {
-    "id": "desktop-bridge-v32",
-    "impact": "breaking",
-    "summary": "Ship the desktop Host, native shell and renderer together at bridge 32 for tools.connect and the tool credential form.",
-    "migration": "docs/releases/next/2978.md#connected-user-toolsets-2978",
-    "items": ["behavior:desktop-bridge-v32"]
   }
 ]

@@ -6164,7 +6164,7 @@ their own Claude and Codex, with one button.
   stdio server keeps the absolute path of its program. Bulk import skips
   `needs_key` and `remote` entries. For supported definitions the person can
   connect a tool individually from the scan or the catalog.
-- Desktop bridge 32 adds `tools.connect({ key, revision })` (#2978). The Host
+- Desktop bridge 31 adds `tools.connect({ key, revision })` (#2978). The Host
   rechecks the selected definition and verifies the connection before adding
   it. The matching `tools.cancelConnect({ key, revision })` can stop the
   pending operation before the registry commit. Linear uses remote MCP OAuth.
