@@ -192,7 +192,7 @@ describe('arguments', () => {
     ['model-supplied comparison periods', {
       component: 'metric_compare', props: { metrics: ['roe', 'ebitda'], period: 'FY', against: 'FY' }, snapshotRef: ref,
     }, ['/props/period additionalProperties', '/props/against additionalProperties']],
-    ['a free-text form field', { component: 'form', props: { fields: [{ id: 'key', type: 'text', label: 'API key' }], submit } }, ['/props/fields/0/type enum']],
+    ['a free-text form field', { component: 'form', props: { fields: [{ id: 'key', type: 'text', label: 'API key' }], submit } }, ['/props/fields/0/type enum', '/props/fields/0/options type']],
     ['a default outside the options', {
       component: 'form',
       props: { fields: [{ id: 'f', type: 'select', label: 'F', options: [{ value: 'a', label: 'A' }], default: 'b' }], submit },
@@ -201,16 +201,16 @@ describe('arguments', () => {
       component: 'form',
       props: {
         fields: [
-          { id: 'f', type: 'toggle', label: 'F' },
+          { id: 'f', type: 'select', label: 'F', options: [{ value: 'a', label: 'A' }] },
           { id: 'f', type: 'select', label: 'F', options: [{ value: 'a', label: 'A' }, { value: 'a', label: 'B' }] },
         ],
         submit,
       },
     }, ['/props/fields/1/id duplicate', '/props/fields/1/options/1/value duplicate']],
     ['repeated option ids', { component: 'choice', props: { prompt: '', mode: 'single', options: [option, option], submit } }, ['/props/options/1/id duplicate']],
-    ['min on a single choice', { component: 'choice', props: { prompt: '', mode: 'single', min: 1, options: [option], submit } }, ['/props/min multi-only']],
-    ['min over max', { component: 'choice', props: { prompt: '', mode: 'multi', min: 2, max: 1, options: [option, { id: 'b', label: 'B' }], submit } }, ['/props/min range']],
-    ['max over the options', { component: 'choice', props: { prompt: '', mode: 'multi', max: 2, options: [option], submit } }, ['/props/max maximum']],
+    ['a selection count on a choice', {
+      component: 'choice', props: { prompt: '', mode: 'multi', min: 2, max: 1, options: [option, { id: 'b', label: 'B' }], submit },
+    }, ['/props/min additionalProperties', '/props/max additionalProperties']],
     ['repeated column keys', { component: 'table', props: { ...props, columns: [...props.columns, ...props.columns] } }, ['/props/columns/1/key duplicate']],
     ['a cell of another type', { component: 'table', props: { ...props, rows: [{ a: null }, { a: 1 }] } }, ['/props/rows/1/a cell-type']],
     ['a cell outside the columns', { component: 'table', props: { ...props, rows: [{ b: '' }] } }, ['/props/rows/0/b unknown-key']],
@@ -309,7 +309,7 @@ describe('snapshots', () => {
     const payload = structuredClone(peers);
     const args: FinanceModelArgs = { component: 'peer_comparison', props: { title: 'Peers' }, snapshotRef: ref };
     const finance = recordOf(admit(args, payload));
-    const table: ModelArgs = { component: 'table', props: { columns: [{ key: 'a', label: '', type: 'text' }], rows: [{ a: 'x' }] } };
+    const table: ModelArgs = { component: 'table', props: { columns: [{ key: 'a', label: 'A', type: 'text' }], rows: [{ a: 'x' }] } };
     const base = recordOf(admit(table, undefined));
     const before = JSON.stringify([finance, base]);
     payload.values.roe.HBLH = 999;
