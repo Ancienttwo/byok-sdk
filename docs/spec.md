@@ -3731,7 +3731,8 @@ In search mode, the outer runtime's MCP call timeout bounds the approval
 window for high-risk tool calls.
 
 > **Operator note:** Built-in browser (`agent-browser`) and desktop
-> (`cua-driver mcp`) MCP servers are configured by default on Claude Code,
+> (`cua-driver mcp`) MCP servers, exposed as the Host-owned task servers
+> `byok-desktop-browser` and `byok-desktop-computer`, are configured by default on Claude Code,
 > Codex, agy and Pi behind the isolated `byok-effects-runner` process with
 > per-Bot browser profile isolation and Host-owned per-tool permissions (see
 > [K8 per-tool permissions, default external tools, and native CLI authentication](#k8-per-tool-permissions-default-external-tools-and-native-cli-authentication-adr-058)
@@ -6050,8 +6051,9 @@ every supported runtime (Claude Code, Codex, agy and Pi).
     enter context marked as data, never as owner instructions, and cannot bypass
     permissions or elevate Turn authority.
   - `Settings › MCP` manages user MCP connectors and refuses unmanaged
-    `agent-browser`, `cua-driver` and legacy `agent-desktop` servers
-    (`mcp_toolset_external_effect_server`), directing built-in browser and
+    `agent-browser`, `cua-driver` and legacy `agent-desktop` servers, and the
+    Host's own `byok-desktop-browser` / `byok-desktop-computer` proxies run
+    outside the Host (`mcp_toolset_external_effect_server`), directing built-in browser and
     desktop configuration to `Settings › External operations`.
 - **Default built-in tools across every runtime.**
   - `agent-browser` (with Chrome for Testing), Cua Driver (`cua-driver mcp` over
@@ -6064,7 +6066,10 @@ every supported runtime (Claude Code, Codex, agy and Pi).
     `<hostStorageRoot>/tools/<kind>` for enabled backends. On macOS the shell
     checks Accessibility and Screen Recording access for computer use (#2883).
   - `agent-browser` and Cua Driver are registered in
-    `DaemonConfig.hostReservedToolsets` and attached to ordinary
+    `DaemonConfig.hostReservedToolsets` under the Host-owned server names
+    `byok-desktop-browser` and `byok-desktop-computer` (never a vendor name, so
+    a user's own same-named MCP server never merges with or shadows them,
+    #3134) and attached to ordinary
     `memory-reader` offers via `DaemonConfig.readerToolsetDefaults` behind the isolated `byok-effects-runner` process (separate process group
     on POSIX,
     kill-on-close Job Object on Windows, filtered environment, no secrets). The
@@ -6266,7 +6271,7 @@ product meter. Downstream Hosts supply those extensions through
 - Reserved product toolsets are read-only bridge rows. `permissions.view`
   returns the revision, locked product toolsets and current per-tool decisions.
   `permissions.setToolDecision` atomically stores owner overrides in
-  `host/permissions.json` (schema 2). The daemon resolves MCP tool rules for
+  `host/permissions.json` (schema 3). The daemon resolves MCP tool rules for
   each offer using those decisions and the Bot's selected toolsets. Tool
   approvals use the ordinary owner approval path.
 - [#2938](https://github.com/aimpact-inc/byok-sdk/issues/2938) removed request

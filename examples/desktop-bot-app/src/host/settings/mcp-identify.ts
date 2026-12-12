@@ -1,9 +1,9 @@
 /**
  * Settings › MCP refuses external-effect servers (ADR-058 D1, D3, D4). Browser (`agent-browser`) and desktop
  * (`cua-driver`) control are provided by the Host's isolated effects runner with per-tool authorization and per-Bot
- * browser isolation, so the Host does not admit `agent-browser`, `cua-driver`, or legacy `agent-desktop` as a
- * user-configured MCP toolset. Before it admits a toolset, the Host starts each server once, sends an MCP
- * `initialize`, and reads the name the server reports in `serverInfo`.
+ * browser isolation, so the Host does not admit `agent-browser`, `cua-driver`, legacy `agent-desktop`, or its own
+ * effects proxies run outside the Host as a user-configured MCP toolset. Before it admits a toolset, the Host starts
+ * each server once, sends an MCP `initialize`, and reads the name the server reports in `serverInfo`.
  *
  * The check catches a misconfiguration. It does not catch a server wrapped to report another name.
  */
@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { McpToolsetConfig } from '@byok-sdk/client';
+import { BROWSER_TOOLSET_ID, DESKTOP_TOOLSET_ID } from '../../effects/protocol.ts';
 import { isRecord } from './mcp-store.ts';
 import type { ExternalEffectRefusalCode, McpToolsetsFile } from './types.ts';
 
@@ -20,9 +21,10 @@ import type { ExternalEffectRefusalCode, McpToolsetsFile } from './types.ts';
  * - agent-browser: `cli/src/mcp.rs` at vercel-labs/agent-browser v0.45.0;
  * - agent-desktop (legacy): `server_info()` in `src/mcp/mod.rs` at vercel-labs/agent-desktop v1.4.0;
  * - Cua Driver: `initialize_result()` in `libs/cua-driver/rust/crates/cua-driver-core/src/protocol.rs` at
- *   trycua/cua `cua-driver-rs-v0.73.0`.
+ *   trycua/cua `cua-driver-rs-v0.73.0`;
+ * - the Host's own effects proxies: `runEffectsMcpProxy` in `src/effects/runner/mcp-proxy.ts`.
  */
-export const EXTERNAL_EFFECT_SERVER_NAMES = ['agent-browser', 'agent-desktop', 'cua-driver'] as const;
+export const EXTERNAL_EFFECT_SERVER_NAMES = ['agent-browser', 'agent-desktop', 'cua-driver', BROWSER_TOOLSET_ID, DESKTOP_TOOLSET_ID] as const;
 
 /** How long one server has to answer `initialize`. A server that has not answered by then is not identified. */
 export const IDENTIFY_TIMEOUT_MS = 10_000;

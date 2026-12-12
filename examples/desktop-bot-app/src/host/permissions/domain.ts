@@ -3,6 +3,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import type { PermissionsMethods } from '../../bridge/domains/permissions.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
+import { BROWSER_TOOLSET_ID, DESKTOP_TOOLSET_ID } from '../../effects/protocol.ts';
 import type { HostContext, HostDomain } from '../domains.ts';
 import { writeJsonAtomically } from '../settings/atomic-json.ts';
 import { hostToolCatalog, TOOL_DECISIONS, toolKey, type ToolDecisionStore } from './tool-rules.ts';
@@ -12,8 +13,15 @@ const expectedRevision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTE
 const decision = z.enum(TOOL_DECISIONS);
 const toolName = z.string().min(1).max(128);
 const tools = z.record(z.string().min(3).max(257), decision);
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const disk = z.strictObject({ schemaVersion: z.literal(SCHEMA_VERSION), revision: expectedRevision, tools: tools.optional() });
+/**
+ * Schema 2 keyed the effects tools under the vendors' names. Schema 3 keys them under the Host-owned server names, so
+ * the owner's saved deny/ask survives the rename. A v2 file is rewritten once at Host start; nothing reads v2 after
+ * that. Remove this path under the condition in #3135.
+ */
+const diskV2 = z.strictObject({ schemaVersion: z.literal(2), revision: expectedRevision, tools: tools.optional() });
+const V2_SERVER_NAMES: ReadonlyMap<string, string> = new Map([['agent-browser', BROWSER_TOOLSET_ID], ['cua-driver', DESKTOP_TOOLSET_ID]]);
 const setTool = z.strictObject({ expectedRevision, server: toolName, tool: toolName, decision: decision.nullable() });
 export type PermissionsFile = z.infer<typeof disk>;
 
@@ -39,8 +47,30 @@ export async function readPermissions(file: string): Promise<PermissionsFile> {
     }
     throw error;
   }
-  try { return disk.parse(JSON.parse(text)); }
-  catch { throw new PermissionsDamagedError(`Permissions file ${file} is damaged or uses an unsupported format`); }
+  const damaged = () => new PermissionsDamagedError(`Permissions file ${file} is damaged or uses an unsupported format`);
+  let raw: unknown;
+  try { raw = JSON.parse(text); }
+  catch { throw damaged(); }
+  const current = disk.safeParse(raw);
+  if (current.success) return current.data;
+  const v2 = diskV2.safeParse(raw);
+  if (!v2.success) throw damaged();
+  let tools: Record<string, z.infer<typeof decision>> | undefined;
+  if (v2.data.tools !== undefined) {
+    tools = Object.create(null) as Record<string, z.infer<typeof decision>>;
+    for (const [key, value] of Object.entries(v2.data.tools)) {
+      const slash = key.indexOf('/');
+      const server = slash > 0 ? V2_SERVER_NAMES.get(key.slice(0, slash)) : undefined;
+      const next = server === undefined ? key : `${server}${key.slice(slash)}`;
+      if (Object.hasOwn(tools, next)) throw damaged();
+      tools[next] = value;
+    }
+  }
+  // A renamed key can outgrow the schema; refuse it now rather than write a file the next start rejects.
+  const migrated = disk.safeParse({ schemaVersion: SCHEMA_VERSION, revision: v2.data.revision, ...(tools === undefined ? {} : { tools }) });
+  if (!migrated.success) throw damaged();
+  await writeJsonAtomically(file, migrated.data);
+  return migrated.data;
 }
 
 function params<T>(schema: z.ZodType<T>, raw: unknown): T {
