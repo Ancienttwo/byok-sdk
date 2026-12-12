@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -165,11 +165,29 @@ describe('migrateHostStore', () => {
     expect(existsSync(`${file}.schema-18`)).toBe(false);
   });
 
+  it('keeps the schema-17 file as <store>.schema17, replacing an older backup, and puts schema 18 at the main path', () => {
+    const file = store17(JSON.stringify({ ...finance, id: 'w1' }));
+    const folded = new DatabaseSync(file);
+    try { folded.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } finally { folded.close(); }
+    writeFileSync(`${file}.schema17`, 'an earlier run');
+    const before = digest(file);
+    migrateHostStore(file, NEW_SCHEMA, convertStoreRows);
+    expect(digest(`${file}.schema17`)).toBe(before);
+    expect(statSync(`${file}.schema17`).mode).toBe(statSync(file).mode);
+    const migrated = new DatabaseSync(file, { readOnly: true });
+    try {
+      expect(migrated.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()).toEqual({ value: 18 });
+    } finally {
+      migrated.close();
+    }
+  });
+
   it('refuses a row that cannot move and leaves the store and its WAL byte-identical', () => {
     const file = store17(oldWidget('table', { columns: 'nope' }));
     const before = [digest(file), digest(`${file}-wal`)];
     expect(() => migrateHostStore(file, NEW_SCHEMA, convertStoreRows)).toThrow(StoreMigrationRefused);
     expect([digest(file), digest(`${file}-wal`)]).toEqual(before);
     expect(existsSync(`${file}.schema-18`)).toBe(false);
+    expect(existsSync(`${file}.schema17`)).toBe(false);
   });
 });

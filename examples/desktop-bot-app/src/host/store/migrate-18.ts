@@ -1,4 +1,4 @@
-import { closeSync, fsyncSync, openSync, renameSync, rmSync } from 'node:fs';
+import { chmodSync, closeSync, copyFileSync, fsyncSync, linkSync, openSync, renameSync, rmSync, statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { validateSnapshot as validateFinanceSnapshot, type FinanceComponent } from '@aimpact-inc/fin-ui-spec';
 import { catalogComponentOf, FINANCE_CATALOG_ID } from '@aimpact-inc/fin-ui-spec/adapters';
@@ -277,10 +277,28 @@ const userTables = (db: DatabaseSync, schema: string): string[] =>
     .map(row => row.name);
 
 /**
+ * Keeps the checkpointed schema-17 main file as `<file>.schema17` before the swap, so a reverted Host can be given its
+ * store back. A hard link shares the file and its mode; where linking fails, a copy takes the mode. The main path never
+ * lacks a complete store, and a backup from an earlier run is replaced by this newer one.
+ */
+function keepSchema17Backup(file: string): void {
+  const backup = `${file}.schema17`;
+  rmSync(backup, { force: true });
+  try {
+    linkSync(file, backup);
+  } catch {
+    copyFileSync(file, backup);
+    chmodSync(backup, statSync(file).mode & 0o777);
+  }
+  const fd = openSync(backup, 'r');
+  try { fsyncSync(fd); } finally { closeSync(fd); }
+}
+
+/**
  * Moves the schema-17 store at `file` to schema 18. It reads a private snapshot of the file and its WAL, writes the new
  * store beside it from `schemaSql`, copies every table but `widgets` and `reports` as it is, and writes those two from
  * `convert`. Only then does it touch the old store: a checkpoint folds its WAL into the main file, so no old WAL can be
- * replayed onto the new file, and a rename replaces it. A refusal or a failure before the rename leaves the old files
+ * replayed onto the new file, `<file>.schema17` keeps it, and a rename replaces it. A refusal or a failure before the rename leaves the old files
  * as they were; a crash between the checkpoint and the rename leaves a complete schema-17 store, which migrates again.
  */
 export function migrateHostStore(file: string, schemaSql: string, convert: (db: DatabaseSync) => ConvertedRows): void {
@@ -321,6 +339,7 @@ export function migrateHostStore(file: string, schemaSql: string, convert: (db: 
   try { fsyncSync(fd); } finally { closeSync(fd); }
   const live = new DatabaseSync(file);
   try { live.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } finally { live.close(); }
+  keepSchema17Backup(file);
   renameSync(target, file);
   for (const sidecar of [`${file}-wal`, `${file}-shm`]) rmSync(sidecar, { force: true });
 }
