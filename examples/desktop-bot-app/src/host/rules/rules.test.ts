@@ -165,7 +165,7 @@ describe('tool approval standing rules reuse existing per-tool allow rules (#285
     expect(first).toMatchObject({ ok: true, view: { revision: 1 } });
     expect(toolDecisions.current()).toEqual({ 'calendar/create_event': 'allow' });
     expect(await readPermissions(permissionsFile(root))).toEqual({
-      schemaVersion: 2, revision: 1, tools: { 'calendar/create_event': 'allow' },
+      schemaVersion: 3, revision: 1, tools: { 'calendar/create_event': 'allow' },
     });
     const second = await controller.allowTool('calendar', 'create_event');
     expect(second).toMatchObject({ ok: true, view: { revision: 2 } });

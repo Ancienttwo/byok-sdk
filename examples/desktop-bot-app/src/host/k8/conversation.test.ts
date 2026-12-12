@@ -2274,6 +2274,8 @@ describe('group topic memory follow-ups (#3049)', () => {
     let clock = 1_000_000;
     const fx = await open(false, { storeNow: () => clock });
     await fx.conversation.saveBot(WRITER);
+    // The Main Bot is the oldest Bot (ties broken by id), so Reader is created later to keep Writer as Main.
+    clock = 1_000_001;
     await fx.conversation.saveBot(READER);
     const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
@@ -2427,6 +2429,8 @@ describe('group topic memory follow-ups (#3049)', () => {
     let clock = base + 1_000;
     const fx = await open(false, { storeNow: () => clock });
     await fx.conversation.saveBot(WRITER);
+    // The Main Bot is the oldest Bot (ties broken by id), so Reader is created later to keep Writer as Main.
+    clock = base + 2_000;
     await fx.conversation.saveBot(READER);
     const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
