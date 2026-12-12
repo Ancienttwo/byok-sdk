@@ -34,7 +34,8 @@ export function admitWidget(args: ModelArgs, snapshot: unknown) {
     }
     const restored = HostSurfaceItem.restore(config, current);
     if (!restored.ok) throw new Error(`Stored widget ${id} no longer restores: ${restored.errors[0]?.code}`);
-    const edited = restored.item.edit({ baseRev: current.rev, submission: model });
+    // gen-ui gives the new rev exactly these initial values; without them its `/ui` starts empty.
+    const edited = restored.item.edit({ baseRev: current.rev, submission: model, uiInitial: submission.uiInitial });
     return edited.ok ? { ok: true, value: { record: restored.item.record(), actions: submission.actions } } : refusal(edited.errors);
   };
 }
