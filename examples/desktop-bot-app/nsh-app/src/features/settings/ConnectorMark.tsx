@@ -26,18 +26,22 @@ const IMAGE_MARKS: Readonly<Record<Exclude<ConnectorMarkId, "cloudflare">, Image
   dingtalk: square(dingtalkMark),
 };
 
-/** A connector's mark in a square tile: the one picture of it in Settings › Connections and in a Bot's Tools. */
-export function ConnectorMark(props: { connector: ConnectorMarkId; size?: "sm" | "default" }) {
-  const small = () => props.size !== "default";
+/**
+ * A connector's mark in a square tile: the one picture of it in Settings › Connections and in a Bot's Tools. `xs` is the
+ * bare mark at icon size, for a menu row.
+ */
+export function ConnectorMark(props: { connector: ConnectorMarkId; size?: "xs" | "sm" | "default" }) {
+  const size = () => props.size ?? "sm";
   const image = () => (props.connector === "cloudflare" ? null : IMAGE_MARKS[props.connector]);
   return (
-    <View accessibilityElementsHidden class={cn("items-center justify-center rounded-lg", small() ? "size-8" : "size-10",
-      props.connector === "cloudflare" ? "bg-primary" : "border border-border bg-card")}>
+    <View accessibilityElementsHidden class={cn("items-center justify-center",
+      size() === "xs" ? "size-4" : cn("rounded-lg", size() === "sm" ? "size-8" : "size-10",
+        props.connector === "cloudflare" ? "bg-primary" : "border border-border bg-card"))}>
       <If
         when={image()}
-        else={<Text class={cn("font-semibold text-primary-foreground", small() ? "text-xs" : "text-sm")}>CF</Text>}
+        else={<Text class={cn("font-semibold text-primary-foreground", size() === "default" ? "text-sm" : "text-xs")}>CF</Text>}
       >
-        {(mark) => <Image src={mark().src} accessibilityElementsHidden class={small() ? mark().sm : mark().default} />}
+        {(mark) => <Image src={mark().src} accessibilityElementsHidden class={size() === "default" ? mark().default : mark().sm} />}
       </If>
     </View>
   );

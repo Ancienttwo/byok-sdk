@@ -1,6 +1,6 @@
 import { currentReadyAttempt } from '@byok-sdk/protocol/report-layout';
-import type { BasePropsMap } from '../../widgets/spec.ts';
-import type { ReportRecord } from '../store/types.ts';
+import type { BasePropsMap } from './spec.ts';
+import type { ReportRecord } from '../host/store/types.ts';
 
 const literal = (text: string) => text.replace(/[\r\n]+/g, ' ').replace(/[\\*`_~\[\]<>|]/g, '\\$&');
 
@@ -16,8 +16,11 @@ function tableMarkdown(props: BasePropsMap['table']): string {
   ].join('\n');
 }
 
-/** Export the stored report layout and its pinned table data without reading a renderer snapshot. */
-export function reportMarkdown(report: ReportRecord): { title: string; markdown: string } {
+/**
+ * A report as Markdown (Notion pages, 飞书 and 钉钉 documents): the stored report layout and its pinned table data,
+ * without reading a renderer snapshot.
+ */
+export function reportMarkdown(report: Pick<ReportRecord, 'payload' | 'items'>): { title: string; markdown: string } {
   const { spec, blocks } = report.payload;
   const elements = new Map(spec.elements.map(element => [element.id, element]));
   const copies = new Map(report.items.map(copy => [copy.ref, copy.item]));
