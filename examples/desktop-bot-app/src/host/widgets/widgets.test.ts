@@ -522,7 +522,7 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
     const shown = async () => (await handlers['board.view']({ botId: WRITER.id, threadId })).thread!.items.filter(item => item.kind === 'widget' || item.kind === 'report');
     expect((await shown()).map(item => item.key)).toEqual(['w1', 'w2', 'r1']);
     expect((await shown())[2]).toMatchObject({
-      kind: 'report', key: 'r1', rev: 1, folded: false, title: 'Backfill',
+      kind: 'report', key: 'r1', rev: 1, folded: false, title: 'Backfill', layout: 'report', subjects: ['BKFL'],
       envelope: { itemId: 'r1', presentation: 'report', rev: 1, blockCount: 2, readyBlockCount: 1, degradedBlockCount: 1 },
     });
     // #2733: the thread's carousel and the Bot's Library list the same artifacts, newest first, the report with its envelope.
@@ -597,7 +597,7 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const after = await items();
-    expect(after.find(item => item.key === 'r2')).toEqual({ kind: 'report', key: 'r2', rev: 1, title: 'Backfill', envelope: null, folded: false });
+    expect(after.find(item => item.key === 'r2')).toEqual({ kind: 'report', key: 'r2', rev: 1, title: 'Backfill', layout: 'report', subjects: ['BKFL'], envelope: null, folded: false });
     // Every other row, the good report and its envelope among them, is the one the view showed before.
     expect(after.filter(item => item.key !== 'r2')).toEqual(before);
     expect(before.find(item => item.key === 'r1')).toMatchObject({ envelope: { itemId: 'r1', blockCount: 2 } });

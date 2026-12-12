@@ -779,7 +779,7 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
     kind: 'widget' as const, key, rev, surface: {} as never, actions: {},
   } });
   const report = (key: `r${number}`, anchor: number, rev = 1) => ({ anchor, item: {
-    kind: 'report' as const, key, rev, title: key, envelope: null,
+    kind: 'report' as const, key, rev, title: key, layout: 'report' as const, subjects: [], envelope: null,
   } });
   const placedWithWidgets = (rev: number) => conversationItems(mainB, {
     entries: [

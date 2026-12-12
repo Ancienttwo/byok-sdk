@@ -1047,12 +1047,18 @@ function projectConversationItem(raw: unknown): ConversationItem | undefined {
       return { kind: 'threads', key: raw.key, folded: raw.folded, threads };
     }
     case 'report': {
-      if (!isFiniteNumber(raw.rev) || typeof raw.title !== 'string' || typeof raw.folded !== 'boolean') return undefined;
+      const subjects = copyStringArray(raw.subjects);
+      if (!isFiniteNumber(raw.rev) || typeof raw.title !== 'string' || (raw.layout !== 'report' && raw.layout !== 'dashboard')
+        || subjects === undefined || typeof raw.folded !== 'boolean') {
+        return undefined;
+      }
       return {
         kind: 'report',
         key: raw.key as Extract<ConversationItem, { kind: 'report' }>['key'],
         rev: raw.rev,
         title: raw.title,
+        layout: raw.layout,
+        subjects,
         envelope: raw.envelope === null ? null : projectSummaryEnvelope(raw.envelope) ?? null,
         folded: raw.folded,
       };

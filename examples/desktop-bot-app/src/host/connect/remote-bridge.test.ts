@@ -418,7 +418,7 @@ describe('outbound phone sanitizer', () => {
     if (reply.ok) expect(reply.result).toEqual({ rev: 3 });
   });
 
-  it('drops widget and report surfaces on board.view, and keeps a report\'s title and summary', () => {
+  it('drops widget and report surfaces on board.view, and keeps a report\'s header and summary', () => {
     const envelope = {
       itemId: 'r1', presentation: 'report', rev: 4, digest: 'sha256:abc', blockCount: 2, readyBlockCount: 1, degradedBlockCount: 1, asOf: '2026-12-12',
     };
@@ -460,6 +460,8 @@ describe('outbound phone sanitizer', () => {
             key: 'r1',
             rev: 4,
             title: 'Quarterly view',
+            layout: 'dashboard',
+            subjects: ['00700'],
             envelope: { ...envelope, leaked: 'secret-envelope-data' },
             folded: true,
           }],
@@ -481,7 +483,7 @@ describe('outbound phone sanitizer', () => {
     if (reply.ok) {
       expect(reply.result.thread!.items).toEqual([
         { kind: 'widget', key: 'w1', rev: 2, folded: false, acceptedActions: ['go'] },
-        { kind: 'report', key: 'r1', rev: 4, title: 'Quarterly view', envelope, folded: true },
+        { kind: 'report', key: 'r1', rev: 4, title: 'Quarterly view', layout: 'dashboard', subjects: ['00700'], envelope, folded: true },
       ]);
     }
   });

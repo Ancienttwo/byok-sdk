@@ -1,4 +1,5 @@
 import type { RendererReadEnvelope, SurfaceSummaryEnvelope } from '@aimpact-inc/gen-ui-host';
+import type { ReportLayoutElement } from '@byok-sdk/protocol/report-layout';
 import type { WidgetItemId } from '../../widgets/spec.ts';
 import type { WidgetActionTable } from '../../widgets/translate.ts';
 
@@ -24,15 +25,21 @@ export interface WidgetViewItem {
   readonly folded: boolean;
 }
 
-/** One report in a thread view: its summary envelope (at most 2 KiB) and title. `thread.report` reads the surface. */
-export interface ReportViewItem {
+/** One report in a thread view: its header and summary envelope. `thread.report` reads the surface. */
+export interface ReportViewItem extends ReportHeader {
   readonly kind: 'report';
   readonly key: `r${number}`;
   readonly rev: number;
-  readonly title: string;
   /** Null when the stored report no longer restores; the rest of the conversation is still shown. */
   readonly envelope: SurfaceSummaryEnvelope | null;
   readonly folded: boolean;
+}
+
+/** A report's title and layout from its spec, and its subject codes from its bound snapshots only (at most 8). */
+export interface ReportHeader {
+  readonly title: string;
+  readonly layout: Extract<ReportLayoutElement, { type: 'report_root' }>['props']['layout'];
+  readonly subjects: readonly string[];
 }
 
 /** What `thread.report` answers: the current committed rev, projected for the renderer's catalogs. */

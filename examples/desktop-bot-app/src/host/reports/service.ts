@@ -13,7 +13,8 @@ import { BridgeError } from '../../bridge/protocol.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import type { ReportToolOutcome } from '../../widgets/types.ts';
 import { RENDERER_CATALOG_IDS, type ReportSurfaceRead } from '../genui/wire.ts';
-import { itemConfig, snapshotSubjectCodes, TASK_OBSERVATION_SOURCE } from '../genui/config.ts';
+import { itemConfig, TASK_OBSERVATION_SOURCE } from '../genui/config.ts';
+import { reportHeader } from '../genui/project.ts';
 import { reportRefusal } from '../genui/errors.ts';
 import { refuseCall, reportNotFound, widgetTaskInactive, type HostStore } from '../store/store.ts';
 import type { AdmittedReport, ReportRecord, ReportWriteResult, WidgetCaller } from '../store/types.ts';
@@ -269,11 +270,8 @@ interface ReportToolDetail extends ReportWriteResult {
 }
 
 function reportToolSummary(stored: ReportRecord) {
-  const root = stored.spec.elements.find(element => element.id === stored.spec.root);
-  if (root?.type !== 'report_root') throw new Error('stored spec has no report_root');
   const { blockCount, readyBlockCount, degradedBlockCount } = restore(stored).summaryEnvelope();
-  const subjects = [...new Set(Object.values(stored.record.bindings).flatMap(binding => snapshotSubjectCodes(binding.componentType, binding.snapshotRoot)))].slice(0, 8);
-  return { id: stored.id, rev: stored.record.rev, title: root.props.title, layout: root.props.layout, subjects, blockCount, readyBlockCount, degradedBlockCount };
+  return { id: stored.id, rev: stored.record.rev, ...reportHeader(stored), blockCount, readyBlockCount, degradedBlockCount };
 }
 
 export type ReportToolRead = ReportToolDetail | { reports: ReturnType<typeof reportToolSummary>[]; truncated: boolean };

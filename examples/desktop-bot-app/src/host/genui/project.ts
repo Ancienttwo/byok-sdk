@@ -1,7 +1,7 @@
 import { HostSurfaceItem } from '@aimpact-inc/gen-ui-host';
 import type { ReportRecord, WidgetRecord } from '../store/types.ts';
-import { itemConfig } from './config.ts';
-import { RENDERER_CATALOG_IDS, type ReportViewItem, type WidgetViewItem } from './wire.ts';
+import { itemConfig, snapshotSubjectCodes } from './config.ts';
+import { RENDERER_CATALOG_IDS, type ReportHeader, type ReportViewItem, type WidgetViewItem } from './wire.ts';
 
 const RENDERER = new Set<string>(RENDERER_CATALOG_IDS);
 
@@ -18,14 +18,21 @@ export function widgetView(widget: WidgetRecord): Omit<WidgetViewItem, 'folded'>
   };
 }
 
+/** The one derivation of a report's header, for the thread view and the model's `read_report` list. */
+export function reportHeader(report: ReportRecord): ReportHeader {
+  const root = report.spec.elements.find(element => element.id === report.spec.root);
+  if (root?.type !== 'report_root') throw new Error(`Stored report ${report.id} has no report_root`);
+  const subjects = new Set(Object.values(report.record.bindings).flatMap(binding => snapshotSubjectCodes(binding.componentType, binding.snapshotRoot)));
+  return { title: root.props.title, layout: root.props.layout, subjects: [...subjects].slice(0, 8) };
+}
+
 /**
- * A stored report as a thread lists it: its title and summary envelope. A record that no longer restores is shown
+ * A stored report as a thread lists it: its header and summary envelope. A record that no longer restores is shown
  * without an envelope, so the rest of the conversation still is; `onRefused` reports it.
  */
 export function reportView(report: ReportRecord, onRefused: (code: string) => void): Omit<ReportViewItem, 'folded'> {
-  const root = report.spec.elements.find(element => element.id === report.spec.root);
-  if (root?.type !== 'report_root') throw new Error(`Stored report ${report.id} has no report_root`);
+  const header = reportHeader(report);
   const restored = HostSurfaceItem.restore(reader(report.id, 'report'), report.record);
   if (!restored.ok) onRefused(restored.errors[0]?.code ?? 'rejected');
-  return { kind: 'report', key: report.id, rev: report.record.rev, title: root.props.title, envelope: restored.ok ? restored.item.summaryEnvelope() : null };
+  return { kind: 'report', key: report.id, rev: report.record.rev, ...header, envelope: restored.ok ? restored.item.summaryEnvelope() : null };
 }
