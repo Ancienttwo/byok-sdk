@@ -188,43 +188,26 @@ it('D5: retitle_thread and retarget_thread accept on main, keep the previous ses
   ]);
 });
 
-it('D5 / D7: resolve_thread closes eligible threads from main or self on executor, preserves running self Turn, and refuses routine/watch/main/other', () => {
+it('D7 / #3144: a resolve_thread item from a model Turn is refused, and a reopen clears the session and marks the next offer', () => {
   const { state, owner, refused, accept } = setup();
   const tA = openOwnerThread(state, 'main', { requestId: 'a', title: 'A' }, 1);
-  const tB = openOwnerThread(state, 'main', { requestId: 'b', title: 'B' }, 1);
-  const rT = addThread(state, { id: routineThreadId('main', 'r1'), botId: 'main', title: 'Daily', origin: 'routine', createdAt: 1 }).id;
-  const wT = addThread(state, { id: watchThreadId('main', 'w1'), botId: 'main', title: 'Watch', origin: 'watch', createdAt: 1 }).id;
   const turnA = addTurn(state, { id: 'ta', root: 'ta', source: 'user', request: 'Do A', botId: 'main', threadId: tA, hop: 0, authority: 'owner' });
-  const queuedInB = addTurn(state, { id: 'tb', root: 'tb', source: 'user', request: 'Do B', botId: 'main', threadId: tB, hop: 0, authority: 'owner' });
-  const closeFacts = { intent: (id: string) => id === queuedInB.id ? { taskId: 'task-b' } : undefined, submitted: () => false };
-
-  // Executor cannot resolve another thread
-  applyResolveThread(state, turnA, { resolve_thread: [{ threadId: tB }] }, 10, closeFacts, () => {}, accept);
-  expect(state.threads[tB]!.state).toBe('open');
-  // Executor resolves itself without cancelling its own running Turn
-  applyResolveThread(state, turnA, { resolve_thread: [{ threadId: tA }] }, 10, closeFacts, () => {}, accept);
-  expect(state.threads[tA]).toMatchObject({ state: 'closed', closedAt: 10 });
+  applyResolveThread({ resolve_thread: [{ threadId: tA }] }, accept);
+  applyResolveThread({ resolve_thread: [{ threadId: tA }] }, accept);
+  expect(state.threads[tA]!.state).toBe('open');
   expect(turnA.conclusion).toBeUndefined();
-  // Reopen clears any session
-  state.threads[tA]!.session = { provider: 'fast', runtimeId: 'claude', profileRevision: '1', sessionRef: 's1' };
-  reopenThread(state, tA);
-  expect(state.threads[tA]).not.toHaveProperty('session');
+  expect(owner.conclusion).toBeUndefined();
+  expect(refused).toEqual([['resolve_thread', 'not_own_thread'], ['resolve_thread', 'not_own_thread']]);
 
-  // Main resolves tB (returning queued K4 cancel), refuses main, routine, watch, already closed
-  const disposed = applyResolveThread(state, owner, { resolve_thread: [{ threadId: tB }] }, 11, closeFacts, () => {}, accept);
-  expect(disposed).toEqual({ cancel: [queuedInB.id], deliver: false });
-  expect(state.threads[tB]).toMatchObject({ state: 'closed', closedAt: 11 });
-  applyResolveThread(state, owner, { resolve_thread: [{ threadId: tB }] }, 12, closeFacts, () => {}, accept);
-  applyResolveThread(state, owner, { resolve_thread: [{ threadId: MAIN }] }, 12, closeFacts, () => {}, accept);
-  applyResolveThread(state, owner, { resolve_thread: [{ threadId: rT }] }, 12, closeFacts, () => {}, accept);
-  applyResolveThread(state, owner, { resolve_thread: [{ threadId: wT }] }, 12, closeFacts, () => {}, accept);
-  expect(refused).toEqual([
-    ['resolve_thread', 'not_own_thread'],
-    ['resolve_thread', 'thread_closed'],
-    ['resolve_thread', 'main_thread'],
-    ['resolve_thread', 'routine_open'],
-    ['resolve_thread', 'watch_open'],
-  ]);
+  state.threads[tA]!.session = { provider: 'fast', runtimeId: 'claude', profileRevision: '1', sessionRef: 's1' };
+  reopenThread(state, tA, 5);
+  expect(state.threads[tA]).not.toHaveProperty('reopened');
+  closeThread(state, tA, 10, { intent: () => undefined, submitted: () => false }, () => {}, false);
+  expect(state.threads[tA]).not.toHaveProperty('session');
+  reopenThread(state, tA, 20);
+  expect(state.threads[tA]).toMatchObject({ state: 'open', idleFrom: 20, reopened: true });
+  reopenThread(state, tA, 30);
+  expect(state.threads[tA]!.idleFrom).toBe(20);
 });
 
 it('D7 R5: threadOverview caps at 16, orders needs_you first then most recently active, and excludes main and closed threads', () => {
@@ -351,7 +334,7 @@ it('D4a: closing a thread disposes of its open work, refuses new Turns there, an
   expect(() => closeThread(state, MAIN, 6, facts, () => {}, false)).toThrow(expect.objectContaining({ code: 'main_thread' }));
   addThread(state, { id: routineThreadId('main', 'r1'), botId: 'main', title: 'Daily', origin: 'routine', createdAt: 0 });
   expect(() => closeThread(state, routineThreadId('main', 'r1'), 6, facts, () => {}, true)).toThrow(expect.objectContaining({ code: 'routine_open' }));
-  reopenThread(state, thread);
+  reopenThread(state, thread, 7);
   expect(state.threads[thread]).not.toHaveProperty('closedAt');
   expect([queued.conclusion, state.cards.c!.state, state.questions.q!.closed]).toEqual(['cancelled', 'expired', true]);
 });
@@ -366,7 +349,7 @@ it('D7: openThread only creates the thread, idempotently by requestId; the first
   expect(() => openOwnerThread(state, 'main', { requestId: 'r2', title: ' ' }, 1)).toThrow(expect.objectContaining({ code: 'invalid_title' }));
   expect(() => openOwnerThread(state, 'main', { requestId: 'r3', title: 'x'.repeat(81) }, 1)).toThrow(expect.objectContaining({ code: 'invalid_title' }));
   state.sequence = 7;
-  expect(markThreadViewed(state, id, 'owner')).toBe(7);
+  expect(markThreadViewed(state, id, 'owner', 8)).toBe(7);
   expect(state.threadViews[id]).toEqual({ owner: 7 });
 });
 

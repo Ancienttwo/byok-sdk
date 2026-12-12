@@ -1455,6 +1455,17 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
       await service.reopenThread({ threadId: topic });
       const afterRetain = (await service.view({ botId: WRITER.id, threadId: topic })).thread!.items;
       expect(afterRetain.find(item => item.key === input.key)).toMatchObject({ kind: 'input', forwardable: false, reactions: [] });
+
+      // #3144: the first offer after the reopen starts fresh, and its digest still respects the clear.
+      const fourth = (await service.send({ actionId: 'r4', botId: WRITER.id, threadId: topic, text: 'After reopen' })).turnId;
+      const fourthSession = await running(fx, fourth);
+      const reopened = fx.conversation.bot.core.intent(fourth)!;
+      expect(reopened.execution.payload.session).toEqual({ mode: 'fresh' });
+      expect(fx.conversation.bot.snapshot().turns[fourth]?.sessionReset).toBe('reopen');
+      const digest = JSON.parse(String(reopened.execution.payload.instruction).split('\n\nContextPack:\n')[1]!).threadDigest as { conclusions: Array<{ turnId: string }> };
+      expect(digest.conclusions.map(row => row.turnId)).toEqual([third]);
+      await fourthSession.finish({}, true, 'Back.');
+      await ended(fx, fourth);
     } finally { service.close(); }
   }, 60_000);
 
