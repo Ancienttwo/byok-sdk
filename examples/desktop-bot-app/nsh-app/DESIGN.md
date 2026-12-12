@@ -1477,9 +1477,7 @@ replaces the Rooms group chat (archived at tag `archive/rooms`).
 - **Decision cards (ADR-0082)**: a choice shows a lock and "Can't undo" (warning) or a history icon and "Can undo";
   one that expires shows a clock with the time left, and its default option carries the clock too. Answered on
   expiry: a clock before "Answered: …". A question that can't be undone is marked like such a card in §30 and stays
-  out of "handle as suggested". A thread done with evidence shows a green badge-check and its items as chips (icon
-  per kind, the note or the reference; a web link opens) under its head, and a badge-check with the count on its
-  receipt row.
+  out of "handle as suggested".
 - **Standing rules (ADR-0084)**: a confirmation card adds **Always confirm** beside Confirm (not for a new Bot or a
   rule proposal), and a step approval adds **Always allow**. A Bot's rule proposal is a card with a shield, the action
   and the Bot's reason. Settings › What Bots can do › **Always approved** lists each rule (action, the Bot or "Every

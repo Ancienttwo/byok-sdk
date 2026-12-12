@@ -25,7 +25,7 @@ appliesTo:
 ### 2. `resolve_thread` 的证据校验；Bot 不再宣告完成
 
 - `ResolveThreadAction` 新增必填字段 `evidence: Array<{ kind: 'link' | 'diff' | 'test' | 'file'; ref: string (1..200 code points); note?: string (1..80 code points) }>`，数组长度 `1..3`（单次 outcome 的 `resolveThreadMaxItems` 保持 4）。`bot-turn-outcome.v4` Schema 与契约（含 `blank-text`）在边界一次校验并拒绝无证据或空白证据的 `resolve_thread`，K8 不存储它（见下一项）。
-- 由 [#3144](https://github.com/aimpact-inc/byok-sdk/issues/3144) 修订（[ADR-057](./ADR-0057-bot-threads.md) D7）：K8 不向任何角色提供 `resolve_thread`，模型仍返回的项（带证据也一样）以 `not_own_thread` 拒绝，所以证据只在协议边界校验、从不存储：没有 `Thread.evidence`、`ThreadFacts.evidence`，桌面 `ThreadSummary.evidence` 也不存在。线程只由 owner 关闭或由 Host 空闲自动关闭；执行者线程的结论与核查材料经 D6 回报交给 `main` 与 owner。
+- 由 [#3144](https://github.com/aimpact-inc/byok-sdk/issues/3144) 修订（[ADR-057](./ADR-0057-bot-threads.md) D7）：K8 不向任何角色提供 `resolve_thread`，模型仍返回的项（带证据也一样）以 `not_own_thread` 拒绝，所以证据只在协议边界校验、从不存储：没有 `Thread.evidence`、`ThreadFacts.evidence`，桌面 `ThreadSummary.evidence` 也不存在。桌面的线程证据界面（对话中的证据列表、线程卡片上的证据标记）随之移除。线程只由 owner 关闭或由 Host 空闲自动关闭；执行者线程的结论与核查材料经 D6 回报交给 `main` 与 owner。
 - `RESULT_OUTCOME_MAX_BYTES` 保持 128 KiB（`131_072`）不变。将每条 `resolve_thread` 的证据收紧为最多 3 项、`ref` ≤ 200 码点、`note` ≤ 80 码点后，按 `resultOutcomeMaxBytes`（6 字节/码点最坏 JSON 转义上界）测得最大 `mainBot` outcome 上界为 `124,130` 字节，在 128 KiB 上限下保留 `6,942` 字节余量，可同时容纳同一版 schema 新增的其他动作（如 `propose_rule`）。
 
 ### 3. Host 投影、模型提示与桌面 Bridge
