@@ -196,18 +196,12 @@ export interface Refusal {
   /** The Host's `reason`: the L1 or `block_ref_*` rule of a report refusal, the keyword of a widget refusal. */
   readonly rule: string;
   readonly pointer?: string;
-  /** The model's own number, for a figure refusal (`REPORT_NARRATIVE_UNSUPPORTED_NUMBER`, `WIDGET_INVALID` `unsupported_number`). */
-  readonly token?: string;
   /** The Host's current revision, for `REPORT_REV_CONFLICT`. */
   readonly currentRev?: number;
   readonly message?: string;
 }
 
-/**
- * gen-ui's `evidence_unsupported` message names the model's number; the Host appends its own advice (`genui/errors.ts`).
- * A report answers it as `REPORT_NARRATIVE_UNSUPPORTED_NUMBER`, a card as `WIDGET_INVALID` with rule `unsupported_number`.
- */
-const TOKEN = /contains unsupported number "([^"]+)"/;
+/** gen-ui's `evidence_unsupported`: a report answers it as `REPORT_NARRATIVE_UNSUPPORTED_NUMBER`, a card as `WIDGET_INVALID` with rule `unsupported_number`. */
 const isFigureRefusal = (code: string, rule: string) => code === 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER' || (code === 'WIDGET_INVALID' && rule === 'unsupported_number');
 
 function decodeOutput(output: unknown): unknown {
@@ -240,11 +234,9 @@ function refusalOf(tool: string, body: unknown): Refusal | undefined {
   const issue = Array.isArray(issues) ? issues[0] : undefined;
   const message = typeof issue?.message === 'string' ? issue.message : undefined;
   const rule = typeof reason === 'string' ? reason : '';
-  const token = isFigureRefusal(error, rule) && message !== undefined ? TOKEN.exec(message)?.[1] : undefined;
   return {
     tool, code: error, rule,
     ...(typeof issue?.pointer === 'string' ? { pointer: issue.pointer } : {}),
-    ...(token === undefined ? {} : { token }),
     ...(typeof currentRev === 'number' ? { currentRev } : {}),
     ...(message === undefined ? {} : { message }),
   };
@@ -356,12 +348,9 @@ export const citedTextResolved = (text: CitedText) =>
 export interface FigureRefusal {
   readonly tool: string;
   readonly code: string;
-  readonly token?: string;
   readonly pointer?: string;
   /** The outcome of the next call of the same tool in the Turn, or `none`. */
   readonly next: McpCall['outcome'] | 'none';
-  /** Whether that next call's arguments no longer carry the refused token. */
-  readonly nextDropsToken?: boolean;
 }
 
 /** Keys that would carry raw snapshot data; a `read_report` answer must hold none (#2974). */
@@ -381,9 +370,8 @@ export function figureRefusals(calls: readonly McpCall[]): FigureRefusal[] {
     if (refusal === undefined || !isFigureRefusal(refusal.code, refusal.rule)) return [];
     const next = calls.slice(index + 1).find(later => later.server === call.server && later.tool === call.tool);
     return [{
-      tool: call.tool, code: refusal.code, ...(refusal.token === undefined ? {} : { token: refusal.token }), ...(refusal.pointer === undefined ? {} : { pointer: refusal.pointer }),
+      tool: call.tool, code: refusal.code, ...(refusal.pointer === undefined ? {} : { pointer: refusal.pointer }),
       next: next?.outcome ?? 'none',
-      ...(next === undefined || refusal.token === undefined ? {} : { nextDropsToken: !JSON.stringify(next.input ?? null).includes(refusal.token) }),
     }];
   });
 }
@@ -755,8 +743,8 @@ export interface RunSummary {
   readonly composeReport: { readonly calls: number; readonly refused: number };
   readonly patchReport: PatchReportCounts;
   readonly readReport: ReadReportCounts;
-  /** Each refusal code with its count and its rate over the calls of its tool; rules and tokens listed. */
-  readonly refusals: readonly { readonly tool: string; readonly code: string; readonly count: number; readonly rate: number; readonly rules: Readonly<Record<string, number>>; readonly tokens: readonly string[] }[];
+  /** Each refusal code with its count and its rate over the calls of its tool; rules listed. */
+  readonly refusals: readonly { readonly tool: string; readonly code: string; readonly count: number; readonly rate: number; readonly rules: Readonly<Record<string, number>> }[];
   readonly conclusions: Readonly<Record<string, number>>;
   readonly incompleteObservations: number;
   /** Measured `tools/list` wire bytes, including `patch_report` and `read_report`. */
@@ -779,8 +767,8 @@ export interface S3Summary extends S3Measures {
   readonly byLocale: Readonly<Partial<Record<Locale, S3Measures>>>;
   /** First-call admission: the first create-and-edit call of each Turn that made one, accepted. */
   readonly firstCallAdmitted: { readonly turns: number; readonly admitted: number };
-  /** Figure refusals by code: how many, and how many the next call of the same tool fixed (accepted, token dropped). */
-  readonly figureRefusals: Readonly<Record<string, { readonly count: number; readonly nextAccepted: number; readonly nextAcceptedWithoutToken: number; readonly noNextCall: number }>>;
+  /** Figure refusals by code: how many, and how many the next call of the same tool fixed (accepted). */
+  readonly figureRefusals: Readonly<Record<string, { readonly count: number; readonly nextAccepted: number; readonly noNextCall: number }>>;
   readonly idFreeDiscovery: { readonly turns: number; readonly pass: number };
   readonly bindingAdded: { readonly turns: number; readonly pass: number };
   readonly readReportRawValues: { readonly runs: number; readonly pass: number };
@@ -809,12 +797,11 @@ function s3Summary(runs: readonly RunRecord[]): S3Summary {
     const first = turn.mcpCalls.find(call => call.server === WIDGET_TOOLSET_ID && CREATE_EDIT_TOOLS.has(call.tool));
     return first === undefined ? [] : [first];
   });
-  const figures: Record<string, { count: number; nextAccepted: number; nextAcceptedWithoutToken: number; noNextCall: number }> = {};
+  const figures: Record<string, { count: number; nextAccepted: number; noNextCall: number }> = {};
   for (const refusal of turns.flatMap(turn => turn.figureRefusals)) {
-    const entry = figures[refusal.code] ??= { count: 0, nextAccepted: 0, nextAcceptedWithoutToken: 0, noNextCall: 0 };
+    const entry = figures[refusal.code] ??= { count: 0, nextAccepted: 0, noNextCall: 0 };
     entry.count += 1;
     if (refusal.next === 'ok') entry.nextAccepted += 1;
-    if (refusal.next === 'ok' && refusal.nextDropsToken === true) entry.nextAcceptedWithoutToken += 1;
     if (refusal.next === 'none') entry.noNextCall += 1;
   }
   const discovery = runs.flatMap(run => run.checks.idFreeDiscovery);
@@ -858,13 +845,12 @@ export function summarizeRuns(engine: string, runs: readonly RunRecord[], toolsL
     [PATCH_REPORT_TOOL]: calls.patch,
     [READ_REPORT_TOOL]: calls.read,
   };
-  const groups = new Map<string, { tool: string; code: string; count: number; rules: Record<string, number>; tokens: string[] }>();
+  const groups = new Map<string, { tool: string; code: string; count: number; rules: Record<string, number> }>();
   for (const refusal of turns.flatMap(turn => turn.refusals)) {
     const key = `${refusal.tool}\u0000${refusal.code}`;
-    const group = groups.get(key) ?? { tool: refusal.tool, code: refusal.code, count: 0, rules: {}, tokens: [] };
+    const group = groups.get(key) ?? { tool: refusal.tool, code: refusal.code, count: 0, rules: {} };
     group.count += 1;
     group.rules[refusal.rule] = (group.rules[refusal.rule] ?? 0) + 1;
-    if (refusal.token !== undefined) group.tokens.push(refusal.token);
     groups.set(key, group);
   }
   const conclusions: Record<string, number> = {};

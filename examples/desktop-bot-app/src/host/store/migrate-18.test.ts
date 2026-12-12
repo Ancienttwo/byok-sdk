@@ -141,10 +141,10 @@ describe('migrateHostStore', () => {
       const db = new DatabaseSync(process.argv[1]);
       db.exec(process.argv[2]);
       db.prepare("INSERT INTO widgets VALUES (1, 'b', 't', 'u', 0, ?)").run(process.argv[3]);
+      db.exec("INSERT INTO widget_actions VALUES (1, '\\"go\\"', 'k1')");
       process.exit(0);
     `, file, `PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; ${OLD_SCHEMA}
-      INSERT INTO entries (action_id) VALUES ('k1'), ('k2'); DELETE FROM entries WHERE seq = 2;
-      INSERT INTO widget_actions VALUES (1, '"go"', 'k1');`, item]);
+      INSERT INTO entries (action_id) VALUES ('k1'), ('k2'); DELETE FROM entries WHERE seq = 2;`, item]);
     return file;
   }
   const digest = (file: string) => (existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex') : null);

@@ -265,8 +265,8 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
         patchReport: { calls: 0, ok: 0, patchInvalid: {}, revConflict: 0, other: {} },
         readReport: { calls: 0, ok: 0, other: {} },
       },
-      refusals: [{ tool: COMPOSE_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', rule: 'unsupported_number', pointer: '/elements/4/props/markdown', token: '9.9%' }],
-      figureRefusals: [{ tool: COMPOSE_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', token: '9.9%', next: 'ok', nextDropsToken: true }],
+      refusals: [{ tool: COMPOSE_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', rule: 'unsupported_number', pointer: '/elements/4/props/markdown' }],
+      figureRefusals: [{ tool: COMPOSE_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', pointer: '/elements/4/props/markdown', next: 'ok' }],
       readReportRawKeys: [],
       widgets: [{ key: 'w1', component: 'metric_compare', rev: 1 }, { key: 'w2', component: 'financial_trend', rev: 1 }],
       reports: [{
@@ -315,7 +315,7 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
       s3: {
         turns: 2, formed: 2, formedPerTurn: 1, createEditCalls: 12, createEditRefused: 5, refusedRatio: 0.42,
         byLocale: { 'zh-Hans': { turns: 2, formed: 2 } }, firstCallAdmitted: { turns: 2, admitted: 1 },
-        figureRefusals: { REPORT_NARRATIVE_UNSUPPORTED_NUMBER: { count: 1, nextAccepted: 1, nextAcceptedWithoutToken: 1, noNextCall: 0 } },
+        figureRefusals: { REPORT_NARRATIVE_UNSUPPORTED_NUMBER: { count: 1, nextAccepted: 1, noNextCall: 0 } },
         idFreeDiscovery: { turns: 1, pass: 1 }, bindingAdded: { turns: 1, pass: 1 }, readReportRawValues: { runs: 1, pass: 1 },
         citedTexts: { texts: 1, resolved: 1 }, retry: { runs: 1, pass: 1, attempts: 5 },
       },
@@ -323,7 +323,7 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
       patchReport: { calls: 4, ok: 1, patchInvalid: { path_forbidden: 1 }, revConflict: 1, other: { REPORT_SPEC_INVALID: 1 } },
       readReport: { calls: 2, ok: 2, other: {} },
       refusals: [
-        { tool: COMPOSE_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', count: 1, rate: 0.5, rules: { unsupported_number: 1 }, tokens: ['9.9%'] },
+        { tool: COMPOSE_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', count: 1, rate: 0.5, rules: { unsupported_number: 1 } },
         { tool: RENDER_WIDGET_TOOL, code: 'SNAPSHOT_INVALID', count: 1, rate: 0.17 },
         { tool: PATCH_REPORT_TOOL, code: 'REPORT_PATCH_INVALID', count: 1, rate: 0.25, rules: { path_forbidden: 1 } },
         { tool: PATCH_REPORT_TOOL, code: 'REPORT_REV_CONFLICT', count: 1, rate: 0.25, rules: { 'rev-conflict': 1 } },
@@ -399,7 +399,7 @@ describe('mcpCalls', () => {
     expect(calls[1]?.refusal).toMatchObject({ tool: PATCH_REPORT_TOOL, code: 'REPORT_REV_CONFLICT', rule: 'rev-conflict', pointer: '/baseRev', currentRev: 3 });
   });
 
-  it('reads the model\'s number from a report or card figure refusal and pairs it with the next call of the same tool', () => {
+  it('pairs a report or card figure refusal with the next call of the same tool', () => {
     const refusal = (error: string, reason: string, message: string) => ({ content: [{ type: 'text', text: JSON.stringify({ error, reason, issues: [{ pointer: '/elements/2/props/markdown', message }] }) }] });
     const calls = mcpCalls([
       use('a', WIDGET_TOOLSET_ID, COMPOSE_REPORT_TOOL),
@@ -410,10 +410,9 @@ describe('mcpCalls', () => {
       use('c', WIDGET_TOOLSET_ID, COMPOSE_REPORT_TOOL),
       result('c', WIDGET_TOOLSET_ID, COMPOSE_REPORT_TOOL, false, { content: [{ type: 'text', text: '{"id":"r1","rev":1}' }] }),
     ]);
-    expect(calls.map(({ refusal }) => refusal?.token)).toEqual(['2.4 倍', '60', undefined]);
     expect(figureRefusals(calls)).toEqual([
-      { tool: COMPOSE_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', token: '2.4 倍', pointer: '/elements/2/props/markdown', next: 'ok', nextDropsToken: true },
-      { tool: RENDER_WIDGET_TOOL, code: 'WIDGET_INVALID', token: '60', pointer: '/elements/2/props/markdown', next: 'none' },
+      { tool: COMPOSE_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', pointer: '/elements/2/props/markdown', next: 'ok' },
+      { tool: RENDER_WIDGET_TOOL, code: 'WIDGET_INVALID', pointer: '/elements/2/props/markdown', next: 'none' },
     ]);
   });
 
@@ -456,7 +455,7 @@ describe('patch_report and read_report outcome counting', () => {
   it('counts other patch_report refusals by refusal code and non-refusal outcomes by outcome', () => {
     expect(countPatchReportCalls([
       call(PATCH_REPORT_TOOL, 'refused', { tool: PATCH_REPORT_TOOL, code: 'REPORT_SPEC_INVALID', rule: 'orphan' }),
-      call(PATCH_REPORT_TOOL, 'refused', { tool: PATCH_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', rule: 'unsupported_number', token: '9.9%' }),
+      call(PATCH_REPORT_TOOL, 'refused', { tool: PATCH_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', rule: 'unsupported_number' }),
       call(PATCH_REPORT_TOOL, 'error'),
       call(PATCH_REPORT_TOOL, 'no_result'),
     ])).toEqual({

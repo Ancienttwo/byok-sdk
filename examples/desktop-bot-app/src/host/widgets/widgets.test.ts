@@ -30,7 +30,7 @@ import { TASK_OBSERVATION_SOURCE } from '../genui/config.ts';
 import { defaultReportExtensions } from '../reports/defaults.ts';
 import type { ReportExtensions } from '../reports/extensions.ts';
 import { HostStore } from '../store/store.ts';
-import type { WidgetCaller } from '../store/types.ts';
+import type { WidgetCaller, WidgetRecord } from '../store/types.ts';
 import { encodeJson, PATCH_REPORT_INPUT_SCHEMA, READ_REPORT_INPUT_SCHEMA, REPORT_INPUT_SCHEMA, REPORT_PATCH_ROUTE, REPORT_READ_ROUTE, REPORT_ROUTE, WIDGET_CATALOG, WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset } from './protocol.ts';
 import { lateWidgetRoute, WidgetService, writeRenderedWidget } from './service.ts';
 import { resolveSnapshot } from './snapshot.ts';
@@ -197,7 +197,9 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     expect((await task.call(JSON.stringify(progress(50, 'w1')))).result).toMatchObject({ structuredContent: { id: 'w1', rev: 2 } });
     expect(failureOf(await task.call('{"component":"price_chart","props":{},"snapshotRef":{"server":"s","tool":"t","input":{}}}')).error).toBe('SNAPSHOT_REF_UNRESOLVED');
     expect(failureOf(await mcpClient(first.launch).call('{"component":"progress","props":{"label":"","value":1e999}}')).error).toBe('WIDGET_INVALID');
-    expect(store.widgets(WRITER.id)).toMatchObject([{ anchor: 1, item: { id: 'w1', rev: 2, props: { value: 50 } } }]);
+    expect(store.widgets(WRITER.id).map(({ anchor, id, component, record }) => ({
+      anchor, id, component, rev: record.rev, bar: record.components.find(drawn => drawn.component === 'Progress'),
+    }))).toEqual([{ anchor: 1, id: 'w1', component: 'progress', rev: 2, bar: expect.objectContaining({ label: 'Backfill', fraction: 0.5 }) }]);
     expect((await handlers['board.view']({ botId: WRITER.id, threadId })).thread!.items.filter(item => item.kind === 'widget'))
       .toMatchObject([{ key: 'w1', rev: 2, folded: false }]);
 
@@ -709,6 +711,12 @@ describe('finance observation resolution', () => {
   });
 });
 
+function shownCard({ anchor, threadId, component, record }: WidgetRecord) {
+  const [componentId, bound] = Object.entries(record.hostBoundByComponentId)[0]!;
+  const { id: _id, component: drawn, '@catalogId': _catalog, snapshot: _path, ...props } = record.components.find(({ id }) => id === componentId)!;
+  return { anchor, threadId, component, rev: record.rev, drawn, props, snapshot: record.bindings[bound.bindingName]!.snapshotRoot };
+}
+
 function openSnapshotService(index = observations([priceUse, priceResult])) {
   const taskId = 'current-task';
   const indexes = new Map([[taskId, index]]);
@@ -754,14 +762,15 @@ describe('render_widget with task observations', () => {
     expect(await render(price.args)).toEqual({ ok: true, value: created });
     expect(wait).toHaveBeenCalledExactlyOnceWith(taskId, 1, expect.any(AbortSignal));
     expect(read.mock.calls).toEqual([[taskId], [taskId]]);
-    expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, turnId: expect.any(String), threadId: mainThreadId(WRITER.id), item: { ...price.item, ...created } }]);
+    const card = { anchor: 0, threadId: mainThreadId(WRITER.id), component: 'price_chart', drawn: 'PriceChart' };
+    expect(store.widgets(WRITER.id).map(shownCard)).toEqual([{ ...card, rev: 1, props: price.item.props, snapshot: price.item.snapshot }]);
 
     const updated = LIVE_UPDATES.find(fixture => fixture.name === 'w05 rev 2')!;
     const ref = financeArgs(updated.args).snapshotRef;
     indexes.set(taskId, observations([priceUse, priceResult, toolUse(ref, 'next-call'), { ...toolResult(ref, structured(updated.payload)), toolCallId: 'next-call' }]));
     const replaced = { id: 'w1', rev: 2 };
     expect(await render({ ...updated.args, replaces: created.id })).toEqual({ ok: true, value: replaced });
-    expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, turnId: expect.any(String), threadId: mainThreadId(WRITER.id), item: { ...updated.item, ...replaced } }]);
+    expect(store.widgets(WRITER.id).map(shownCard)).toEqual([{ ...card, rev: 2, props: updated.item.props, snapshot: updated.item.snapshot }]);
   });
 
   const missingResult = hostFixture('no result within the wait');
