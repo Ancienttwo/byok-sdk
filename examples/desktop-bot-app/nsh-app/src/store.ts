@@ -246,6 +246,7 @@ export {
   openTopic,
   pinTopic,
   postToGroup,
+  setTopicBudget,
   reloadGroups,
   saveGroup,
   selectedGroupView,

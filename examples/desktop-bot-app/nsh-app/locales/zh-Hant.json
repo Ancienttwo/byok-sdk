@@ -1740,5 +1740,21 @@
   "browser.settings.clearConfirmHint": "所有網站的登入都會清掉，無法復原。",
   "browser.settings.clearOpen": "清除…",
   "browser.settings.clearConfirm": "全部清除",
-  "browser.settings.cleared": "已清除。Bot 在所有網站都是未登入狀態。"
+  "browser.settings.cleared": "已清除。Bot 在所有網站都是未登入狀態。",
+  "groups.budget": "預算",
+  "groups.budgetLabel": "預算：%{used}",
+  "groups.budgetUsed": "%{spent} / %{limit}",
+  "groups.budgetNone": "不設預算",
+  "choice.undoable": "可撤回",
+  "choice.final": "撤不回",
+  "choice.expiresLabel": "%{time}後自動選「%{option}」",
+  "choice.answeredOnExpiry": "到期自動選了：%{answer}",
+  "threads.evidence": "完成證據",
+  "threads.evidenceKind.link": "連結",
+  "threads.evidenceKind.diff": "改動",
+  "threads.evidenceKind.test": "測試",
+  "threads.evidenceKind.file": "檔案",
+  "threads.evidenceCount.one": "%{count} 項證據",
+  "threads.evidenceCount.other": "%{count} 項證據",
+  "threads.refusal.budget_exhausted": "這個帖子的預算用完了"
 }

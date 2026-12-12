@@ -4,6 +4,7 @@ import type { ThreadStatus, ThreadSummary } from "../../../../src/host/threads/p
 import { botById, openThread } from "../../store.ts";
 import { statusLine, threadBotName, threadFacts, threadLabel, threadName } from "./copy.ts";
 import { ProgressCount, StatusGlyph } from "./StatusGlyph.tsx";
+import { EvidenceMark } from "./Evidence.tsx";
 import { BotAvatar } from "../../components/index.ts";
 import { Button, Card, Icon, cn, focusRing, motion } from "../../ui/index.ts";
 
@@ -63,6 +64,9 @@ function ReceiptRow(props: { thread: ThreadSummary; testID: string; last: boolea
         {[statusLine(props.thread), ...threadFacts(props.thread)].join(" · ")}
       </Text>
       <ProgressCount progress={props.thread.progress} testID={`${props.testID}-progress`} />
+      <If when={props.thread.evidence?.length}>
+        {(count) => <EvidenceMark count={count()} testID={`${props.testID}-evidence`} />}
+      </If>
       <If
         when={status() === "needs_you" || status() === "ready_for_review"}
         else={<Icon name="chevron-right" class="size-3.5 text-muted-foreground" />}

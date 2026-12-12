@@ -7,6 +7,7 @@ import { actOnItem, botById, decideCard, itemActionDraft, markThreadViewed, open
 import { approvalDecisionControl } from "../conversation/decision.ts";
 import { detailText, threadBotName, threadName } from "./copy.ts";
 import { StatusGlyph } from "./StatusGlyph.tsx";
+import { timeLeft } from "../conversation/ChoiceMeta.tsx";
 import { snooze, snoozeChoices, snoozedUntil, wakeAll } from "./snooze.ts";
 import { BotAvatar } from "../../components/index.ts";
 import {
@@ -24,7 +25,11 @@ export const INBOX_LIMIT = 8;
  */
 export type InboxEntry =
   | { readonly kind: "question"; readonly key: string; readonly thread: ThreadSummary; readonly questionId: string; readonly question: string;
-      readonly options: readonly { readonly id: string; readonly label: string }[]; readonly recommended?: string }
+      readonly options: readonly { readonly id: string; readonly label: string }[]; readonly recommended?: string;
+      /** Whether the choice can be undone, when the Bot asked one (ADR-0082). */
+      readonly undoable?: boolean;
+      /** When K8 answers it with `fallback`, if it expires. */
+      readonly expiresAt?: number; readonly fallback?: string }
   | { readonly kind: "card"; readonly key: string; readonly thread: ThreadSummary; readonly cardId: string; readonly summary: string; readonly undoability: Undoability }
   | { readonly kind: "approval"; readonly key: string; readonly thread: ThreadSummary; readonly approval: ThreadApproval }
   | { readonly kind: "other"; readonly key: string; readonly thread: ThreadSummary }
@@ -48,7 +53,12 @@ export function inboxEntries(threads: readonly ThreadSummary[], now: number = Da
     if (thread.status === "needs_you") {
       if (reason?.kind === "question") {
         add({ kind: "question", key: `q${reason.questionId}`, thread, questionId: reason.questionId, question: reason.question,
-          options: reason.choice?.options ?? [], ...(reason.choice === undefined ? {} : { recommended: reason.choice.recommended }) });
+          options: reason.choice?.options ?? [],
+          ...(reason.choice === undefined ? {} : {
+            recommended: reason.choice.recommended, undoable: reason.choice.undoable,
+            ...(reason.choice.expiresAt === undefined ? {} : { expiresAt: reason.choice.expiresAt }),
+            ...(reason.choice.default === undefined ? {} : { fallback: reason.choice.default }),
+          }) });
       } else if (reason?.kind === "card") {
         add({ kind: "card", key: `c${reason.cardId}`, thread, cardId: reason.cardId, summary: reason.summary, undoability: reason.undoability });
       } else if (thread.approvals.length === 0) {
@@ -69,7 +79,7 @@ export function inboxEntries(threads: readonly ThreadSummary[], now: number = Da
  * undone, and every tool approval (the Host cannot tell what it changes), stays out of the batch.
  */
 export function suggestion(entry: InboxEntry): (() => Promise<void>) | undefined {
-  if (entry.kind === "question" && entry.recommended !== undefined) {
+  if (entry.kind === "question" && entry.recommended !== undefined && entry.undoable === true) {
     const answer = entry.recommended;
     return () => actOnItem({ botId: entry.thread.botId, itemKey: entry.key, action: "answer", values: { answer } });
   }
@@ -89,7 +99,8 @@ export const batchableAskEntries = (entries: readonly InboxEntry[]): readonly In
   visibleAskEntries(entries).filter((entry) => suggestion(entry) !== undefined);
 
 /** An entry that cannot be undone once done: marked, and kept out of the batch. */
-const highRisk = (entry: InboxEntry): boolean => entry.kind === "card" && entry.undoability === "not-undoable";
+const highRisk = (entry: InboxEntry): boolean =>
+  (entry.kind === "card" && entry.undoability === "not-undoable") || (entry.kind === "question" && entry.undoable === false);
 
 const tabSignal = signal<"asks" | "fyi" | null>(null);
 /** The batchable entries the owner unticked; every other batchable entry starts ticked (owner 2026-12-11). */
@@ -232,6 +243,11 @@ function entryText(entry: InboxEntry): string {
   }
 }
 
+/** The label of the option a question falls back to when it expires. */
+function fallbackLabel(entry: InboxEntry): string | undefined {
+  return entry.kind === "question" ? entry.options.find((option) => option.id === entry.fallback)?.label : undefined;
+}
+
 function AskCard(props: { entry: InboxEntry }) {
   const entry = () => props.entry;
   const thread = () => props.entry.thread;
@@ -274,6 +290,15 @@ function AskCard(props: { entry: InboxEntry }) {
             </Badge>
           </If>
           <View class="flex-1" />
+          <If when={entry().kind === "question" ? (entry() as Extract<InboxEntry, { kind: "question" }>).expiresAt : undefined}>
+            {(at) => (
+              <View testID={`inbox-item-${entry().key}-expires`} accessible accessibilityLabel={t("choice.expiresLabel", {
+                time: timeLeft(at()), option: fallbackLabel(entry()) ?? "" })} class="shrink-0 flex-row items-center gap-1">
+                <Icon name="clock" class="size-3.5 text-muted-foreground" />
+                <Text class="text-xs text-muted-foreground tabular-nums">{timeLeft(at())}</Text>
+              </View>
+            )}
+          </If>
           <Text class="shrink-0 text-xs text-muted-foreground">{formatAgo(thread().at)}</Text>
         </View>
         <Text class="text-sm text-foreground">{entryText(entry())}</Text>
@@ -344,7 +369,10 @@ function QuestionActions(props: { entry: Extract<InboxEntry, { kind: "question" 
               disabled={busy()}
               onPress={() => submit(option().id)}
             >
-              {option().id === props.entry.recommended ? t("conversation.recommendedOption", { label: option().label }) : option().label}
+              <If when={option().id === props.entry.fallback}>
+                <Icon name="clock" />
+              </If>
+              <Text>{option().id === props.entry.recommended ? t("conversation.recommendedOption", { label: option().label }) : option().label}</Text>
             </Button>
           )}
         </Each>

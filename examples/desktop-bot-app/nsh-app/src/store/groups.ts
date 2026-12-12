@@ -144,6 +144,12 @@ export async function pinTopic(topicId: string, pinned: boolean): Promise<void> 
   reloadGroups();
 }
 
+/** Sets a topic's token budget, or clears it with `null`; raising or clearing it lets held posts go out. */
+export async function setTopicBudget(topicId: string, budget: number | null): Promise<void> {
+  await bridge.call("topic.setBudget", { topicId, budget });
+  reloadGroups();
+}
+
 /** Archives a topic for good: the threads working it close, and the group's topic list shows. */
 export async function archiveTopic(topicId: string): Promise<void> {
   await bridge.call("group.archiveTopic", { topicId });

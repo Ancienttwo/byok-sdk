@@ -1740,5 +1740,21 @@
   "browser.settings.clearConfirmHint": "Every site's sign-in goes. This can't be undone.",
   "browser.settings.clearOpen": "Clear…",
   "browser.settings.clearConfirm": "Clear everything",
-  "browser.settings.cleared": "Cleared. Bots start signed out everywhere."
+  "browser.settings.cleared": "Cleared. Bots start signed out everywhere.",
+  "groups.budget": "Budget",
+  "groups.budgetLabel": "Budget: %{used}",
+  "groups.budgetUsed": "%{spent} / %{limit}",
+  "groups.budgetNone": "No budget",
+  "choice.undoable": "Can undo",
+  "choice.final": "Can't undo",
+  "choice.expiresLabel": "Picks %{option} in %{time}",
+  "choice.answeredOnExpiry": "Picked on expiry: %{answer}",
+  "threads.evidence": "Evidence",
+  "threads.evidenceKind.link": "Link",
+  "threads.evidenceKind.diff": "Changes",
+  "threads.evidenceKind.test": "Test",
+  "threads.evidenceKind.file": "File",
+  "threads.evidenceCount.one": "%{count} item of evidence",
+  "threads.evidenceCount.other": "%{count} items of evidence",
+  "threads.refusal.budget_exhausted": "This topic's budget is used up"
 }

@@ -28,6 +28,7 @@ import { createCommand } from "../conversation/command.ts";
 import { statusText } from "../threads/copy.ts";
 import { StatusGlyph } from "../threads/StatusGlyph.tsx";
 import { topicMentions, withMention } from "./mentions.ts";
+import { TopicBudgetChip, TopicBudgetMenu } from "./TopicBudget.tsx";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
 import { InspectorShowButton } from "../shell/InspectorToggle.tsx";
 import { SidebarToggle } from "../shell/SidebarToggle.tsx";
@@ -281,6 +282,9 @@ function TopicRow(props: { topic: TopicSummary }) {
           <Icon name="message-square" class="size-3.5 text-muted-foreground" />
           <Text class="text-xs text-muted-foreground tabular-nums">{String(props.topic.replies)}</Text>
         </View>
+        <If when={props.topic.budget}>
+          {(budget) => <TopicBudgetChip testID={`${id()}-budget`} budget={budget()} />}
+        </If>
         <Each of={props.topic.tags} key={(tag) => tag}>
           {(tag) => <Text class="text-xs text-muted-foreground">{`#${tag()}`}</Text>}
         </Each>
@@ -367,6 +371,7 @@ function TopicHeader(props: { view: TopicView }) {
           </If>
         </View>
         <If when={!props.view.topic.archived}>
+          <TopicBudgetMenu topicId={props.view.topic.id} budget={props.view.topic.budget} />
           <DropdownMenu
             testID="topic-more-menu"
             trigger={<Button variant="ghost" testID="topic-more" size="icon-sm" accessibilityLabel={t("shell.moreActions")}><Icon name="ellipsis" /></Button>}

@@ -1740,5 +1740,21 @@
   "browser.settings.clearConfirmHint": "所有网站的登录都会清掉，不能撤销。",
   "browser.settings.clearOpen": "清除…",
   "browser.settings.clearConfirm": "全部清除",
-  "browser.settings.cleared": "已清除。Bot 在所有网站都是未登录状态。"
+  "browser.settings.cleared": "已清除。Bot 在所有网站都是未登录状态。",
+  "groups.budget": "预算",
+  "groups.budgetLabel": "预算：%{used}",
+  "groups.budgetUsed": "%{spent} / %{limit}",
+  "groups.budgetNone": "不设预算",
+  "choice.undoable": "可撤回",
+  "choice.final": "撤不回",
+  "choice.expiresLabel": "%{time}后自动选「%{option}」",
+  "choice.answeredOnExpiry": "到期自动选了：%{answer}",
+  "threads.evidence": "完成证据",
+  "threads.evidenceKind.link": "链接",
+  "threads.evidenceKind.diff": "改动",
+  "threads.evidenceKind.test": "测试",
+  "threads.evidenceKind.file": "文件",
+  "threads.evidenceCount.one": "%{count} 项证据",
+  "threads.evidenceCount.other": "%{count} 项证据",
+  "threads.refusal.budget_exhausted": "这个帖子的预算用完了"
 }
