@@ -134,7 +134,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       widgetServer: widgetServerCommand(),
       mcpToolRules: fixtureMcpToolRules,
       effectsToolsFetch: offlineFetch,
-      effectsRunner: { command: process.execPath, args: [fileURLToPath(new URL('../../src/host/supervise.ts', import.meta.url)), EFFECTS_RUNNER_COMMAND] },
+      effectsRunner: { command: process.execPath, args: ['--import', new URL('./ts-hooks.mjs', import.meta.url).href, fileURLToPath(new URL('../../src/host/supervise.ts', import.meta.url)), EFFECTS_RUNNER_COMMAND] },
       onChanged: () => {},
       // The app's own extension points, unchanged; the runner keeps the store to read each report's gen-ui record.
       reportExtensions: store => { reportStore = store; return defaultReportExtensions(store); },
