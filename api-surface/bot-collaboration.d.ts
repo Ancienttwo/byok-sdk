@@ -416,6 +416,7 @@
 //   reactRefs -> dist/rules/threads.d.ts
 //   reactionMessageKey -> dist/rules/threads.d.ts
 //   readyThreadCleanups -> dist/rules/thread-actions.d.ts
+//   recordThreadSession -> dist/rules/thread-actions.d.ts
 //   recordThreadTurnReport -> dist/rules/mailbox.d.ts
 //   releaseRootBudget -> dist/rules/delegation.d.ts
 //   renameThread -> dist/rules/thread-actions.d.ts
@@ -513,13 +514,11 @@ export declare function routeTerminal(state: CollaborationState, key: string, ha
 };
 export declare function runHostIntentHandler(key: string, name: string, run: (() => unknown) | undefined): void;
 export declare function outcomeFailure(key: string, cause: unknown): IntentOutcomeError;
-export declare function botOutcomePorts({ taskId, routines, manage, providerAvailable, submitted, onCloseCancel, rootBudget }: {
+export declare function botOutcomePorts({ taskId, routines, manage, providerAvailable, rootBudget }: {
     taskId: string;
     routines: RoutineCommands;
     manage: OutcomePorts['manage'];
     providerAvailable?: OutcomePorts['providerAvailable'];
-    submitted?: OutcomePorts['submitted'];
-    onCloseCancel?: OutcomePorts['onCloseCancel'];
     rootBudget?: OutcomePorts['rootBudget'];
 }): Omit<OutcomePorts, 'committed'>;
 export declare function syncHead(state: CollaborationState, coalesce: CoalescePolicy | undefined, now: number): void;
@@ -2559,7 +2558,7 @@ export { DEVICE_NOT_BOUND, DEVICE_SWITCHING, OFFER_WAIT_MS, syncTurn, type Execu
 export { inactive, requireMain } from './team.js';
 export { addTurn, stampTurnEnded, type ActiveBudgetRun, type CardRunEnd, type TurnFailure } from './turn.js';
 export { ACTIVE_THREAD_STATUSES, activeThreads, BOT_ACTIVE_THREADS_MAX, delegationThreadId, forwardRefs, isMainThread, latestEndedTurn, mainThreadId, ownerThreadId, REACT_TARGETS_MAX, REACTION_MAX_PER_MESSAGE, reactRefs, reactionMessageKey, routineThreadId, stateThreadFacts, THREAD_AUTO_CLOSE_MS, THREAD_BACKGROUND_TURNS, THREAD_MESSAGE_LIMIT, THREAD_MESSAGE_MAX_LENGTH, THREAD_OPEN_LIMIT, THREAD_OVERVIEW_MAX, THREAD_REASON_MAX_LENGTH, THREAD_STATUSES, THREAD_TITLE_MAX_LENGTH, threadMessageTurnId, threadOverview, threadStatus, type QueueItem, type SessionResetReason, type StateThreadFactsSlice, type ThreadCleanupIntent, type ThreadErrorCode, type ThreadFacts, type ThreadMemoryWarning, type ThreadOverviewEntry, type ThreadOverviewMeta, type ThreadRuntimeFacts, type ThreadSession, type ThreadSessionReset, type ThreadStatus, type ThreadStatusReason, type ThreadStatusValue, type ThreadTurnFact } from './threads.js';
-export { addRoutineThread, autoCloseDue, autoCloseIdleThreads, completeThreadCleanup, readyThreadCleanups, renameThread, settleThreadCleanups, type ProviderAvailable } from './thread-actions.js';
+export { addRoutineThread, autoCloseDue, autoCloseIdleThreads, completeThreadCleanup, readyThreadCleanups, recordThreadSession, renameThread, settleThreadCleanups, type ProviderAvailable } from './thread-actions.js';
 // ==== @byok-sdk/bot-collaboration dist/rules/mailbox.d.ts ====
 import type { Authority } from './coalesce.js';
 import { type Thread, type ThreadMemoryWarning, type ThreadStatus, type ThreadStatusReason, type ThreadStatusValue, type ThreadsState } from './threads.js';
@@ -2665,8 +2664,6 @@ export interface OutcomePorts {
     watch?: WatchContext;
     providerAvailable?: ProviderAvailable;
     threadRuntime?(threadId: string): ThreadRuntimeFacts | undefined;
-    submitted?(turnId: string): boolean;
-    onCloseCancel?(turnIds: readonly string[]): void;
     rootBudget?: RootBudgetPolicy;
 }
 // ==== @byok-sdk/bot-collaboration dist/rules/priority.d.ts ====
@@ -2757,7 +2754,7 @@ export interface ContextState extends DelegationView {
     };
 }
 // support
-export declare const TURN_ACTIONS: readonly ['delegate', 'cancel_delegation', 'ask_user', 'confirmable_action', 'create_routine', 'update_routine', 'cancel_routine', 'open_thread', 'message_thread', 'forward_to_thread', 'resolve_thread', 'retitle_thread', 'retarget_thread', 'react'];
+export declare const TURN_ACTIONS: readonly ['delegate', 'cancel_delegation', 'ask_user', 'confirmable_action', 'create_routine', 'update_routine', 'cancel_routine', 'open_thread', 'message_thread', 'forward_to_thread', 'retitle_thread', 'retarget_thread', 'react'];
 // support
 export declare const MAIN_ACTIONS: readonly ['team_note', 'cancel_delegation'];
 export type TurnAction = typeof TURN_ACTIONS[number];
@@ -3025,9 +3022,9 @@ export declare function clearFreshReaderSession(state: SessionState, turn: Turn,
     };
 } | undefined): void;
 // ==== @byok-sdk/bot-collaboration dist/rules/thread-actions.d.ts ====
-import { type Card, type Question } from './turn.js';
+import { type Card, type Question, type Turn } from './turn.js';
 import { type DelegationState, type IntentFact, type Publish } from './delegation.js';
-import { type StateThreadFactsSlice, type Thread, type ThreadCleanupIntent, type ThreadStatus, type ThreadsState } from './threads.js';
+import { type StateThreadFactsSlice, type Thread, type ThreadCleanupIntent, type ThreadSession, type ThreadStatus, type ThreadsState } from './threads.js';
 // support
 export interface ThreadActionState extends DelegationState, ThreadsState {
     cards: Record<string, Card>;
@@ -3047,7 +3044,8 @@ export interface CloseFacts {
     intent(turnId: string): IntentFact | undefined;
     submitted(turnId: string): boolean;
 }
-export declare function settleThreadCleanups(state: Pick<ThreadActionState, 'threads' | 'turns' | 'threadCleanups'>, now: number, publish: Publish): ThreadCleanupIntent[];
+export declare function settleThreadCleanups(state: Pick<ThreadActionState, 'turns' | 'threadCleanups'>, now: number, publish: Publish): ThreadCleanupIntent[];
+export declare function recordThreadSession(state: Pick<ThreadsState, 'threads' | 'threadCleanups'>, turn: Pick<Turn, 'id' | 'threadId'>, session: ThreadSession): void;
 export declare function readyThreadCleanups(state: Pick<ThreadsState, 'threadCleanups'>): ThreadCleanupIntent[];
 export declare function completeThreadCleanup(state: Pick<ThreadsState, 'threadCleanups'>, cleanupId: string): boolean;
 export declare function renameThread(state: Pick<ThreadsState, 'threads'>, threadId: string, title: string): Thread;
@@ -3083,6 +3081,8 @@ export interface Thread {
     parentThreadId?: string;
     createdAt: number;
     closedAt?: number;
+    idleFrom?: number;
+    reopened?: true;
 }
 export type SessionResetReason = 'retarget' | 'reopen' | 'resume_failed' | 'runtime_changed' | 'account_changed' | 'profile_changed';
 export interface ThreadCleanupIntent {

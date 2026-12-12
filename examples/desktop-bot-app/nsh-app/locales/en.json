@@ -955,7 +955,7 @@
   "threads.approvals.other": "%{count} approvals pending",
   "threads.backToList": "Back to threads",
   "threads.close": "Close",
-  "threads.closedNotice": "Closed",
+  "threads.closedNotice": "Closed. Sending a message reopens it.",
   "threads.composer.from": "From %{bot}",
   "threads.composer.fromUnknown": "From another Bot",
   "threads.create": "Create",

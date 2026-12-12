@@ -955,7 +955,7 @@
   "threads.approvals.other": "%{count} 项待批准",
   "threads.backToList": "返回线程列表",
   "threads.close": "关闭",
-  "threads.closedNotice": "已关闭",
+  "threads.closedNotice": "已关闭。发送消息会重新打开它。",
   "threads.composer.from": "来自 %{bot}",
   "threads.composer.fromUnknown": "来自另一个 Bot",
   "threads.create": "创建",

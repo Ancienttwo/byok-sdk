@@ -31,5 +31,5 @@ export { ACTIVE_THREAD_STATUSES, activeThreads, BOT_ACTIVE_THREADS_MAX, delegati
   type StateThreadFactsSlice, type ThreadCleanupIntent, type ThreadErrorCode, type ThreadFacts, type ThreadMemoryWarning, type ThreadOverviewEntry,
   type ThreadOverviewMeta, type ThreadRuntimeFacts, type ThreadSession, type ThreadSessionReset, type ThreadStatus, type ThreadStatusReason,
   type ThreadStatusValue, type ThreadTurnFact } from './threads.js';
-export { addRoutineThread, autoCloseDue, autoCloseIdleThreads, completeThreadCleanup, readyThreadCleanups, renameThread, settleThreadCleanups,
+export { addRoutineThread, autoCloseDue, autoCloseIdleThreads, completeThreadCleanup, readyThreadCleanups, recordThreadSession, renameThread, settleThreadCleanups,
   type ProviderAvailable } from './thread-actions.js';

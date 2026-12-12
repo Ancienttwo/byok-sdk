@@ -2150,7 +2150,7 @@ describe('hostOffer', () => {
     const offer = (connectedNow: boolean | undefined) => hostOffer({ timeZones: ['UTC'], ...(connectedNow === undefined ? {} : { watches: watches(connectedNow) }) });
     for (const off of [offer(undefined), offer(false)]) {
       expect(off.actions?.turn).toContain('confirmable_action');
-      expect(off.actions?.turn).toEqual(expect.arrayContaining(['message_thread', 'resolve_thread', 'retitle_thread', 'retarget_thread']));
+      expect(off.actions?.turn).toEqual(expect.arrayContaining(['message_thread', 'retitle_thread', 'retarget_thread']));
       expect(off.confirmable).toEqual([CREATE_BOT_BRANCH]);
       expect(off.timeZones).toEqual(['UTC']);
     }

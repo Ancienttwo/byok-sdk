@@ -1002,9 +1002,11 @@ report under its thread; the renderer never parses a thread id.
   Create opens the thread (`thread.open`, keyed by a
   request id kept until the Host answers, so a retry opens no second thread), shows it, and starts no Turn. A refusal
   (the Bot's open-thread limit, an empty title) shows in words below as `role="alert"`, keeping the title open.
-- **Composer**: every open thread takes the owner's input, `main` included. A closed thread shows, in place of the
-  composer, one muted line ("This thread is closed, and the work open in it was stopped. Reopen it to write here.") and
-  an `outline` `sm` Reopen. An input K8 refused at a later recovery shows "Not delivered: reason" under its bubble.
+- **Composer**: every thread takes the owner's input, `main` included. A closed thread shows one muted line above the
+  composer ("Closed. Sending a message reopens it.") and an `outline` `sm` Reopen. The owner's message to a closed thread
+  reopens it and then sends (`thread.reopen`, then `thread.send`, ADR-057 D7); a retry finds it open and only sends.
+  Nothing the close disposed of comes back. An input K8 refused at a later recovery shows "Not delivered: reason" under
+  its bubble.
 - **Thread row**: `ghost` `sm` Close on an open thread, Reopen on a closed one; Close disposes of the thread's open
   work (D4a): its queued Turns and unanswered questions end, and a question card then says "The thread closed before an
   answer." A thread a Bot opened names its parent under the row ("Opened from" and a `link` button that opens it).
@@ -1033,7 +1035,7 @@ report under its thread; the renderer never parses a thread id.
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
 | New thread dialog opens / closes | `Dialog` of §12's overlay rules; the title field takes the focus | Identical |
-| Close / Reopen | `Button` `ghost` `sm` with its spinner while the command runs; the composer and the closed line swap at once on the next view | `motion-reduce:` press scale `1.0`; identical swap |
+| Close / Reopen | `Button` `ghost` `sm` with its spinner while the command runs; the closed line shows or goes at once on the next view | `motion-reduce:` press scale `1.0`; identical swap |
 | Forward menu | `DropdownMenu` popover of §12's overlay rules; the target thread swaps in at once | Identical |
 | Ready for review clears on view | The status words and glyph swap in place on the next view | Identical |
 

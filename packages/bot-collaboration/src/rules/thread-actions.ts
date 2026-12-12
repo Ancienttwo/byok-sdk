@@ -10,7 +10,7 @@ import { activeThreads, addThread, BOT_ACTIVE_THREADS_MAX, botThreadId, cutTitle
   lowerAuthority, openThreadOf, ownerThreadId, reactRef, REACTION_MAX_PER_MESSAGE, reactionEmoji, reactionMessageKey, routineThreadId,
   stateThreadFacts, THREAD_AUTO_CLOSE_MS, THREAD_MESSAGE_LIMIT, THREAD_OPEN_LIMIT, ThreadError, threadMessageText, threadMessageTurnId,
   threadOf, threadReason, threadStatus, threadTitle, type StateThreadFactsSlice, type Thread, type ThreadCleanupIntent, type ThreadOrigin,
-  type ThreadRuntimeFacts, type ThreadStatus, type ThreadsState } from './threads.js';
+  type ThreadRuntimeFacts, type ThreadSession, type ThreadStatus, type ThreadsState } from './threads.js';
 
 /**
  * The thread actions and owner thread commands of ADR-057 as pure rules: `open_thread`, `forward_to_thread` and `react` of
@@ -129,29 +129,13 @@ export function applyRetargetThread(state: Pick<ThreadActionState, 'threads'>, t
   }));
 }
 /**
- * D5 / D7: `resolve_thread` closes eligible open non-`main`, non-`routine`/`watch` threads via the uniform D7 close disposal.
- * `main` may resolve any eligible thread of this Bot; an executor thread may resolve only itself.
+ * ADR-057 D7: only the owner's close and the idle auto-close end a thread, so K8 refuses every `resolve_thread` item,
+ * whatever schema the Turn was offered.
  */
-export function applyResolveThread(state: ThreadActionState, turn: Turn, outcome: BotTurnOutcome, now: number, facts: CloseFacts,
-  publish: Publish, accept: ThreadAccept): { cancel: string[]; deliver: boolean } {
-  const cancel: string[] = [];
-  let deliver = false;
-  outcome.resolve_thread?.forEach(action => accept('resolve_thread', () => {
-    if (turn.source === 'watch' || turn.threadId === undefined) {
-      throw new ThreadError('not_own_thread', 'This Turn cannot resolve a thread');
-    }
-    refuseClosedThread(state, turn);
-    const main = isMainThread(state, turn.botId, turn.threadId);
-    const target = openThreadOf(state, action.threadId, turn.botId);
-    if (!main && target.id !== turn.threadId) throw new ThreadError('not_own_thread', 'An executor thread can only resolve itself');
-    if (target.origin === 'main') throw new ThreadError('main_thread', 'The main thread never closes');
-    if (target.origin === 'routine') throw new ThreadError('routine_open', 'Routine threads cannot be resolved by outcome');
-    if (target.origin === 'watch') throw new ThreadError('watch_open', 'Watch threads cannot be resolved by outcome');
-    const disposed = closeThread(state, target.id, now, facts, publish, true, turn.id);
-    cancel.push(...disposed.cancel);
-    deliver = deliver || disposed.deliver;
+export function applyResolveThread(outcome: BotTurnOutcome, accept: ThreadAccept): void {
+  outcome.resolve_thread?.forEach(() => accept('resolve_thread', () => {
+    throw new ThreadError('not_own_thread', 'Only the owner closes a thread');
   }));
-  return { cancel, deliver };
 }
 /** The quoted text of a message and its author's authority (D4b). The author's thread and Bot come from the quoted record. */
 export interface QuotedMessage { text: string; author: Authority; turn: Turn }
@@ -279,8 +263,7 @@ export interface CloseFacts {
  * is open (`routineOpen`) and a watch thread whose watch is not removed (ADR-059 D1: removing the watch closes it). A closed
  * thread is a no-op.
  */
-export function closeThread(state: ThreadActionState, threadId: string, now: number, facts: CloseFacts, publish: Publish, routineOpen: boolean,
-  excludeTurnId?: string): { cancel: string[]; deliver: boolean } {
+export function closeThread(state: ThreadActionState, threadId: string, now: number, facts: CloseFacts, publish: Publish, routineOpen: boolean): { cancel: string[]; deliver: boolean } {
   const thread = threadOf(state, threadId);
   if (thread.origin === 'main') throw new ThreadError('main_thread', 'The main thread never closes');
   if (thread.state === 'closed') return { cancel: [], deliver: false };
@@ -295,7 +278,7 @@ export function closeThread(state: ThreadActionState, threadId: string, now: num
   const waitingTurnIds: string[] = [];
   let deliver = false;
   for (const turn of Object.values(state.turns)) {
-    if (turn.threadId !== threadId || turn.conclusion || turn.id === excludeTurnId) continue;
+    if (turn.threadId !== threadId || turn.conclusion) continue;
     const intent = facts.intent(turn.id);
     if (intent?.conclusion) continue;
     if (intent && facts.submitted(turn.id)) { waitingTurnIds.push(turn.id); continue; }
@@ -321,13 +304,13 @@ export function closeThread(state: ThreadActionState, threadId: string, now: num
   for (const d of Object.values(state.delegations)) {
     if (!d.verdict && !d.cancel && cancellable(d.status) && inThread(d.fromTurnId)) deliver = arbitrateCancel(state, facts, d, now, publish) || deliver;
   }
-  // ADR-057 D7: emit durable cleanup intent for session unpin + git worktree cleanup. If a Turn is still running,
-  // wait for it to conclude before releasing the session/worktree; otherwise mark ready immediately.
+  // ADR-057 D7: the session moves to a durable cleanup intent (session unpin + git worktree cleanup), so a closed thread
+  // holds none. If a Turn is still running, the intent waits for it to conclude; otherwise it is ready now.
   const cleanupId = hash(['thread-cleanup', threadId, now]);
   const session = thread.session ? { ...thread.session } : undefined;
+  delete thread.session;
   const cleanups = state.threadCleanups ??= {};
   if (!waitingTurnIds.length) {
-    delete thread.session;
     const cleanup: ThreadCleanupIntent = {
       id: cleanupId, botId: thread.botId, threadId, closedAt: now,
       ...(session ? { session } : {}), waitingTurnIds: [], status: 'ready', readyAt: now,
@@ -342,9 +325,12 @@ export function closeThread(state: ThreadActionState, threadId: string, now: num
   }
   return { cancel, deliver };
 }
-/** ADR-057 D7: promotes `waiting_turn` cleanup intents to `ready` once every running Turn has concluded. */
+/**
+ * ADR-057 D7: promotes `waiting_turn` cleanup intents to `ready` once every running Turn has concluded. The session of a
+ * Turn that ends after the close was already routed to its intent (`recordThreadSession`), never to the thread.
+ */
 export function settleThreadCleanups(
-  state: Pick<ThreadActionState, 'threads' | 'turns' | 'threadCleanups'>,
+  state: Pick<ThreadActionState, 'turns' | 'threadCleanups'>,
   now: number,
   publish: Publish,
 ): ThreadCleanupIntent[] {
@@ -352,17 +338,23 @@ export function settleThreadCleanups(
   for (const cleanup of Object.values(state.threadCleanups ?? {})) {
     if (cleanup.status !== 'waiting_turn') continue;
     if (cleanup.waitingTurnIds.some(id => state.turns[id] && !state.turns[id]!.conclusion)) continue;
-    const thread = state.threads[cleanup.threadId];
-    if (thread?.state === 'closed') {
-      if (thread.session) cleanup.session = { ...thread.session };
-      delete thread.session;
-    }
     cleanup.status = 'ready';
     cleanup.readyAt = now;
     publish(`thread-cleanup:${cleanup.id}`, json({ owner: cleanup.botId, ...cleanup }));
     promoted.push(cleanup);
   }
   return promoted;
+}
+/**
+ * ADR-057 D4 / D7: records the runtime session that a Turn ended with. The session of a Turn that a close was still waiting
+ * for goes to that close's cleanup intent only, so a reopened thread never resumes it; any other binds its open thread.
+ */
+export function recordThreadSession(state: Pick<ThreadsState, 'threads' | 'threadCleanups'>, turn: Pick<Turn, 'id' | 'threadId'>,
+  session: ThreadSession): void {
+  const cleanup = Object.values(state.threadCleanups ?? {}).find(row => row.status === 'waiting_turn' && row.waitingTurnIds.includes(turn.id));
+  if (cleanup) { cleanup.session = session; return; }
+  const thread = turn.threadId === undefined ? undefined : state.threads[turn.threadId];
+  if (thread?.state === 'open') thread.session = session;
 }
 /** ADR-057 D7: durable post-close cleanup intents ready for the Host/daemon layer to unpin sessions and remove worktrees. */
 export function readyThreadCleanups(state: Pick<ThreadsState, 'threadCleanups'>): ThreadCleanupIntent[] {
@@ -392,7 +384,7 @@ function idleAutoCloseAt(
   const status = statusOf ? statusOf(thread) : threadStatus(thread, stateThreadFacts(state, thread.id));
   if (status.status !== 'idle') return undefined;
   const ended = latestEndedTurn(Object.values(state.turns).filter(turn => turn.threadId === thread.id));
-  return ended?.endedAt === undefined ? undefined : ended.endedAt + THREAD_AUTO_CLOSE_MS;
+  return ended?.endedAt === undefined ? undefined : Math.max(ended.endedAt, thread.idleFrom ?? 0) + THREAD_AUTO_CLOSE_MS;
 }
 /** ADR-057 D9: times at which currently `idle` `owner`/`bot`/`delegation` threads reach 7-day auto-close. */
 export function autoCloseDue(
@@ -407,8 +399,9 @@ export function autoCloseDue(
   return times;
 }
 /**
- * ADR-057 D9: auto-closes open `owner`/`bot`/`delegation` threads that are `idle` with their latest Turn's `endedAt`
- * at least 7 days (`THREAD_AUTO_CLOSE_MS`) before `now`, routing every close through the D7 `closeThread` disposal.
+ * ADR-057 D9: auto-closes open `owner`/`bot`/`delegation` threads that have been `idle` for 7 days (`THREAD_AUTO_CLOSE_MS`),
+ * counted from the later of their latest Turn's `endedAt` and `idleFrom`, routing every close through the D7 `closeThread`
+ * disposal.
  */
 export function autoCloseIdleThreads(
   state: ThreadActionState,
@@ -430,15 +423,24 @@ export function autoCloseIdleThreads(
   }
   return { closed, cancel, deliver };
 }
-/** D4a / D4: `reopenThread` restores only the thread and clears any prior session so its next Turn starts fresh. */
-export function reopenThread(state: Pick<ThreadsState, 'threads'>, threadId: string): Thread {
+/**
+ * D4a / D4 / D9: `reopenThread` restores only the thread. A real closed -> open transition restarts its idle clock and marks
+ * its next offer fresh with `sessionReset: 'reopen'`; reopening an open thread changes nothing.
+ */
+export function reopenThread(state: Pick<ThreadsState, 'threads'>, threadId: string, now: number): Thread {
   const thread = threadOf(state, threadId);
-  if (thread.state === 'closed') { thread.state = 'open'; delete thread.closedAt; delete thread.session; }
+  if (thread.state === 'closed') { thread.state = 'open'; delete thread.closedAt; thread.idleFrom = now; thread.reopened = true; }
   return thread;
 }
-/** D6: records the owner's last viewed position of a thread as the current `sequence` value. */
-export function markThreadViewed(state: Pick<ThreadActionState, 'threads' | 'threadViews' | 'sequence'>, threadId: string, viewer: string): number {
-  threadOf(state, threadId);
+/**
+ * D6: records the owner's last viewed position of a thread as the current `sequence` value. A view that takes the thread
+ * from `ready_for_review` to `idle` starts its idle clock (D9); any other view leaves the clock alone.
+ */
+export function markThreadViewed(state: Pick<ThreadActionState, 'threads' | 'threadViews' | 'sequence'> & StateThreadFactsSlice, threadId: string,
+  viewer: string, now: number): number {
+  const thread = threadOf(state, threadId);
+  const before = threadStatus(thread, stateThreadFacts(state, threadId)).status;
   (state.threadViews[threadId] ??= {})[viewer] = state.sequence;
+  if (before === 'ready_for_review' && threadStatus(thread, stateThreadFacts(state, threadId)).status === 'idle') thread.idleFrom = now;
   return state.sequence;
 }
