@@ -31,6 +31,11 @@ export interface ReportSurfaceSubmission {
   readonly bindings: Record<string, Readonly<Record<string, unknown>>>;
   /** Each component id to the JSON Pointer of the spec member it draws, so a host's refusal points into the spec. */
   readonly sources: Record<string, string>;
+  /**
+   * Each component id to the spec member of each model text it shows, keyed by the member's path in the component
+   * (`title`, `text`, `tabs/0/title`), so a refusal of that text names the field the model wrote.
+   */
+  readonly fields: Record<string, Record<string, string>>;
 }
 
 export type ReportSurfaceResult =
@@ -64,6 +69,7 @@ export function translateReportSpec(
 
   const components: Record<string, unknown>[] = [];
   const sources: Record<string, string> = {};
+  const fields: Record<string, Record<string, string>> = {};
   const indexOf = new Map(spec.elements.map((element, index) => [element.id, index]));
   let added = 0;
   const add = (component: Record<string, unknown>, source: string): string => {
@@ -84,7 +90,11 @@ export function translateReportSpec(
       component: "FilterBar", filterId: filter.id, label: filter.label, options: filter.options, defaultValue: filter.defaultValue,
     }, `/elements/${indexOf.get(id)!}/props/filters/${index}`)) : [idOf(id)];
   });
-  const narrative = (text: string, source: string): string => add({ component: "Narrative", text }, source);
+  const narrative = (text: string, source: string): string => {
+    const id = add({ component: "Narrative", text }, source);
+    fields[id] = { text: source };
+    return id;
+  };
 
   for (const [index, element] of spec.elements.entries()) {
     const id = idOf(element.id);
@@ -94,11 +104,13 @@ export function translateReportSpec(
       case "report_root": {
         const body = [...(element.props.subtitle === undefined ? [] : [narrative(element.props.subtitle, `${at}/props/subtitle`)]), ...childrenOf(element.children)];
         components.push({ id, component: "Card", title: element.props.title, child: add({ component: "Column", children: body }, at) });
+        fields[id] = { title: `${at}/props/title` };
         break;
       }
       case "section": {
         const body = [...(element.props.description === undefined ? [] : [narrative(element.props.description, `${at}/props/description`)]), ...childrenOf(element.children)];
         components.push({ id, component: "Card", title: element.props.heading, child: add({ component: "Column", children: body }, at), ...shown(element) });
+        fields[id] = { title: `${at}/props/heading` };
         break;
       }
       case "grid":
@@ -111,6 +123,7 @@ export function translateReportSpec(
           return { title: panel.props.label, child: idOf(panelId) };
         });
         components.push({ id, component: "Tabs", tabs, ...shown(element) });
+        fields[id] = Object.fromEntries(order.map((panelId, tab) => [`tabs/${tab}/title`, `/elements/${indexOf.get(panelId)!}/props/label`]));
         break;
       }
       case "tab_panel":
@@ -121,12 +134,14 @@ export function translateReportSpec(
           id, component: "Narrative", text: element.props.markdown,
           citations: element.props.citations.map((blockId) => idOf(mountOf.get(blockId)!)), ...shown(element),
         });
+        fields[id] = { text: `${at}/props/markdown` };
         break;
       case "callout":
         components.push({
           id, component: "Callout", title: element.props.title, text: element.props.body, tone: TONE[element.props.tone],
           citations: element.props.citations.map((blockId) => idOf(mountOf.get(blockId)!)), ...shown(element),
         });
+        fields[id] = { title: `${at}/props/title`, text: `${at}/props/body` };
         break;
       case "data_block": {
         const { catalogId, component, props } = drawn.get(element.props.blockId)!;
@@ -142,5 +157,5 @@ export function translateReportSpec(
         break;
     }
   }
-  return { ok: true, value: { components, bindings, sources } };
+  return { ok: true, value: { components, bindings, sources, fields } };
 }

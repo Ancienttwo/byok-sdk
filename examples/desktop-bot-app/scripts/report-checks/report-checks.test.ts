@@ -244,7 +244,7 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
         patchReport: { calls: 0, ok: 0, patchInvalid: {}, revConflict: 0, other: {} },
         readReport: { calls: 0, ok: 0, other: {} },
       },
-      refusals: [{ tool: COMPOSE_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', rule: 'unsupported_number', pointer: '/elements/4', token: '9.9%' }],
+      refusals: [{ tool: COMPOSE_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', rule: 'unsupported_number', pointer: '/elements/4/props/markdown', token: '9.9%' }],
       widgets: [{ key: 'w1', component: 'metric_compare', rev: 1 }, { key: 'w2', component: 'financial_trend', rev: 1 }],
       reports: [{
         key: 'r1', rev: 1, title: 'PRLR.FIX research (fixture)', blockCount: 2, readyBlockCount: 2, degradedBlockCount: 0,

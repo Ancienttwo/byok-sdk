@@ -208,14 +208,14 @@ function surfaceOf(spec: ReportLayoutSpec, blocks: ReadonlyMap<string, BlockDraw
   });
   // Every block resolved above, so the translator has nothing to refuse.
   if (!translated.ok) throw new Error(`The report translator refused block ${translated.index}: ${translated.rule}`);
-  const { components, bindings, sources } = withUpgradeMounts(translated.value, stored === undefined ? new Map() : upgradeMountsOf(stored));
+  const { components, bindings, sources, fields } = withUpgradeMounts(translated.value, stored === undefined ? new Map() : upgradeMountsOf(stored));
   const fresh = Object.fromEntries(Object.entries(bindings).filter(([blockId]) => stored?.bindings[blockId] === undefined));
-  return { submission: { components, bindings: fresh }, sources };
+  return { submission: { components, bindings: fresh }, sources, fields };
 }
 
 function refusalContext(spec: ReportLayoutSpec, surface: ReturnType<typeof surfaceOf>) {
   return {
-    components: surface.submission.components, pointers: surface.sources,
+    components: surface.submission.components, pointers: surface.sources, fields: surface.fields,
     bindingPointer: (blockId: string) => `/blocks/${spec.blocks.findIndex(block => block.blockId === blockId)}/binding`,
   };
 }

@@ -7599,6 +7599,7 @@ export interface ReportSurfaceSubmission {
     readonly components: Record<string, unknown>[];
     readonly bindings: Record<string, Readonly<Record<string, unknown>>>;
     readonly sources: Record<string, string>;
+    readonly fields: Record<string, Record<string, string>>;
 }
 export type ReportSurfaceResult = {
     ok: true;

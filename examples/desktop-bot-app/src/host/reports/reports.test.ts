@@ -255,6 +255,21 @@ describe('compose_report over the L1 golden fixtures', () => {
     expect(patched.record.bindings.b_price?.snapshotRoot).toEqual(GOLDEN_BLOCKS['price history']!.snapshot);
   });
 
+  it.each([
+    ['the report title', 'replace', '/elements/0/props/title', 'Tencent 77'],
+    ['the subtitle', 'add', '/elements/0/props/subtitle', 'Covers 77 days'],
+    ['a section description', 'add', '/elements/1/props/description', 'Covers 77 days'],
+    ['a narrative', 'replace', '/elements/5/props/markdown', 'Revenue 77.'],
+  ] as const)('refuses a figure that no block shows in %s at that field, and says what to do instead', async (_name, op, path, text) => {
+    const { store } = await openStore();
+    const spec = applyReportSpecPatch(VALID_SPEC, [{ op, path, value: text }]);
+    if (!spec.ok) throw new Error(JSON.stringify(spec.error));
+    const [issue, ...rest] = failureOf(composeReport(spec.value, turn('t1'), goldenExtensions(store))).issues;
+    expect(rest).toEqual([]);
+    expect(issue).toMatchObject({ pointer: path, keyword: 'unsupported_number', message: expect.stringContaining('"77"') });
+    expect(issue!.message).toContain('Cite the block that shows it in a narrative or callout; elsewhere move the figure into a data block, or drop it');
+  });
+
   it('refuses a report with no ready block as REPORT_NO_READY_BLOCK and spends no id', async () => {
     const { store } = await openStore();
     const empty = { 'host binding for revenue': shareholding(0), 'host binding for margin': shareholding(0) };
@@ -786,8 +801,8 @@ describe('the Host\'s text and number checks', () => {
       const outcome = composeReport(reportOver(blocks, markdown), caller, defaultReportExtensions(store));
       if (outcome.ok) return null;
       expect(outcome.failure).toMatchObject({ error: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', reason: 'unsupported_number' });
-      // The pointer names the narrative element; the message names the number.
-      expect(outcome.failure.issues[0]!.pointer).toMatch(/^\/elements\/\d+$/);
+      // The pointer names the narrative's markdown; the message names the number.
+      expect(outcome.failure.issues[0]!.pointer).toMatch(/^\/elements\/\d+\/props\/markdown$/);
       return outcome.failure.issues[0]!.message;
     };
   }
@@ -856,7 +871,7 @@ describe('the Host\'s text and number checks', () => {
       return composeReport(spec, caller, defaultReportExtensions(store));
     };
     expect(failureOf(compose('Revenue 99,999.'))).toMatchObject({
-      error: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', issues: [{ pointer: '/elements/5', message: expect.stringContaining('"99,999"') }],
+      error: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', issues: [{ pointer: '/elements/5/props/markdown', message: expect.stringContaining('"99,999"') }],
     });
     expect(compose('Revenue 44,875.').ok).toBe(true);
   });
@@ -891,7 +906,7 @@ describe('the Host\'s text and number checks', () => {
       const failure = failureOf(compose(text));
       expect(failure).toEqual({
         error: 'REPORT_SPEC_INVALID', reason: 'forbidden_term',
-        issues: [{ pointer: '/elements/3', keyword: 'forbidden_term', message: 'This text contains a term the app does not allow; rephrase it' }], truncated: false,
+        issues: [{ pointer: '/elements/3/props/markdown', keyword: 'forbidden_term', message: 'This text contains a term the app does not allow; rephrase it' }], truncated: false,
       });
       expect(JSON.stringify(failure)).not.toContain(secret);
     }

@@ -512,7 +512,7 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
     expect((await task.call(JSON.stringify(progress(80)))).result).toMatchObject({ structuredContent: { id: 'w1', rev: 1 } });
     expect((await task.call(JSON.stringify(progress(10)))).result).toMatchObject({ structuredContent: { id: 'w2', rev: 1 } });
     expect(failureOf(await task.call(progressReport('w1', 'w2', 'The first backfill is at 81%.'), 'compose_report')))
-      .toMatchObject({ error: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', issues: [{ pointer: '/elements/4' }] });
+      .toMatchObject({ error: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', issues: [{ pointer: '/elements/4/props/markdown' }] });
     changed.mockClear();
     expect((await task.call(progressReport('w1', 'w2'), 'compose_report')).result).toMatchObject({ structuredContent: { id: 'r1', rev: 1 } });
     expect(changed).toHaveBeenCalled();

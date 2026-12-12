@@ -85,7 +85,8 @@ const REPORT_CODES = {
   citation_invalid: { error: 'REPORT_SPEC_INVALID', rule: 'unknown_block', message: 'Cite only blocks of this report that show data' },
   evidence_unsupported: {
     error: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', rule: 'unsupported_number', modelText: true,
-    message: 'No cited block shows this number; write only numbers that the cited blocks display',
+    // A narrative or callout draws on the blocks it cites, the report title on every block, other text on none.
+    message: 'No block that this text can draw on shows this number. Cite the block that shows it in a narrative or callout; elsewhere move the figure into a data block, or drop it',
   },
   stale_base_rev: { error: 'REPORT_REV_CONFLICT', rule: 'rev-conflict', message: 'Read the current report and retry with its revision' },
   filter_invalid: null,
@@ -115,14 +116,16 @@ function mapped<E extends string>(codes: Readonly<Record<string, Mapped<E> | nul
 
 /**
  * Where a gen-ui error pointer lands in the model's arguments. `components` is the submission; `pointers` is the
- * translator's side table from a component id to the argument it came from. A binding error points at its source.
+ * translator's side table from a component id to the argument it came from, and `fields` from a member of a component
+ * to the argument of the model text it shows. A binding error points at its source.
  */
-function argumentPointer(pointer: string, components: readonly { readonly id?: unknown }[], pointers: Readonly<Record<string, string>>,
-  bindingPointer: (name: string) => string): string {
-  const component = /^\/components\/(\d+)(?:\/|$)/.exec(pointer);
+function argumentPointer(pointer: string, context: RefusalContext, bindingPointer: (name: string) => string): string {
+  const component = /^\/components\/(\d+)(?:\/(.*))?$/.exec(pointer);
   if (component !== null) {
-    const id = components[Number(component[1])]?.id;
-    return typeof id === 'string' && Object.hasOwn(pointers, id) ? pointers[id]! : '';
+    const id = context.components[Number(component[1])]?.id;
+    if (typeof id !== 'string') return '';
+    const field = component[2] === undefined ? undefined : context.fields?.[id]?.[component[2]];
+    return field ?? (Object.hasOwn(context.pointers, id) ? context.pointers[id]! : '');
   }
   const binding = /^\/bindings\/([^/]+)/.exec(pointer);
   return binding === null ? '' : bindingPointer(binding[1]!.replace(/~1/g, '/').replace(/~0/g, '~'));
@@ -140,6 +143,7 @@ function failure<E extends string>(entries: readonly { entry: Mapped<E>; error: 
 export interface RefusalContext {
   readonly components: readonly { readonly id?: unknown }[];
   readonly pointers: Readonly<Record<string, string>>;
+  readonly fields?: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
 /** A refused card create or edit as a `render_widget` failure. Only errors of the first error's tool code are kept. */
@@ -149,7 +153,7 @@ export function widgetRefusal(errors: readonly ReportError[], context: RefusalCo
   return {
     ok: false,
     failure: failure(kept, kept.map(({ error }) =>
-      argumentPointer(error.pointer, context.components, context.pointers, () => '/snapshotRef'))),
+      argumentPointer(error.pointer, context, () => '/snapshotRef'))),
   };
 }
 
@@ -162,7 +166,7 @@ export function reportRefusal(errors: readonly ReportError[], context: RefusalCo
   const entries = errors.map(error => ({ error, entry: mapped(REPORT_CODES, REPORT_RESOLVER_REASONS, error) }));
   const kept = entries.filter(({ entry }) => entry.error === entries[0]!.entry.error);
   const result = failure(kept, kept.map(({ error }) =>
-    argumentPointer(error.pointer, context.components, context.pointers, context.bindingPointer)));
+    argumentPointer(error.pointer, context, context.bindingPointer)));
   if (result.error === 'REPORT_REV_CONFLICT') {
     return { ok: false, failure: { ...result, error: 'REPORT_REV_CONFLICT', issues: [{ pointer: '/baseRev', keyword: 'rev-conflict', message: result.issues[0]!.message }], currentRev } };
   }
