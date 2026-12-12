@@ -5,6 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { Metric, Unit as AmountUnit } from '@aimpact-inc/fin-ui-spec';
+import { catalogComponentOf, financeAdapters } from '@aimpact-inc/fin-ui-spec/adapters';
 import type { JsonValue } from '@byok-sdk/core';
 import { redactSecrets } from '@byok-sdk/protocol';
 import { canonicalReportJson, extractReportNumbers, type ReportEvidenceNumber } from '@byok-sdk/protocol/report-layout';
@@ -163,13 +164,12 @@ export function financeEvidence(item: FinanceItem): ReportEvidenceNumber[] {
 /** Subject codes fit the envelope summary: 1 to 24 characters. */
 const SUBJECT = /^[A-Za-z0-9.:_-]{1,24}$/;
 
-/** The codes a finance widget is about, from its snapshot only: its `subject`, and each company of a comparison or table. */
+const FINANCE_ADAPTERS = financeAdapters({ textEvidence });
+
+/** The codes a finance widget is about, from its bound snapshot only (ADR-068 D3.5), as fin-ui's adapter reads them. */
 function subjectsOf(item: FinanceItem): string[] {
-  const { snapshot } = item;
-  const codes = 'subject' in snapshot ? [typeof snapshot.subject === 'string' ? snapshot.subject : snapshot.subject.code] : [];
-  if (item.component === 'peer_comparison' || item.component === 'metric_table') codes.push(...item.snapshot.companies.map(company => company.code));
-  if (item.component === 'change_list') codes.push(...item.snapshot.items.map(entry => entry.code));
-  return codes.filter((code): code is string => code !== undefined && SUBJECT.test(code));
+  const adapter = FINANCE_ADAPTERS[catalogComponentOf(item.component)] as { subjectCodes(snapshot: FinanceItem['snapshot']): readonly string[] };
+  return adapter.subjectCodes(item.snapshot).filter(code => SUBJECT.test(code));
 }
 
 /** A pinned copy is the widget item that the default registry wrote. */
