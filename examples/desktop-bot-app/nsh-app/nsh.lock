@@ -10,10 +10,30 @@
     {
       "name": "fin-ui",
       "version": "0.3.0",
-      "source": "crates.io",
-      "checksum": "sha256-c853aecbf5f7f11bf8c5703b1a03e4a82596782274e516d77462a4028f229bb8",
-      "dir": "fin-ui/0.3.0",
-      "module": "fin-ui"
+      "source": "git+https://github.com/aimpact-inc/fin-ui?tag=v0.3.0",
+      "commit": "4aeee79a749128faddc52848f2b882cf0280b049",
+      "dir": "github.com/aimpact-inc/fin-ui/0.3.0",
+      "module": "fin-ui",
+      "exports": {
+        "fin-ui/catalog": "catalog/nsh/catalog.tsx"
+      },
+      "dependencies": [
+        "gen-ui"
+      ]
+    },
+    {
+      "name": "gen-ui",
+      "version": "0.1.0",
+      "source": "git+https://github.com/aimpact-inc/gen-ui?tag=v0.1.0",
+      "commit": "489408a3ce86a129678764adb38d5284138a07d59feb94718b18d63b0bee2bf3",
+      "dir": "github.com/aimpact-inc/gen-ui/0.1.0",
+      "exports": {
+        "gen-ui": "./src/index.ts",
+        "gen-ui/select": "./src/core/select/index.ts",
+        "gen-ui/standard": "./catalogs/standard/nsh/index.ts",
+        "gen-ui/testkit": "./testkit/catalog-checks.ts",
+        "gen-ui/testkit/render": "./testkit/render-checks.ts"
+      }
     },
     {
       "name": "nsh-extra",
