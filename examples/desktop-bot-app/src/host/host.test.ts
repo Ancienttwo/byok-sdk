@@ -2501,7 +2501,14 @@ describe('ADR-065 Host bridge', () => {
         return active;
       }, { timeout: 10_000 });
       await session.finish({
-        ask_user: { question: 'How to finish?', answerKind: 'single_choice', options: [{ id: 'drop', label: 'Drop' }, { id: 'retry', label: 'Retry' }], recommended: 'drop' },
+        ask_user: {
+          question: 'How to finish?',
+          answerKind: 'single_choice',
+          options: [{ id: 'drop', label: 'Drop' }, { id: 'retry', label: 'Retry' }],
+          recommended: 'drop',
+          undoable: false,
+          expires: { minutes: 10, default: 'drop' },
+        },
         status_note: 'Awaiting decision',
       }, true, 'Decision is above');
       await vi.waitFor(() => {
@@ -2510,12 +2517,18 @@ describe('ADR-065 Host bridge', () => {
         // The reason carries the question's id and its choice, so the overview's inbox answers it in place.
         expect(latest?.thread?.thread).toMatchObject({ status: 'needs_you', reason: {
           kind: 'question', questionId: expect.any(String), question: 'How to finish?',
-          choice: { options: [{ id: 'drop', label: 'Drop' }, { id: 'retry', label: 'Retry' }], recommended: 'drop' },
+          choice: {
+            options: [{ id: 'drop', label: 'Drop' }, { id: 'retry', label: 'Retry' }],
+            recommended: 'drop',
+            undoable: false,
+            expiresAt: expect.any(Number),
+            default: 'drop',
+          },
         } });
         expect(latest?.thread?.items.some(item => item.kind === 'working')).toBe(false);
         expect(latest?.thread?.items).toEqual(expect.arrayContaining([
           expect.objectContaining({ kind: 'reply', text: 'Decision is above' }),
-          expect.objectContaining({ kind: 'question', question: expect.objectContaining({ question: 'How to finish?' }) }),
+          expect.objectContaining({ kind: 'question', expiresAt: expect.any(Number), question: expect.objectContaining({ question: 'How to finish?', undoable: false }) }),
         ]));
       }, { timeout: 5000 });
     } finally {
