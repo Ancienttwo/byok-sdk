@@ -30,19 +30,38 @@ export interface WidgetSubmission {
   /** Reader input paths under `/ui` and their initial values. */
   readonly uiInitial: Readonly<Record<string, unknown>>;
   readonly actions: WidgetActionTable;
+  /** Each component id to the JSON Pointer of the argument it draws, so a refusal points into the model's arguments. */
+  readonly pointers: Readonly<Record<string, string>>;
 }
 
 type Tone = 'neutral' | 'positive' | 'warning' | 'negative';
 const TONE: Readonly<Record<Variant, Tone>> = { default: 'neutral', muted: 'neutral', positive: 'positive', negative: 'negative', warning: 'warning' };
 
-/** Builds components with ids that are unique within one submission: `root`, then `c1`, `c2`, ... */
+/**
+ * Builds components with ids that are unique within one submission: `root`, then `c1`, `c2`, ... Each component is
+ * recorded against `at`, the argument the translation is drawing.
+ */
 class Tree {
   readonly components: Record<string, unknown>[] = [];
+  readonly pointers: Record<string, string> = {};
+  at = '/props';
   #next = 0;
 
   add(component: Record<string, unknown>, id = `c${++this.#next}`): string {
     this.components.push({ id, ...component });
+    this.pointers[id] = this.at;
     return id;
+  }
+
+  /** Runs `draw` with `at` set to `pointer`. */
+  within<T>(pointer: string, draw: () => T): T {
+    const outer = this.at;
+    this.at = pointer;
+    try {
+      return draw();
+    } finally {
+      this.at = outer;
+    }
   }
 }
 
@@ -69,8 +88,12 @@ function eventOf(action: ActionSpec, context?: Record<string, unknown>) {
   return { event: { name: action.actionId, ...(context === undefined ? {} : { context }) } };
 }
 
-/** One base block into the tree; returns its id. */
-function addBlock(tree: Tree, block: Block, id?: string): string {
+/** One base block into the tree; returns its id. `at` is the pointer of the block's props. */
+function addBlock(tree: Tree, block: Block, at: string, id?: string): string {
+  return tree.within(at, () => drawBlock(tree, block, at, id));
+}
+
+function drawBlock(tree: Tree, block: Block, at: string, id?: string): string {
   switch (block.component) {
     case 'text':
       return tree.add({ component: 'Text', text: block.props.markdown }, id);
@@ -96,17 +119,18 @@ function addBlock(tree: Tree, block: Block, id?: string): string {
     case 'list':
       return tree.add({
         component: 'List',
-        children: block.props.items.map(item => {
+        children: block.props.items.map((item, index) => tree.within(`${at}/items/${index}`, () => {
           const parts = [tree.add({ component: 'Text', text: item.title })];
           if (item.detail !== undefined) parts.push(tree.add({ component: 'Text', variant: 'caption', text: item.detail }));
           if (item.status !== undefined) parts.push(tree.add({ component: 'Badge', label: item.status.label, tone: TONE[item.status.variant] }));
           return tree.add({ component: 'Column', children: parts });
-        }),
+        })),
       }, id);
     case 'badge':
       return tree.add({
         component: 'Row',
-        children: block.props.items.map(item => tree.add({ component: 'Badge', label: item.label, tone: TONE[item.variant] })),
+        children: block.props.items.map((item, index) =>
+          tree.within(`${at}/items/${index}`, () => tree.add({ component: 'Badge', label: item.label, tone: TONE[item.variant] }))),
       }, id);
     case 'status': {
       const badge = tree.add({ component: 'Badge', label: block.props.label, tone: TONE[block.props.variant] });
@@ -126,7 +150,7 @@ function addBlock(tree: Tree, block: Block, id?: string): string {
     case 'metric_tiles':
       return tree.add({
         component: 'Row',
-        children: block.props.tiles.map(tile => {
+        children: block.props.tiles.map((tile, index) => tree.within(`${at}/tiles/${index}`, () => {
           const delta = tile.delta === undefined ? undefined : `${ARROW[tile.delta.direction]}${text(Math.abs(tile.delta.value))}${DELTA_UNIT[tile.delta.unit]}`;
           const caption = [delta, tile.vs].filter(part => part !== undefined).join(' ');
           return tree.add({
@@ -134,12 +158,13 @@ function addBlock(tree: Tree, block: Block, id?: string): string {
             ...(caption === '' ? {} : { caption }),
             ...(tile.delta?.sentiment === undefined ? {} : { tone: SENTIMENT_TONE[tile.delta.sentiment] }),
           });
-        }),
+        })),
       }, id);
     case 'link':
       return tree.add({
         component: 'Column',
-        children: block.props.links.map(link => tree.add({ component: 'Link', label: link.label, url: link.url })),
+        children: block.props.links.map((link, index) =>
+          tree.within(`${at}/links/${index}`, () => tree.add({ component: 'Link', label: link.label, url: link.url }))),
       }, id);
   }
 }
@@ -185,10 +210,10 @@ function translateBase(args: BaseModelArgs): WidgetSubmission {
         const path = `/ui/f${index}`;
         uiInitial[`f${index}`] = field.default ?? '';
         context[field.id] = { '@path': path };
-        return tree.add({
+        return tree.within(`/props/fields/${index}`, () => tree.add({
           component: 'ChoicePicker', label: field.label, selectionMode: 'single',
           options: field.options.map(option => ({ label: option.label, value: option.value })), value: { '@path': path },
-        });
+        }));
       });
       intake(submit, fields.filter(field => field.required === true).map(field => field.id));
       body = tree.add({ component: 'Form', children, submitLabel: submit.label, action: eventOf(submit, context) });
@@ -207,17 +232,18 @@ function translateBase(args: BaseModelArgs): WidgetSubmission {
     case 'tabs':
       body = tree.add({
         component: 'Tabs',
-        tabs: args.props.tabs.map(tab => ({
+        tabs: args.props.tabs.map((tab, t) => ({
           title: tab.label,
-          child: tree.add({ component: 'Column', children: tab.blocks.map(block => addBlock(tree, block)) }),
+          child: tree.within(`/props/tabs/${t}`, () =>
+            tree.add({ component: 'Column', children: tab.blocks.map((block, b) => addBlock(tree, block, `/props/tabs/${t}/blocks/${b}/props`)) })),
         })),
       });
       break;
     default:
-      body = addBlock(tree, args as Block);
+      body = addBlock(tree, args as Block, '/props');
   }
   frame(tree, args.props, body);
-  return { components: tree.components, uiInitial, actions };
+  return { components: tree.components, uiInitial, actions, pointers: tree.pointers };
 }
 
 function translateFinance(args: FinanceModelArgs, rev: number): WidgetSubmission {
@@ -233,6 +259,7 @@ function translateFinance(args: FinanceModelArgs, rev: number): WidgetSubmission
     bindings: { [widgetBinding(rev)]: { snapshotRef: args.snapshotRef } },
     uiInitial: {},
     actions: {},
+    pointers: { root: '/props', [bound]: '/props' },
   };
 }
 

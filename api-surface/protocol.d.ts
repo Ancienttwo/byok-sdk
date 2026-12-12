@@ -7598,6 +7598,7 @@ export type ReportBlockComponent = {
 export interface ReportSurfaceSubmission {
     readonly components: Record<string, unknown>[];
     readonly bindings: Record<string, Readonly<Record<string, unknown>>>;
+    readonly sources: Record<string, string>;
 }
 export type ReportSurfaceResult = {
     ok: true;

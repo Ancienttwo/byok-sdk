@@ -29,6 +29,8 @@ export type ReportBlockComponent =
 export interface ReportSurfaceSubmission {
   readonly components: Record<string, unknown>[];
   readonly bindings: Record<string, Readonly<Record<string, unknown>>>;
+  /** Each component id to the JSON Pointer of the spec member it draws, so a host's refusal points into the spec. */
+  readonly sources: Record<string, string>;
 }
 
 export type ReportSurfaceResult =
@@ -61,10 +63,13 @@ export function translateReportSpec(
   for (const element of spec.elements) if (element.type === "data_block") mountOf.set(element.props.blockId, element.id);
 
   const components: Record<string, unknown>[] = [];
+  const sources: Record<string, string> = {};
+  const indexOf = new Map(spec.elements.map((element, index) => [element.id, index]));
   let added = 0;
-  const add = (component: Record<string, unknown>): string => {
+  const add = (component: Record<string, unknown>, source: string): string => {
     const id = `T${++added}`;
     components.push({ id, ...component });
+    sources[id] = source;
     return id;
   };
   const idOf = (elementId: string) => (elementId === spec.root ? "root" : elementId === "root" ? "Root" : elementId);
@@ -75,23 +80,25 @@ export function translateReportSpec(
   /** A list of element children, with each filter bar opened into its `FilterBar`s. */
   const childrenOf = (ids: readonly string[]): string[] => ids.flatMap((id) => {
     const child = byId.get(id)!;
-    return child.type === "filter_bar" ? child.props.filters.map((filter) => add({
+    return child.type === "filter_bar" ? child.props.filters.map((filter, index) => add({
       component: "FilterBar", filterId: filter.id, label: filter.label, options: filter.options, defaultValue: filter.defaultValue,
-    })) : [idOf(id)];
+    }, `/elements/${indexOf.get(id)!}/props/filters/${index}`)) : [idOf(id)];
   });
-  const narrative = (text: string): string => add({ component: "Narrative", text });
+  const narrative = (text: string, source: string): string => add({ component: "Narrative", text }, source);
 
-  for (const element of spec.elements) {
+  for (const [index, element] of spec.elements.entries()) {
     const id = idOf(element.id);
+    const at = `/elements/${index}`;
+    sources[id] = at;
     switch (element.type) {
       case "report_root": {
-        const body = [...(element.props.subtitle === undefined ? [] : [narrative(element.props.subtitle)]), ...childrenOf(element.children)];
-        components.push({ id, component: "Card", title: element.props.title, child: add({ component: "Column", children: body }) });
+        const body = [...(element.props.subtitle === undefined ? [] : [narrative(element.props.subtitle, `${at}/props/subtitle`)]), ...childrenOf(element.children)];
+        components.push({ id, component: "Card", title: element.props.title, child: add({ component: "Column", children: body }, at) });
         break;
       }
       case "section": {
-        const body = [...(element.props.description === undefined ? [] : [narrative(element.props.description)]), ...childrenOf(element.children)];
-        components.push({ id, component: "Card", title: element.props.heading, child: add({ component: "Column", children: body }), ...shown(element) });
+        const body = [...(element.props.description === undefined ? [] : [narrative(element.props.description, `${at}/props/description`)]), ...childrenOf(element.children)];
+        components.push({ id, component: "Card", title: element.props.heading, child: add({ component: "Column", children: body }, at), ...shown(element) });
         break;
       }
       case "grid":
@@ -131,8 +138,9 @@ export function translateReportSpec(
       }
       case "filter_bar":
         // Opened where its parent lists it.
+        delete sources[id];
         break;
     }
   }
-  return { ok: true, value: { components, bindings } };
+  return { ok: true, value: { components, bindings, sources } };
 }
