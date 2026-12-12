@@ -1,0 +1,138 @@
+import type { ReportBlockSpec, ReportLayoutElement, ReportLayoutSpec, ReportVisibleWhen } from "./report-layout.js";
+
+/**
+ * The one translation of a valid report layout spec into an A2UI v1.0 report surface submission (ADR-068 D2, #2975 O1
+ * (b)): `compose_report` and `patch_report` keep their argument shape, and the host admits what this returns. The
+ * spec has passed `validateReportLayout`, so every reference resolves and each element sits where its type may.
+ *
+ * - The report root is the surface `root`: a `Card` titled with the report title. Every other element keeps its id.
+ *   A component the translation adds has an id with an upper-case letter, which no element id has.
+ * - A section is a titled `Card`; a grid a `Row`; tabs a `Tabs` whose default tab comes first; a tab panel a `Column`.
+ * - Narrative and callout text become `Narrative` and `Callout`; a citation names the `data_block` that mounts the block.
+ *   A subtitle or a section description is an uncited `Narrative`.
+ * - A data block is the component the host draws its block with, bound to `/bindings/<blockId>`, with the display props
+ *   the host gives it; `binding` is the binding entry.
+ * - Each filter of the filter bar is one `FilterBar`, in order, where the bar was.
+ */
+
+/** How the host draws one block: its catalog component and display props, or the host's own refusal rule. */
+export type ReportBlockComponent =
+  | {
+    readonly ok: true;
+    readonly catalogId: string;
+    readonly component: string;
+    /** Display props of the component, such as `title` or `metrics`; never a figure. */
+    readonly props?: Readonly<Record<string, unknown>>;
+  }
+  | { readonly ok: false; readonly rule: string };
+
+export interface ReportSurfaceSubmission {
+  readonly components: Record<string, unknown>[];
+  readonly bindings: Record<string, Readonly<Record<string, unknown>>>;
+}
+
+export type ReportSurfaceResult =
+  | { ok: true; value: ReportSurfaceSubmission }
+  /** The host refused `blocks[index]` with its own `rule`. */
+  | { ok: false; index: number; rule: string };
+
+const TONE = { info: "neutral", caution: "warning", neutral: "neutral" } as const;
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+export function translateReportSpec(
+  spec: ReportLayoutSpec,
+  blockComponent: (block: ReportBlockSpec) => ReportBlockComponent,
+): ReportSurfaceResult {
+  const bindings: Record<string, Readonly<Record<string, unknown>>> = {};
+  const drawn = new Map<string, Extract<ReportBlockComponent, { ok: true }>>();
+  for (const [index, block] of spec.blocks.entries()) {
+    const component = blockComponent(block);
+    if (!component.ok) return { ok: false, index, rule: component.rule };
+    drawn.set(block.blockId, component);
+    // A host that draws the block has read its binding; anything else is not a binding entry.
+    bindings[block.blockId] = isRecord(block.binding) ? block.binding : {};
+  }
+
+  const byId = new Map(spec.elements.map((element) => [element.id, element]));
+  // The element that mounts each block: a citation names it.
+  const mountOf = new Map<string, string>();
+  for (const element of spec.elements) if (element.type === "data_block") mountOf.set(element.props.blockId, element.id);
+
+  const components: Record<string, unknown>[] = [];
+  let added = 0;
+  const add = (component: Record<string, unknown>): string => {
+    const id = `T${++added}`;
+    components.push({ id, ...component });
+    return id;
+  };
+  const idOf = (elementId: string) => (elementId === spec.root ? "root" : elementId === "root" ? "Root" : elementId);
+  const shown = (element: ReportLayoutElement): { visibleWhen?: ReportVisibleWhen } => {
+    const condition = (element as { readonly visibleWhen?: ReportVisibleWhen }).visibleWhen;
+    return condition === undefined ? {} : { visibleWhen: condition };
+  };
+  /** A list of element children, with each filter bar opened into its `FilterBar`s. */
+  const childrenOf = (ids: readonly string[]): string[] => ids.flatMap((id) => {
+    const child = byId.get(id)!;
+    return child.type === "filter_bar" ? child.props.filters.map((filter) => add({
+      component: "FilterBar", filterId: filter.id, label: filter.label, options: filter.options, defaultValue: filter.defaultValue,
+    })) : [idOf(id)];
+  });
+  const narrative = (text: string): string => add({ component: "Narrative", text });
+
+  for (const element of spec.elements) {
+    const id = idOf(element.id);
+    switch (element.type) {
+      case "report_root": {
+        const body = [...(element.props.subtitle === undefined ? [] : [narrative(element.props.subtitle)]), ...childrenOf(element.children)];
+        components.push({ id, component: "Card", title: element.props.title, child: add({ component: "Column", children: body }) });
+        break;
+      }
+      case "section": {
+        const body = [...(element.props.description === undefined ? [] : [narrative(element.props.description)]), ...childrenOf(element.children)];
+        components.push({ id, component: "Card", title: element.props.heading, child: add({ component: "Column", children: body }), ...shown(element) });
+        break;
+      }
+      case "grid":
+        components.push({ id, component: "Row", children: childrenOf(element.children), ...shown(element) });
+        break;
+      case "tabs": {
+        const order = [element.props.defaultTabId, ...element.children.filter((child) => child !== element.props.defaultTabId)];
+        const tabs = order.map((panelId) => {
+          const panel = byId.get(panelId) as Extract<ReportLayoutElement, { type: "tab_panel" }>;
+          return { title: panel.props.label, child: idOf(panelId) };
+        });
+        components.push({ id, component: "Tabs", tabs, ...shown(element) });
+        break;
+      }
+      case "tab_panel":
+        components.push({ id, component: "Column", children: childrenOf(element.children) });
+        break;
+      case "narrative":
+        components.push({
+          id, component: "Narrative", text: element.props.markdown,
+          citations: element.props.citations.map((blockId) => idOf(mountOf.get(blockId)!)), ...shown(element),
+        });
+        break;
+      case "callout":
+        components.push({
+          id, component: "Callout", title: element.props.title, text: element.props.body, tone: TONE[element.props.tone],
+          citations: element.props.citations.map((blockId) => idOf(mountOf.get(blockId)!)), ...shown(element),
+        });
+        break;
+      case "data_block": {
+        const { catalogId, component, props } = drawn.get(element.props.blockId)!;
+        components.push({
+          ...props, id, component, "@catalogId": catalogId, snapshot: { "@path": `/bindings/${element.props.blockId}` },
+          layout: element.props.emphasis === "primary" ? "full" : "compact", ...shown(element),
+        });
+        break;
+      }
+      case "filter_bar":
+        // Opened where its parent lists it.
+        break;
+    }
+  }
+  return { ok: true, value: { components, bindings } };
+}
