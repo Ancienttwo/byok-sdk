@@ -145,7 +145,20 @@ function readJson(relativePath) {
 // part of the SDK release channel; it is declared as an exact official version
 // and read through the one shared `parsePiRuntimeIdentity` authority.
 const exactStableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+// A Windows checkout with core.autocrlf rewrites the pin's line ending to CRLF.
+const exactNodeVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\r?\n?$/;
 const exactReleaseVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+// Node floor authority: `.node-version` is the one source of truth for root,
+// public packages, private packages, and examples.
+const nodeVersionRaw = readFileSync(path.join(repoRoot, '.node-version'), 'utf8');
+const expectedNodeEngine = exactNodeVersion.test(nodeVersionRaw) ? `>=${nodeVersionRaw.trimEnd()}` : undefined;
+if (expectedNodeEngine === undefined) {
+  errors.push('.node-version: must hold one exact X.Y.Z version');
+}
+const rootManifest = readJson('package.json');
+if (expectedNodeEngine !== undefined && rootManifest.engines?.node !== expectedNodeEngine) {
+  errors.push(`package.json: engines.node must be ${expectedNodeEngine}`);
+}
 const releaseVersion = readJson('packages/core/package.json').version;
 let piRuntime;
 try {
@@ -176,8 +189,9 @@ for (const [directory, expectedName] of publicPackages) {
   if (manifest.version !== releaseVersion) errors.push(`${manifestPath}: expected version ${releaseVersion}, got ${manifest.version}`);
   if (manifest.license !== 'Apache-2.0') errors.push(`${manifestPath}: license must be Apache-2.0`);
   if (manifest.publishConfig?.access !== 'public') errors.push(`${manifestPath}: publishConfig.access must be public`);
-  const expectedEngine = '>=24.22.3';
-  if (manifest.engines?.node !== expectedEngine) errors.push(`${manifestPath}: engines.node must be ${expectedEngine}`);
+  if (expectedNodeEngine !== undefined && manifest.engines?.node !== expectedNodeEngine) {
+    errors.push(`${manifestPath}: engines.node must be ${expectedNodeEngine}`);
+  }
   if (manifest.repository?.url !== 'git+https://github.com/aimpact-inc/byok-sdk.git') {
     errors.push(`${manifestPath}: repository URL is not canonical`);
   }
@@ -300,12 +314,21 @@ for (const entry of readdirSync(path.join(repoRoot, 'packages'), { withFileTypes
   if (manifest.publishConfig !== undefined) {
     errors.push(`${manifestPath}: a private package must not declare publishConfig`);
   }
-  if (manifest.engines?.node !== '>=24.15.0') {
-    errors.push(`${manifestPath}: engines.node must be >=24.15.0`);
+  if (expectedNodeEngine !== undefined && manifest.engines?.node !== expectedNodeEngine) {
+    errors.push(`${manifestPath}: engines.node must be ${expectedNodeEngine}`);
   }
 }
 for (const [directory] of privatePackages) {
   if (!existsSync(path.join(repoRoot, directory, 'package.json'))) errors.push(`${directory}/package.json: missing`);
+}
+for (const entry of readdirSync(path.join(repoRoot, 'examples'), { withFileTypes: true })) {
+  if (!entry.isDirectory()) continue;
+  const manifestPath = `examples/${entry.name}/package.json`;
+  if (!existsSync(path.join(repoRoot, manifestPath))) continue;
+  const manifest = readJson(manifestPath);
+  if (expectedNodeEngine !== undefined && manifest.engines?.node !== expectedNodeEngine) {
+    errors.push(`${manifestPath}: engines.node must be ${expectedNodeEngine}`);
+  }
 }
 
 // `byok-agent upgrade check --from` resolves the train from a Host install and

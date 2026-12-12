@@ -19,7 +19,7 @@ export const scriptTestInputs = Object.freeze({
     /^README\.md$/, /^packages\/[^/]+\/package\.json$/,
   ] },
   'scripts/release/pack-and-smoke.test.mjs': { inputs: [
-    /^bun\.lock$/, /^LICENSE$/,
+    /^\.node-version$/, /^bun\.lock$/, /^LICENSE$/, /^package\.json$/,
     /^(?:packages|examples)\/[^/]+\/package\.json$/,
     /^packages\/[^/]+\/(?:README\.md|LICENSE)$/,
     /^packages\/client\/tsup\.config\.ts$/,

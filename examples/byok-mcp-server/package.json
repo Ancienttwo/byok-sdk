@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Copy-and-own external-Bot MCP authorization ledger, task tools, routine tools and memory read tool",
   "license": "Apache-2.0",
-  "engines": { "node": ">=24.15.0" },
+  "engines": { "node": ">=24.22.3" },
   "exports": { ".": "./src/index.ts" },
   "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
   "dependencies": {
