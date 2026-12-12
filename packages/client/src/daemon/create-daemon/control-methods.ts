@@ -205,10 +205,6 @@ function operationControlMethods(daemonScope: DaemonScope): ControlMethods['unar
       runInputPreparation((service) => {
         const parsed = parseInputPreparationRequestParams(params);
         if (!parsed.ok) {
-          // Two distinct codes, forwarded as the parser classified them: a
-          // caller sending a RETIRED key hears `unsupported_input` and which
-          // key, rather than adjusting field types against a generic shape
-          // error forever.
           throw new ControlError(
             parsed.code,
             `${INPUT_PREPARATION_PREPARE_METHOD}: ${parsed.detail}`,

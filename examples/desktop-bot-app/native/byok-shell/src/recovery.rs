@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::bridge::{HostState, SupervisedHostState};
+use crate::bridge::SupervisedHostState;
 use crate::command::{CommandError, HostCommandSpec, run_host_command_with_permit};
 use crate::contract::HostCommands;
 use crate::host::HostSupervisor;
@@ -548,9 +548,4 @@ where
     drop(guard);
     relaunch(result.as_ref().err());
     result
-}
-
-/// Preserves `HostState::Stopped` compatibility export if callers construct it directly.
-pub fn host_is_stopped(state: &HostState) -> bool {
-    matches!(state, HostState::Stopped { .. })
 }
