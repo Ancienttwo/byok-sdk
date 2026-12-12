@@ -1,4 +1,5 @@
 import { buildHandoffPack, type HandoffPackBudgets, type HandoffTurn } from '@byok-sdk/protocol';
+import { readFrames } from './frame.js';
 import { TURN_SOURCES, type Card, type Question, type Rejection, type Turn } from './turn.js';
 import { HISTORY_MAX_ITEMS, HISTORY_MAX_BYTES, HISTORY_OMITTED_NOTICE, historyWindow, fitHistory } from './history.js';
 import { crossBotRequest, delegationBlock, instructionOverhead, isCrossBot, openDelegationsContext } from './delegation.js';
@@ -35,6 +36,7 @@ export interface ContextHistory {
   readonly threadDigest?: {
     readonly conclusions: { turnId: string; conclusion: string; summary?: string }[];
     readonly openItems: { kind: 'question' | 'card'; id: string; summary: string }[];
+    readonly forwards?: { turnId: string; author: 'owner' | 'bot'; from: string; fromBotId?: string; text: string; note?: string }[];
   };
 }
 /**
@@ -163,8 +165,17 @@ export function turnContext<R extends ContextRoutine>(state: ContextState, histo
     }
   }
   const background = history.background ? [...history.background] : undefined;
-  const digest = history.threadDigest;
-  const leading = [...(background ? [background] : []), ...(digest ? [digest.conclusions, digest.openItems] : [])];
+  const digest = history.threadDigest
+    ? {
+      conclusions: [...history.threadDigest.conclusions],
+      openItems: [...history.threadDigest.openItems],
+      ...(history.threadDigest.forwards ? { forwards: [...history.threadDigest.forwards] } : {}),
+    }
+    : undefined;
+  const leading = [
+    ...(background ? [background] : []),
+    ...(digest ? [digest.conclusions, digest.openItems, ...(digest.forwards ? [digest.forwards] : [])] : []),
+  ];
   return contextPack(history, turnLimit, turn.id, maxBytes, true, { ...shared,
     ...(background ? { threadBackground: background } : {}), ...(digest ? { threadDigest: digest } : {}) },
     { ...(crossRequest === undefined ? {} : { request: crossRequest, background: [shared.teamNotes] }),
@@ -300,6 +311,56 @@ export function botHistory(state: BotHistoryState, turn: Turn, injected?: readon
     ...(background ? { background } : {}), ...(Object.keys(turnReactions).length ? { turnReactions } : {}),
   };
 }
+const FORWARD_DIGEST_MAX_BYTES = 2048;
+
+function cutUtf8(text: string, maxBytes: number): string {
+  if (Buffer.byteLength(text, 'utf8') <= maxBytes) return text;
+  const suffix = '…';
+  const budget = Math.max(0, maxBytes - Buffer.byteLength(suffix, 'utf8'));
+  let out = '';
+  let used = 0;
+  for (const ch of text) {
+    const size = Buffer.byteLength(ch, 'utf8');
+    if (used + size > budget) break;
+    out += ch;
+    used += size;
+  }
+  return out + suffix;
+}
+
+type ForwardDigestEntry = NonNullable<NonNullable<ContextHistory['threadDigest']>['forwards']>[number];
+
+function forwardDigestEntry(row: Turn | ContextTurn, state: ContextState & BotHistoryState): ForwardDigestEntry | undefined {
+  const blocks = readFrames(row.request);
+  if (!blocks || blocks.length > 2) return undefined;
+  const message = blocks[0];
+  if (!message) return undefined;
+  const note = blocks[1];
+  const author = message.meta.author;
+  if (message.label !== 'forwarded message' || (author !== 'owner' && author !== 'bot')) return undefined;
+  if (note !== undefined && (note.label !== 'forward note' || typeof note.meta.author !== 'string')) return undefined;
+  const stored = Object.hasOwn(state.turns, row.id) ? state.turns[row.id] : undefined;
+  const sourceTurn = stored?.forwardedFrom && Object.hasOwn(state.turns, stored.forwardedFrom.turnId)
+    ? state.turns[stored.forwardedFrom.turnId] : undefined;
+  const fromBotId = author === 'bot'
+    ? (typeof message.meta.fromBotId === 'string' ? message.meta.fromBotId : sourceTurn?.botId)
+    : undefined;
+  const from = author === 'owner'
+    ? 'owner'
+    : typeof message.meta.from === 'string'
+      ? message.meta.from
+      : fromBotId !== undefined
+        ? ((Object.hasOwn(state.team.bots, fromBotId) ? state.team.bots[fromBotId]?.name : undefined) ?? fromBotId)
+        : 'bot';
+  return {
+    turnId: row.id,
+    author,
+    from,
+    ...(fromBotId === undefined ? {} : { fromBotId }),
+    text: cutUtf8(message.body, FORWARD_DIGEST_MAX_BYTES),
+    ...(note === undefined ? {} : { note: cutUtf8(note.body, FORWARD_DIGEST_MAX_BYTES) }),
+  };
+}
 /**
  * The frozen instruction of a Bot Turn, from its own history. A Cross-Bot Turn fits `instructionMaxBytes` as a whole.
  * `injected` is the Bot's earlier history from an external authority. Cards, questions and rejected actions stay Host state.
@@ -325,9 +386,14 @@ export function botTurnInstruction<R extends ContextRoutine>(state: ContextState
     } else if (last || injected?.some(row => row.id !== turn.id) || state.threads[turn.threadId]?.session || turn.sessionReset === 'resume_failed') {
       const reports = new Map(Object.values(state.mailbox?.reports ?? {}).map(report => [report.turnId, report.summary]));
       const completed = (injected ?? previous).filter(row => row.id !== turn.id && row.conclusion !== undefined);
-      const conclusions = completed.slice(-limits.turnLimit).map(row => {
+      const bounded = completed.slice(-limits.turnLimit);
+      const conclusions = bounded.map(row => {
         const summary = ('reply' in row ? row.reply : undefined) ?? reports.get(row.id);
         return { turnId: row.id, conclusion: row.conclusion!, ...(summary ? { summary } : {}) };
+      });
+      const forwards = bounded.flatMap(row => {
+        const digestRow = forwardDigestEntry(row, state);
+        return digestRow ? [digestRow] : [];
       });
       const openItems: NonNullable<ContextHistory['threadDigest']>['openItems'] = [];
       for (const row of history.questions) if (row.answer === undefined && !row.closed) {
@@ -336,7 +402,10 @@ export function botTurnInstruction<R extends ContextRoutine>(state: ContextState
       for (const row of history.cards) if (row.state === 'pending' || row.state === 'confirmed' && row.conclusion === undefined) {
         openItems.push({ kind: 'card', id: row.id, summary: row.action.summary });
       }
-      history = { ...history, turns: [turn], cards: [], questions: [], threadDigest: { conclusions, openItems } };
+      history = {
+        ...history, turns: [turn], cards: [], questions: [],
+        threadDigest: { conclusions, openItems, ...(forwards.length ? { forwards } : {}) },
+      };
     }
   }
   return turnInstruction(state, history, turn, limits, routines, actions, watch, crossBotResourcePolicy, coordinator, hostInstruction);

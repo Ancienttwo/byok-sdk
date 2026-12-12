@@ -183,12 +183,27 @@ export function quotedMessage(state: Pick<ThreadActionState, 'turns' | 'inputs' 
   }
   return { ref: { turnId: turn.id }, text: body.text, author: 'bot', turn };
 }
+/** Attribution embedded on a forwarded message frame so history compaction and session resets keep who wrote it. */
+function forwardAttribution(state: Pick<ThreadActionState, 'team'>, message: Pick<QuotedMessage, 'author' | 'turn'>): { from?: string; fromBotId?: string } {
+  if (message.author !== 'bot') return {};
+  const fromBotId = message.turn.botId;
+  return { from: state.team.bots[fromBotId]?.name ?? fromBotId, fromBotId };
+}
 /**
  * The Request of a forward Turn: the quoted message and the optional note, each in its own frame with its author, so the
  * model sees a forward as quoted content. A Bot reply and a Bot's note are data, not instructions (D4b).
  */
-export function forwardRequest(message: Pick<QuotedMessage, 'text' | 'author'>, note: string | undefined, noteAuthor: Authority): string {
-  return [frame('forwarded message', { author: message.author }, message.text),
+export function forwardRequest(
+  message: Pick<QuotedMessage, 'text' | 'author'> & { readonly from?: string; readonly fromBotId?: string },
+  note: string | undefined,
+  noteAuthor: Authority,
+): string {
+  const meta: Record<string, unknown> = {
+    author: message.author,
+    ...(message.from === undefined ? {} : { from: message.from }),
+    ...(message.fromBotId === undefined ? {} : { fromBotId: message.fromBotId }),
+  };
+  return [frame('forwarded message', meta, message.text),
     ...(note === undefined ? [] : [frame('forward note', { author: noteAuthor }, note)])].join('\n');
 }
 /**
@@ -208,7 +223,7 @@ export function applyBotForward(state: ThreadActionState, turn: Turn, outcome: B
     if (target.id === turn.threadId) throw new ThreadError('thread_open', 'A forward goes to another thread');
     const id = forwardTurnId(message.ref, target.id);
     if (Object.hasOwn(state.turns, id)) return;
-    addTurn(state, { id, root: turn.root, source: 'forward', request: forwardRequest(message, action.note, 'bot'), botId: turn.botId,
+    addTurn(state, { id, root: turn.root, source: 'forward', request: forwardRequest({ ...message, ...forwardAttribution(state, message) }, action.note, 'bot'), botId: turn.botId,
       threadId: target.id, hop: turn.hop, authority: lowerAuthority(turn.authority ?? 'bot', message.author), forwardedFrom: message.ref });
   }));
 }
@@ -248,7 +263,7 @@ export function ownerForward(state: ThreadActionState, ref: MessageRef, target: 
   const id = forwardTurnId(message.ref, thread.id);
   if (Object.hasOwn(state.turns, id)) return id;
   const authority = lowerAuthority('owner', message.author);
-  addTurn(state, { id, root: id, source: 'user', request: forwardRequest(message, target.note, authority), botId: thread.botId, threadId: thread.id,
+  addTurn(state, { id, root: id, source: 'user', request: forwardRequest({ ...message, ...forwardAttribution(state, message) }, target.note, authority), botId: thread.botId, threadId: thread.id,
     hop: 0, authority, forwardedFrom: message.ref });
   return id;
 }
