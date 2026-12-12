@@ -6,11 +6,12 @@ import microsoftMark from "../../../assets/connectors/microsoft.svg";
 import notionMark from "../../../assets/connectors/notion.svg";
 import onedriveMark from "../../../assets/connectors/onedrive.svg";
 import outlookMark from "../../../assets/connectors/outlook.svg";
+import wechatMark from "../../../assets/connectors/wechat.svg";
 import type { BotConnectorView } from "../../../../src/bridge/domains/bot.ts";
 import { cn } from "../../ui/index.ts";
 
-/** What a mark stands for: one Bot connector, or the Microsoft 365 sign-in that holds OneDrive and Outlook. */
-export type ConnectorMarkId = BotConnectorView["id"] | "microsoft";
+/** What a mark stands for: one Bot connector, the Microsoft 365 sign-in that holds OneDrive and Outlook, or WeChat push. */
+export type ConnectorMarkId = BotConnectorView["id"] | "microsoft" | "wechat";
 
 type ImageMark = { readonly src: ImageAsset; readonly sm: string; readonly default: string };
 
@@ -24,6 +25,7 @@ const IMAGE_MARKS: Readonly<Record<Exclude<ConnectorMarkId, "cloudflare">, Image
   notion: square(notionMark),
   feishu: square(feishuMark),
   dingtalk: square(dingtalkMark),
+  wechat: square(wechatMark),
 };
 
 /**

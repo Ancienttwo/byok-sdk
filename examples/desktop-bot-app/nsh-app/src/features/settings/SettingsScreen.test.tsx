@@ -72,6 +72,8 @@ function settingsShell(
     agents?: (method: string, params: any) => unknown;
     /** 飞书 / 钉钉 connected on this device; the rest answer `none`. */
     cli?: readonly string[];
+    /** Answers `wechat.*`; without it WeChat is not signed in. */
+    wechat?: (method: string) => unknown;
   } = {},
 ) {
   return {
@@ -93,6 +95,7 @@ function settingsShell(
         if (method === "settings.toolsets") return { revision: "revision-1", toolsets: [] };
         if (method === "settings.skills") return { revision: "skills-1", skills: [] };
         if (method.startsWith("agents.")) return options.agents?.(method, params) ?? null;
+        if (method.startsWith("wechat.")) return options.wechat?.(method) ?? { state: "none" };
         if (method === "feishu.view" || method === "dingtalk.view") {
           return { state: options.cli?.includes(method.split(".")[0]!) ? "connected" : "none" };
         }
@@ -246,6 +249,60 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
 
     await app.press("id:settings-notify-phone-dingtalk-connect");
     await app.waitFor("id:settings-page-connectors");
+  });
+
+  test("phone push: WeChat signs in with a QR code, waits for the owner's first message, then can be picked (#3062)", async () => {
+    const calls: Call[] = [];
+    let view: any = { state: "none" };
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 1600,
+      modules: settingsShell(calls, {
+        wechat: (method) => {
+          if (method === "wechat.connect") view = { state: "signing_in", auth: { state: "challenge", qrUrl: "https://liteapp.weixin.qq.com/q/abc" } };
+          if (method === "wechat.cancel") view = { state: "none" };
+          return view;
+        },
+      }),
+    });
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:wechat-connect");
+    expect(app.shows("id:wechat-trial")).toBe(true);
+    expect(app.accessibility("id:settings-notify-phone-wechat")?.disabled).toBe(true);
+    await app.press("id:wechat-connect");
+    await app.waitFor("id:wechat-signin-qr");
+    expect(app.shows("id:wechat-connect")).toBe(false);
+    await app.press("id:wechat-signin-cancel");
+    await app.waitFor("id:wechat-connect");
+    expect(calls.filter((call) => call.method.startsWith("wechat.") && call.method !== "wechat.view").map((call) => call.method))
+      .toEqual(["wechat.connect", "wechat.cancel"]);
+  });
+
+  test("phone push: a signed-in WeChat asks for a first message, and once connected it is picked by the switch (#3062)", async () => {
+    const calls: Call[] = [];
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 1600,
+      modules: settingsShell(calls, { wechat: () => ({ state: "waiting_hello" }) }),
+    });
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:wechat-waiting-hello");
+    expect(app.accessibility("id:settings-notify-phone")?.disabled).toBe(true);
+    expect(app.shows("id:wechat-more")).toBe(true);
+
+    const ready = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 1600,
+      modules: settingsShell([], { wechat: () => ({ state: "connected" }) }),
+    });
+    await ready.keyboard.press("mod+,");
+    await ready.waitFor("id:wechat-more");
+    expect(ready.shows("id:wechat-waiting-hello")).toBe(false);
+    await ready.press("id:settings-notify-phone");
+    await ready.waitUntil(() => JSON.parse(ready.storage()["notify-prefs"] ?? "{}").phone?.channel === "wechat");
   });
 
   // Headless runs cannot send a Host state hint (a module stub gets the app's listener as data), so no test drives one;

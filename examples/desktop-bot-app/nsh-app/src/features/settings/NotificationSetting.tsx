@@ -1,12 +1,12 @@
 import { Text, View } from "nsh";
 import { asksWithDock } from "../../desktop.ts";
 import { formattingLocale, t } from "../../i18n.ts";
-import { DEFAULT_QUIET, notifyPrefs, saveNotifyPrefs, type PhonePush } from "../../notifyPrefs.ts";
-import { CLI_CONNECTORS } from "../../../../src/bridge/domains/cli-connectors.ts";
-import { cliConnectorConnected, openSettings } from "../../store.ts";
+import { DEFAULT_QUIET, notifyPrefs, PHONE_CHANNELS, saveNotifyPrefs, type PhoneChannel, type PhonePush } from "../../notifyPrefs.ts";
+import { openSettings, phoneChannelConnected } from "../../store.ts";
 import { Button, RadioGroup, RadioGroupItem, Select, Switch } from "../../ui/index.ts";
 import { ConnectorMark } from "./ConnectorMark.tsx";
 import { Row } from "./SettingsLayout.tsx";
+import { WechatAction, WechatBadges, WechatSignIn } from "./WechatPush.tsx";
 
 /** Each hour of the day as a clock time ("22:00", "10 PM") in the app's locale. */
 const hours = () => Array.from({ length: 24 }, (_, hour) => ({
@@ -18,19 +18,20 @@ const hours = () => Array.from({ length: 24 }, (_, hour) => ({
  * Settings › General › Notifications (DESIGN.md §32, §36): one switch for system notifications when something needs the
  * owner, its sound, one that keeps the Dock icon (taskbar button) asking until the owner comes back, and quiet hours
  * that hold them all. A notification names the Bot, the thread and what kind of thing it needs,
- * never what the Bot wrote (ADR-0069). Phone push (#3062, §41) sends the same line to the owner's own chat in 飞书 or 钉钉:
- * a switch, one row per service (its mark and name; `Connect` while it is not connected), and "also when a task is done".
+ * never what the Bot wrote (ADR-0069). Phone push (#3062, §41, ADR-0069 D7) sends the same line to the owner's own chat in
+ * 飞书, 钉钉 or WeChat: a switch, one row per service (its mark and name; `Connect` while it cannot send; WeChat signs in
+ * right there with a QR code), and "also when a task is done".
  */
 export function NotificationSetting() {
   const prefs = () => notifyPrefs();
   const quiet = () => prefs().quiet;
   const phone = () => prefs().phone;
   const savePhone = (next: Partial<PhonePush>) => saveNotifyPrefs({ ...prefs(), phone: { ...phone(), ...next } });
-  const connected = () => CLI_CONNECTORS.filter((id) => cliConnectorConnected(id));
+  const connected = () => PHONE_CHANNELS.filter((id) => phoneChannelConnected(id));
   /** The service that phone push uses: the one picked while connected, else the first connected one. */
   const channel = () => {
     const picked = phone().channel;
-    return picked !== null && cliConnectorConnected(picked) ? picked : connected()[0] ?? null;
+    return picked !== null && phoneChannelConnected(picked) ? picked : connected()[0] ?? null;
   };
   return (
     <View>
@@ -106,30 +107,43 @@ export function NotificationSetting() {
           testID="settings-notify-phone-channel"
           accessibilityLabel={t("notify.phoneChannels")}
           value={phone().on ? channel() : null}
-          onValueChange={(id) => savePhone({ on: true, channel: id as PhonePush["channel"] })}
+          onValueChange={(id) => savePhone({ on: true, channel: id as PhoneChannel })}
           class="pb-2 pl-2"
         >
-          <Each of={[...CLI_CONNECTORS]} key={(id) => id}>
+          <Each of={[...PHONE_CHANNELS]} key={(id) => id}>
             {(id) => (
-              <View class="flex-row items-center gap-2">
-                <View class="min-w-0 flex-1">
-                  <RadioGroupItem
-                    testID={`settings-notify-phone-${id()}`}
-                    value={id()}
-                    label={t(`connectors.${id()}Title`)}
-                    disabled={!cliConnectorConnected(id())}
-                    leading={<ConnectorMark connector={id()} size="sm" />}
-                  />
-                </View>
-                <If when={!cliConnectorConnected(id())}>
-                  <Button
-                    testID={`settings-notify-phone-${id()}-connect`}
-                    variant="outline"
-                    size="sm"
-                    onPress={() => openSettings("connectors")}
+              <View>
+                <View class="flex-row items-center gap-2">
+                  <View class="min-w-0 flex-1">
+                    <RadioGroupItem
+                      testID={`settings-notify-phone-${id()}`}
+                      value={id()}
+                      label={t(`connectors.${id()}Title`)}
+                      disabled={!phoneChannelConnected(id())}
+                      leading={<ConnectorMark connector={id()} size="sm" />}
+                    />
+                  </View>
+                  <If
+                    when={id() === "wechat"}
+                    else={
+                      <If when={!phoneChannelConnected(id())}>
+                        <Button
+                          testID={`settings-notify-phone-${id()}-connect`}
+                          variant="outline"
+                          size="sm"
+                          onPress={() => openSettings("connectors")}
+                        >
+                          {t("notify.phoneConnect")}
+                        </Button>
+                      </If>
+                    }
                   >
-                    {t("notify.phoneConnect")}
-                  </Button>
+                    <WechatBadges />
+                    <WechatAction />
+                  </If>
+                </View>
+                <If when={id() === "wechat"}>
+                  <WechatSignIn />
                 </If>
               </View>
             )}

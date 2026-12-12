@@ -8,7 +8,9 @@ import type { OAuthLoginEvent } from "../../../src/bridge/domains/oauth.ts";
 import type { OneDriveSaved, OneDriveSaveTarget, OneDriveView } from "../../../src/bridge/domains/onedrive.ts";
 import { CLI_CONNECTORS, type CliAuthProgress, type CliConnectorId, type CliConnectorView } from "../../../src/bridge/domains/cli-connectors.ts";
 import type { CloudflareLoginEvent, WatchView } from "../../../src/bridge/domains/watch.ts";
+import type { WechatAuth, WechatView } from "../../../src/bridge/domains/wechat.ts";
 import { bridge } from "../bridge.ts";
+import type { PhoneChannel } from "../notifyPrefs.ts";
 import { showOnboarding } from "./board.ts";
 import { hostReady, onHostEvent, stateHintCount } from "./host.ts";
 import { route, selectedBotId } from "./navigation.ts";
@@ -28,6 +30,9 @@ const notionReloadSignal = signal(0);
 /** The latest `notion.auth` push of the Notion sign-in (ADR-0076); null before one arrived. */
 const notionAuthSignal = signal<NotionAuthEvent["auth"] | null>(null);
 const cliReloadSignal = signal(0);
+const wechatReloadSignal = signal(0);
+/** The latest `wechat.auth` push of the WeChat sign-in; null before one arrived. */
+const wechatAuthSignal = signal<WechatAuth | null>(null);
 /** The latest `feishu.auth` / `dingtalk.auth` push of each CLI sign-in (ADR-0077); null before one arrived. */
 const cliAuthSignals: Readonly<Record<CliConnectorId, ReturnType<typeof signal<CliAuthProgress | null>>>> = {
   feishu: signal<CliAuthProgress | null>(null),
@@ -41,6 +46,13 @@ onHostEvent((event) => {
     batch(() => {
       microsoftAuthSignal.set(push.auth as OAuthLoginEvent);
       microsoftReloadSignal.update((n) => n + 1);
+    });
+    return;
+  }
+  if (push.event === "wechat.auth") {
+    batch(() => {
+      wechatAuthSignal.set(push.auth as WechatAuth);
+      wechatReloadSignal.update((n) => n + 1);
     });
     return;
   }
@@ -271,6 +283,33 @@ export const cliConnectorAuth = (id: CliConnectorId) => cliAuthSignals[id]();
 export function clearCliConnectorAuth(id: CliConnectorId): void {
   cliAuthSignals[id].set(null);
 }
+
+/**
+ * WeChat phone push (trial, ADR-0069 D7): its sign-in and whether it can send, read once the Host runs, after each sign-in
+ * push or change, and on each Host state hint while Settings shows (the owner's first message to it turns `waiting_hello`
+ * into `connected`).
+ */
+export const wechatView = resource(
+  () => (hostReady() ? { tick: wechatReloadSignal() + (route().mode === "settings" ? stateHintCount() : 0) } : false),
+  async (): Promise<WechatView> => await bridge.call("wechat.view", undefined),
+);
+
+/** Reads `wechat.view` again (after connect, cancel or disconnect). */
+export function reloadWechatView(): void {
+  wechatReloadSignal.update((n) => n + 1);
+}
+
+/** The latest `wechat.auth` push (the QR code, a scan, or why it failed). */
+export const wechatAuth = () => wechatAuthSignal();
+
+/** Clears the last WeChat sign-in push when a new sign-in starts. */
+export function clearWechatAuth(): void {
+  wechatAuthSignal.set(null);
+}
+
+/** Whether a phone push channel can send now. */
+export const phoneChannelConnected = (channel: PhoneChannel) =>
+  channel === "wechat" ? wechatView()?.state === "connected" : cliConnectorConnected(channel);
 
 /** Whether 存到 Notion is offered now. */
 export const notionConnected = () => notionView()?.state === "connected";

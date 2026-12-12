@@ -19,7 +19,7 @@ import { inQuietHours, nextDigestAt, noticeOptions, notifyPrefs, type NotifyPref
 import { bridge } from "./bridge.ts";
 import {
   bindMainWindow,
-  cliConnectorConnected,
+  phoneChannelConnected,
   hideMainWindow,
   openThread,
   requestMainWindowAttention,
@@ -438,12 +438,12 @@ const away = (prefs: NotifyPrefs) => prefs.enabled && !inQuietHours(prefs, new D
 const phoneLine = (notice: { readonly title: string; readonly body: string }) => t("notify.phoneLine", { title: notice.title, body: notice.body });
 
 /**
- * Sends lines to the owner's own chat in 飞书 or 钉钉 (#3062) when phone push is on and its service is connected. The
+ * Sends lines to the owner's own chat in 飞书, 钉钉 or WeChat (#3062) when phone push is on and its service can send. The
  * caller has checked `away`. A failed send is only logged: the system notification and the inbox still carry it.
  */
 function pushToPhone(prefs: NotifyPrefs, lines: readonly string[]): void {
   const { on, channel } = prefs.phone;
-  if (!on || channel === null || !cliConnectorConnected(channel)) return;
+  if (!on || channel === null || !phoneChannelConnected(channel)) return;
   for (const text of lines) {
     void bridge.call(`${channel}.sendToSelf`, { text }).catch((error: unknown) => console.error(`Phone push to ${channel} failed:`, error));
   }

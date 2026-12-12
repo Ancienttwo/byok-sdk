@@ -1553,7 +1553,10 @@ tile, its name, and once connected a success badge and `⋯`. No description lin
 - **Phone push** (ADR-0069 D7). Settings › General › Notifications, under quiet hours: "Also send to my phone" (a
   switch), then one radio row per service (its mark in a 32 pt tile and its name; a service not connected is dimmed with
   an outline `Connect` that opens Settings › Connections), then "Also when a task is done" (a switch). The switch is off
-  and disabled while no service is connected. No description lines.
+  and disabled while no service is connected. No description lines. WeChat (trial) is the last row and signs in right
+  there: `Connect` shows a card under the row with the QR code, "Scan with WeChat" (then "Confirm on your phone") and
+  `Cancel`. Signed in, the row shows a secondary "Trial" badge, a warning badge "Send it a message in WeChat" until the
+  owner's first message arrives, and `⋯` › Disconnect; only then can it be picked.
 
 ## 42. The conversation in the Claude Projects style (owner 2026-12-12)
 
