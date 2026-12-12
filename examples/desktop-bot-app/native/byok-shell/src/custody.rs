@@ -5,7 +5,6 @@ use std::io::Write;
 use std::time::Duration;
 
 use serde::Deserialize;
-use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 use zeroize::Zeroizing;
 
@@ -94,106 +93,56 @@ enum CustodyWireReceipt {
     },
 }
 
-enum ProbeKey {
-    Op,
-    Ignore,
+// Only inspect routing metadata. Serde skips every other field (including
+// secret) without allocating a second copy of the secret-bearing payload.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SubmitOp {
+    List,
+    Sources,
+    ToolCredential,
+    #[serde(other)]
+    Other,
 }
 
-impl<'de> Deserialize<'de> for ProbeKey {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct KeyVisitor;
-        impl<'de> Visitor<'de> for KeyVisitor {
-            type Value = ProbeKey;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("JSON object key")
-            }
-            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
-                Ok(if v == "op" { ProbeKey::Op } else { ProbeKey::Ignore })
-            }
-        }
-        deserializer.deserialize_str(KeyVisitor)
-    }
+#[derive(Deserialize)]
+struct SubmitProbe<'a> {
+    op: SubmitOp,
+    revision: Option<&'a str>,
 }
 
-struct IsListOp(bool);
-
-impl<'de> Deserialize<'de> for IsListOp {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct OpVisitor;
-        impl<'de> Visitor<'de> for OpVisitor {
-            type Value = IsListOp;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("custody op value")
-            }
-            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
-                Ok(IsListOp(v == "list" || v == "sources"))
-            }
-            fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Self::Value, E> {
-                Ok(IsListOp(false))
-            }
-            fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<Self::Value, E> {
-                Ok(IsListOp(false))
-            }
-            fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<Self::Value, E> {
-                Ok(IsListOp(false))
-            }
-            fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Self::Value, E> {
-                Ok(IsListOp(false))
-            }
-            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
-                Ok(IsListOp(false))
-            }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                while seq.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(IsListOp(false))
-            }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
-                Ok(IsListOp(false))
-            }
-        }
-        deserializer.deserialize_any(OpVisitor)
-    }
-}
-
-struct TopLevelListCheck(bool);
-
-impl<'de> Deserialize<'de> for TopLevelListCheck {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct TopVisitor;
-        impl<'de> Visitor<'de> for TopVisitor {
-            type Value = TopLevelListCheck;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("custody request object")
-            }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                let mut is_list = false;
-                while let Some(key) = map.next_key::<ProbeKey>()? {
-                    match key {
-                        ProbeKey::Op => {
-                            is_list = map.next_value::<IsListOp>()?.0;
-                        }
-                        ProbeKey::Ignore => {
-                            let _ = map.next_value::<IgnoredAny>()?;
-                        }
-                    }
-                }
-                Ok(TopLevelListCheck(is_list))
-            }
-        }
-        deserializer.deserialize_map(TopVisitor)
-    }
-}
-
-/// Checks `op == "list"` streaming over raw bytes without materializing or copying secret fields on the heap.
-fn validate_submit_payload_is_not_list(bytes: &[u8]) -> Result<(), CustodyError> {
-    if let Ok(TopLevelListCheck(true)) = serde_json::from_slice::<TopLevelListCheck>(bytes) {
-        return Err(CustodyError::new(
+fn submit_tool_revision(bytes: &[u8]) -> Result<Option<String>, CustodyError> {
+    let invalid = || CustodyError::new("custody_request_invalid", "Invalid custody request");
+    let probe: SubmitProbe<'_> = serde_json::from_slice(bytes).map_err(|_| invalid())?;
+    match probe.op {
+        SubmitOp::List | SubmitOp::Sources => Err(CustodyError::new(
             "invalid_params",
-            "keys.submit takes a change (configure, import, replace_secret, remove or watch_credential); keys.list and keys.sources read",
-        ));
+            "keys.submit takes a change; keys.list and keys.sources read",
+        )),
+        SubmitOp::ToolCredential => {
+            let revision = probe.revision.filter(|v| {
+                v.len() == 64 && v.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+            }).ok_or_else(invalid)?;
+            Ok(Some(revision.to_owned()))
+        }
+        SubmitOp::Other => Ok(None),
     }
-    Ok(())
+}
+
+// Tool custody has no provider profile to refresh. Only a matching receipt
+// may go back to Settings, never arbitrary helper output or OS error text.
+fn tool_receipt(receipt: Value, revision: String) -> Result<Value, CustodyError> {
+    let expected = serde_json::json!({ "revision": revision, "stored": true });
+    if receipt["ok"] == true && receipt["status"] == expected {
+        return Ok(expected);
+    }
+    let code = match (receipt["ok"].as_bool(), receipt["code"].as_str()) {
+        (Some(false), Some("custody_request_invalid")) => "custody_request_invalid",
+        (Some(false), Some("tool_binding_changed")) => "tool_binding_changed",
+        (Some(false), Some("tool_store_unavailable")) => "tool_store_unavailable",
+        _ => "custody_failed",
+    };
+    Err(CustodyError::new(code, "Could not confirm tool key storage"))
 }
 
 fn refresh_profiles(
@@ -285,8 +234,6 @@ pub fn submit_to_custody(
     maintenance_lock: Option<&MaintenanceLock>,
     supervisor: Option<&HostSupervisor>,
 ) -> Result<Value, CustodyError> {
-    validate_submit_payload_is_not_list(payload.as_bytes())?;
-
     // Reserve custody exclusion atomically before spawning child and hold it until the child exits (even past timeout).
     let custody_guard = match maintenance_lock {
         Some(lock) => Some(lock.try_begin_custody().map_err(|_| {
@@ -299,6 +246,7 @@ pub fn submit_to_custody(
     };
 
     check_install_before_custody(supervisor)?;
+    let tool_revision = submit_tool_revision(payload.as_bytes())?;
     let outcome = run_host_command_with_stdin(
         command,
         &[custody_subcommand],
@@ -317,6 +265,12 @@ pub fn submit_to_custody(
     let outcome = match outcome {
         Ok(ok) => ok,
         Err(CommandError::Admission(err)) => return Err(CustodyError::new(err.code, err.message)),
+        Err(CommandError::Timeout { .. }) if tool_revision.is_some() => {
+            return Err(CustodyError::new(
+                "custody_timeout",
+                "Tool key storage may still complete. Check the connection before trying again.",
+            ));
+        }
         Err(CommandError::Timeout { .. }) => {
             return Err(CustodyError::new(
                 "custody_timeout",
@@ -337,6 +291,10 @@ pub fn submit_to_custody(
         }
     };
 
+    if let Some(revision) = tool_revision {
+        // The command runner already rejects successful receipts with a nonzero exit.
+        return tool_receipt(outcome.receipt, revision);
+    }
     match parse_refusal_or_invalid(outcome.receipt, outcome.exit_code, "submit")? {
         CustodyWireReceipt::SubmitOk { ok: true, status } => {
             refresh_profiles(supervisor, true, deadline)?;

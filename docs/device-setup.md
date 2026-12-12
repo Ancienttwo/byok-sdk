@@ -1344,6 +1344,7 @@ linked JSON schema for full array/union shapes and descriptions.
 | `branding.accent` | advanced | string |
 | `codexSandbox` | advanced | "danger-full-access" / "inherit" / "read-only" / "workspace-write" |
 | `mcpToolsets` | advanced | object |
+| `resolveMcpConnection` | embedded-only | embedded-only |
 | `hostReservedToolsets` | embedded-only | embedded-only |
 | `readerToolsetDefaults` | embedded-only | embedded-only |
 | `skills` | advanced | object |

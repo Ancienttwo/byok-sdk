@@ -114,6 +114,20 @@ describe('validateDaemonConfig', () => {
     expect(JSON.stringify(issues)).not.toContain('SECRET-VALUE');
   });
 
+  it('keeps connection references and their resolver exclusive to embedded Hosts', async () => {
+    const server = { connectionId: 'binding-1' };
+    const config = { ...base, mcpToolsets: { docs: { mcpServers: { srv: server } } } };
+    const file = await writeConfig(config);
+    expect(() => loadConfig(file)).toThrow(/mcpToolsets/);
+    expect(validateDaemonConfig({ ...base, resolveMcpConnection: {} }, { source: 'cli' }).issues)
+      .toMatchObject([{ code: 'embedded_only', path: 'resolveMcpConnection' }]);
+    expect(validateDaemonConfig(config, { source: 'embedded' }).ok).toBe(true);
+    for (const extra of [{ command: process.execPath }, { env: {} }, { headers: {} }, { approveTools: ['write'] }]) {
+      const mixed = { ...base, mcpToolsets: { docs: { mcpServers: { srv: { ...server, ...extra } } } } };
+      expect(validateDaemonConfig(mixed, { source: 'embedded' }).ok).toBe(false);
+    }
+  });
+
   it('takes the tool authorization policy from a config file and keeps distribution-owned fields embedded-only', () => {
     // One shape: the policy document. A config file carries exactly what an
     // embedded Host passes, so the earlier "function is embedded-only" rule is
