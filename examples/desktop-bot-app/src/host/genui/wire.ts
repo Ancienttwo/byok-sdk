@@ -1,0 +1,42 @@
+import type { RendererReadEnvelope, SurfaceSummaryEnvelope } from '@aimpact-inc/gen-ui-host';
+import type { WidgetItemId } from '../../widgets/spec.ts';
+import type { WidgetActionTable } from '../../widgets/translate.ts';
+
+/**
+ * What the bridge carries of a gen-ui item (ADR-068 D2, D4). Types only, so the NSH renderer imports them with
+ * `import type`. The renderer reads a surface only through `RendererReadEnvelope`: an envelope that its catalogs cannot
+ * draw is `upgrade_required`, and an unknown domain block arrives already replaced by `UpgradeRequired`.
+ */
+
+/** The catalogs the desktop renderer draws, part of the bridge contract: the Host projects every read against them. */
+export const RENDERER_CATALOG_IDS = ['aimpact-inc/gen-ui/standard/v1', 'aimpact-inc/fin-ui/finance/v1'] as const;
+
+/** One widget in a thread view. The key is its id; it stays when a `replaces` writes a new rev. */
+export interface WidgetViewItem {
+  readonly kind: 'widget';
+  readonly key: WidgetItemId;
+  readonly rev: number;
+  readonly surface: RendererReadEnvelope;
+  /** The app's facts of each action the surface sends: its label, whether it is destructive and its confirm. */
+  readonly actions: WidgetActionTable;
+  /** The action ids whose first submission the Host committed, at this rev. */
+  readonly acceptedActions?: readonly string[];
+  readonly folded: boolean;
+}
+
+/** One report in a thread view: its summary envelope (at most 2 KiB) and title. `thread.report` reads the surface. */
+export interface ReportViewItem {
+  readonly kind: 'report';
+  readonly key: `r${number}`;
+  readonly rev: number;
+  readonly title: string;
+  /** Null when the stored report no longer restores; the rest of the conversation is still shown. */
+  readonly envelope: SurfaceSummaryEnvelope | null;
+  readonly folded: boolean;
+}
+
+/** What `thread.report` answers: the current committed rev, projected for the renderer's catalogs. */
+export interface ReportSurfaceRead {
+  readonly rev: number;
+  readonly surface: RendererReadEnvelope;
+}
