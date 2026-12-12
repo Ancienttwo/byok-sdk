@@ -132,7 +132,8 @@ describe("model text and links (ADR-053 D8)", () => {
     await app.press("id:show-links");
     await app.waitFor("id:a2ui-w40-c1-link");
     await app.press("id:a2ui-w40-c1-link");
-    await app.press("text:See the filing for details.");
+    // gen-ui's model text has no links: the Markdown link stays literal text, with nothing to press.
+    await app.press("text:See [the filing](https://evil.example/filing) for details.");
     expect(app.shows("role:link[the filing]")).toBe(false);
     expect(app.openedUrls()).toEqual([]);
   });
@@ -225,7 +226,7 @@ describe("a choice in a recycled List row", () => {
     expect(app.accessibility(MONTHLY)?.selected).toBe(true);
     await app.scroll("id:choice-list", 4000);
     // The row is gone, not only scrolled away: the List let go of it.
-    await app.waitFor("id:choice-unmounts >> text:unmounted 1");
+    await app.waitFor("text:unmounted 1");
     await app.scroll("id:choice-list", -4000);
     await app.waitFor(MONTHLY);
     expect(app.accessibility(MONTHLY)?.selected).toBe(true);

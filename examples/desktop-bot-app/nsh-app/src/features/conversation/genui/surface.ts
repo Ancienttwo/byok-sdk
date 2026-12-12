@@ -78,6 +78,15 @@ export function boundSnapshot(component: SelectComponent, content: SurfaceConten
 }
 
 /**
+ * A fin-ui component's display props: its surface props without what gen-ui reads (its identity, its catalog, the
+ * `snapshot` binding and the `visibleWhen` filter rule). fin-ui's finance items refuse any field but their own.
+ */
+export function financeDisplayProps(props: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const { id: _id, component: _component, "@catalogId": _catalog, snapshot: _snapshot, visibleWhen: _visibleWhen, ...display } = props;
+  return display;
+}
+
+/**
  * A fin-ui component as fin-ui's own exports take it (`financeTables`, `renderChartSvg`): the finance widget component
  * it draws, its display props and its bound snapshot. Null for another component, or a block with no snapshot.
  */
@@ -85,8 +94,7 @@ export function financeItemOf(component: SelectComponent, content: SurfaceConten
   const name = financeName(component);
   const snapshot = boundSnapshot(component, content);
   if (name === null || typeof snapshot !== "object" || snapshot === null) return null;
-  const { id: _id, component: _component, snapshot: _binding, "@catalogId": _catalog, ...props } = component;
-  return { component: CATALOG_COMPONENTS[name], props, snapshot } as unknown as FinanceItem;
+  return { component: CATALOG_COMPONENTS[name], props: financeDisplayProps(component), snapshot } as unknown as FinanceItem;
 }
 
 /**
