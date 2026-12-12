@@ -50,6 +50,8 @@ const ERROR_LABELS: Readonly<Record<BridgeErrorCode, string>> = {
   microsoft_expired: 'Microsoft connection expired',
   onedrive_not_connected: 'OneDrive is not connected',
   onedrive_failed: 'OneDrive request failed',
+  wechat_not_connected: 'WeChat is not connected',
+  wechat_waiting_hello: 'Send one message to the WeChat bot first',
 };
 
 const DRAFT_STATES: ReadonlySet<Draft['state']> = new Set(['open', 'overflow', 'gap', 'failed']);

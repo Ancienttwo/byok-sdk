@@ -121,6 +121,21 @@ describe('desktop bridge', () => {
     expect(() => decodeHostMessage(JSON.stringify({ event: 'notion.auth', auth: { state: 'challenge' } }))).toThrow(BridgeError);
   });
 
+  it('decodes WeChat auth progress and refuses malformed payloads', () => {
+    const events: HostBridgeEvent[] = [
+      { event: 'wechat.auth', auth: { state: 'challenge', qrUrl: 'https://liteapp.weixin.qq.com/q/1' } },
+      { event: 'wechat.auth', auth: { state: 'scanned' } },
+      { event: 'wechat.auth', auth: { state: 'succeeded' } },
+      { event: 'wechat.auth', auth: { state: 'failed', code: 'sign_in_expired' } },
+      { event: 'wechat.auth', auth: { state: 'failed', code: 'sign_in_failed' } },
+    ];
+    for (const event of events) {
+      expect(decodeHostMessage(encodeMessage(event).trim())).toEqual(event);
+    }
+    expect(() => decodeHostMessage(JSON.stringify({ event: 'wechat.auth', auth: { state: 'challenge' } }))).toThrow(BridgeError);
+    expect(() => decodeHostMessage(JSON.stringify({ event: 'wechat.auth', auth: { state: 'failed', code: 'other' } }))).toThrow(BridgeError);
+  });
+
   it('answers a domain method through the Host bridge; a refused param or a failing handler answers only that call', async () => {
     const input = new PassThrough();
     const output = new PassThrough();
