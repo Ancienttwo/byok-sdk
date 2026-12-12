@@ -685,7 +685,7 @@ export function threadLifecycleVectors({ describe, it, expect }: VectorTestApi, 
         expect(rootBudgetExhausted(state, 'r1', { maxCost: 0.5 }, 2_000)).toBe(true);
         settleRootBudget(state, 'r1', 'exec-1', { durationMs: 3_000, cost: 0.4 });
         settleRootBudget(state, 'r1', 'exec-1', { durationMs: 99_000, cost: 99 }); // idempotent
-        expect(rootBudgetSpent(state, 'r1', 10_000)).toEqual({ durationMs: 3_000, cost: 0.4, settledDurationMs: 3_000, settledCost: 0.4 });
+        expect(rootBudgetSpent(state, 'r1', 10_000)).toEqual({ durationMs: 3_000, cost: 0.4, tokens: 0, settledDurationMs: 3_000, settledCost: 0.4, settledTokens: 0 });
         expect(rootBudgetExhausted(state, 'r1', DEFAULT_ROOT_BUDGET, 10_000)).toBe(false);
 
         // Cost cap triggers budget_exhausted even when duration is far under 2 h.

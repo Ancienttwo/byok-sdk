@@ -1469,7 +1469,7 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
     } finally { service.close(); }
   }, 60_000);
 
-  it('shows the threads one Turn opened as one dispatch receipt in their parent, each with its first request (D3)', async () => {
+  it('shows the threads one Turn opened as one dispatch receipt under that Turn\'s reply in their parent, each with its first request (D3)', async () => {
     const fx = await open(), service = serviceOf(fx);
     try {
       await fx.conversation.saveBot(WRITER);
@@ -1489,6 +1489,9 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
           expect.objectContaining({ origin: 'bot', title: 'Part two' }),
         ] },
       ]);
+      // The tasks hang under the reply that handed them out (owner 2026-12-12).
+      const kinds = parent.items.map(item => item.kind);
+      expect(kinds.indexOf('threads')).toBe(kinds.indexOf('reply') + 1);
       const opened = (await service.view({ botId: WRITER.id, threadId: child.id })).thread!;
       expect(opened.thread.parent).toEqual({ threadId: main, title: null });
       expect(opened.items.find(item => item.kind === 'prompt')).toMatchObject({ origin: 'thread_open', text: 'Do part one' });

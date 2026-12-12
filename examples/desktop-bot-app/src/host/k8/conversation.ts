@@ -6,7 +6,7 @@ import {
 } from '@byok-sdk/bot-collaboration';
 import { DEFAULT_INSTRUCTION_MAX_BYTES, historyRowFromTurn, RetentionRefused, stateOf, ThreadError, type Autonomy, type CardStart, type ConfirmableSpec, type ContextTurn,
   type DraftChoices, type MessageRef, type OutcomeOffer } from '@byok-sdk/bot-collaboration/host-kit';
-import { BOT_ACTIVE_THREADS_MAX } from '@byok-sdk/bot-collaboration/rules';
+import { BOT_ACTIVE_THREADS_MAX, type RootBudgetPolicy } from '@byok-sdk/bot-collaboration/rules';
 import type { ByokServer, DueWake } from '@byok-sdk/server';
 import { HostLedger, type Json } from '@byok-sdk/server/execution-core';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
@@ -243,11 +243,11 @@ export class Conversation {
    * Turn id. A thread that is not the Bot's, or is closed, refuses before the store writes; one that closes after the
    * write refuses in K8, and the entry keeps K8's code (ADR-057 D4a: nothing moves to `main`).
    */
-  async send(actionId: string, botId: string, threadId: string, text: string): Promise<string> {
+  async send(actionId: string, botId: string, threadId: string, text: string, rootBudget?: RootBudgetPolicy): Promise<string> {
     const thread = Object.hasOwn(this.bot.snapshot().threads, threadId) ? this.bot.snapshot().threads[threadId] : undefined;
     if (thread?.botId !== botId) throw new ThreadError('thread_bot_mismatch', 'The thread is not one of this Bot');
     if (thread.state !== 'open') throw new ThreadError('thread_closed', 'The thread is closed');
-    return this.sendInput(this.options.store.recordInput(actionId, botId, threadId, text));
+    return this.sendInput(this.options.store.recordInput(actionId, botId, threadId, text), rootBudget);
   }
 
   /** The store returns the original input on replay, even if the action is gone from the current widget. */
@@ -256,10 +256,10 @@ export class Conversation {
   }
 
   /** Sends a stored input to K8 once; a refusal of its thread is recorded on the entry and thrown. */
-  private async sendInput({ actionId, threadId, text, turnId: bound, refused }: InputEntry): Promise<string> {
+  private async sendInput({ actionId, threadId, text, turnId: bound, refused }: InputEntry, rootBudget?: RootBudgetPolicy): Promise<string> {
     if (bound !== undefined) return bound;
     if (refused !== undefined) throw new ThreadError(refused as ThreadError['code'], 'K8 refused this input');
-    const target = { threadId };
+    const target = { threadId, ...(rootBudget === undefined ? {} : { rootBudget }) };
     let turnId: string;
     try {
       turnId = this.bot.inputRoot(actionId, target) ?? await this.bot.input(actionId, text, target);
@@ -307,7 +307,7 @@ export class Conversation {
    * ADR-057 D4b: forwards an owner input or a Bot reply to a thread of any Bot. A Bot reply's body is the transcript's,
    * which K8 checks against the reply's `contentHash`. A repeat of the same message to the same thread is the same Turn.
    */
-  forward(ref: MessageRef, target: { botId: string; threadId: string; note?: string; body?: string }): Promise<string> {
+  forward(ref: MessageRef, target: { botId: string; threadId: string; note?: string; body?: string; rootBudget?: RootBudgetPolicy }): Promise<string> {
     return this.bot.forward(ref, target);
   }
 

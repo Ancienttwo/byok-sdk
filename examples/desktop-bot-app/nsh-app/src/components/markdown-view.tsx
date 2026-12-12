@@ -1,7 +1,7 @@
 import { Text } from "nsh";
 import { TextView } from "nsh/base";
 import { openAllowedExternalUrl } from "../links.ts";
-import { cn, SERIF_READING } from "../ui/index.ts";
+import { cn, READING } from "../ui/index.ts";
 import { AiNarrative } from "../components/index.ts";
 
 export interface MarkdownViewProps {
@@ -21,11 +21,8 @@ export interface MarkdownViewProps {
   onLinkPress?: (url: string, elsewhere: boolean) => void;
   /** Text classes for every part, such as the narrative color of `AiNarrative`. */
   class?: string;
-  /**
-   * Sets the text in the serif reading face (DESIGN.md § Type): the Bot's own replies, Latin then Chinese. Otherwise the
-   * text takes the family the app root passes on (`uiFont`).
-   */
-  serif?: boolean;
+  /** Sets the text a step above body size with room between lines (DESIGN.md § Type): the Bot's own replies. */
+  reading?: boolean;
 }
 
 /**
@@ -51,7 +48,7 @@ export function MarkdownView(props: MarkdownViewProps) {
           void openAllowedExternalUrl(event.url);
         }
       }}
-      class={cn(props.serif && SERIF_READING, props.class)}
+      class={cn(props.reading && READING, props.class)}
     />
   );
 }

@@ -29,7 +29,7 @@ it('admits a delegation as a B request Turn with zero initial root duration/cost
   const { state, d, events } = setup();
   expect(state.turns[d.id]).toMatchObject({ source: 'bot_request', botId: 'b', hop: 1, authority: 'bot', delegationId: d.id });
   expect(d).toMatchObject({ status: 'queued', toAgentRef: { agentId: 'b', profileRevision: '1' }, toDeviceId: 'b-device', revision: 1 });
-  expect(state.budgets.root).toEqual({ continuation: 0, thread: 0, threadMessage: 0, spentDurationMs: 0, spentCost: 0 });
+  expect(state.budgets.root).toEqual({ continuation: 0, thread: 0, threadMessage: 0, spentDurationMs: 0, spentCost: 0, spentTokens: 0 });
   expect(events).toEqual([`delegation:${d.id}:1`]);
 });
 

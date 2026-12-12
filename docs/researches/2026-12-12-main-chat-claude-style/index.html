@@ -1,0 +1,45 @@
+<!DOCTYPE html><html lang="zh-Hans"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>主聊天 · Claude 项目风格预览</title>
+<meta name="claude:search" content="Design preview of a desktop and phone chat screen where the main assistant's posts link to work threads as small one-line references and inline chips. Shows light and dark mockups of the main chat, a thread opened in a side panel, and the phone versions.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e0e0e);--ink:light-dark(#141413,#f4f4f2);--mf:light-dark(#5c5c58,#b4b4b0);--bd:light-dark(#e2e2df,#3a3a37);--pri:light-dark(#b5532f,#d97757);--band:light-dark(#f7f7f6,#141413)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,"Noto Sans SC",sans-serif;overflow-x:clip}
+header,section{padding:40px max(16px,calc((100% - 1240px)/2))}
+h1{font-size:clamp(30px,4vw,46px);line-height:1.08;margin:0 0 12px;font-weight:600}
+h2{font-size:22px;margin:0 0 4px;font-weight:600}
+p{margin:0;color:var(--mf);max-width:68ch}
+ul{margin:16px 0 0;padding-left:20px;max-width:72ch}li{margin:6px 0}li b{color:var(--pri);font-weight:600}
+section:nth-of-type(even){background:var(--band)}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:16px;margin-top:18px}
+.phones{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:16px;margin-top:18px}
+figure{margin:0}img{width:100%;display:block;border:1px solid var(--bd);border-radius:12px}
+.phones img{border-radius:28px}
+figcaption{font-size:13px;color:var(--mf);margin-top:6px}
+.now{max-width:760px;margin-top:18px}
+</style></head><body>
+<header><h1>主聊天改成 Claude 项目风格</h1>
+<p>主聊天只留派工和汇报。每个任务是帖子下面的一行引用，或者句子里的一个小标签，点一下就打开那个任务。</p>
+<ul>
+<li><b>派工</b>：Bot 的回复下面挂一行一个任务，标题加状态：<code>•••</code> 在做，「需要你」，「好了」。状态原地更新。</li>
+<li><b>汇报</b>：一条帖子讲几个任务时，上面标「3 个任务」，正文里的任务名是可以点的小标签。</li>
+<li><b>点开</b>：桌面在右栏「任务」里打开（‹ 返回列表），主聊天和任务并排看；手机整屏推进去，‹ 返回。</li>
+<li><b>气泡</b>：你的消息是陶土浅底，Bot 的是浅灰底，一眼分清谁在说话。原来的「派出 3 件事」大卡片去掉。</li>
+</ul></header>
+<section><h2>桌面 · 主聊天</h2><p>右栏收起时。</p>
+<div class="pair"><figure><img src="desktop-main-light.png" alt="桌面主聊天，浅色"><figcaption>浅色</figcaption></figure>
+<figure><img src="desktop-main-dark.png" alt="桌面主聊天，深色"><figcaption>深色</figcaption></figure></div></section>
+<section><h2>桌面 · 点开一个任务</h2><p>点了「新能源车市场调研」：右栏打开这个任务，主聊天里对应的引用和标签高亮。</p>
+<div class="pair"><figure><img src="desktop-thread-light.png" alt="桌面右栏打开任务，浅色"><figcaption>浅色</figcaption></figure>
+<figure><img src="desktop-thread-dark.png" alt="桌面右栏打开任务，深色"><figcaption>深色</figcaption></figure></div></section>
+<section><h2>手机</h2><p>右上角是任务列表，有新动静时带一个点。点引用或标签，整屏进入任务。</p>
+<div class="phones">
+<figure><img src="phone-main-light.png" alt="手机主聊天，浅色"><figcaption>主聊天 · 浅色</figcaption></figure>
+<figure><img src="phone-main-dark.png" alt="手机主聊天，深色"><figcaption>主聊天 · 深色</figcaption></figure>
+<figure><img src="phone-thread-light.png" alt="手机任务，浅色"><figcaption>任务 · 浅色</figcaption></figure>
+<figure><img src="phone-thread-dark.png" alt="手机任务，深色"><figcaption>任务 · 深色</figcaption></figure></div></section>
+<section><h2>现在的样子</h2><p>对比用：派工是一张「派出 3 件事」的大卡片。</p>
+<figure class="now"><img src="now-receipt-light.png" alt="现在的派工卡片"></figure></section>
+</body></html>
