@@ -7,12 +7,13 @@ import { t } from "../../../i18n.ts";
 import { openExternalUrlOnDomains } from "../../../links.ts";
 import {
   cliConnectorConnected,
+  cliSaved,
   driveConnected,
   driveSavedFor,
   notionConnected,
+  notionSavedFor,
   onedriveConnected,
   onedriveSavedFor,
-  remoteCopyFor,
   saveToCliConnector,
   saveToDrive,
   saveToNotion,
@@ -61,10 +62,12 @@ export function SaveMenu(props: {
   const rev = () => props.read.rev;
   const kind = () => props.target().kind;
   const atRev = (copy: { rev: number; url: string | null } | undefined) => (copy !== undefined && copy.rev >= rev() ? { url: copy.url } : null);
+  const report = () => ({ botId: props.botId, key: props.itemKey });
+  const cliCopies = { feishu: cliSaved("feishu", report), dingtalk: cliSaved("dingtalk", report) };
   const cli = (id: CliConnectorId): SaveEntry => ({
     service: id,
     connected: () => cliConnectorConnected(id),
-    current: () => atRev(remoteCopyFor(id, props.botId, props.itemKey)),
+    current: () => atRev(cliCopies[id]() ?? undefined),
     save: () => saveToCliConnector(id, props.botId, props.itemKey, rev(), reportMarkdown({ spec: props.read.spec })),
   });
   const entries = (): readonly SaveEntry[] => [
@@ -85,8 +88,8 @@ export function SaveMenu(props: {
         {
           service: "notion",
           connected: notionConnected,
-          current: () => atRev(remoteCopyFor("notion", props.botId, props.itemKey)),
-          save: () => saveToNotion(props.botId, props.itemKey, rev()),
+          current: () => atRev(notionSavedFor(props.botId, props.itemKey)),
+          save: () => saveToNotion(props.botId, props.itemKey),
         } satisfies SaveEntry,
         cli("feishu"),
         cli("dingtalk"),

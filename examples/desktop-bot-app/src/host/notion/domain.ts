@@ -9,8 +9,8 @@ const save = z.strictObject({
   botId: z.string().min(1),
   artifactKey: z.string().min(1),
   kind: z.enum(NOTION_ARTIFACT_KINDS),
-  locale: z.enum(['en', 'zh']).optional(),
 });
+const connect = z.strictObject({ locale: z.enum(['en', 'zh']) });
 const saved = z.strictObject({ botId: z.string().min(1) });
 
 function parse<T>(schema: z.ZodType<T>, params: unknown, method: keyof NotionMethods): T {
@@ -24,13 +24,10 @@ export function createNotionDomain(notion: NotionService): HostDomain<NotionMeth
     close: () => notion.close(),
     handlers: {
       'notion.view': params => { parse(empty, params, 'notion.view'); return notion.view(); },
-      'notion.connect': params => { parse(empty, params, 'notion.connect'); return notion.connect(); },
+      'notion.connect': params => notion.connect(parse(connect, params, 'notion.connect').locale),
       'notion.cancel': params => { parse(empty, params, 'notion.cancel'); return notion.cancel(); },
       'notion.disconnect': params => { parse(empty, params, 'notion.disconnect'); return notion.disconnect(); },
-      'notion.save': params => {
-        const { locale, ...ref } = parse(save, params, 'notion.save');
-        return notion.save(ref, locale ?? 'en');
-      },
+      'notion.save': params => notion.save(parse(save, params, 'notion.save')),
       'notion.saved': params => notion.saved(parse(saved, params, 'notion.saved').botId),
     },
   };

@@ -1,6 +1,6 @@
 import { batch, resource, signal, untracked } from "nsh";
 import type { BridgeMethods } from "../../../src/bridge/protocol.ts";
-import type { GroupSummary, GroupView, TopicView } from "../../../src/host/groups/view.ts";
+import type { GroupSummary, GroupView, SimilarTopic, TopicView } from "../../../src/host/groups/view.ts";
 import { bridge } from "../bridge.ts";
 import { BUSY_REREAD_MS, hostReady, stateHintCount } from "./host.ts";
 import {
@@ -141,6 +141,17 @@ export async function postToGroup(target: { readonly groupId: string } | { reado
 /** Pins or unpins a topic. */
 export async function pinTopic(topicId: string, pinned: boolean): Promise<void> {
   await bridge.call("group.pinTopic", { topicId, pinned });
+  reloadGroups();
+}
+
+/** Up to three topics of a group that read like `text` (the Host scores titles and first posts), best first. */
+export async function similarTopics(groupId: string, text: string): Promise<readonly SimilarTopic[]> {
+  return bridge.call("group.similar", { groupId, text });
+}
+
+/** Sets a topic's token budget, or clears it with `null`; raising or clearing it lets held posts go out. */
+export async function setTopicBudget(topicId: string, budget: number | null): Promise<void> {
+  await bridge.call("topic.setBudget", { topicId, budget });
   reloadGroups();
 }
 

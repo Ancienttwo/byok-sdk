@@ -3,7 +3,7 @@ import { describe, expect, open, test } from "nsh/test";
 import type { DriveView } from "../../../../src/bridge/domains/drive.ts";
 import type { GoogleView } from "../../../../src/bridge/domains/google.ts";
 import { READY } from "../conversation/genui/fixtures.ts";
-import { autoSaveToDrive } from "../conversation/genui/reports.ts";
+import { autoSaveReports } from "../conversation/genui/reports.ts";
 
 type Call = { method: string; params: any };
 
@@ -147,7 +147,8 @@ describe("Settings › Connections › Google Drive (ADR-0075)", () => {
     const saved: string[] = [];
     let releaseFirst!: () => void;
     const firstEntered = new Promise<void>((resolve) => {
-      autoSaveToDrive({
+      autoSaveReports({
+        service: "Google Drive",
         tick: () => tick(),
         connected: () => connected(),
         pending: async () => [...pending],

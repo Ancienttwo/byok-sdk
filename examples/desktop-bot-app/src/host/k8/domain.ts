@@ -30,6 +30,7 @@ import type { ProviderExhaustionView, ProviderModelView, ProviderQuotaSummary, P
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
 import { CLI_CONNECTORS } from '../../bridge/domains/cli-connectors.ts';
 import type { BotConnectorView } from '../../bridge/domains/bot.ts';
+import { isAutoSaveService } from '../connectors/auto-save.ts';
 import {
   checkConnectorSwitch, connectorsParams, connectorsView, driveConnection, MICROSOFT_CONNECTORS, microsoftConnection, notionConnection,
   setConnectorParams,
@@ -40,6 +41,8 @@ import { budgetParams, groupProfile, idParam, pinParams, similarParams, topicPos
 import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { BotResources } from '../resources/service.ts';
 import { StoreConflictError } from '../store/store.ts';
+import { OUTLOOK_AGENDA_ROUTE, OUTLOOK_CREATE_DRAFT_ROUTE } from '../outlook/protocol.ts';
+import { OutlookService } from '../outlook/service.ts';
 import { PAGE_CREATE_ROUTE, PAGE_READ_ROUTE, PAGE_UPDATE_ROUTE } from '../pages/protocol.ts';
 import { PageService } from '../pages/service.ts';
 import { REPORT_PATCH_ROUTE, REPORT_READ_ROUTE, REPORT_ROUTE, WIDGET_ROUTE } from '../widgets/protocol.ts';
@@ -342,11 +345,26 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     ];
   };
   const reportExtensions = context.reportExtensions(store);
-  const reports = new ReportService({ store, extensions: reportExtensions, changed: () => service.changed() });
+  const reportChanged = () => context.autoSave?.triggerAll();
+  const reports = new ReportService({
+    store, extensions: reportExtensions,
+    changed: () => {
+      service.changed();
+      reportChanged();
+    },
+  });
   const widgets = new WidgetService({
     server: context.server, serverUrl: context.daemonConfig.serverUrl, conversation, store, changed: () => service.changed(),
-    composeReport: (args, caller) => composeReport(args, caller, reportExtensions),
-    patchReport: (args, caller) => patchReport(args, caller, reportExtensions),
+    composeReport: (args, caller) => {
+      const result = composeReport(args, caller, reportExtensions);
+      if (result.ok) reportChanged();
+      return result;
+    },
+    patchReport: (args, caller) => {
+      const result = patchReport(args, caller, reportExtensions);
+      if (result.ok) reportChanged();
+      return result;
+    },
     readReport: (args, caller) => readReport(args, caller, store),
     daemon: context.daemon, shutdownSignal: context.shutdownSignal,
   });
@@ -370,6 +388,19 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     [PAGE_CREATE_ROUTE]: pages.create,
     [PAGE_UPDATE_ROUTE]: pages.update,
     [PAGE_READ_ROUTE]: pages.read,
+  });
+  const outlookService = new OutlookService({
+    server: context.server,
+    serverUrl: context.daemonConfig.serverUrl,
+    callerOf: (taskId, agentRef) => conversation.widgetCaller(taskId, agentRef),
+    store,
+    ...(microsoft === undefined ? {} : { microsoft }),
+    ...(context.outlook === undefined ? {} : { outlook: context.outlook }),
+    shutdownSignal: context.shutdownSignal,
+  });
+  context.outlookTools?.bind({
+    [OUTLOOK_CREATE_DRAFT_ROUTE]: outlookService.createDraft,
+    [OUTLOOK_AGENDA_ROUTE]: outlookService.agenda,
   });
   return {
     handlers: {
@@ -422,6 +453,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         const connections = await connectorConnections(botId);
         checkConnectorSwitch(connector, connections.find(row => row.id === connector)?.connection, enabled);
         store.setBotConnector(botId, connector, enabled);
+        if (enabled && isAutoSaveService(connector)) context.autoSave?.trigger(connector);
         service.changed();
         return connectorsView(store, botId, connections);
       },
@@ -509,6 +541,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       service.close();
       await widgets.close();
       await pages.close();
+      await outlookService.close();
       // Every runner ends before K8 closes; a card cut by it ends unknown at the next start (ADR-058 D4). The inbox reader
       // stops first: an unacked page is read again at the next start and deduped (ADR-059 D6).
       await watches?.close();

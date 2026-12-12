@@ -5,8 +5,8 @@ import { BridgeError, type HostBridgeEvent } from '../../bridge/protocol.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
 import type { HostStore } from '../store/store.ts';
 import { managedCli } from './cli.ts';
-import { CliConnectorService } from './service.ts';
-import { dingtalkCli, feishuCli, type SavedRemote } from './vendors.ts';
+import { CliConnectorService, type StoredCliArtifact } from './service.ts';
+import { dingtalkCli, feishuCli } from './vendors.ts';
 
 const login = z.strictObject({ mode: z.enum(['device-code', 'browser']).default('device-code') });
 const artifact = z.strictObject({
@@ -16,6 +16,7 @@ const artifact = z.strictObject({
 const save = artifact.extend({
   title: z.string().trim().min(1).max(200).regex(/^[^\x00-\x1f\x7f/\\]+$/),
   content: z.string().min(1).max(32 * 1024 * 1024),
+  rev: z.number().int().min(1),
 });
 const message = z.strictObject({ text: z.string().min(1).max(4096).refine(text => text.trim() !== '' && !text.includes('\0')) });
 
@@ -29,7 +30,7 @@ function noParams(params: unknown): void {
   if (params != null) throw new BridgeError('invalid_params', 'This connector request takes no parameters.');
 }
 
-const artifactView = ({ url }: SavedRemote): CliSavedArtifact => ({ url });
+const artifactView = ({ url, rev }: StoredCliArtifact): CliSavedArtifact => ({ url, rev });
 
 /** Child errors and filesystem exceptions can contain command arguments or local paths. */
 export async function connectorCall<T>(operation: () => Promise<T>): Promise<T> {
@@ -41,7 +42,8 @@ export async function connectorCall<T>(operation: () => Promise<T>): Promise<T> 
 }
 
 export function createCliConnectors(
-  root: string, store: Pick<HostStore, 'cliArtifactSave' | 'putCliArtifactSave'>, onEvent: ((event: HostBridgeEvent) => void) | undefined, shutdown?: AbortSignal,
+  root: string, store: Pick<HostStore, 'cliArtifactSave' | 'putCliArtifactSave'>, onEvent: ((event: HostBridgeEvent) => void) | undefined,
+  shutdown?: AbortSignal, onConnected?: (id: CliConnectorId) => void,
 ) {
   const connector = (id: CliConnectorId, vendor: typeof feishuCli) => new CliConnectorService(
     managedCli(root, id), vendor, {
@@ -51,6 +53,7 @@ export function createCliConnectors(
     path.join(root, 'host', 'connector-staging'),
     auth => onEvent?.({ event: `${id}.auth`, auth }),
     shutdown,
+    () => onConnected?.(id),
   );
   return { feishu: connector('feishu', feishuCli), dingtalk: connector('dingtalk', dingtalkCli) };
 }

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { GRAPH_ORIGIN, graphReply, graphUrl } from './graph.ts';
 import type { MicrosoftConnection } from './service.ts';
 
-const draft = z.object({ id: z.string().min(1) });
+const draft = z.object({ id: z.string().min(1), webLink: z.string().min(1).optional() });
 const zonedTime = z.object({ dateTime: z.string(), timeZone: z.string() });
 const event = z.object({
   id: z.string().min(1), subject: z.string(), start: zonedTime, end: zonedTime, isAllDay: z.boolean(),
@@ -15,7 +15,7 @@ type AgendaEvent = z.infer<typeof event>;
 export class Outlook {
   constructor(private readonly microsoft: MicrosoftConnection, private readonly origin = GRAPH_ORIGIN) {}
 
-  async createDraft({ subject, bodyHtml, to }: { subject: string; bodyHtml: string; to?: readonly string[] }): Promise<{ id: string }> {
+  async createDraft({ subject, bodyHtml, to }: { subject: string; bodyHtml: string; to?: readonly string[] }): Promise<{ id: string; webLink?: string }> {
     return this.microsoft.use('outlook', async access => graphReply(
       await access.request(graphUrl('/me/messages', this.origin), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },

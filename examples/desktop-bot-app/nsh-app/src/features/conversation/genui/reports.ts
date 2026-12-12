@@ -4,7 +4,7 @@ import type { DrivePending, DriveSaveTarget } from "../../../../../src/bridge/do
 import type { ReportSurfaceRead } from "../../../../../src/host/genui/wire.ts";
 import { bridge } from "../../../bridge.ts";
 import { appLocale, priceConventionOverride, t, tCount } from "../../../i18n.ts";
-import { driveConnected, saveToDrive, stateHintCount } from "../../../store.ts";
+import { driveConnected, onedriveConnected, saveToDrive, saveToOneDrive, stateHintCount } from "../../../store.ts";
 import { reportHeader, reportPrintHtml } from "./export.ts";
 import { readerState } from "./renderer.tsx";
 import { contentOf, type ReportShape, type SurfaceContent } from "./surface.ts";
@@ -86,29 +86,42 @@ export function reportPdfTarget(key: string, read: ReportSurfaceRead): DriveSave
 }
 
 /**
- * A Bot's Google Drive switch (owner 2026-12-11): on, each report it makes is saved to Drive as a PDF by itself, and
- * saved again into the same file when it changes. Only the renderer builds the print document, so the app saves what the
- * Host lists as pending (`drive.pending`) while Drive is connected, re-reading the list on every Host state hint. A
- * report that fails to save is left until the app starts again, so a broken one is not retried on every hint.
+ * A Bot's Google Drive or OneDrive switch (owner 2026-12-11, ADR-0087): on, each report it makes is saved there as a PDF
+ * by itself, and saved again into the same file when it changes. Only the renderer builds the print document, so the app
+ * saves what the Host lists as pending (`drive.pending`, `onedrive.pending`) while that service is connected, re-reading
+ * the list on every Host state hint. A report that fails to save is left until the app starts again, so a broken one is
+ * not retried on every hint.
  */
-export interface DriveAutoSaveDeps {
+export interface ReportAutoSaveDeps {
+  /** The service's name in the console when a save fails. */
+  readonly service: string;
   readonly tick: () => number;
   readonly connected: () => boolean;
   readonly pending: () => Promise<readonly DrivePending[]>;
   readonly saveReport: (botId: string, key: string) => Promise<unknown>;
 }
 
-const defaultAutoSaveDeps: DriveAutoSaveDeps = {
+const readStored = (botId: string, key: string) => bridge.call("thread.report", { botId, itemKey: key });
+
+/** Google Drive's auto-save. */
+export const DRIVE_AUTO_SAVE: ReportAutoSaveDeps = {
+  service: "Google Drive",
   tick: stateHintCount,
   connected: driveConnected,
   pending: () => bridge.call("drive.pending", undefined),
-  saveReport: async (botId, key) => {
-    const read = await bridge.call("thread.report", { botId, itemKey: key });
-    await saveToDrive(botId, reportPdfTarget(key, read));
-  },
+  saveReport: async (botId, key) => void await saveToDrive(botId, reportPdfTarget(key, await readStored(botId, key))),
 };
 
-export function autoSaveToDrive(deps: DriveAutoSaveDeps = defaultAutoSaveDeps): void {
+/** OneDrive's auto-save. */
+export const ONEDRIVE_AUTO_SAVE: ReportAutoSaveDeps = {
+  service: "OneDrive",
+  tick: stateHintCount,
+  connected: onedriveConnected,
+  pending: () => bridge.call("onedrive.pending", undefined),
+  saveReport: async (botId, key) => void await saveToOneDrive(botId, reportPdfTarget(key, await readStored(botId, key))),
+};
+
+export function autoSaveReports(deps: ReportAutoSaveDeps): void {
   let running = false;
   let rerun = false;
   const failed = new Set<string>();
@@ -126,7 +139,7 @@ export function autoSaveToDrive(deps: DriveAutoSaveDeps = defaultAutoSaveDeps): 
         try {
           pending = await deps.pending();
         } catch (error) {
-          console.error("Reading the reports to save to Google Drive failed:", error);
+          console.error(`Reading the reports to save to ${deps.service} failed:`, error);
           continue;
         }
         for (const report of pending) {
@@ -136,7 +149,7 @@ export function autoSaveToDrive(deps: DriveAutoSaveDeps = defaultAutoSaveDeps): 
             await deps.saveReport(report.botId, report.key);
           } catch (error) {
             failed.add(id);
-            console.error(`Saving report ${id} to Google Drive failed:`, error);
+            console.error(`Saving report ${id} to ${deps.service} failed:`, error);
           }
         }
       } while (rerun);
