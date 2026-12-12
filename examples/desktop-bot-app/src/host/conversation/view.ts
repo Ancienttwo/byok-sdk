@@ -137,7 +137,7 @@ export type ConversationItem =
   /** A thread this thread started, with its status (DESIGN.md §23): a delegation's target `d<id>`, or a Bot-opened thread `n<id>`. */
   /**
    * The threads one Turn started (cross-Bot delegations it sent, threads the Bot opened from it), as one dispatch
-   * receipt after that Turn; a thread whose starting Turn is unknown is a receipt of its own after the last row.
+   * receipt under that Turn's reply; a thread whose starting Turn is unknown is a receipt of its own after the last row.
    */
   | { readonly kind: 'threads'; readonly key: string; readonly folded: boolean; readonly threads: readonly ThreadSummary[] }
   | ReportViewItem
@@ -326,8 +326,8 @@ export interface ConversationSources {
 /**
  * One thread's transcript in commit order with each Turn's status at its place: after the input it answers, else at
  * the store position of its record, else at the end. A widget follows the status row at its stored anchor, a report
- * follows the widgets at its anchor, then come the thread cards of the Turn, before a question or a reply; a confirmation
- * card follows the reply of the Turn that proposed it. Rows above
+ * follows the widgets at its anchor, before a question or a reply; the threads a Turn started follow its reply, and a
+ * confirmation card follows them. Rows above
  * the latest clear are folded, never dropped: a widget or report folds by its anchor, so one that an earlier input's
  * Turn adds after the clear starts folded.
  */
@@ -387,10 +387,15 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
   for (const { anchor, item } of sources.widgets) {
     placed.push({ at: after(anchor) + ARTIFACT_SLOT.widget, item: { ...item, folded: anchor < epoch } });
   }
+  const replySeq = new Map<string, number>();
+  for (const entry of sources.entries) if (entry.kind === 'reply') replySeq.set(entry.turnId, entry.seq);
+  // The tasks a Turn handed out hang under its reply (owner 2026-12-12), else under the Turn's other rows.
   const receipts = new Map<string, { seq: number | undefined; threads: ThreadSummary[] }>();
   for (const card of sources.cards) {
     const key = card.anchorTurnId === undefined ? card.key : `s${card.anchorTurnId}`;
-    const seq = card.anchorTurnId === undefined ? undefined : turnSeq.get(card.anchorTurnId) ?? inputSeq.get(card.anchorTurnId);
+    const seq = card.anchorTurnId === undefined
+      ? undefined
+      : replySeq.get(card.anchorTurnId) ?? turnSeq.get(card.anchorTurnId) ?? inputSeq.get(card.anchorTurnId);
     const receipt = receipts.get(key);
     if (receipt === undefined) receipts.set(key, { seq, threads: [card.thread] });
     else receipt.threads.push(card.thread);
@@ -398,9 +403,7 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
   for (const [key, { seq, threads }] of receipts) {
     placed.push({ at: after(seq ?? Number.MAX_SAFE_INTEGER) + 0.2, item: { kind: 'threads', key, folded: seq !== undefined && seq < epoch, threads } });
   }
-  // A confirmation card follows the reply of the Turn that proposed it, else that Turn's other rows.
-  const replySeq = new Map<string, number>();
-  for (const entry of sources.entries) if (entry.kind === 'reply') replySeq.set(entry.turnId, entry.seq);
+  // A confirmation card follows the reply of the Turn that proposed it (and its tasks), else that Turn's other rows.
   for (const { turnId, item } of sources.confirmations) {
     const seq = replySeq.get(turnId) ?? turnSeq.get(turnId) ?? inputSeq.get(turnId);
     placed.push({ at: after(seq ?? Number.MAX_SAFE_INTEGER) + 0.3, item: { ...item, folded: seq !== undefined && seq < epoch } });

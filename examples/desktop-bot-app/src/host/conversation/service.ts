@@ -20,6 +20,7 @@ import { forwardParts } from '../threads/forward.ts';
 import { threadReportParts } from '../threads/report.ts';
 import { cardActivity, cardItem, type CardCatalogLabels } from './cards.ts';
 import { groupThreads, progressTurn, ThreadIndex, type ThreadApproval } from '../threads/project.ts';
+import type { TopicNeedsYou } from '../groups/budget.ts';
 import type { BoardView, BotMemory } from './types.ts';
 import {
   botPreview, botViews, conversationItems, showsEnd, turnEnd, type ArtifactItem, type BotLibrary, type BotPreview, type ForwardTarget, type PromptItem,
@@ -88,6 +89,7 @@ export class ConversationService {
   readonly #watchFacts?: () => WatchFacts;
   readonly #toolLabels: () => ReadonlyMap<string, string>;
   readonly #skillLabels: () => ReadonlyMap<string, string>;
+  readonly #topicNeedsYou?: () => readonly TopicNeedsYou[];
 
   constructor(options: {
     conversation: Conversation; store: HostStore; server: Pick<ByokServer, 'tasks'>; brand: Pick<ConversationBrand, 'roles'>;
@@ -114,10 +116,13 @@ export class ConversationService {
     toolLabels: () => ReadonlyMap<string, string>;
     /** Display labels for verified skills, used to project `create_bot` confirmation cards. */
     skillLabels: () => ReadonlyMap<string, string>;
+    /** Unarchived group topics needing owner action (e.g. budget warning), surfaced in the overview inbox. */
+    topicNeedsYou?: () => readonly TopicNeedsYou[];
   }) {
     this.#watchFacts = options.watchFacts;
     this.#toolLabels = options.toolLabels;
     this.#skillLabels = options.skillLabels;
+    this.#topicNeedsYou = options.topicNeedsYou;
     this.#desktopQueueReason = options.desktopQueueReason;
     this.#hasResources = options.hasResources;
     this.#archived = options.archived;
@@ -256,9 +261,11 @@ export class ConversationService {
         reactions,
       });
     }
+    const topicNeedsYou = this.#topicNeedsYou?.() ?? [];
     return {
       bots, roles: this.#roles, models: this.#models(), groups,
-      needsYou: groups.find(group => group.status === 'needs_you')?.total ?? 0,
+      needsYou: (groups.find(group => group.status === 'needs_you')?.total ?? 0) + topicNeedsYou.length,
+      topicNeedsYou,
       ...(selected ? { bot: { botId: selected.id, groups: groupThreads(index.threads(selected.id)) } } : {}),
       ...(view ? { thread: view } : {}),
       busy: bots.some(bot => bot.state === 'working' || bot.state === 'profile_updating' || bot.state === 'runtime_unavailable'),

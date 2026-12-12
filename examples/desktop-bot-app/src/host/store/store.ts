@@ -103,7 +103,8 @@ CREATE INDEX page_versions_turn ON page_versions (turn_id);
 CREATE TABLE groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, announcement TEXT NOT NULL DEFAULT '',
   archived INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL) STRICT;
 CREATE TABLE topics (id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES groups (id), title TEXT NOT NULL, created INTEGER NOT NULL,
-  pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, viewed INTEGER NOT NULL DEFAULT 0) STRICT;
+  pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, viewed INTEGER NOT NULL DEFAULT 0,
+  budget INTEGER CHECK (budget IS NULL OR budget > 0)) STRICT;
 CREATE INDEX topics_group ON topics (group_id, created);
 CREATE TABLE topic_posts (seq INTEGER PRIMARY KEY AUTOINCREMENT, topic_id TEXT NOT NULL REFERENCES topics (id), action_id TEXT NOT NULL UNIQUE,
   author TEXT NOT NULL, text TEXT NOT NULL, mentions TEXT NOT NULL, targets TEXT NOT NULL, at INTEGER NOT NULL,
@@ -337,7 +338,7 @@ function resourceOf(row: ResourceRecord): BotResource {
 }
 
 interface GroupRecord { id: string; name: string; announcement: string; archived: number; created: number }
-interface TopicRecord { id: string; group_id: string; title: string; created: number; pinned: number; archived: number; viewed: number }
+interface TopicRecord { id: string; group_id: string; title: string; created: number; pinned: number; archived: number; viewed: number; budget: number | null }
 interface TopicPostRow { seq: number; topic_id: string; action_id: string; author: string; text: string; mentions: string; targets: string; at: number; delivered: number }
 interface TopicBotRecord { topic_id: string; bot_id: string; called_by: string; joined: number; scanned: number }
 
@@ -346,7 +347,7 @@ function groupOf(row: GroupRecord): GroupRow {
 }
 
 function topicOf(row: TopicRecord): TopicRow {
-  return { id: row.id, groupId: row.group_id, title: row.title, created: row.created, pinned: row.pinned === 1, archived: row.archived === 1, viewed: row.viewed };
+  return { id: row.id, groupId: row.group_id, title: row.title, created: row.created, pinned: row.pinned === 1, archived: row.archived === 1, viewed: row.viewed, budget: row.budget };
 }
 
 function botIds(value: string, what: string): string[] {
@@ -1284,6 +1285,15 @@ export class HostStore {
   pinTopic(id: string, pinned: boolean): void {
     if (this.topic(id).archived) throw new StoreConflictError(`Topic ${id} is archived`);
     this.db.prepare(`UPDATE topics SET pinned = ? WHERE id = ?`).run(pinned ? 1 : 0, id);
+  }
+
+  /** Sets or clears (`null`) a topic's token budget. An unknown or archived topic is refused. */
+  setTopicBudget(id: string, budget: number | null): void {
+    if (budget !== null && (!Number.isSafeInteger(budget) || budget <= 0)) {
+      throw new Error('Topic budget must be a positive integer or null');
+    }
+    if (this.topic(id).archived) throw new StoreConflictError(`Topic ${id} is archived`);
+    this.db.prepare(`UPDATE topics SET budget = ? WHERE id = ?`).run(budget, id);
   }
 
   /** The owner read the topic's replies up to transcript `seq`; `viewed` never moves back. */

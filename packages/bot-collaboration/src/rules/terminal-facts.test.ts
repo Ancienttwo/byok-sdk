@@ -1,6 +1,6 @@
 import { createEnvelope } from '@byok-sdk/protocol';
 import { expect, it } from 'vitest';
-import { failureOfTerminal, memoryWarningOfTerminal, usageOfExecution } from './terminal-facts.js';
+import { failureOfTerminal, memoryWarningOfTerminal, tokensOfTerminalUsage, usageOfExecution } from './terminal-facts.js';
 
 const taskId = 'task', claimedAt = '2026-12-01T00:00:00.000Z', terminalAt = '2026-12-01T00:00:03.000Z';
 
@@ -30,4 +30,40 @@ it('uses attempt timing when a run lacks reported duration and omits a decline b
     taskId, startedAt: Date.parse(claimedAt), endedAt: Date.parse(terminalAt), durationMs: 3000,
   });
   expect(usageOfExecution(taskId, false, { terminalAt }, decline)).toBeUndefined();
+});
+
+it('extracts total tokens per runtime semantics without double-counting cache', () => {
+  // Pi: per-call steps (inputTokens already includes cacheRead + cacheWrite).
+  const piTerminal = createEnvelope('task.complete', {
+    executor: { id: 'pi' }, summary: 'ok', sessionRef: 's1',
+    usage: {
+      runtime: 'pi', clientVersion: '1.0.0', reportedAt: terminalAt, durationMs: 500,
+      promptTokens: 200, completionTokens: 25, stepGranularity: 'step',
+      steps: [
+        { scope: 'root', inputTokens: 120, cachedInputTokens: 30, cacheWriteInputTokens: 0, outputTokens: 12, totalTokens: 132 },
+        { scope: 'root', inputTokens: 200, cachedInputTokens: 100, cacheWriteInputTokens: 0, outputTokens: 25, totalTokens: 225 },
+      ],
+    },
+  }, { taskId });
+  expect(usageOfExecution(taskId, true, { claimedAt, terminalAt }, piTerminal)?.tokens).toBe(357);
+
+  // Claude: inputTokens is uncached input; cache read & write are additive.
+  expect(tokensOfTerminalUsage({
+    runtime: 'claude', clientVersion: '1.0.0', reportedAt: terminalAt,
+    promptTokens: 2, cachedInputTokens: 7, completionTokens: 24, stepGranularity: 'turn_aggregate',
+    steps: [{ scope: 'root', inputTokens: 2, cachedInputTokens: 7, cacheWriteInputTokens: 35649, outputTokens: 24 }],
+  })).toBe(35682);
+
+  // Codex: inputTokens already includes cachedInputTokens; outputTokens includes reasoningTokens.
+  expect(tokensOfTerminalUsage({
+    runtime: 'codex', clientVersion: '1.0.0', reportedAt: terminalAt,
+    promptTokens: 100, cachedInputTokens: 60, completionTokens: 20, reasoningTokens: 5, stepGranularity: 'turn_aggregate',
+    steps: [{ scope: 'root', inputTokens: 100, cachedInputTokens: 60, outputTokens: 20, reasoningTokens: 5 }],
+  })).toBe(120);
+
+  // Fallback to top-level promptTokens + completionTokens when steps are absent.
+  expect(tokensOfTerminalUsage({
+    runtime: 'agy', clientVersion: '1.0.0', reportedAt: terminalAt,
+    promptTokens: 80, completionTokens: 20,
+  })).toBe(100);
 });

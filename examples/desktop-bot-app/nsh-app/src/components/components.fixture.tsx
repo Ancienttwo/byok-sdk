@@ -18,12 +18,15 @@ mount(() => (
     <View class="items-end">
       <Bubble testID="user-bubble">User message</Bubble>
     </View>
+    <View class="items-start">
+      <Bubble testID="bot-bubble" tone="bot">Bot message</Bubble>
+    </View>
     <Text testID="tokens">
-      {JSON.stringify({ secondary: token("secondary"), secondaryForeground: token("secondary-foreground"), link: token("link") })}
+      {JSON.stringify({ bubbleUser: token("bubble-user"), bubbleUserForeground: token("bubble-user-foreground"), muted: token("muted"), link: token("link") })}
     </Text>
     <LinkText testID="link-text" label="Docs" href="https://example.test" onOpen={() => {}} />
     <MarkdownView testID="cjk-markdown" markdown="中文测试" />
-    <MarkdownView testID="serif-markdown" markdown="回复正文" serif />
+    <MarkdownView testID="reading-markdown" markdown="回复正文" reading />
     <MarkdownView
       testID="inert-markdown"
       markdown={"Raw <b>tag</b>\n\nChart ![chart alt](https://images.byok.test/chart.png) here\n\n[docs](https://www.sec.gov/docs)"}

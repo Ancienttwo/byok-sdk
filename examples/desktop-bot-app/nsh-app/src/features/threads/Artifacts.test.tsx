@@ -48,7 +48,7 @@ const LIBRARY: BotLibrary = {
 };
 
 function view(params: { botId: string | null; threadId: string | null }): BoardView {
-  const base = { bots: [BOT], roles: [], models: MODELS, groups: [], needsYou: 0, busy: false, deviceName: "Studio Mac" };
+  const base = { bots: [BOT], roles: [], models: MODELS, groups: [], needsYou: 0, topicNeedsYou: [], busy: false, deviceName: "Studio Mac" };
   if (params.botId === null) return base;
   const thread = [MAIN, REVIEW, EMPTY].find((candidate) => candidate.id === (params.threadId ?? MAIN.id))!;
   const items = ITEMS[thread.id]!;

@@ -252,8 +252,6 @@
         "@earendil-works/pi-ai": "1.9.1",
         "@earendil-works/pi-coding-agent": "1.9.1",
         "@earendil-works/pi-durable": "1.9.1",
-        "@juicesharp/rpiv-config": "2.15.0",
-        "@juicesharp/rpiv-i18n": "2.15.0",
         "@modelcontextprotocol/client": "2.4.0",
         "pi-subagents": "0.88.1",
         "pi-web-access": "0.47.0",
@@ -264,6 +262,8 @@
       "devDependencies": {
         "@byok-sdk/server": "workspace:*",
         "@hono/node-server": "^2.1.6",
+        "@juicesharp/rpiv-config": "2.15.0",
+        "@juicesharp/rpiv-i18n": "2.15.0",
         "esbuild": "0.28.1",
       },
       "optionalDependencies": {

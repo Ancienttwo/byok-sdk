@@ -353,7 +353,11 @@ export function migrateHostStore(file: string, schemaSql: string, convert: (db: 
       if (JSON.stringify(userTables(db, 'old')) !== JSON.stringify(tables)) throw new StoreMigrationRefused('schema', 'tables', 'the store has other tables than schema 17');
       for (const table of tables) {
         if (table === 'meta') db.exec(`INSERT OR REPLACE INTO main.meta SELECT key, value FROM old.meta WHERE key <> 'schema'`);
-        else if (table !== 'widgets' && table !== 'reports') db.exec(`INSERT INTO main."${table}" SELECT * FROM old."${table}"`);
+        else if (table !== 'widgets' && table !== 'reports') {
+          // By name: a store written before a nullable column joined schema 17 (topics.budget) leaves it at its default.
+          const columns = (db.prepare(`PRAGMA old.table_info("${table}")`).all() as unknown as { name: string }[]).map(c => `"${c.name}"`).join(', ');
+          db.exec(`INSERT INTO main."${table}" (${columns}) SELECT ${columns} FROM old."${table}"`);
+        }
       }
       db.exec('DELETE FROM main.sqlite_sequence; INSERT INTO main.sqlite_sequence SELECT * FROM old.sqlite_sequence');
       const widget = db.prepare(`INSERT INTO main.widgets (id, bot_id, thread_id, turn_id, anchor, component, record, actions)
