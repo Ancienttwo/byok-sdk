@@ -1,5 +1,5 @@
 import type { McpAuthorizationEvent, McpRemoteOAuth } from '@byok-sdk/client';
-import type { NotionArtifactRef, NotionSaved, NotionView } from '../../bridge/domains/notion.ts';
+import type { NotionArtifactRef, NotionLocale, NotionSaved, NotionView } from '../../bridge/domains/notion.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { HostStore } from '../store/store.ts';
 import { NotionApi, NotionPageGoneError } from './api.ts';
@@ -9,9 +9,9 @@ export const NOTION_MCP_URL = 'https://mcp.notion.com/mcp';
 
 export type ReadNotionPageArtifact = (
   botId: string, artifactKey: string,
-) => Promise<{ readonly title: string; readonly html: string } | undefined>;
+) => Promise<{ readonly title: string; readonly html: string; readonly rev: number } | undefined>;
 
-type NotionStore = Pick<HostStore, 'bots' | 'report' | 'notionRoot' | 'setNotionRoot'
+type NotionStore = Pick<HostStore, 'bots' | 'report' | 'notionLocale' | 'setNotionLocale' | 'notionRoot' | 'setNotionRoot'
   | 'notionBotPage' | 'setNotionBotPage' | 'notionSaved' | 'setNotionSaved' | 'clearNotion'>;
 
 interface NotionOptions {
@@ -23,6 +23,7 @@ interface NotionOptions {
   readonly openUrl: (url: string) => void | Promise<void>;
   readonly shutdownSignal?: AbortSignal;
   readonly onAuth: (auth: McpAuthorizationEvent) => void;
+  readonly onConnected?: () => void;
   readonly changed: () => void;
 }
 
@@ -38,8 +39,9 @@ export class NotionService {
     return { state: this.#active ? 'signing_in' : await this.options.oauth.status(this.options.serverUrl) };
   }
 
-  async connect(): Promise<NotionView> {
+  async connect(locale: NotionLocale): Promise<NotionView> {
     if (this.#closing) throw new BridgeError('invalid_params', 'notion_closing');
+    this.options.store.setNotionLocale(locale);
     if (this.#active) return { state: 'signing_in' };
     const state = await this.options.oauth.status(this.options.serverUrl);
     if (this.#active) return { state: 'signing_in' };
@@ -48,6 +50,7 @@ export class NotionService {
     const { oauth, serverUrl, shutdownSignal, onAuth, changed, openUrl } = this.options;
     const signal = shutdownSignal === undefined ? controller.signal : AbortSignal.any([controller.signal, shutdownSignal]);
     const completion = this.#exclusive(async () => {
+      let connected = false;
       try {
         const result = await oauth.authorize({
           serverUrl, signal,
@@ -57,10 +60,12 @@ export class NotionService {
           openUrl,
         });
         this.#active = undefined;
+        connected = result.state === 'succeeded';
         onAuth(result);
       } finally {
         this.#active = undefined;
         changed();
+        if (connected) this.options.onConnected?.();
       }
     });
     this.#active = { controller, completion };
@@ -101,7 +106,7 @@ export class NotionService {
     return this.options.store.notionSaved(botId);
   }
 
-  save(ref: NotionArtifactRef, locale: 'en' | 'zh'): Promise<NotionSaved> {
+  save(ref: NotionArtifactRef): Promise<NotionSaved> {
     if (this.#closing) return Promise.reject(new BridgeError('invalid_params', 'notion_closing'));
     const { oauth, serverUrl, store, productName, changed } = this.options;
     return this.#exclusive(async () => {
@@ -121,13 +126,13 @@ export class NotionService {
           if (existing !== undefined) {
             try {
               await api.replaceContent(existing.pageId, content);
-              return store.setNotionSaved(ref, { pageId: existing.pageId, url: existing.url });
+              return store.setNotionSaved(ref, { pageId: existing.pageId, url: existing.url, rev: artifact.rev });
             } catch (error) {
               // Deleted or archived on the user's side: save a fresh page and remap.
               if (!(error instanceof NotionPageGoneError)) throw error;
             }
           }
-          const rootTitle = `${productName} ${locale === 'zh' ? '作品' : 'Artifacts'}`;
+          const rootTitle = `${productName} ${store.notionLocale() === 'zh' ? '作品' : 'Artifacts'}`;
           const createRoot = async () => {
             const id = (await api.createPage(rootTitle)).id;
             store.setNotionRoot(id);
@@ -155,7 +160,7 @@ export class NotionService {
             if (!(error instanceof NotionPageGoneError) || cachedBotPage === undefined) throw error;
             created = await api.createPage(artifact.title, content, await createBotPage());
           }
-          return store.setNotionSaved(ref, { pageId: created.id, url: created.url });
+          return store.setNotionSaved(ref, { pageId: created.id, url: created.url, rev: artifact.rev });
         } finally {
           await client.close();
         }
@@ -168,7 +173,7 @@ export class NotionService {
   async #artifact(ref: NotionArtifactRef) {
     if (ref.kind === 'report') {
       const report = this.options.store.report(ref.botId, ref.artifactKey);
-      if (report) return reportMarkdown(report);
+      if (report) return { ...reportMarkdown(report), rev: report.rev };
     } else {
       const page = await this.options.readPage?.(ref.botId, ref.artifactKey);
       if (page) return page;
