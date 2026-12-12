@@ -6,7 +6,10 @@ import { WIDGET_LIMITS } from './limits.ts';
 import {
   BASE_CATALOG, FINANCE_PROPS, FULL_CATALOG, type FinanceComponent, type FinanceModelArgs, type ModelArgs,
 } from './spec.ts';
-import type { HostItemRecord } from '@aimpact-inc/gen-ui-host';
+import { HostSurfaceItem, type HostItemRecord } from '@aimpact-inc/gen-ui-host';
+import { itemConfig } from '../host/genui/config.ts';
+import { widgetView } from '../host/genui/project.ts';
+import { RENDERER_CATALOG_IDS } from '../host/genui/wire.ts';
 import { admitWidget } from '../host/widgets/service.ts';
 import type { WidgetFailure, WidgetOutcome } from './types.ts';
 import { validateSnapshot as selectSnapshot, validateWidgetArgs as validateArgs } from './validate.ts';
@@ -84,6 +87,44 @@ describe('golden fixtures', () => {
 
   it.each(HOST_REFUSED)('$name has valid arguments', ({ args }) => {
     expect(validateWidgetArgs({ ...args }).ok).toBe(true);
+  });
+});
+
+/**
+ * The bridge upgrade outcomes of a stored finance card (ADR-068 D4): the desktop renderer reads the Host's catalogs; a
+ * renderer without a catalog that the record uses reads what gen-ui projects for it from the Host's record and config.
+ */
+describe('renderer reads of a stored finance card', () => {
+  const compare = GOLDEN.find(({ name }) => name === 'w01')!;
+  const record = recordOf(admit(compare.args, compare.payload, 'w1'));
+  const [standard, finance] = RENDERER_CATALOG_IDS;
+  const readBy = (catalogs: readonly string[]) => {
+    const restored = HostSurfaceItem.restore(itemConfig('w1', 'card', () => ({ ok: false, reason: 'unresolved' })), record);
+    if (!restored.ok) throw new Error('The card no longer restores');
+    return restored.item.readForRenderer(new Set(catalogs));
+  };
+
+  it('gives the desktop renderer, which reads every catalog, the surface with its bound snapshot', () => {
+    const { surface } = widgetView({ id: 'w1', record, actions: {}, acceptedActions: [], anchor: 0, threadId: 'main', turnId: 't1', component: 'metric_compare' });
+    expect(surface).toMatchObject({ kind: 'surface', rev: 1, substitutedBlocks: [] });
+    if (surface.kind !== 'surface') return;
+    expect(Object.values(surface.createSurface.createSurface.dataModel.bindings)).toEqual(Object.values(record.bindings).map(({ snapshotRoot }) => snapshotRoot));
+  });
+
+  it('answers upgrade_required to a renderer without the item catalog', () => {
+    expect(readBy([finance])).toEqual({ kind: 'upgrade_required', scope: 'envelope', reason: 'unknown_item_catalog', missingCatalogIds: [standard] });
+  });
+
+  it('draws an unknown domain block as UpgradeRequired in its place, with no binding', () => {
+    const read = readBy([standard]);
+    expect(read).toMatchObject({ kind: 'surface', substitutedBlocks: ['f1'] });
+    if (read.kind !== 'surface') return;
+    const { components, dataModel } = read.createSurface.createSurface;
+    expect(components.find(({ id }) => id === 'f1')).toEqual({
+      id: 'f1', component: 'UpgradeRequired', '@catalogId': standard, missingCatalogId: finance, missingComponent: 'MetricCompare',
+    });
+    expect(components.map(({ id }) => id)).toEqual(record.components.map(({ id }) => id));
+    expect(Object.keys(dataModel.bindings)).toEqual([]);
   });
 });
 
