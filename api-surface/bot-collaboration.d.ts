@@ -2046,8 +2046,7 @@ export type KeylessCommand = {
 } | {
     kind: 'resend_delivery';
     deliveryId: string;
-}
- | {
+} | {
     kind: 'cancel_turn';
     turnId: string;
 }
@@ -2537,7 +2536,8 @@ export interface SequencePlan {
 export declare function userFirst(rows: readonly QueuedIntent[], userIntentId: string, autonomous: ReadonlySet<string>, next: number): SequencePlan | undefined;
 export declare function admitDeviceSlot(intent: DispatchIntent, rows: Iterable<DispatchIntent>, limit?: number): boolean;
 // ==== @byok-sdk/bot-collaboration dist/rules/questions.d.ts ====
-import { type Publish, type Question, type QuestionAnsweredBy, type TurnsState } from './turn.js';
+import { type Question, type QuestionAnsweredBy, type TurnsState } from './turn.js';
+import type { Publish } from './turn.js';
 export type QuestionState = TurnsState & {
     readonly questions: Readonly<Record<string, Question>>;
     readonly team: {
@@ -3471,8 +3471,8 @@ import type { BotRoutine } from './routines.js';
 export { applyDraftChoices, COORDINATOR_SYSTEM_PROMPT, DRAFT_CHOICE_MAX_LENGTH, DRAFT_CHOICE_VALUES_MAX, EXECUTOR_SYSTEM_PROMPT, outcomeOffer, outcomeSchema, runDeadlineOf, SYSTEM_PROMPT, SYSTEM_PROMPT_MAX, turnRole, type CheckedOffer, type ConfirmableSpec, type DraftChoices, type MainAction, type OutcomeOffer, type PromptRole, type ProviderSummary, type TurnAction, type TurnRole } from './rules/schema.js';
 export { DEFAULT_CONTEXT_MAX_BYTES, DEFAULT_CONTEXT_TURN_LIMIT, DEFAULT_HANDOFF_BUDGETS, type ContextTurn, type CoordinatorContext } from './rules/context.js';
 export declare function contextPack<T extends object = Record<never, never>>(state: CollaborationState, turnLimit?: number, currentTurnId?: string, maxBytes?: number, separateRequest?: boolean, shared?: T, fit?: {
-    request?: string;
-    background?: unknown[][];
+    leading?: unknown[][];
+    trimFirst?: readonly (() => boolean)[];
 }, routines?: readonly BotRoutine[], handoff?: HandoffPackBudgets): T & {
     historyWindow: {
         turnLimit: number;
