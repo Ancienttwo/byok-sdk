@@ -247,7 +247,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 
 证据与文字检查在 item 配置里：fin-ui 的 adapter 给出每个块显示的数值与单位，标的代码豁免只取自被绑定的快照，`checkText` 拦截凭据形状（O2，复用 `redactSecrets`）。定制版要换证据或词表，替换 item 配置里的 adapter 或 `checkText`；不能改成「全部放行」，理由见 §3。
 
-不变量：Host store 是研报的唯一来源。`spec` 列是布局的唯一权威；gen-ui record 的 surface 是 `spec` 的确定性翻译，加上 gen-ui 自己的状态（rev、读者状态、binding 与尝试）。任何修改都走「spec patch → 重新翻译 → gen-ui edit」，重试只改 binding 状态，没有代码直接改 surface。`k8.view`、`thread.report` 与重试只从 Host store 读。定制的出口要把研报发到别处时，先经默认出口写入 Host store，提交后再以研报 id 发布；跳过 Host store 的研报在转录、`thread.report` 与重试里都读不到。
+不变量：Host store 是研报的唯一来源。`spec` 列是布局的唯一权威；gen-ui record 的 surface 是 `spec` 的确定性翻译，加上 record 里的升级占位（schema-17 迁移时快照已不可读的块显示为 `UpgradeRequired`，对它的引用随之去掉；`withUpgradeMounts` 在每次翻译后放回）和 gen-ui 自己的状态（rev、读者状态、binding 与尝试）。写 surface 的只有四处：组成时的 `writeReport`、补丁的「spec patch → 重新翻译 → gen-ui edit」、只改 binding 状态的重试，以及 schema-18 迁移的一次性创建；没有代码直接改 surface。`k8.view`、`thread.report` 与重试只从 Host store 读。定制的出口要把研报发到别处时，先经默认出口写入 Host store，提交后再以研报 id 发布；跳过 Host store 的研报在转录、`thread.report` 与重试里都读不到。
 
 约束与理由见 §3。
 
