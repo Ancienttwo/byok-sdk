@@ -75,7 +75,8 @@ export function withUpgradeMounts<S extends Submission>(submission: S, mounts: R
     const blockId = boundBlockOf(component);
     if (blockId !== undefined) delete bindings[blockId];
     return {
-      id: component.id, component: 'UpgradeRequired', '@catalogId': STANDARD_CATALOG_ID, ...mount,
+      id: component.id, component: 'UpgradeRequired', '@catalogId': STANDARD_CATALOG_ID,
+      missingCatalogId: mount.missingCatalogId, missingComponent: mount.missingComponent,
       ...(component.visibleWhen === undefined ? {} : { visibleWhen: component.visibleWhen }),
     };
   }).map(component => {

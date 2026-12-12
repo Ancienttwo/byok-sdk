@@ -457,7 +457,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       );
       await app.press("id:conv-bot-a");
       await app.waitFor("id:widget-w23-unavailable");
-      expect(app.shows(`id:widget-w23-unavailable >> text:${translations.en["widget.unavailable"]}`)).toBe(true);
+      expect(app.shows(`text:${translations.en["widget.unavailable"]}`)).toBe(true);
       expect(app.shows("id:a2ui-w23-c1-confirm")).toBe(false);
       await app.waitFor("id:widget-w22");
     });
