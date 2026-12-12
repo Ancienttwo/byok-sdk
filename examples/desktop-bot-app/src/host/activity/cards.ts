@@ -40,14 +40,28 @@ export interface ActivityCard {
 }
 
 /** The pending approvals of a folded timeline: the one rule the card summary and the per-Bot count share. */
-export function pendingApprovals(approvals: TaskApprovalSnapshot | null): TaskApprovalSnapshot['items'] {
+export function pendingApprovals(approvals: TaskApprovalSnapshot | null | undefined): TaskApprovalSnapshot['items'] {
   return approvals?.items.filter(item => item.status === 'pending') ?? [];
 }
 
-/** The pending approvals one can decide by id, for an inline approval card. */
-export function inlineApprovals(approvals: TaskApprovalSnapshot | null): InlineApproval[] {
-  return pendingApprovals(approvals).flatMap(item => item.approvalId === undefined ? []
-    : [{ approvalId: item.approvalId, undoability: 'unknown', ...(item.summary === undefined ? {} : { summary: item.summary }) }]);
+/**
+ * The pending approvals one can decide by id, for an inline approval card. `toolOf` names the Host MCP tool an approval
+ * asks for; it is passed in so this view module imports nothing from the Host's permission code (nsh-app reads its types).
+ */
+export function inlineApprovals(
+  approvals: TaskApprovalSnapshot | null | undefined,
+  toolOf: (summary: string) => InlineApproval['tool'],
+): InlineApproval[] {
+  return pendingApprovals(approvals).flatMap(item => {
+    if (item.approvalId === undefined) return [];
+    const tool = item.summary === undefined ? undefined : toolOf(item.summary);
+    return [{
+      approvalId: item.approvalId,
+      undoability: 'unknown',
+      ...(item.summary === undefined ? {} : { summary: item.summary }),
+      ...(tool === undefined ? {} : { tool }),
+    }];
+  });
 }
 
 /** The task's start and end times from its server record: the offer time and the write-once terminal time. */

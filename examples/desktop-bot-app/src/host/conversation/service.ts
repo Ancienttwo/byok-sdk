@@ -7,6 +7,7 @@ import type { LedgerState } from '@byok-sdk/server/execution-core';
 import type { BotResourceModelRefusal, BotSkillRefusal, BotToolsetRefusal } from '../../bridge/domains/bot.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import { OWNER_PRINCIPAL, type Conversation } from '../k8/conversation.ts';
+import { addRuleParams, StandingRulesService } from '../rules/service.ts';
 import type { CheckBotSkills } from '../settings/skills-controller.ts';
 import { StoreConflictError, WidgetActionInputError, type HostStore } from '../store/store.ts';
 import type { BotProfile, ReportRecord, TranscriptEntry, TurnRecord, WidgetRecord } from '../store/types.ts';
@@ -90,6 +91,7 @@ export class ConversationService {
   readonly #toolLabels: () => ReadonlyMap<string, string>;
   readonly #skillLabels: () => ReadonlyMap<string, string>;
   readonly #topicNeedsYou?: () => readonly TopicNeedsYou[];
+  readonly #standingRules: StandingRulesService;
 
   constructor(options: {
     conversation: Conversation; store: HostStore; server: Pick<ByokServer, 'tasks'>; brand: Pick<ConversationBrand, 'roles'>;
@@ -118,11 +120,14 @@ export class ConversationService {
     skillLabels: () => ReadonlyMap<string, string>;
     /** Unarchived group topics needing owner action (e.g. budget warning), surfaced in the overview inbox. */
     topicNeedsYou?: () => readonly TopicNeedsYou[];
+    /** Standing auto-confirm rules service (ADR-0084); defaults to a service over `store`. */
+    standingRules?: StandingRulesService;
   }) {
     this.#watchFacts = options.watchFacts;
     this.#toolLabels = options.toolLabels;
     this.#skillLabels = options.skillLabels;
     this.#topicNeedsYou = options.topicNeedsYou;
+    this.#standingRules = options.standingRules ?? new StandingRulesService(options.store, options.changed);
     this.#desktopQueueReason = options.desktopQueueReason;
     this.#hasResources = options.hasResources;
     this.#archived = options.archived;
@@ -204,7 +209,14 @@ export class ConversationService {
     const shown = selected ? index.thread(threadId ?? selected.mainThreadId) : undefined;
     const thread = shown?.botId === selected?.id ? shown : undefined;
     const open = thread ? Object.values(state.turns).filter(turn => turn.threadId === thread.id && turn.conclusion === undefined) : [];
+    const hiddenActionIds = selected && thread && thread.id === selected.mainThreadId
+      ? new Set(this.#store.botHiddenInputs(selected.id).map(row => row.actionId))
+      : undefined;
+    const hiddenRootSet = selected && thread && thread.id === selected.mainThreadId
+      ? new Set(this.#conversation.hiddenRoots(selected.id).keys())
+      : undefined;
     const intents = open.flatMap(turn => {
+      if (hiddenRootSet?.has(turn.root)) return [];
       const intent = this.#conversation.bot.core.intent(turn.id);
       return intent ? [{ turn, intent }] : [];
     });
@@ -218,7 +230,19 @@ export class ConversationService {
     let view: ThreadView | undefined;
     if (selected && thread) {
       const mine = (turnId: string) => index.threadOf(turnId) === thread.id;
+      const entries = this.#store.transcript(thread.id);
       const ended = (records.get(selected.id) ?? []).filter(turn => turn.threadId === thread.id);
+      const hiddenTurnIds = hiddenRootSet && (hiddenRootSet.size > 0 || (hiddenActionIds?.size ?? 0) > 0)
+        ? (() => {
+          const ids = new Set<string>();
+          for (const record of ended) if (hiddenRootSet.has(record.root)) ids.add(record.turnId);
+          for (const turn of open) if (hiddenRootSet.has(turn.root)) ids.add(turn.id);
+          for (const entry of entries) {
+            if (entry.kind === 'input' && entry.turnId !== undefined && hiddenActionIds?.has(entry.actionId)) ids.add(entry.turnId);
+          }
+          return ids;
+        })()
+        : undefined;
       const taskReasons = new Map<string, string>();
       for (const { turnId } of ended.filter(turn => turn.projection.conclusion !== 'succeeded')) {
         const reason = (await this.#terminal(turnId))?.reason;
@@ -237,7 +261,7 @@ export class ConversationService {
         if (emoji.length > 0) reactions.set(key, [...emoji]);
       }
       view = conversationItems(thread, {
-        entries: this.#store.transcript(thread.id), ended, open,
+        entries, ended, open,
         widgets: this.#store.widgets(selected.id).filter(widget => widget.threadId === thread.id).map(widget => ({ anchor: widget.anchor, item: this.#widgetView(selected.id, widget) })),
         reports: this.#placeReports(selected.id, this.#store.reports(selected.id).filter(report => report.threadId === thread.id)).map(({ placement }) => placement),
         pages: this.#store.pages(selected.id).filter(page => page.threadId === thread.id).map(page => ({
@@ -259,6 +283,8 @@ export class ConversationService {
         forwardTargets: forwardTargets(index, thread.id, selected.id, listed),
         liveTurns: new Set(Object.keys(state.turns)),
         reactions,
+        ...(hiddenActionIds?.size ? { hiddenActionIds } : {}),
+        ...(hiddenTurnIds?.size ? { hiddenTurnIds } : {}),
       });
     }
     const topicNeedsYou = this.#topicNeedsYou?.() ?? [];
@@ -436,18 +462,35 @@ export class ConversationService {
    */
   async decideCard(params: unknown): Promise<null> {
     const value = record(params, 'thread.decideCard');
+    for (const key of Object.keys(value)) {
+      if (key !== 'cardId' && key !== 'decision' && key !== 'always') {
+        throw new BridgeError('invalid_params', 'thread.decideCard takes { cardId, decision, always? }');
+      }
+    }
     const cardId = text(value.cardId, 'cardId');
     if (value.decision !== 'confirmed' && value.decision !== 'rejected') throw new BridgeError('invalid_params', 'decision must be confirmed or rejected');
-    if (Object.keys(value).length !== 2) throw new BridgeError('invalid_params', 'thread.decideCard takes { cardId, decision }');
+    if (value.always !== undefined && typeof value.always !== 'boolean') throw new BridgeError('invalid_params', 'always must be a boolean');
     const decision = value.decision;
-    if (!Object.hasOwn(this.#conversation.bot.snapshot().cards, cardId)) throw new BridgeError('invalid_params', `card_not_found: Card ${cardId} not found`);
+    const always = value.always === true;
+    if (always && decision !== 'confirmed') throw new BridgeError('invalid_params', 'always requires decision confirmed');
+    const snapshot = this.#conversation.bot.snapshot();
+    if (!Object.hasOwn(snapshot.cards, cardId)) throw new BridgeError('invalid_params', `card_not_found: Card ${cardId} not found`);
+    const card = snapshot.cards[cardId]!;
+    const botId = snapshot.turns[card.turnId]!.botId;
+    const ruleInput = always ? addRuleParams({ botId, action: card.action.action }) : undefined;
+    if (always && snapshot.team.bots[botId]?.archived) {
+      throw new BridgeError('invalid_params', `Bot ${botId} is archived`);
+    }
     try {
-      await this.#conversation.bot.decide(cardId, decision);
-    } catch (error) {
-      const card = this.#conversation.bot.snapshot().cards[cardId];
-      if (card?.state === 'expired') throw new BridgeError('invalid_params', `card_expired: ${(error as Error).message}`);
-      if (card !== undefined && card.state !== 'pending') throw new BridgeError('invalid_params', `card_decided: ${(error as Error).message}`);
-      throw error;
+      try {
+        await this.#conversation.bot.decide(cardId, decision);
+      } catch (error) {
+        const current = this.#conversation.bot.snapshot().cards[cardId];
+        if (current?.state === 'expired') throw new BridgeError('invalid_params', `card_expired: ${(error as Error).message}`);
+        if (current !== undefined && current.state !== 'pending') throw new BridgeError('invalid_params', `card_decided: ${(error as Error).message}`);
+        throw error;
+      }
+      if (ruleInput) this.#standingRules.add(ruleInput);
     } finally {
       this.changed();
     }

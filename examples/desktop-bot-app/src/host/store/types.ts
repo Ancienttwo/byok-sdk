@@ -92,22 +92,38 @@ export interface TopicRow {
   readonly budget: number | null;
 }
 
+export type TopicPostKind = 'post' | 'call' | 'synthesis' | 'verify';
+export type TopicForwardKind = 'call' | 'synthesis' | 'verify' | 'answer';
+export type HiddenRootKind = 'conflict_check';
+
 /**
- * One post that calls Bots into a topic, keyed by its action id: an owner post (`author: 'user'`, its first one included,
- * keyed by the renderer's action id), or a Bot's reply that calls other Bots by name (`author`: that Bot). `mentions` are
- * the Bots it called; `targets` are the Bots it goes to (the mentions, or else for an owner post the Bots already working
- * the topic, or else the Main Bot), fixed when it was written. `delivered`: every target's thread took it.
+ * One post that calls Bots into a topic, keyed by its action id: an owner post (`author: 'user'`, `kind: 'post'`),
+ * a Bot's reply that calls other Bots by name (`author`: that Bot, `kind: 'call'`), or a Host-triggered synthesis /
+ * verification forward (`author: 'host'`, `kind: 'synthesis' | 'verify'`). `mentions` are the Bots it called; `targets`
+ * are the Bots it goes to, fixed when it was written. `delivered`: every target's thread took it.
  */
 export interface TopicPostRecord {
   readonly seq: number;
   readonly topicId: string;
   readonly actionId: string;
   readonly author: string;
+  readonly kind: TopicPostKind;
   readonly text: string;
   readonly mentions: readonly string[];
   readonly targets: readonly string[];
+  /** Transcript `seq` of the Bot reply quoted by a forwarded post (`call`, `synthesis`, `verify`). */
+  readonly refSeq?: number;
   readonly at: number;
   readonly delivered: boolean;
+}
+
+/** One forward Turn tied to a topic, with why the Host forwarded it. */
+export interface TopicForwardRow {
+  readonly turnId: string;
+  readonly topicId: string;
+  readonly botId: string;
+  readonly kind: TopicForwardKind;
+  readonly actionId?: string;
 }
 
 /**
@@ -274,4 +290,15 @@ export interface EffectShot {
   readonly png: Uint8Array;
   readonly width: number;
   readonly height: number;
+}
+
+/**
+ * One owner-defined standing auto-confirm rule for `confirmable_action` cards (ADR-0084).
+ * `botId: null` matches every Bot; otherwise only the named Bot.
+ */
+export interface StandingRule {
+  readonly id: string;
+  readonly botId: string | null;
+  readonly action: string;
+  readonly createdAt: number;
 }

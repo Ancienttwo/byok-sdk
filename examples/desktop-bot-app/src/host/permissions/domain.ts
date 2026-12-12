@@ -6,8 +6,8 @@ import { BridgeError } from '../../bridge/protocol.ts';
 import { BROWSER_TOOLSET_ID, DESKTOP_TOOLSET_ID } from '../../effects/protocol.ts';
 import type { HostContext, HostDomain } from '../domains.ts';
 import { writeJsonAtomically } from '../settings/atomic-json.ts';
-import { hostToolCatalog, TOOL_DECISIONS, toolKey } from './tool-rules.ts';
-import type { PermissionMutationResult, PermissionRulesView, SetToolDecisionParams } from './types.ts';
+import { hostToolCatalog, TOOL_DECISIONS, toolKey, type ToolDecisionStore } from './tool-rules.ts';
+import type { PermissionMutationResult, PermissionRulesView, SetToolDecisionParams, ToolDecision } from './types.ts';
 
 const expectedRevision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1);
 const decision = z.enum(TOOL_DECISIONS);
@@ -79,42 +79,66 @@ function params<T>(schema: z.ZodType<T>, raw: unknown): T {
   return result.data;
 }
 
-export async function createPermissionsDomain(context: HostContext): Promise<HostDomain<PermissionsMethods>> {
-  const permissions = context.permissions;
+export interface PermissionsControllerDeps {
+  readonly permissions: PermissionsStore;
+  readonly toolDecisions: ToolDecisionStore;
+  readonly productToolsets: Pick<HostContext['productToolsets'], 'rows' | 'mcpToolRules'>;
+  readonly hostStorageRoot: string;
+  changed(): void;
+}
+
+export interface PermissionsController {
+  view(): PermissionRulesView;
+  setToolDecision(input: SetToolDecisionParams): Promise<PermissionMutationResult>;
+  /** Writes the existing per-tool `'allow'` rule against the latest revision (reused by `activity.approve({ always: true })`). */
+  allowTool(server: string, tool: string): Promise<PermissionMutationResult>;
+}
+
+/** Single serialized writer for `permissions.json` and the live `toolDecisions` store. */
+export function createPermissionsController(deps: PermissionsControllerDeps): PermissionsController {
+  const { permissions, toolDecisions, productToolsets, hostStorageRoot } = deps;
   let pending = Promise.resolve();
   const view = (): PermissionRulesView => ({
     revision: permissions.current().revision,
-    productToolsets: context.productToolsets.rows,
-    tools: hostToolCatalog(context.productToolsets, context.toolDecisions.current()),
+    productToolsets: productToolsets.rows,
+    tools: hostToolCatalog(productToolsets, toolDecisions.current()),
   });
-  const setToolDecision = (input: SetToolDecisionParams): Promise<PermissionMutationResult> => {
+  const apply = (server: string, tool: string, nextDecision: ToolDecision | null, expected?: number): Promise<PermissionMutationResult> => {
     const work = pending.then(async (): Promise<PermissionMutationResult> => {
       const current = permissions.current();
-      if (input.expectedRevision !== current.revision) {
+      if (expected !== undefined && expected !== current.revision) {
         return { ok: false, code: 'permission_revision_conflict', message: 'Permission rules changed. Reload them and try again.' };
       }
-      const known = hostToolCatalog(context.productToolsets, {}).some(row => row.server === input.server && row.tool === input.tool);
+      const known = hostToolCatalog(productToolsets, {}).some(row => row.server === server && row.tool === tool);
       if (!known) return { ok: false, code: 'permission_tool_unknown', message: 'This app has no such tool' };
-      const key = toolKey(input.server, input.tool);
+      const key = toolKey(server, tool);
       const { [key]: _old, ...rest } = current.tools ?? {};
-      const nextTools = input.decision === null ? rest : { ...rest, [key]: input.decision };
+      const nextTools = nextDecision === null ? rest : { ...rest, [key]: nextDecision };
       const { tools: _tools, ...base } = current;
       const next: PermissionsFile = Object.keys(nextTools).length === 0
         ? { ...base, revision: current.revision + 1 } : { ...base, revision: current.revision + 1, tools: nextTools };
-      try { await writeJsonAtomically(permissionsFile(context.hostStorageRoot), next); }
+      try { await writeJsonAtomically(permissionsFile(hostStorageRoot), next); }
       catch { return { ok: false, code: 'permission_store_failed', message: 'Permission rules could not be saved' }; }
       permissions.replace(next);
-      context.toolDecisions.replace(next.tools ?? {});
-      context.changed();
+      toolDecisions.replace(next.tools ?? {});
+      deps.changed();
       return { ok: true, view: view() };
     });
     pending = work.then(() => {}, () => {});
     return work;
   };
   return {
+    view,
+    setToolDecision: input => apply(input.server, input.tool, input.decision, input.expectedRevision),
+    allowTool: (server, tool) => apply(server, tool, 'allow'),
+  };
+}
+
+export async function createPermissionsDomain(context: HostContext): Promise<HostDomain<PermissionsMethods>> {
+  return {
     handlers: {
-      'permissions.view': view,
-      'permissions.setToolDecision': raw => setToolDecision(params(setTool, raw)),
+      'permissions.view': () => context.permissionsController.view(),
+      'permissions.setToolDecision': raw => context.permissionsController.setToolDecision(params(setTool, raw)),
     },
   };
 }

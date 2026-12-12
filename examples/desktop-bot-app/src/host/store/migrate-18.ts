@@ -435,12 +435,17 @@ export function migrateHostStore(file: string, schemaSql: string, convert: (db: 
       db.prepare('ATTACH DATABASE ? AS old').run(copyPath);
       db.exec('BEGIN');
       db.exec(schemaSql);
-      const tables = userTables(db, 'main');
-      if (JSON.stringify(userTables(db, 'old')) !== JSON.stringify(tables)) throw new StoreMigrationRefused('schema', 'tables', 'the store has other tables than schema 17');
+      // Schema 17 gained tables without a version bump (standing_rules, hidden_roots): a store written before one joined
+      // starts it empty. A table this build does not know refuses the store.
+      const known = new Set(userTables(db, 'main'));
+      const tables = userTables(db, 'old');
+      const unknown = tables.filter(table => !known.has(table));
+      if (unknown.length > 0) throw new StoreMigrationRefused('schema', 'tables', `the store has tables schema 17 lacks: ${unknown.join(', ')}`);
       for (const table of tables) {
         if (table === 'meta') db.exec(`INSERT OR REPLACE INTO main.meta SELECT key, value FROM old.meta WHERE key <> 'schema'`);
         else if (table !== 'widgets' && table !== 'reports') {
-          // By name: a store written before a nullable column joined schema 17 (topics.budget) leaves it at its default.
+          // By name: a store written before a column with a default joined schema 17 (topics.budget, topic_posts.kind)
+          // leaves it at that default.
           const columns = (db.prepare(`PRAGMA old.table_info("${table}")`).all() as unknown as { name: string }[]).map(c => `"${c.name}"`).join(', ');
           db.exec(`INSERT INTO main."${table}" (${columns}) SELECT ${columns} FROM old."${table}"`);
         }

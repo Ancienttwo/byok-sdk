@@ -22,9 +22,10 @@ import type { WidgetActionTable } from '../../widgets/translate.ts';
 import { CLI_ARTIFACT_FORMATS, CLI_CONNECTORS, type CliConnectorId, type CliSaveParams } from '../../bridge/domains/cli-connectors.ts';
 import type { SavedRemote } from '../cli-connectors/vendors.ts';
 import type {
-  AdmittedReport, AdmittedWidget, BotConnector, BotProfile, BotResource, BotRow, EffectShot, EffectShotOwner, InputEntry, PageCaller,
-  PageRecord, ReportItemId, ReportRecord, GroupProfile, GroupRow, Roster, TopicPostRecord, TopicRow, TopicBotRow,
-  TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission, ReportWriteResult, WidgetCaller, WidgetRecord, WidgetSource,
+  AdmittedReport, AdmittedWidget, BotConnector, BotProfile, BotResource, BotRow, EffectShot, EffectShotOwner, HiddenRootKind, InputEntry,
+  PageCaller, PageRecord, ReportItemId, ReportRecord, GroupProfile, GroupRow, Roster, TopicForwardKind, TopicForwardRow, TopicPostKind,
+  TopicPostRecord, TopicRow, TopicBotRow, StandingRule, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission,
+  ReportWriteResult, WidgetCaller, WidgetRecord, WidgetSource,
 } from './types.ts';
 import { convertStoreRows, migrateHostStore, MIGRATABLE_SCHEMA, StoreMigrationRefused, type ConvertedRows } from './migrate-18.ts';
 
@@ -76,7 +77,7 @@ CREATE INDEX entries_thread ON entries (thread_id, seq);
 CREATE TABLE turns (turn_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TEXT, root TEXT NOT NULL, seq INTEGER NOT NULL, projection TEXT NOT NULL,
   concluded INTEGER NOT NULL DEFAULT 0, retained INTEGER NOT NULL DEFAULT 0) STRICT;
 CREATE INDEX turns_bot ON turns (bot_id, seq);
-INSERT INTO meta (key, value) VALUES ('schema', ${SCHEMA_VERSION}), ('team_revision', 0), ('widget_seq', 0), ('report_seq', 0), ('page_seq', 0), ('inbound_mcp_enabled', 0);
+INSERT INTO meta (key, value) VALUES ('schema', ${SCHEMA_VERSION}), ('team_revision', 0), ('widget_seq', 0), ('report_seq', 0), ('page_seq', 0), ('inbound_mcp_enabled', 0), ('conflict_check_at', 0);
 CREATE TABLE widgets (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TEXT NOT NULL, turn_id TEXT NOT NULL,
   anchor INTEGER NOT NULL CHECK (anchor >= 0), component TEXT NOT NULL, record TEXT NOT NULL, actions TEXT NOT NULL, request TEXT) STRICT;
 CREATE INDEX widgets_bot ON widgets (bot_id, id);
@@ -107,7 +108,8 @@ CREATE TABLE topics (id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES grou
   budget INTEGER CHECK (budget IS NULL OR budget > 0)) STRICT;
 CREATE INDEX topics_group ON topics (group_id, created);
 CREATE TABLE topic_posts (seq INTEGER PRIMARY KEY AUTOINCREMENT, topic_id TEXT NOT NULL REFERENCES topics (id), action_id TEXT NOT NULL UNIQUE,
-  author TEXT NOT NULL, text TEXT NOT NULL, mentions TEXT NOT NULL, targets TEXT NOT NULL, at INTEGER NOT NULL,
+  author TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'post' CHECK (kind IN ('post', 'call', 'synthesis', 'verify')),
+  text TEXT NOT NULL, mentions TEXT NOT NULL, targets TEXT NOT NULL, ref_seq INTEGER, at INTEGER NOT NULL,
   delivered INTEGER NOT NULL DEFAULT 0) STRICT;
 CREATE INDEX topic_posts_topic ON topic_posts (topic_id, seq);
 CREATE TABLE topic_bots (topic_id TEXT NOT NULL REFERENCES topics (id), bot_id TEXT NOT NULL REFERENCES bots (id),
@@ -115,10 +117,14 @@ CREATE TABLE topic_bots (topic_id TEXT NOT NULL REFERENCES topics (id), bot_id T
   PRIMARY KEY (topic_id, bot_id)) STRICT;
 CREATE TABLE topic_inputs (action_id TEXT PRIMARY KEY, topic_id TEXT NOT NULL REFERENCES topics (id), bot_id TEXT NOT NULL REFERENCES bots (id)) STRICT;
 CREATE INDEX topic_inputs_topic ON topic_inputs (topic_id);
-CREATE TABLE topic_forwards (turn_id TEXT PRIMARY KEY, topic_id TEXT NOT NULL REFERENCES topics (id), bot_id TEXT NOT NULL REFERENCES bots (id)) STRICT;
+CREATE TABLE topic_forwards (turn_id TEXT PRIMARY KEY, topic_id TEXT NOT NULL REFERENCES topics (id), bot_id TEXT NOT NULL REFERENCES bots (id),
+  kind TEXT NOT NULL DEFAULT 'call' CHECK (kind IN ('call', 'synthesis', 'verify', 'answer')), action_id TEXT) STRICT;
 CREATE INDEX topic_forwards_topic ON topic_forwards (topic_id);
 CREATE TABLE topic_tags (topic_id TEXT NOT NULL REFERENCES topics (id), tag TEXT NOT NULL, PRIMARY KEY (topic_id, tag)) STRICT;
 CREATE INDEX topic_tags_tag ON topic_tags (tag);
+CREATE TABLE hidden_roots (action_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL REFERENCES bots (id),
+  kind TEXT NOT NULL CHECK (kind IN ('conflict_check'))) STRICT;
+CREATE INDEX hidden_roots_bot ON hidden_roots (bot_id);
 CREATE TABLE bot_resources (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL REFERENCES bots (id),
   kind TEXT NOT NULL CHECK (kind IN ('folder', 'file')), name TEXT NOT NULL, path TEXT NOT NULL,
   access TEXT NOT NULL CHECK (access IN ('read', 'write')), added INTEGER NOT NULL,
@@ -170,6 +176,14 @@ CREATE TABLE inbound_mcp_calls (
   CHECK ((tool_name IS NULL) = (scope IS NULL)),
   CHECK (method = 'tools/call' OR tool_name IS NULL)
 ) STRICT;
+CREATE TABLE standing_rules (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT REFERENCES bots (id) CHECK (bot_id IS NULL OR bot_id <> ''),
+  action TEXT NOT NULL CHECK (action <> ''),
+  created_at INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX standing_rules_bot_action ON standing_rules (bot_id, action) WHERE bot_id IS NOT NULL;
+CREATE UNIQUE INDEX standing_rules_all_action ON standing_rules (action) WHERE bot_id IS NULL;
 `;
 
 /** The newest screenshots a Bot keeps; an older one is deleted when a newer one is written, so the store stays bounded. */
@@ -338,10 +352,24 @@ function resourceOf(row: ResourceRecord): BotResource {
   return { id: row.id, kind: row.kind, name: row.name, path: row.path, access: row.access, added: row.added };
 }
 
+interface StandingRuleRecord { id: string; bot_id: string | null; action: string; created_at: number }
+
+function standingRuleOf(row: StandingRuleRecord): StandingRule {
+  return { id: row.id, botId: row.bot_id, action: row.action, createdAt: row.created_at };
+}
+
 interface GroupRecord { id: string; name: string; announcement: string; archived: number; created: number }
 interface TopicRecord { id: string; group_id: string; title: string; created: number; pinned: number; archived: number; viewed: number; budget: number | null }
-interface TopicPostRow { seq: number; topic_id: string; action_id: string; author: string; text: string; mentions: string; targets: string; at: number; delivered: number }
+interface TopicPostRow {
+  seq: number; topic_id: string; action_id: string; author: string; kind: TopicPostKind; text: string; mentions: string; targets: string;
+  ref_seq: number | null; at: number; delivered: number;
+}
 interface TopicBotRecord { topic_id: string; bot_id: string; called_by: string; joined: number; scanned: number }
+
+const HIDDEN_ROOTS_SQL = `SELECT ein.turn_id FROM hidden_roots hr JOIN entries ein ON ein.action_id = hr.action_id WHERE ein.turn_id IS NOT NULL`;
+const VISIBLE_ENTRY_SQL = `NOT EXISTS (SELECT 1 FROM hidden_roots hr WHERE hr.action_id = e.action_id)
+  AND (e.turn_id IS NULL OR (e.turn_id NOT IN (${HIDDEN_ROOTS_SQL})
+    AND NOT EXISTS (SELECT 1 FROM turns ht WHERE ht.turn_id = e.turn_id AND ht.root IN (${HIDDEN_ROOTS_SQL}))))`;
 
 function groupOf(row: GroupRecord): GroupRow {
   return { id: row.id, name: row.name, announcement: row.announcement, archived: row.archived === 1, created: row.created };
@@ -359,7 +387,9 @@ function botIds(value: string, what: string): string[] {
 
 function topicPostOf(row: TopicPostRow): TopicPostRecord {
   return {
-    seq: row.seq, topicId: row.topic_id, actionId: row.action_id, author: row.author, text: row.text, at: row.at, delivered: row.delivered === 1,
+    seq: row.seq, topicId: row.topic_id, actionId: row.action_id, author: row.author, kind: row.kind, text: row.text, at: row.at,
+    delivered: row.delivered === 1,
+    ...(row.ref_seq === null ? {} : { refSeq: row.ref_seq }),
     mentions: botIds(row.mentions, `mentions of topic post ${row.action_id}`), targets: botIds(row.targets, `targets of topic post ${row.action_id}`),
   };
 }
@@ -850,18 +880,18 @@ export class HostStore {
    * after it (at or past its `seq`, in the order {@link turns} gives), for every Bot at once.
    */
   latest(): { entries: TranscriptEntry[]; turns: TurnRecord[] } {
-    const last = `SELECT bot_id, MAX(seq) AS seq FROM entries GROUP BY bot_id`;
+    const last = `SELECT e.bot_id, MAX(e.seq) AS seq FROM entries e WHERE ${VISIBLE_ENTRY_SQL} GROUP BY e.bot_id`;
     const entries = (this.db.prepare(`SELECT e.* FROM entries e JOIN (${last}) m ON e.seq = m.seq`).all() as unknown as EntryRow[]).map(entryOf);
     const turns = (this.db.prepare(`SELECT t.*, e.text AS reply FROM turns t LEFT JOIN (${last}) m ON m.bot_id = t.bot_id
       LEFT JOIN entries e ON e.kind = 'reply' AND e.turn_id = t.turn_id
-      WHERE t.seq >= COALESCE(m.seq, 0) ORDER BY t.seq, t.turn_id`).all() as unknown as TurnRow[]).map(turnOf);
+      WHERE t.seq >= COALESCE(m.seq, 0) AND t.root NOT IN (${HIDDEN_ROOTS_SQL}) ORDER BY t.seq, t.turn_id`).all() as unknown as TurnRow[]).map(turnOf);
     return { entries, turns };
   }
 
   /** When each thread's transcript rows last changed, epoch ms, by thread id: the threads' times (#2711). */
   threadTimes(): Map<string, number> {
-    return new Map((this.db.prepare(`SELECT thread_id, MAX(at) AS at FROM entries GROUP BY thread_id`).all() as Array<{ thread_id: string; at: number }>)
-      .map(row => [row.thread_id, row.at] as const));
+    return new Map((this.db.prepare(`SELECT e.thread_id, MAX(e.at) AS at FROM entries e WHERE ${VISIBLE_ENTRY_SQL} GROUP BY e.thread_id`)
+      .all() as Array<{ thread_id: string; at: number }>).map(row => [row.thread_id, row.at] as const));
   }
 
   /** The `seq` of the input that a Turn answers, once the input is bound to it. */
@@ -1330,17 +1360,18 @@ export class HostStore {
    * A retry with the same arguments returns the first record. The group and the topic must not be archived.
    */
   recordTopicPost(post: {
-    readonly actionId: string; readonly author: string; readonly text: string; readonly mentions: readonly string[]; readonly targets: readonly string[];
-    readonly tags: readonly string[];
+    readonly actionId: string; readonly author: string; readonly kind?: TopicPostKind; readonly text: string;
+    readonly mentions: readonly string[]; readonly targets: readonly string[]; readonly tags: readonly string[]; readonly refSeq?: number;
   }
     & ({ readonly groupId: string; readonly title: string } | { readonly topicId: string })): TopicPostRecord {
+    const kind: TopicPostKind = post.kind ?? (post.author === 'user' ? 'post' : 'call');
     return this.transaction(() => {
       const prior = this.db.prepare(`SELECT * FROM topic_posts WHERE action_id = ?`).get(post.actionId) as TopicPostRow | undefined;
       if (prior) {
         const record = topicPostOf(prior);
         const topicId = 'topicId' in post ? post.topicId : this.topic(record.topicId).groupId === post.groupId ? record.topicId : undefined;
-        if (record.topicId !== topicId || record.author !== post.author || record.text !== post.text || !sameList(record.mentions, post.mentions)
-          || !sameList(record.targets, post.targets)) {
+        if (record.topicId !== topicId || record.author !== post.author || record.kind !== kind || record.text !== post.text
+          || record.refSeq !== post.refSeq || !sameList(record.mentions, post.mentions) || !sameList(record.targets, post.targets)) {
           throw new StoreConflictError(`Topic post ${post.actionId} was written with other arguments`);
         }
         return record;
@@ -1357,8 +1388,8 @@ export class HostStore {
         topicId = `topic-${post.actionId}`;
         this.db.prepare(`INSERT INTO topics (id, group_id, title, created) VALUES (?, ?, ?, ?)`).run(topicId, post.groupId, post.title, this.now());
       }
-      const row = this.db.prepare(`INSERT INTO topic_posts (topic_id, action_id, author, text, mentions, targets, at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *`)
-        .get(topicId, post.actionId, post.author, post.text, JSON.stringify(post.mentions), JSON.stringify(post.targets), this.now()) as unknown as TopicPostRow;
+      const row = this.db.prepare(`INSERT INTO topic_posts (topic_id, action_id, author, kind, text, mentions, targets, ref_seq, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`)
+        .get(topicId, post.actionId, post.author, kind, post.text, JSON.stringify(post.mentions), JSON.stringify(post.targets), post.refSeq ?? null, this.now()) as unknown as TopicPostRow;
       const tag = this.db.prepare(`INSERT OR IGNORE INTO topic_tags (topic_id, tag) VALUES (?, ?)`);
       for (const name of post.tags) tag.run(topicId, name);
       return topicPostOf(row);
@@ -1413,9 +1444,48 @@ export class HostStore {
     return roots;
   }
 
-  /** A Bot's call forwarded into another Bot's `main` for a topic: the forward Turn, which is its own root. */
-  recordTopicForward(turnId: string, topicId: string, botId: string): void {
-    this.db.prepare(`INSERT OR IGNORE INTO topic_forwards (turn_id, topic_id, bot_id) VALUES (?, ?, ?)`).run(turnId, topicId, botId);
+  /** A forward Turn tied to a topic: Bot `@` call, Host synthesis/verification forward, or an answer continuation. */
+  recordTopicForward(turnId: string, topicId: string, botId: string, kind: TopicForwardKind = 'call', actionId?: string): void {
+    this.db.prepare(`INSERT OR IGNORE INTO topic_forwards (turn_id, topic_id, bot_id, kind, action_id) VALUES (?, ?, ?, ?, ?)`)
+      .run(turnId, topicId, botId, kind, actionId ?? null);
+  }
+
+  /** Forward rows recorded for a topic, with why each forward was sent. */
+  topicForwards(topicId: string): TopicForwardRow[] {
+    return (this.db.prepare(`SELECT turn_id, topic_id, bot_id, kind, action_id FROM topic_forwards WHERE topic_id = ?`).all(topicId) as Array<{
+      turn_id: string; topic_id: string; bot_id: string; kind: TopicForwardKind; action_id: string | null;
+    }>).map(row => ({
+      turnId: row.turn_id, topicId: row.topic_id, botId: row.bot_id, kind: row.kind,
+      ...(row.action_id === null ? {} : { actionId: row.action_id }),
+    }));
+  }
+
+  /** Marks an input action on a Bot's `main` as a hidden background root (input and plain replies hidden in view; `ask_user` stays visible). */
+  recordHiddenRoot(actionId: string, botId: string, kind: HiddenRootKind): void {
+    this.transaction(() => {
+      this.requireBot(botId);
+      const prior = this.db.prepare(`SELECT bot_id, kind FROM hidden_roots WHERE action_id = ?`).get(actionId) as { bot_id: string; kind: string } | undefined;
+      if (prior) {
+        if (prior.bot_id !== botId || prior.kind !== kind) throw new StoreConflictError(`Hidden root ${actionId} was written with other arguments`);
+        return;
+      }
+      this.db.prepare(`INSERT INTO hidden_roots (action_id, bot_id, kind) VALUES (?, ?, ?)`).run(actionId, botId, kind);
+    });
+  }
+
+  /** Hidden root input action ids for a Bot. */
+  botHiddenInputs(botId: string): Array<{ actionId: string; kind: HiddenRootKind }> {
+    return (this.db.prepare(`SELECT action_id, kind FROM hidden_roots WHERE bot_id = ?`).all(botId) as Array<{ action_id: string; kind: HiddenRootKind }>)
+      .map(row => ({ actionId: row.action_id, kind: row.kind }));
+  }
+
+  /** Timestamp (epoch ms) of the last completed cross-topic conflict check, or 0 before the first one. */
+  conflictCheckAt(): number {
+    return (this.db.prepare(`SELECT value FROM meta WHERE key = 'conflict_check_at'`).get() as { value: number }).value;
+  }
+
+  setConflictCheckAt(at: number): void {
+    this.db.prepare(`UPDATE meta SET value = ? WHERE key = 'conflict_check_at'`).run(at);
   }
 
   /** What ties the Bot's `main` Turns to topics: the inputs of owner posts (by action id) and the forwards of Bot calls (by root). */
@@ -1665,6 +1735,49 @@ export class HostStore {
       JOIN bot_connectors c ON c.bot_id = r.bot_id AND c.connector = 'google_drive'
       LEFT JOIN artifact_saves d ON d.service = 'drive' AND d.bot_id = r.bot_id AND d.artifact_key = 'r' || r.id AND d.kind = 'report_pdf'
       WHERE d.rev IS NULL OR d.rev < json_extract(r.record, '$.rev') ORDER BY r.id`).all() as unknown as DrivePending[];
+  }
+
+  /** Every standing auto-confirm rule, oldest first (ADR-0084). */
+  standingRules(): StandingRule[] {
+    const rows = this.db.prepare(`SELECT id, bot_id, action, created_at FROM standing_rules ORDER BY created_at ASC, id ASC`)
+      .all() as unknown as StandingRuleRecord[];
+    return rows.map(standingRuleOf);
+  }
+
+  /**
+   * Adds a standing auto-confirm rule for `(botId, action)` (`botId: null` = every Bot).
+   * Idempotent: returns the existing row unchanged when `(botId, action)` already exists.
+   */
+  addStandingRule(input: { readonly botId: string | null; readonly action: string }): StandingRule {
+    return this.transaction(() => {
+      if (input.botId !== null) this.requireBot(input.botId);
+      const existing = (input.botId === null
+        ? this.db.prepare(`SELECT id, bot_id, action, created_at FROM standing_rules WHERE bot_id IS NULL AND action = ?`).get(input.action)
+        : this.db.prepare(`SELECT id, bot_id, action, created_at FROM standing_rules WHERE bot_id = ? AND action = ?`).get(input.botId, input.action)
+      ) as StandingRuleRecord | undefined;
+      if (existing) return standingRuleOf(existing);
+      const id = `rule-${randomBytes(16).toString('hex')}`;
+      const createdAt = this.now();
+      this.db.prepare(`INSERT INTO standing_rules (id, bot_id, action, created_at) VALUES (?, ?, ?, ?)`)
+        .run(id, input.botId, input.action, createdAt);
+      return { id, botId: input.botId, action: input.action, createdAt };
+    });
+  }
+
+  /** Removes one standing rule by id; never alters already-confirmed cards. */
+  removeStandingRule(id: string): boolean {
+    const { changes } = this.db.prepare(`DELETE FROM standing_rules WHERE id = ?`).run(id);
+    return Number(changes) > 0;
+  }
+
+  /** Returns the matching standing rule for `(botId, action)`, preferring a Bot-specific rule over `botId: null`. */
+  matchingStandingRule(botId: string, action: string): StandingRule | undefined {
+    const row = this.db.prepare(
+      `SELECT id, bot_id, action, created_at FROM standing_rules
+        WHERE action = ? AND (bot_id = ? OR bot_id IS NULL)
+        ORDER BY (bot_id IS NULL) ASC, created_at ASC, id ASC LIMIT 1`,
+    ).get(action, botId) as StandingRuleRecord | undefined;
+    return row ? standingRuleOf(row) : undefined;
   }
 
   private connectorRows(botId: string): BotConnector[] {

@@ -543,6 +543,7 @@ export type {
   AskUserOption,
   AskUserAction,
   ConfirmableAction,
+  ProposeRuleAction,
   RoutineScheduleFields,
   CreateRoutineAction,
   UpdateRoutineAction,
