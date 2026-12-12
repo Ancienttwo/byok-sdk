@@ -4,7 +4,7 @@ import type { WindowRef } from "nsh/desktop";
 import type { PageRef } from "../../../src/bridge/domains/bot.ts";
 import type { ComputerAccess, ShellView } from "../../../src/bridge/domains/shell.ts";
 import type { SupervisedHostState } from "../../../src/bridge/protocol.ts";
-import { BridgeCallError, bridge, toBridgeCallError } from "../bridge.ts";
+import { BridgeCallError, bindBridge, bridge, createBridge, toBridgeCallError } from "../bridge.ts";
 import { t } from "../i18n.ts";
 import { bridgeErrorText } from "../statusCopy.ts";
 import {
@@ -16,6 +16,8 @@ import {
   setShellStart,
 } from "./host.ts";
 import { inspector, route } from "./navigation.ts";
+
+bindBridge(createBridge((method, params) => ByokShell.call(method, params)));
 
 export type AppearanceMode = "light" | "dark" | "system";
 

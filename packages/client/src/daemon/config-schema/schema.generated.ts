@@ -1716,7 +1716,19 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
               "required": [
                 "command"
               ],
-              "additionalProperties": false
+              "additionalProperties": false,
+              "x-byok-embeddedAlternative": {
+                "type": "object",
+                "properties": {
+                  "connectionId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "connectionId"
+                ],
+                "additionalProperties": false
+              }
             }
           }
         },
@@ -1725,6 +1737,10 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
         ],
         "additionalProperties": false
       }
+    },
+    "resolveMcpConnection": {
+      "x-byok-surface": "embedded-only",
+      "not": {}
     },
     "hostReservedToolsets": {
       "x-byok-surface": "embedded-only",

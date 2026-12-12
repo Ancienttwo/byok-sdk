@@ -58,7 +58,7 @@ export interface TaskRunnerDeps {
    */
   runtimePreference?: RuntimeId[];
   /** One registry read per offer, including the exact definitions' revisions. */
-  getMcpToolsetSnapshot?: () => Pick<McpToolsetRegistrySnapshot, 'toolsets' | 'definitionRevisions'>;
+  getMcpToolsetSnapshot?: () => Pick<McpToolsetRegistrySnapshot, 'toolsets' | 'definitionRevisions' | 'resolveMcpConnection'>;
   /**
    * Keeps each toolset's complete admission `tools/list` answer in the same
    * registry `getMcpToolsetSnapshot` reads. The daemon sets both.

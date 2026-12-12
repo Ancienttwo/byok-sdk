@@ -12,11 +12,12 @@ import { needsCheck, type NeedsCheck } from './needs.ts';
 import { candidateIds, scanAgentTools, type SavedTools, type ScanPlaces } from './scan.ts';
 import type { CatalogEntryView, CatalogInstallProgress, FoundTool, ImportOutcome, ToolsAddResult, ToolsImportResult } from './types.ts';
 
+const connectParams = z.strictObject({ key: z.string().min(1).max(300), revision: z.string().regex(/^[a-f0-9]{64}$/) });
 const importParams = z.strictObject({ keys: z.array(z.string().min(1).max(300)).min(1).max(128) });
 const addParams = z.strictObject({ id: z.string().min(1).max(128) });
 const uninstallParams = z.strictObject({ kind: z.enum(catalogInstallKinds) });
 
-type ToolsContext = Pick<HostContext, 'mcpToolsets' | 'skills' | 'changed' | 'daemon'>;
+type ToolsContext = Pick<HostContext, 'mcpToolsets' | 'skills' | 'changed' | 'daemon' | 'toolConnections'>;
 
 async function savedTools(context: ToolsContext): Promise<SavedTools> {
   const [library, registry] = await Promise.all([context.skills.list(), context.mcpToolsets.toolsets()]);
@@ -92,7 +93,10 @@ export function toolsDomain(
   const entries = overrides.entries ?? CATALOG;
   const places = overrides.places
     ?? (async () => ({ home: homedir(), env: (await buildRuntimeEnvironment({ base: 'login-shell' })).env }));
-  const scan = async () => scanAgentTools(await places(), await savedTools(context));
+  const connections = context.toolConnections;
+  const scan = async () => scanAgentTools(await places(), {
+    ...await savedTools(context), connections: await connections?.catalog(),
+  });
   const needs: NeedsCheck = overrides.needs ?? (async (programs, modules) => {
     const { env, home } = await places();
     return needsCheck(await catalogRuntimePath(root, env, dependencies.platform, home), dependencies.platform)(programs, modules);
@@ -136,7 +140,7 @@ export function toolsDomain(
       const state = progress.get(view.id);
       return { ...view, ...(install === undefined ? {} : { install }), ...(state === undefined ? {} : { progress: state }) };
     });
-    return { views, skillPaths };
+    return { views: connections ? [...views, ...await connections.catalog()] : views, skillPaths };
   }
 
   function parseEntry(raw: unknown): CatalogEntry {
@@ -247,6 +251,21 @@ export function toolsDomain(
     },
     handlers: {
       'tools.scan': async () => ({ found: await scan() }),
+      'tools.cancelConnect': async raw => {
+        const parsed = connectParams.safeParse(raw);
+        if (!parsed.success) throw new BridgeError('invalid_params', 'Invalid connection parameters');
+        return { cancelled: connections?.cancel(parsed.data) ?? false };
+      },
+      'tools.connect': async raw => {
+        const parsed = connectParams.safeParse(raw);
+        if (!parsed.success) throw new BridgeError('invalid_params', 'Invalid connection parameters');
+        if (closing || !connections) return { ok: false, code: 'unavailable' };
+        const { key } = parsed.data;
+        return connections.connect(parsed.data, async () => {
+          const rows = key.startsWith('catalog:') ? await connections.catalog() : await scan();
+          return rows.find(row => row.connection?.key === key)?.connection;
+        }, context.mcpToolsets);
+      },
       'tools.catalog': async () => ({ entries: (await catalog()).views }),
       'tools.add': async raw => add(parseEntry(raw)),
       'tools.install': async raw => {

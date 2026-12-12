@@ -148,17 +148,38 @@ fn contract_parser_fails_closed_on_version_schema_and_invariant_drift() {
 }
 
 #[test]
-fn product_identity_comes_from_nsh_json() {
+fn product_identity_matches_the_app_and_host() {
     let app: serde_json::Value =
         serde_json::from_str(NSH_APP_CONFIG_JSON).expect("nsh.json must parse");
     let expected_name = app["name"].as_str().expect("nsh.json name");
-    let expected_id = app["id"]
-        .as_str()
-        .and_then(|id| id.rsplit_once('.'))
-        .map(|(_, tail)| tail)
-        .expect("nsh.json reverse-DNS id");
-
+    let expected_id = brand::product_id(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .as_path(),
+    );
     assert_eq!(PRODUCT_NAME, expected_name);
     assert_eq!(PRODUCT_ID, expected_id);
     assert_eq!(DEFAULT_KEEP_AWAKE_WHO, PRODUCT_ID);
+}
+
+#[path = "../src/brand.rs"]
+mod brand;
+
+#[test]
+fn a_fork_can_keep_its_store_id_when_the_bundle_suffix_differs() {
+    let app = std::env::temp_dir().join(format!("byok-brand-{}", std::process::id()));
+    std::fs::create_dir_all(app.join("nsh-app")).unwrap();
+    std::fs::write(
+        app.join("nsh-app/nsh.json"),
+        r#"{"id":"com.example.desktop","name":"Example"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        app.join("brand.config.ts"),
+        "const slug: string = 'example'; export default { productId: slug + '-desktop' };",
+    )
+    .unwrap();
+    let id = brand::product_id(&app);
+    std::fs::remove_dir_all(app).unwrap();
+    assert_eq!(id, "example-desktop");
 }

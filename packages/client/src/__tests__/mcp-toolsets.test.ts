@@ -289,6 +289,28 @@ describe('TaskRunner logical MCP toolset resolution', () => {
     }
   });
 
+  it('declines a Host connection before opening it when the adapter lacks the task gateway', async () => {
+    const adapter = new StubRuntimeAdapter('pi', { kind: 'available' }, MCP_CAPABLE);
+    const sent: Envelope[] = [];
+    const connect = vi.fn(async () => { throw new Error('must not connect'); });
+    const registry = new McpToolsetRegistry({ docs: { mcpServers: { docs: { connectionId: 'binding-1' } } } },
+      undefined, () => ({ connect, signal: new AbortController().signal }));
+    const runner = await makeRunner(adapter, sent, undefined, () => registry.snapshot());
+    try {
+      await runner.handleEnvelope(createEnvelope('task.offer', {
+        agentRef: freshTestAgentRef(), ...FRESH_OFFER, instruction: 'x',
+        target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } }, requiredToolsets: ['docs'],
+      }, { taskId: 'task-connection', seq: 1 }));
+      expect(sent.find(envelope => envelope.type === 'task.decline')?.payload)
+        .toMatchObject({ retryable: false, code: 'tool_authorization_unsupported' });
+      expect(JSON.stringify(sent)).not.toContain('binding-1');
+      expect(adapter.startCalls).toHaveLength(0);
+      expect(connect).not.toHaveBeenCalled();
+    } finally {
+      await runner.shutdownActiveTasks('test teardown');
+    }
+  });
+
   it('declines a named runtime that cannot project MCP toolsets', async () => {
     const adapter = new StubRuntimeAdapter('pi', { kind: 'available' }, MCP_UNSUPPORTED);
     const sent: Envelope[] = [];

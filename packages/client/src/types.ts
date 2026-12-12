@@ -1,6 +1,7 @@
 import type { ServiceEnvironmentUnavailableCode } from './service-environment-unavailable.js';
 import type { RuntimeEnvironment } from './runtime/environment.js';
 import type { RuntimeAccountUsage, RuntimeAccountUsageOptions, RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeUnsupportedVersion } from './runtime/runtime-reader-types.js';
+import type { CallToolResult, Tool } from '@modelcontextprotocol/client';
 import type { ExecutionScratch } from './daemon/retention/scratch.js';
 import type { NativeInteractionCapabilities, NativeInteractionChannel } from './native-interactions.js';
 import type { ToolAuthorizationGate } from './tool-authorization.js';
@@ -245,16 +246,44 @@ export function isMcpHttpServerConfig(value: unknown): value is McpHttpServerCon
   return value !== null && typeof value === 'object' && typeof (value as { url?: unknown }).url === 'string';
 }
 
+export interface McpRemoteClient {
+  serverInfo(): { readonly name: string; readonly version: string };
+  listTools(signal?: AbortSignal): Promise<readonly Tool[]>;
+  callTool(name: string, args: Readonly<Record<string, unknown>> | undefined, options?: {
+    readonly signal?: AbortSignal;
+    readonly timeoutMs?: number;
+    readonly toolDefinition?: Tool;
+  }): Promise<CallToolResult>;
+  close(): Promise<void>;
+}
+
+/** Local, non-secret binding. Issue a fresh id whenever the approved target changes. */
+export interface McpToolsetConnectionRef {
+  readonly connectionId: string;
+}
+
+/** A Host-managed connection. Abort the signal to revoke all routes using this binding. */
+export interface McpToolsetConnection {
+  readonly signal: AbortSignal;
+  /** Open an independent client without interactive sign-in. The task gateway owns its lifetime. */
+  connect(signal: AbortSignal): Promise<McpRemoteClient>;
+}
+
+/** Validate the exact local binding at registry load and task admission. Return undefined for an unknown binding. */
+export type McpToolsetConnectionResolver = (
+  input: McpToolsetConnectionRef & { readonly toolsetId: string; readonly serverName: string },
+) => McpToolsetConnection | undefined;
+
 /** A logical group of local MCP servers selectable by a wire-level toolset id. */
 export interface McpToolsetConfig {
   /** Defaults to direct mounting. Search exposure requires a qualified runtime. Prepared inputs require direct exposure. */
   exposure?: 'direct' | 'search';
-  mcpServers: Readonly<Record<string, McpStdioServerConfig & {
+  mcpServers: Readonly<Record<string, McpToolsetConnectionRef | (McpStdioServerConfig & {
     /** Exact Host-approved tool names, granted only to a runtime that declares `mcpToolApprovals`; never an admission requirement. Omitted or empty grants nothing. Local configuration only. */
     readonly approveTools?: readonly string[];
     /** Append a task-context path when this server runs for a task that selected the toolset. Required for requestTaskAssertion. */
     readonly taskContext?: true;
-  }>>;
+  })>>;
 }
 
 /** Embedded-only Host-reserved toolset server (may carry upstream `env` or Streamable HTTP `url`/`headers` mediated via loopback gateway). */
