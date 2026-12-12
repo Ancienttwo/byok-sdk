@@ -17,7 +17,6 @@ export const REPORT_LIMITS = {
   maxAttemptsPerBlock: 4,
   maxSpecBytes: 16 * 1024,
   maxPayloadBytes: 64 * 1024,
-  maxEnvelopeBytes: 2 * 1024,
   maxOpsPerPatch: 16,
   maxPatchBytes: 16 * 1024,
   maxFilters: 3,

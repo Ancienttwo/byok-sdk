@@ -150,7 +150,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 
 ### D6. 上限
 
-- 布局层上限一律用 L1 的 `REPORT_LIMITS`，公版不覆盖：`maxElements` 40、`maxDepth` 4、`maxBlocks` 8、`maxAttemptsPerBlock` 4、`maxSpecBytes` 16 KiB、`maxPayloadBytes` 64 KiB、`maxEnvelopeBytes` 2 KiB。L1 改值时随包更新，公版不改代码。
+- 布局层上限一律用 L1 的 `REPORT_LIMITS`，公版不覆盖：`maxElements` 40、`maxDepth` 4、`maxBlocks` 8、`maxAttemptsPerBlock` 4、`maxSpecBytes` 16 KiB、`maxPayloadBytes` 64 KiB。L1 改值时随包更新，公版不改代码。原来的信封上限 `maxEnvelopeBytes`（2 KiB）已随 [#2975](https://github.com/Ancienttwo/byok-sdk/issues/2975) 删除：摘要信封由 gen-ui 的 `summaryEnvelope` 生成，只含计数、rev、digest 与 `asOf`，不随模型文字变长。
 - `maxPayloadBytes` 只计 L1 载荷（布局与尝试记录）。AiphaBee 估计尝试记录最坏约 13 KiB，64 KiB 足够；不采用 AiphaBee 可选的 32 KiB。条目副本不计入，各自受 ADR-053 的 64 KiB 条目上限约束（最多 8 × 64 KiB），由 `k8.report` 按需读取。
 - Host 自己的配额：每 Turn 1 份研报（O9）。它是 `WIDGET_LIMITS.reportsPerTurn`，与 ADR-053 的 widget 配额在同一个上限模块 `src/widgets/limits.ts` 里。
 - 不变量：`REPORT_LIMITS.maxBlocks` 不大于 ADR-053 的 `widgetsPerTurn`（`examples/desktop-bot-app/src/widgets/limits.ts:8`），二者现在都是 8。(D) 下每个块消耗本 Turn 一个 widget 配额，块数大于配额的布局永远组不成。单块重试不计入 `widgetsPerTurn`（D4）。Host 切片加一个测试断言这条不变量；改动任何一边都要保持它，提高 widget 配额按 ADR-053 D6 处理。

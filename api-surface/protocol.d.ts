@@ -7641,7 +7641,6 @@ export declare const REPORT_LIMITS: {
     readonly maxAttemptsPerBlock: 4;
     readonly maxSpecBytes: number;
     readonly maxPayloadBytes: number;
-    readonly maxEnvelopeBytes: number;
     readonly maxOpsPerPatch: 16;
     readonly maxPatchBytes: number;
     readonly maxFilters: 3;
