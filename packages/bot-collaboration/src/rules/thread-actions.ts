@@ -7,7 +7,7 @@ import { arbitrateCancel, cancellable, releaseRootBudget, type DelegationState, 
 import { observes, type AutonomyGate } from './autonomy.js';
 import { frame } from './frame.js';
 import { activeThreads, addThread, BOT_ACTIVE_THREADS_MAX, botThreadId, cutTitle, forwardRef, forwardTurnId, isMainThread, latestEndedTurn,
-  lowerAuthority, openThreadOf, ownerThreadId, reactRef, REACTION_MAX_PER_MESSAGE, reactionEmoji, reactionMessageKey, resolveEvidence, routineThreadId,
+  lowerAuthority, openThreadOf, ownerThreadId, reactRef, REACTION_MAX_PER_MESSAGE, reactionEmoji, reactionMessageKey, routineThreadId,
   stateThreadFacts, THREAD_AUTO_CLOSE_MS, THREAD_MESSAGE_LIMIT, THREAD_OPEN_LIMIT, ThreadError, threadMessageText, threadMessageTurnId,
   threadOf, threadReason, threadStatus, threadTitle, type StateThreadFactsSlice, type Thread, type ThreadCleanupIntent, type ThreadOrigin,
   type ThreadRuntimeFacts, type ThreadStatus, type ThreadsState } from './threads.js';
@@ -147,8 +147,7 @@ export function applyResolveThread(state: ThreadActionState, turn: Turn, outcome
     if (target.origin === 'main') throw new ThreadError('main_thread', 'The main thread never closes');
     if (target.origin === 'routine') throw new ThreadError('routine_open', 'Routine threads cannot be resolved by outcome');
     if (target.origin === 'watch') throw new ThreadError('watch_open', 'Watch threads cannot be resolved by outcome');
-    const evidence = resolveEvidence(action.evidence);
-    const disposed = closeThread(state, target.id, now, facts, publish, true, turn.id, evidence);
+    const disposed = closeThread(state, target.id, now, facts, publish, true, turn.id, action.evidence);
     cancel.push(...disposed.cancel);
     deliver = deliver || disposed.deliver;
   }));

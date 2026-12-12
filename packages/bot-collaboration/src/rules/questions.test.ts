@@ -103,7 +103,7 @@ it('ADR-0082: skips non-expiring, text, closed-thread, closed-question, archived
   state.questions.live = { id: 'live', turnId: 't1', value: expiringAsk(5, 'a'), expiresAt: 500 };
 
   expect(questionDue(state)).toEqual([500]);
-  expect(expireQuestions(state, 500)).toEqual(['live']);
+  expect(expireQuestions(state, 500, () => {})).toEqual(['live']);
   expect(state.questions.live).toMatchObject({ answer: 'a', answeredBy: 'expiry' });
   expect(state.turns[hash(['answer', 'live'])]!.threadId).toBe(work);
   for (const id of ['noExpiry', 'textQ', 'closedQ', 'closedT', 'archivedBot', 'suspendedBot']) {

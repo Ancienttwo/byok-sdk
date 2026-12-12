@@ -24,9 +24,9 @@ appliesTo:
 
 ### 2. `resolve_thread` 强制提交完成证据
 
-- `ResolveThreadAction` 新增必填字段 `evidence: Array<{ kind: 'link' | 'diff' | 'test' | 'file'; ref: string (1..512 code points); note?: string (1..200 code points) }>`，数组长度 `1..8`。Schema 层直接拒绝无证据的 `resolve_thread`，K8 在 `applyResolveThread` 经共享校验 `resolveEvidence` 再次守住边界（错误码 `invalid_evidence`）。
+- `ResolveThreadAction` 新增必填字段 `evidence: Array<{ kind: 'link' | 'diff' | 'test' | 'file'; ref: string (1..200 code points); note?: string (1..80 code points) }>`，数组长度 `1..3`（单次 outcome 的 `resolveThreadMaxItems` 保持 4）。`bot-turn-outcome.v4` Schema 与契约（含 `blank-text`）在边界一次校验并拒绝无证据或空白证据的 `resolve_thread`，K8 直接存入已通过边界校验的类型化 `ResolveThreadEvidence[]`（跨宿主切换导入边界 `migration.ts` 保留 untrusted 输入校验）。
 - K8 将证据存入已关闭线程的 `Thread.evidence`，在 `reopenThread` 重新打开线程时清除旧证据，避免过时证据误导后续工作。
-- 将 `RESULT_OUTCOME_MAX_BYTES` 从 128 KiB（`131_072`）提升至 256 KiB（`262_144`）。按 `resultOutcomeMaxBytes` 的 6 字节/码点最坏 JSON 转义上界计算，单条 `resolve_thread`（含 8 条最大证据）占 34,550 字节，4 条 `resolve_thread` 占 138,197 字节，已超过 128 KiB；提升到 256 KiB 后最大 `mainBot` outcome 上界为 241,374 字节（仍仅为 1 MiB wire 上限 `RESULT_DOCUMENT_MAX_BYTES` 的四分之一），延续 `#2712`（64 KiB → 128 KiB）的预算规则。
+- `RESULT_OUTCOME_MAX_BYTES` 保持 128 KiB（`131_072`）不变。将每条 `resolve_thread` 的证据收紧为最多 3 项、`ref` ≤ 200 码点、`note` ≤ 80 码点后，按 `resultOutcomeMaxBytes`（6 字节/码点最坏 JSON 转义上界）测得最大 `mainBot` outcome 上界为 `124,130` 字节，在 128 KiB 上限下保留 `6,942` 字节余量，可同时容纳同一版 schema 新增的其他动作（如 `propose_rule`）。
 
 ### 3. Host 投影、模型提示与桌面 Bridge
 

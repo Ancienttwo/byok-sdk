@@ -234,7 +234,7 @@ describe('submit_result: stage, ack and turn_end', () => {
     expect(rejected.issues.length).toBeGreaterThan(0);
     expect(rejected.issues.length).toBeLessThanOrEqual(RESULT_ISSUES_MAX_COUNT);
     for (const issue of rejected.issues) expect(issue).toEqual({ pointer: expect.any(String), keyword: expect.any(String), message: expect.any(String) });
-    const tooBig = await runner.submitAgentResult({ contextToken, outcome: { verdict: 'pass', score: 1, notes: ['x'.repeat(270_000)] } });
+    const tooBig = await runner.submitAgentResult({ contextToken, outcome: { verdict: 'pass', score: 1, notes: ['x'.repeat(140_000)] } });
     expect(tooBig).toMatchObject({ state: 'rejected', reason: 'over-cap' });
     expect(await stagedOnDisk(hostStorageRoot, 'invalid-task')).toBeUndefined();
     const home = path.join(await fs.realpath(hostStorageRoot), 'agents', AGENT_REF.agentId, AGENT_RESULT_DIRECTORY);

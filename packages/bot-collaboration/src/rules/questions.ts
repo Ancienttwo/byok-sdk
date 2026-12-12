@@ -11,23 +11,20 @@ export type QuestionState = TurnsState & {
   };
 };
 
+type SingleChoiceAsk = Extract<Question['value'], { answerKind: 'single_choice' }>;
+
 function expirableQuestion(
   state: Pick<QuestionState, 'threads' | 'turns' | 'team'>,
   question: Question,
 ): { botId: string; threadId: string; defaultOption: string; expiresAt: number } | undefined {
-  if (question.answer !== undefined || question.closed) return undefined;
-  if (question.expiresAt === undefined || question.value.answerKind !== 'single_choice' || question.value.expires === undefined) {
-    return undefined;
-  }
-  const origin = Object.hasOwn(state.turns, question.turnId) ? state.turns[question.turnId] : undefined;
-  if (!origin) return undefined;
-  const thread = Object.hasOwn(state.threads, origin.threadId) ? state.threads[origin.threadId] : undefined;
-  if (!thread || thread.state !== 'open') return undefined;
+  if (question.answer !== undefined || question.closed || question.expiresAt === undefined) return undefined;
+  const origin = state.turns[question.turnId]!;
+  if (state.threads[origin.threadId]!.state !== 'open') return undefined;
   if (inactive(state.team.bots[origin.botId])) return undefined;
   return {
     botId: origin.botId,
     threadId: origin.threadId,
-    defaultOption: question.value.expires.default,
+    defaultOption: (question.value as SingleChoiceAsk).expires!.default,
     expiresAt: question.expiresAt,
   };
 }
@@ -42,7 +39,7 @@ export function recordQuestionAnswer(
   answer: string,
   answeredBy: QuestionAnsweredBy,
   now: number,
-  publish?: Publish,
+  publish: Publish,
 ): boolean {
   if (question.answer !== undefined) return false;
   const { botId, threadId } = state.turns[question.turnId]!;
@@ -60,7 +57,7 @@ export function recordQuestionAnswer(
     hop: 0,
     authority: 'owner',
   });
-  publish?.(`question:${question.id}:answered`, json(question));
+  publish(`question:${question.id}:answered`, json(question));
   return true;
 }
 
@@ -68,7 +65,7 @@ export function recordQuestionAnswer(
  * Answers every overdue expiring `single_choice` question with its `expires.default`, recording `answeredBy: 'expiry'`.
  * Runs in `syncHead` (including recovery after Host restart) before Turn freezing so the answer Turn freezes in the same pass.
  */
-export function expireQuestions(state: QuestionState, now: number, publish?: Publish): string[] {
+export function expireQuestions(state: QuestionState, now: number, publish: Publish): string[] {
   const answered: string[] = [];
   for (const question of Object.values(state.questions)) {
     const expirable = expirableQuestion(state, question);
@@ -81,22 +78,11 @@ export function expireQuestions(state: QuestionState, now: number, publish?: Pub
 }
 
 /** Due times (epoch ms) of unanswered, unclosed expiring questions whose Bot and thread can take the answer Turn. */
-export function questionDue(state: {
-  readonly questions?: Readonly<Record<string, Question>>;
-  readonly turns?: QuestionState['turns'];
-  readonly threads?: QuestionState['threads'];
-  readonly team?: QuestionState['team'];
-}): number[] {
-  if (!state.questions) return [];
+export function questionDue(state: QuestionState): number[] {
   const times: number[] = [];
   for (const question of Object.values(state.questions)) {
-    if (question.answer !== undefined || question.closed || question.expiresAt === undefined) continue;
-    if (question.value.answerKind !== 'single_choice' || question.value.expires === undefined) continue;
-    if (state.turns && state.threads && state.team
-      && !expirableQuestion({ turns: state.turns, threads: state.threads, team: state.team }, question)) {
-      continue;
-    }
-    times.push(question.expiresAt);
+    const expirable = expirableQuestion(state, question);
+    if (expirable) times.push(expirable.expiresAt);
   }
   return times;
 }

@@ -17,10 +17,11 @@ export function collaborationDue(
   state: Pick<DelegationState, 'delegations'> & CoalesceState & {
     readonly cards: Readonly<Record<string, Card>>;
     readonly mailbox?: MailboxState;
-    readonly threads?: StateThreadFactsSlice['threads'];
+    readonly threads?: QuestionState['threads'];
     readonly threadViews?: StateThreadFactsSlice['threadViews'];
-    readonly turns?: StateThreadFactsSlice['turns'];
-    readonly questions?: StateThreadFactsSlice['questions'];
+    readonly turns?: QuestionState['turns'];
+    readonly budgets?: QuestionState['budgets'];
+    readonly questions?: QuestionState['questions'];
     readonly team?: QuestionState['team'];
   },
   timers?: DelegationTimers,
@@ -31,7 +32,15 @@ export function collaborationDue(
     ...Object.values(state.inputBatches ?? {}).filter(batch => batch.state === 'open').map(batch => batch.sealAt),
     ...Object.values(state.cards).filter(card => card.state === 'pending').map(card => card.expiresAt),
     ...Object.values(state.cards).filter(cardRunning).map(card => card.run!.deadlineAt),
-    ...questionDue(state),
+    ...(state.questions && state.turns && state.threads && state.budgets && state.team
+      ? questionDue({
+        questions: state.questions,
+        turns: state.turns,
+        threads: state.threads,
+        budgets: state.budgets,
+        team: state.team,
+      })
+      : []),
     ...delegationDue(state, timers),
     ...mailboxDue(state, canDispatch),
     ...(state.threads && state.threadViews && state.turns

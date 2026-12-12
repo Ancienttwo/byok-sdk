@@ -1,4 +1,4 @@
-import { BOT_TURN_OUTCOME_LIMITS, isReactionEmoji, REACTION_EMOJI_MAX_BYTES, RESOLVE_EVIDENCE_KINDS, type ResolveThreadEvidence } from '@byok-sdk/protocol';
+import { BOT_TURN_OUTCOME_LIMITS, isReactionEmoji, REACTION_EMOJI_MAX_BYTES, type ResolveThreadEvidence } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import type { WatchHealth } from '@byok-sdk/protocol/watch';
 import type { InputBatch } from './coalesce.js';
@@ -106,7 +106,7 @@ export const REACT_TARGETS_MAX = BOT_TURN_OUTCOME_LIMITS.reactTargetsMaxItems;
 export const REACTION_MAX_PER_MESSAGE = 8;
 
 export type ThreadErrorCode = 'thread_not_found' | 'thread_closed' | 'thread_open' | 'main_thread' | 'routine_open' | 'invalid_title'
-  | 'invalid_reason' | 'invalid_text' | 'invalid_evidence' | 'provider_unavailable' | 'not_main_thread' | 'not_own_thread'
+  | 'invalid_reason' | 'invalid_text' | 'provider_unavailable' | 'not_main_thread' | 'not_own_thread'
   | 'thread_bot_mismatch' | 'message_not_found' | 'content_mismatch' | 'not_forwardable' | 'not_reactable' | 'thread_budget_exhausted'
   | 'thread_message_budget_exhausted' | 'bot_active_thread_limit' | 'forward_limit' | 'watch_open' | 'invalid_emoji' | 'reaction_limit';
 /**
@@ -154,32 +154,6 @@ export function threadMessageText(text: unknown): string {
     throw new ThreadError('invalid_text', `A thread message has 1 to ${THREAD_MESSAGE_MAX_LENGTH} code points and is not blank`);
   }
   return text;
-}
-/** Validates and copies `resolve_thread` completion evidence (1 to 8 items; ADR-0082). */
-export function resolveEvidence(evidence: unknown): ResolveThreadEvidence[] {
-  if (!Array.isArray(evidence) || evidence.length < 1 || evidence.length > BOT_TURN_OUTCOME_LIMITS.resolveEvidenceMaxItems) {
-    throw new ThreadError('invalid_evidence', `resolve_thread needs 1 to ${BOT_TURN_OUTCOME_LIMITS.resolveEvidenceMaxItems} evidence items`);
-  }
-  return evidence.map(item => {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) {
-      throw new ThreadError('invalid_evidence', 'Each evidence item must be an object');
-    }
-    const { kind, ref, note } = item as { kind?: unknown; ref?: unknown; note?: unknown };
-    if (typeof kind !== 'string' || !(RESOLVE_EVIDENCE_KINDS as readonly string[]).includes(kind)) {
-      throw new ThreadError('invalid_evidence', 'Evidence kind must be link, diff, test, or file');
-    }
-    if (typeof ref !== 'string' || !ref.trim() || [...ref].length > BOT_TURN_OUTCOME_LIMITS.resolveEvidenceRefMaxLength) {
-      throw new ThreadError('invalid_evidence', `Evidence ref has 1 to ${BOT_TURN_OUTCOME_LIMITS.resolveEvidenceRefMaxLength} code points and is not blank`);
-    }
-    if (note !== undefined && (typeof note !== 'string' || !note.trim() || [...note].length > BOT_TURN_OUTCOME_LIMITS.resolveEvidenceNoteMaxLength)) {
-      throw new ThreadError('invalid_evidence', `Evidence note has 1 to ${BOT_TURN_OUTCOME_LIMITS.resolveEvidenceNoteMaxLength} code points and is not blank`);
-    }
-    return {
-      kind: kind as ResolveThreadEvidence['kind'],
-      ref,
-      ...(note === undefined ? {} : { note }),
-    };
-  });
 }
 /** The first `max` code points of the first line of `text`, for a title that a Host derives (a routine prompt). */
 export function cutTitle(text: string, max = THREAD_TITLE_MAX_LENGTH): string {

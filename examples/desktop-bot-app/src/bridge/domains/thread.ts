@@ -11,11 +11,10 @@ import type { ReportRead } from '../../host/store/types.ts';
 import type { BridgeDomain } from '../domain.ts';
 
 /**
- * K8's thread refusal codes, which lead the message of an `invalid_params` answer of a thread method. The reaction and
- * `resolve_thread` evidence codes refuse only Bot outcome items (#2751, #3049), never an owner command, so no thread
- * method answers them.
+ * K8's thread refusal codes, which lead the message of an `invalid_params` answer of a thread method. The reaction codes
+ * refuse only a Bot's `react` outcome item (#2751), never an owner command, so no thread method answers them.
  */
-export type ThreadRefusalCode = Exclude<ThreadErrorCode, 'invalid_emoji' | 'reaction_limit' | 'not_reactable' | 'invalid_evidence'>;
+export type ThreadRefusalCode = Exclude<ThreadErrorCode, 'invalid_emoji' | 'reaction_limit' | 'not_reactable'>;
 
 export interface ThreadMethods {
   /** One send to an open thread of the Bot, keyed by the renderer's action id, reused on retry. */

@@ -3503,13 +3503,13 @@ document; `truncated` says issues were dropped.
 `validateResultOutcome({ contract, schema }, outcome)` is the outcome check. It re-runs the
 guard first (a refused schema is `schema-not-admitted` and never reaches the
 validator). The outcome must then be plain JSON data in well-formed Unicode of
-at most `RESULT_OUTCOME_MAX_BYTES` = 256 KiB (262 144) canonical JSON UTF-8 and
+at most `RESULT_OUTCOME_MAX_BYTES` = 128 KiB (131 072) canonical JSON UTF-8 and
 JSON nesting at most 128. Only then is it validated with
 `@cfworker/json-schema` (exact pin 4.1.1, draft 2020-12, interpreted: no code
 generation and no Node builtins in the protocol closure). Property presence is
 own-property only. Validation stops at the first failing path at each level,
 so the issue list stays short. Input size and depth are bounded; the CPU cost
-of nested `oneOf` over a 256 KiB outcome is bounded by schema nodes times
+of nested `oneOf` over a 128 KiB outcome is bounded by schema nodes times
 outcome nodes, not by a measured timing.
 
 <a id="sdk-defined-contract-rules"></a>
@@ -3547,9 +3547,9 @@ cover what the K7 subset cannot express (ADR-057 D5, ADR-064 D4):
   `PROVIDER_ENUM_MAX = 16` entries and non-blank `reason` ≤ 80 code points.)
 - `duplicate-thread-id`: a `threadId` repeats an earlier one within a single
   `message_thread` (`{ threadId, text }`, 1–4 items, `text` ≤ 1 000),
-  `resolve_thread` (`{ threadId, evidence }`, 1–4 items; `evidence` is 1–8 items
-  of `{ kind: 'link' | 'diff' | 'test' | 'file', ref, note? }`, `ref` ≤ 512,
-  `note` ≤ 200), `retitle_thread`
+  `resolve_thread` (`{ threadId, evidence }`, 1–4 items; `evidence` is 1–3 items
+  of `{ kind: 'link' | 'diff' | 'test' | 'file', ref, note? }`, `ref` ≤ 200,
+  `note` ≤ 80), `retitle_thread`
   (`{ threadId, title }`, 1–4 items, `title` ≤ 80), or `retarget_thread`
   (`{ threadId, provider, reason }`, 1–4 items, `provider` ≤ 16, `reason` ≤ 80)
   action list. All thread-targeting fragments (`forward_to_thread`,

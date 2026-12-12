@@ -33,11 +33,11 @@ export const BOT_TURN_OUTCOME_LIMITS = Object.freeze({
   /** Maximum `resolve_thread` actions in one outcome. */
   resolveThreadMaxItems: 4,
   /** Maximum evidence items per `resolve_thread` action. */
-  resolveEvidenceMaxItems: 8,
+  resolveEvidenceMaxItems: 3,
   /** Maximum code points of one `resolve_thread` evidence `ref`. */
-  resolveEvidenceRefMaxLength: 512,
+  resolveEvidenceRefMaxLength: 200,
   /** Maximum code points of an optional `resolve_thread` evidence `note`. */
-  resolveEvidenceNoteMaxLength: 200,
+  resolveEvidenceNoteMaxLength: 80,
   /** Maximum `retitle_thread` actions in one coordinator outcome. */
   retitleThreadMaxItems: 4,
   /** Maximum `retarget_thread` actions in one coordinator outcome. */
@@ -171,7 +171,7 @@ export const botTurnOutcomeFragments = {
     return list(closed({
       threadId: oneOfIds(o.threadIds),
       evidence: {
-        description: 'Links, diffs, test results, or output files that prove the work is done (1 to 8 items).',
+        description: 'Links, diffs, test results, or output files that prove the work is done (1 to 3 items).',
         ...list(evidenceItem, L.resolveEvidenceMaxItems),
       },
     }, ['threadId', 'evidence']), L.resolveThreadMaxItems);

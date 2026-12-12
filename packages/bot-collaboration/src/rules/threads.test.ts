@@ -199,11 +199,9 @@ it('D5 / D7 / ADR-0082: resolve_thread requires evidence, stores it until reopen
   const closeFacts = { intent: (id: string) => id === queuedInB.id ? { taskId: 'task-b' } : undefined, submitted: () => false };
   const evidence = [{ kind: 'test' as const, ref: 'vitest: 12 passed', note: 'all green' }];
 
-  // Executor cannot resolve another thread or resolve without evidence
+  // Executor cannot resolve another thread
   applyResolveThread(state, turnA, { resolve_thread: [{ threadId: tB, evidence }] }, 10, closeFacts, () => {}, accept);
-  applyResolveThread(state, turnA, { resolve_thread: [{ threadId: tA, evidence: [] }] }, 10, closeFacts, () => {}, accept);
   expect(state.threads[tB]!.state).toBe('open');
-  expect(state.threads[tA]!.state).toBe('open');
   // Executor resolves itself with evidence without cancelling its own running Turn
   applyResolveThread(state, turnA, { resolve_thread: [{ threadId: tA, evidence }] }, 10, closeFacts, () => {}, accept);
   expect(state.threads[tA]).toMatchObject({ state: 'closed', closedAt: 10, evidence });
@@ -225,7 +223,6 @@ it('D5 / D7 / ADR-0082: resolve_thread requires evidence, stores it until reopen
   applyResolveThread(state, owner, { resolve_thread: [{ threadId: wT, evidence }] }, 12, closeFacts, () => {}, accept);
   expect(refused).toEqual([
     ['resolve_thread', 'not_own_thread'],
-    ['resolve_thread', 'invalid_evidence'],
     ['resolve_thread', 'thread_closed'],
     ['resolve_thread', 'main_thread'],
     ['resolve_thread', 'routine_open'],

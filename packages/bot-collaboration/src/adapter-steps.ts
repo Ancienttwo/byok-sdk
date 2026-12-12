@@ -78,7 +78,7 @@ export function botOutcomePorts({ taskId, routines, manage, providerAvailable, s
 }
 
 /** Seals due batches, expires cards/runs and answers overdue expiring questions before the sync freezes any new ContextPack. */
-export function syncHead(state: CollaborationState, coalesce: CoalescePolicy | undefined, now: number, emit?: Publish): boolean {
+export function syncHead(state: CollaborationState, coalesce: CoalescePolicy | undefined, now: number, emit: Publish): boolean {
   sealDueBatches(state, coalesce, now);
   expireCards(state, now);
   expireCardRuns(state, now);

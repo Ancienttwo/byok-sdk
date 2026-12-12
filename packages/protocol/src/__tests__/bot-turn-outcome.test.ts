@@ -308,7 +308,7 @@ describe('Bot turn outcome fragments', () => {
       expect(build).toThrow(expect.objectContaining({ code }));
     };
     check(() => composeBotTurnOutcomeSchema({ team_note: { type: 'string', pattern: 'x' } as ResultSchema }), 'not-subset');
-    check(() => composeBotTurnOutcomeSchema({ team_note: { type: 'string', maxLength: 44000 } }), 'over-budget');
+    check(() => composeBotTurnOutcomeSchema({ team_note: { type: 'string', maxLength: 22000 } }), 'over-budget');
     check(() => composeBotTurnOutcomeSchema({ team_note: { type: 'object' } }), 'over-budget');
     for (const draft of [{ type: 'object' }, { type: 'string', maxLength: 3000 }] as const) {
       check(() => F.confirmableAction({ actions: [{ action: 'send', draft }] }), 'draft-over-budget');
@@ -462,9 +462,8 @@ describe('bot-turn-outcome.v4 threads and decision cards', () => {
     expect(RESOLVE_EVIDENCE_KINDS).toEqual(['link', 'diff', 'test', 'file']);
     const sampleEvidence: readonly ResolveThreadEvidence[] = [
       { kind: 'link', ref: 'https://example.com/pr/1', note: 'PR merged' },
-      { kind: 'diff', ref: 'commit:abc1234' },
-      { kind: 'test', ref: 'vitest: 12 passed', note: 'x'.repeat(200) },
-      { kind: 'file', ref: 'x'.repeat(512) },
+      { kind: 'test', ref: 'vitest: 12 passed', note: 'x'.repeat(80) },
+      { kind: 'file', ref: 'x'.repeat(200) },
     ];
     const msgs: MessageThreadAction[] = threadIds.slice(0, 4).map(threadId => ({ threadId, text: 'x'.repeat(1000) }));
     const resolves: ResolveThreadAction[] = threadIds.slice(0, 4).map(threadId => ({ threadId, evidence: sampleEvidence }));
@@ -483,15 +482,19 @@ describe('bot-turn-outcome.v4 threads and decision cards', () => {
     expect(validateResultOutcome(contract(), { message_thread: [{ threadId: threadIds[0], text: ' ' }] })).toMatchObject({ ok: false, reason: 'contract-mismatch' });
     expect(validateResultOutcome(contract(), { resolve_thread: [] }).ok).toBe(false);
     expect(validateResultOutcome(contract(), { resolve_thread: [...resolves, { threadId: threadIds[4], evidence: sampleEvidence }] }).ok).toBe(false);
-    // resolve_thread requires 1..8 valid evidence items (ADR-0082).
-    const maxEvidence = Array.from({ length: 8 }, (_, i) => ({ kind: 'file' as const, ref: `out/${i}.md` }));
+    // resolve_thread requires 1..3 valid evidence items (ADR-0082).
+    const maxEvidence: readonly ResolveThreadEvidence[] = [
+      { kind: 'diff', ref: 'commit:abc1234' },
+      { kind: 'test', ref: 'vitest: 12 passed' },
+      { kind: 'file', ref: 'out/report.md' },
+    ];
     expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0], evidence: maxEvidence }] }).ok).toBe(true);
     expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0] }] }).ok).toBe(false);
     expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0], evidence: [] }] }).ok).toBe(false);
     expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0], evidence: [...maxEvidence, { kind: 'file', ref: 'extra.md' }] }] }).ok).toBe(false);
     expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0], evidence: [{ kind: 'other', ref: 'x' }] }] }).ok).toBe(false);
-    expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0], evidence: [{ kind: 'link', ref: 'x'.repeat(513) }] }] }).ok).toBe(false);
-    expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0], evidence: [{ kind: 'link', ref: 'https://example.com', note: 'x'.repeat(201) }] }] }).ok).toBe(false);
+    expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0], evidence: [{ kind: 'link', ref: 'x'.repeat(201) }] }] }).ok).toBe(false);
+    expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0], evidence: [{ kind: 'link', ref: 'https://example.com', note: 'x'.repeat(81) }] }] }).ok).toBe(false);
     expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0], evidence: [{ kind: 'link', ref: '   ' }] }] })).toMatchObject({ ok: false, reason: 'contract-mismatch' });
     expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0], evidence: [{ kind: 'link', ref: 'https://example.com', note: '  ' }] }] })).toMatchObject({ ok: false, reason: 'contract-mismatch' });
     expect(validateResultOutcome(contract(), { retitle_thread: [{ threadId: threadIds[0], title: 'x'.repeat(81) }] }).ok).toBe(false);
