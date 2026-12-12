@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
 import { tenantId } from '@byok-sdk/core';
 import { hash, MIN_TOMBSTONE_RETENTION_MS } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
+import { waitForTurnEnd } from '../../../scripts/testing/host-turn';
 import { template } from './k4-fixtures.test-support';
 import { testProviderOptions } from './provider-options.test-support';
 import { BotCollaboration, type AgentMessageInput } from './host';
@@ -25,14 +26,16 @@ async function open() {
   return { fixture, bot, received };
 }
 
-it('L: counts each owner command and each first K4 callback once; K4 replays commit nothing', async () => {
+it('L: counts each owner command and each first K4 callback once; K4 replays commit nothing', async ({ signal }) => {
   const { fixture, bot, received } = await open();
   const turnId = await bot.input('k1', 'Hello', { threadId: bot.mainThreadId() });
   expect(await bot.input('k1', 'Hello', { threadId: bot.mainThreadId() })).toBe(turnId);
   expect(bot.snapshot().revision).toBe(1);
-  await vi.waitFor(async () => { await bot.drain(); expect(fixture.adapter.sessions.has(bot.core.intent(turnId)!.taskId)).toBe(true); });
-  fixture.adapter.sessions.get(bot.core.intent(turnId)!.taskId)!.finish({});
-  await vi.waitFor(async () => { await bot.drain(); expect(bot.snapshot().turns[turnId]!.status).toBe('succeeded'); });
+  await bot.drain();
+  const session = await fixture.adapter.whenStarted(bot.core.intent(turnId)!.taskId);
+  await session.finish({});
+  await waitForTurnEnd(bot, turnId, signal);
+  expect(bot.snapshot().turns[turnId]!.status).toBe('succeeded');
   // One message commit and one outcome commit.
   expect(bot.snapshot().revision).toBe(3);
   const sent = received[0]!;
@@ -50,8 +53,10 @@ it('L: counts each owner command and each first K4 callback once; K4 replays com
 it('L: replays a refused message from its moved record, and refuses other content for its id as a conflict (#798)', async () => {
   const { fixture, bot } = await open();
   const turnId = await bot.input('k1', 'Hello', { threadId: bot.mainThreadId() });
-  await vi.waitFor(async () => { await bot.drain(); expect(fixture.adapter.sessions.has(bot.core.intent(turnId)!.taskId)).toBe(true); });
-  const intent = bot.core.intent(turnId)!, message = (body: string): AgentMessageInput => ({ tenant: tenantId(fixture.ledger.tenant),
+  await bot.drain();
+  const intent = bot.core.intent(turnId)!;
+  await fixture.adapter.whenStarted(intent.taskId);
+  const message = (body: string): AgentMessageInput => ({ tenant: tenantId(fixture.ledger.tenant),
     taskId: intent.taskId, deviceId: fixture.deviceId, context: intent.execution.agentMessageContext!, payload: { agentRef: intent.execution.payload.agentRef,
       sessionRef: randomUUID(), contract: 'conversation-turn/v1', messageId: 'm1', cursor: 1, contentType: 'text/markdown', body,
       contentHash: `sha256:${createHash('sha256').update(body).digest('hex')}`, byteCount: Buffer.byteLength(body) } });
@@ -69,7 +74,7 @@ it('L: replays a refused message from its moved record, and refuses other conten
   expect(bot.snapshot().commands?.[record]).toBeUndefined();
 });
 
-it('L: counts one commit for each keyless owner call, with no record; a throw and the Host passes commit nothing (#739 6a, 6b)', async () => {
+it('L: counts one commit for each keyless owner call, with no record; a throw and the Host passes commit nothing (#739 6a, 6b)', async ({ signal }) => {
   const { bot } = await open();
   await bot.setMainBot('main', true);
   await bot.setMainBot('main', true);
@@ -81,7 +86,8 @@ it('L: counts one commit for each keyless owner call, with no record; a throw an
   const turnId = await bot.input('k1', 'Hello', { threadId: bot.mainThreadId() });
   await bot.cancelTurn(turnId);
   expect(bot.snapshot().revision).toBe(4);
-  await vi.waitFor(async () => { await bot.drain(); expect(bot.snapshot().turns[turnId]!.conclusion).toBe('cancelled'); });
+  await waitForTurnEnd(bot, turnId, signal);
+  expect(bot.snapshot().turns[turnId]!.conclusion).toBe('cancelled');
   await bot.recover();
   expect(bot.snapshot().revision).toBe(4);
   expect(Object.keys(bot.snapshot().commands ?? {})).toEqual([hash(['input', mainThreadId('main'), 'k1'])]);
