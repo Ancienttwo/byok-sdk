@@ -2,10 +2,11 @@
   {
     "id": "report-layout-gen-ui",
     "impact": "breaking",
-    "summary": "@byok-sdk/protocol/report-layout keeps the dynamic_report.v1 spec schema, REPORT_LIMITS, the structural validateReportLayout(input) (no hooks), the patch operations and the filter readers, and adds translateReportSpec, which turns a valid spec into an A2UI report surface submission. The stored payload, block attempts, retry, envelope and the number allow-list move to gen-ui's host entry (@aimpact-inc/gen-ui-host): reportPayload, reportBlockAttempt, reportBlockRecord, composeReportPayload, patchReportPayload, retryReportBlock, canRetryReportBlock, checkReportPatchRevision, reportEnvelope, buildReportEnvelope, reportEnvelopeFits, reportDigest, canonicalReportJson, the report-layout-numbers exports, REPORT_RETRY_RULES and REPORT_RETRY_REJECTED are removed. The testing entry keeps VALID_SPEC, FILTERED_SPEC, the structural INVALID_CASES and the patch fixtures.",
+    "summary": "@byok-sdk/protocol/report-layout keeps the dynamic_report.v1 spec schema, REPORT_LIMITS without maxEnvelopeBytes (gen-ui's host entry owns the envelope size), the structural validateReportLayout(input) (no hooks), the patch operations and the filter readers, and adds translateReportSpec, which turns a valid spec into an A2UI report surface submission. The stored payload, block attempts, retry, envelope and the number allow-list move to gen-ui's host entry (@aimpact-inc/gen-ui-host): reportPayload, reportBlockAttempt, reportBlockRecord, composeReportPayload, patchReportPayload, retryReportBlock, canRetryReportBlock, checkReportPatchRevision, reportEnvelope, buildReportEnvelope, reportEnvelopeFits, reportDigest, canonicalReportJson, the report-layout-numbers exports, REPORT_RETRY_RULES and REPORT_RETRY_REJECTED are removed. The testing entry keeps VALID_SPEC, FILTERED_SPEC, the structural INVALID_CASES and the patch fixtures.",
     "migration": "docs/releases/next/2975.md#report-layout-moves-to-gen-ui-2975",
     "items": [
       "export:@byok-sdk/protocol/report-layout#REPORT_ERROR_CODES",
+      "export:@byok-sdk/protocol/report-layout#REPORT_LIMITS",
       "export:@byok-sdk/protocol/report-layout#REPORT_RETRY_RULES",
       "export:@byok-sdk/protocol/report-layout#ReportBlockAttempt",
       "export:@byok-sdk/protocol/report-layout#ReportBlockComponent",
