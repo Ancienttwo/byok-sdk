@@ -21,6 +21,7 @@ import { executionCatalog } from '../conversation/catalog.ts';
 import { CREATE_BOT_BRANCH, createBotConnector, createBotDraftChoices } from '../conversation/create-bot.ts';
 import { CREATE_BOT_ACTION, CREATE_BOT_GUIDANCE } from '../conversation/create-bot-guidance.ts';
 import { WIDGET_GUIDANCE } from '../widgets/protocol.ts';
+import { writeRenderedWidget } from '../widgets/service.ts';
 import appBrand from '../../../brand.config.ts';
 import { ConversationService } from '../conversation/service.ts';
 import { botViews, conversationItems, turnEnd } from '../conversation/view.ts';
@@ -294,9 +295,9 @@ const choice: BasePropsMap['choice'] = {
 const choiceText = 'Widget action "Choose" ("choose")\nPrompt: "Which?"\nSelected "Alpha" ("a")';
 
 function writeChoice(store: HostStore, props = choice, replaces?: WidgetItemId): WidgetItemId {
-  const result = store.writeWidget({ component: 'choice', props, replaces }, {
+  const result = writeRenderedWidget(store, {
     activeTurn: () => ({ id: 'widget-turn', botId: WRITER.id, source: 'answer', threadId: mainThreadId(WRITER.id) }), inputRoot: () => undefined,
-  });
+  }, { component: 'choice', props, ...(replaces === undefined ? {} : { replaces }) });
   if (!result.ok) throw new Error(result.failure.reason);
   return result.value.id;
 }
@@ -340,11 +341,11 @@ it('sends a new action on a folded widget and projects acceptance only after bin
   fx.conversation.clear('clear-1', WRITER.id, mainThreadId(WRITER.id));
   const promise = fx.conversation.submitWidgetAction(submission);
   expect(fx.store.unboundInputs()).toEqual([expect.objectContaining({ actionId: 'choice-1', text: choiceText })]);
-  expect(fx.store.widgets(WRITER.id)[0]?.item).not.toHaveProperty('acceptedActions');
+  expect(fx.store.widgets(WRITER.id)[0]?.acceptedActions).toEqual([]);
   const turnId = await promise;
   expect(fx.conversation.bot.snapshot().turns[turnId]?.request).toBe(choiceText);
   expect(fx.store.transcript(mainThreadId(WRITER.id)).at(-1)).toMatchObject({ kind: 'input', actionId: 'choice-1', turnId, text: choiceText });
-  expect(fx.store.widgets(WRITER.id)[0]?.item).toMatchObject({ id: submission.widgetId, rev: 1, acceptedActions: ['choose'] });
+  expect(fx.store.widgets(WRITER.id)[0]).toMatchObject({ id: submission.widgetId, record: { rev: 1 }, acceptedActions: ['choose'] });
 });
 
 it('replays the original input after a revision removes the action and option', async () => {
@@ -358,7 +359,7 @@ it('replays the original input after a revision removes the action and option', 
     await expect(fx.conversation.submitWidgetAction(submission)).resolves.toBe(turnId);
     expect(input).not.toHaveBeenCalled();
     expect(fx.store.transcript(mainThreadId(WRITER.id))).toEqual([expect.objectContaining({ turnId, text: choiceText })]);
-    expect(fx.store.widgets(WRITER.id)[0]?.item).toMatchObject({ rev: 2, acceptedActions: ['choose'] });
+    expect(fx.store.widgets(WRITER.id)[0]).toMatchObject({ record: { rev: 2 }, acceptedActions: ['choose'] });
   } finally { input.mockRestore(); }
 });
 
@@ -372,12 +373,12 @@ it('keeps a lone surrogate action ID distinct from its replacement character acr
   const submission = { botId: WRITER.id, widgetId, values: { choice: 'a' } };
 
   await fx.conversation.submitWidgetAction({ ...submission, action: original, actionKey: 'choice-1' });
-  expect(fx.store.widgets(WRITER.id)[0]?.item.acceptedActions).toEqual([original]);
+  expect(fx.store.widgets(WRITER.id)[0]?.acceptedActions).toEqual([original]);
   writeChoice(fx.store, { ...props, submit: { ...props.submit, actionId: revised } }, widgetId);
-  expect(fx.store.widgets(WRITER.id)[0]?.item.acceptedActions).toEqual([original]);
+  expect(fx.store.widgets(WRITER.id)[0]?.acceptedActions).toEqual([original]);
 
   await fx.conversation.submitWidgetAction({ ...submission, action: revised, actionKey: 'choice-2' });
-  expect(fx.store.widgets(WRITER.id)[0]?.item.acceptedActions).toEqual([original, revised]);
+  expect(fx.store.widgets(WRITER.id)[0]?.acceptedActions).toEqual([original, revised]);
 });
 
 it('leaves an input pending after a K8 refusal and retries with its stored text', async () => {
@@ -389,11 +390,11 @@ it('leaves an input pending after a K8 refusal and retries with its stored text'
   try {
     await expect(fx.conversation.submitWidgetAction(submission)).rejects.toBe(refused);
     expect(fx.store.unboundInputs()).toEqual([expect.objectContaining({ actionId: 'choice-1', text: choiceText })]);
-    expect(fx.store.widgets(WRITER.id)[0]?.item).not.toHaveProperty('acceptedActions');
+    expect(fx.store.widgets(WRITER.id)[0]?.acceptedActions).toEqual([]);
     const turnId = await fx.conversation.submitWidgetAction({ ...submission, values: null });
     expect(input).toHaveBeenNthCalledWith(2, 'choice-1', choiceText, { threadId: fx.conversation.bot.mainThreadId(WRITER.id) });
     expect(fx.store.transcript(mainThreadId(WRITER.id))).toEqual([expect.objectContaining({ turnId, text: choiceText })]);
-    expect(fx.store.widgets(WRITER.id)[0]?.item.acceptedActions).toEqual(['choose']);
+    expect(fx.store.widgets(WRITER.id)[0]?.acceptedActions).toEqual(['choose']);
   } finally { input.mockRestore(); }
 });
 
@@ -404,7 +405,7 @@ it('recovers widget inputs that stopped before K8 or before bindInput and projec
   const committed = fx.store.recordWidgetAction(choiceSubmission(fx.store, 'committed'));
   const committedTurn = await fx.conversation.bot.input(committed.actionId, committed.text, { threadId: fx.conversation.bot.mainThreadId(committed.botId) });
   expect(fx.store.unboundInputs()).toEqual([unseen, committed]);
-  expect(fx.store.widgets(WRITER.id).map(({ item }) => Object.hasOwn(item, 'acceptedActions'))).toEqual([false, false]);
+  expect(fx.store.widgets(WRITER.id).map(({ acceptedActions }) => acceptedActions)).toEqual([[], []]);
 
   await fx.conversation.close();
   fx.store.close();
@@ -415,7 +416,7 @@ it('recovers widget inputs that stopped before K8 or before bindInput and projec
   expect(fx.store.unboundInputs()).toEqual([]);
   expect(fx.store.transcript(mainThreadId(WRITER.id))).toEqual([{ ...unseen, turnId: unseenTurn }, { ...committed, turnId: committedTurn }]);
   expect(Object.keys(fx.conversation.bot.snapshot().turns).sort()).toEqual([unseenTurn, committedTurn].sort());
-  expect(fx.store.widgets(WRITER.id).map(({ item }) => [item.rev, item.acceptedActions])).toEqual([[1, ['choose']], [1, ['choose']]]);
+  expect(fx.store.widgets(WRITER.id).map(({ record, acceptedActions }) => [record.rev, acceptedActions])).toEqual([[1, ['choose']], [1, ['choose']]]);
 });
 
 function actionStore(): HostStore {
@@ -767,11 +768,11 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
 
   // Widgets keep their anchor and key: after the status row and before the question, in numeric order, and folded by the anchor alone.
   // A report of the same anchor follows them (ADR-056 D5) and folds the same way.
-  const widget = (id: `w${number}`, anchor: number, rev = 1) => ({ anchor, threadId: mainB.id, turnId: 't', item: {
-    kind: 'widget' as const, specVersion: 1 as const, id, rev, state: 'ready' as const, component: 'progress' as const, props: { label: id }, snapshot: null,
+  const widget = (key: `w${number}`, anchor: number, rev = 1) => ({ anchor, item: {
+    kind: 'widget' as const, key, rev, surface: {} as never, actions: {},
   } });
   const report = (key: `r${number}`, anchor: number, rev = 1) => ({ anchor, item: {
-    kind: 'report' as const, key, rev, schemaVersion: 'dynamic_report.v1' as const, envelope: {} as never,
+    kind: 'report' as const, key, rev, title: key, envelope: null,
   } });
   const placedWithWidgets = (rev: number) => conversationItems(mainB, {
     entries: [
