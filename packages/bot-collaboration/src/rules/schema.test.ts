@@ -20,11 +20,17 @@ it('ADR-057 D2 / #881: splits coordinator and executor prompts, narrows per role
   expect(COORDINATOR_SYSTEM_PROMPT).toContain("Forwarded to 'X'");
   expect(COORDINATOR_SYSTEM_PROMPT).not.toContain('confirmable_action');
   expect(COORDINATOR_SYSTEM_PROMPT).not.toContain('delegate to yourself');
+  expect(COORDINATOR_SYSTEM_PROMPT).toContain('undoable');
+  expect(COORDINATOR_SYSTEM_PROMPT).toContain('expires');
+  expect(COORDINATOR_SYSTEM_PROMPT).toContain('evidence');
 
   expect(EXECUTOR_SYSTEM_PROMPT).toContain('You are an executor thread working on one task');
   expect(EXECUTOR_SYSTEM_PROMPT).toContain('remembering long-term in your report');
   expect(EXECUTOR_SYSTEM_PROMPT).toContain('confirmable_action');
   expect(EXECUTOR_SYSTEM_PROMPT).toContain('delegate to yourself');
+  expect(EXECUTOR_SYSTEM_PROMPT).toContain('undoable');
+  expect(EXECUTOR_SYSTEM_PROMPT).toContain('expires');
+  expect(EXECUTOR_SYSTEM_PROMPT).toContain('evidence');
   expect(EXECUTOR_SYSTEM_PROMPT).not.toContain('open_thread');
   expect(EXECUTOR_SYSTEM_PROMPT).not.toContain('forward_to_thread');
 

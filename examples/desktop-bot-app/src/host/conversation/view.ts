@@ -1,5 +1,5 @@
 import type { CollaborationState, Turn } from '@byok-sdk/bot-collaboration/host-kit';
-import { reactionMessageKey } from '@byok-sdk/bot-collaboration/rules';
+import { reactionMessageKey, type QuestionAnsweredBy } from '@byok-sdk/bot-collaboration/rules';
 import type { REPORT_LAYOUT_SCHEMA_VERSION, ReportEnvelope } from '@byok-sdk/protocol/report-layout';
 import type { PageItemId, PageVersionSummary } from '../../pages/types.ts';
 import type { WidgetItemId } from '../../widgets/spec.ts';
@@ -132,7 +132,20 @@ export type ConversationItem =
     & Partial<WorkingTask>)
   | { readonly kind: 'ended'; readonly key: string; readonly folded: boolean; readonly end: TurnEnd }
   /** `closed`: its thread closed before an answer, so K8 takes none (ADR-057 D4a). */
-  | { readonly kind: 'question'; readonly key: string; readonly id: string; readonly question: Question['value']; readonly answer?: string; readonly closed?: true }
+  | {
+    readonly kind: 'question';
+    readonly key: string;
+    readonly id: string;
+    readonly question: Question['value'];
+    /** Epoch ms when an unanswered expiring `single_choice` question auto-answers with `question.expires.default`. */
+    readonly expiresAt?: number;
+    readonly answer?: string;
+    /** Who answered the question: the owner directly, or K8's expiry timer. */
+    readonly answeredBy?: QuestionAnsweredBy;
+    /** Epoch ms when the question was answered (owner or expiry; ADR-0082). */
+    readonly answeredAt?: number;
+    readonly closed?: true;
+  }
   /** The key is the widget's id. It stays the same when a `replaces` writes a new rev. */
   | (HostItem & { readonly key: WidgetItemId; readonly folded: boolean })
   /** A thread this thread started, with its status (DESIGN.md §23): a delegation's target `d<id>`, or a Bot-opened thread `n<id>`. */
@@ -401,7 +414,11 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
   }
   for (const question of sources.questions) {
     placed.push({ at: after(turnSeq.get(question.turnId) ?? Number.MAX_SAFE_INTEGER) + 0.25, item: {
-      kind: 'question', key: `q${question.id}`, id: question.id, question: question.value, ...(question.answer === undefined ? {} : { answer: question.answer }),
+      kind: 'question', key: `q${question.id}`, id: question.id, question: question.value,
+      ...(question.expiresAt === undefined ? {} : { expiresAt: question.expiresAt }),
+      ...(question.answer === undefined ? {} : { answer: question.answer }),
+      ...(question.answeredBy === undefined ? {} : { answeredBy: question.answeredBy }),
+      ...(question.answeredAt === undefined ? {} : { answeredAt: question.answeredAt }),
       ...(question.closed && question.answer === undefined ? { closed: true as const } : {}),
     } });
   }

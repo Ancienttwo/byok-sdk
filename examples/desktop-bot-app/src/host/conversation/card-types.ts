@@ -67,6 +67,8 @@ export interface CardItem {
   readonly phase: CardPhase;
   /** When a pending card expires, epoch ms. */
   readonly expiresAt: number;
+  /** Epoch ms when the owner confirmed or rejected the card (ADR-0082). */
+  readonly decidedAt?: number;
   /** When a started card's outcome becomes unknown, epoch ms. */
   readonly deadlineAt?: number;
   /** Why a card failed, as K8 or the connector wrote it (English, for Technical details). */

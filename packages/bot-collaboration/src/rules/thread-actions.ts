@@ -1,4 +1,4 @@
-import { BOT_TURN_OUTCOME_LIMITS, type BotTurnOutcome } from '@byok-sdk/protocol';
+import { BOT_TURN_OUTCOME_LIMITS, type BotTurnOutcome, type ResolveThreadEvidence } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { cancelCardRun, cardCallDue, cardRunning } from './cards.js';
 import { addTurn, json, newBudget, stampTurnEnded, type Card, type MessageRef, type Question, type Turn } from './turn.js';
@@ -147,7 +147,7 @@ export function applyResolveThread(state: ThreadActionState, turn: Turn, outcome
     if (target.origin === 'main') throw new ThreadError('main_thread', 'The main thread never closes');
     if (target.origin === 'routine') throw new ThreadError('routine_open', 'Routine threads cannot be resolved by outcome');
     if (target.origin === 'watch') throw new ThreadError('watch_open', 'Watch threads cannot be resolved by outcome');
-    const disposed = closeThread(state, target.id, now, facts, publish, true, turn.id);
+    const disposed = closeThread(state, target.id, now, facts, publish, true, turn.id, action.evidence);
     cancel.push(...disposed.cancel);
     deliver = deliver || disposed.deliver;
   }));
@@ -295,7 +295,7 @@ export interface CloseFacts {
  * thread is a no-op.
  */
 export function closeThread(state: ThreadActionState, threadId: string, now: number, facts: CloseFacts, publish: Publish, routineOpen: boolean,
-  excludeTurnId?: string): { cancel: string[]; deliver: boolean } {
+  excludeTurnId?: string, evidence?: readonly ResolveThreadEvidence[]): { cancel: string[]; deliver: boolean } {
   const thread = threadOf(state, threadId);
   if (thread.origin === 'main') throw new ThreadError('main_thread', 'The main thread never closes');
   if (thread.state === 'closed') return { cancel: [], deliver: false };
@@ -304,6 +304,8 @@ export function closeThread(state: ThreadActionState, threadId: string, now: num
     throw new ThreadError('watch_open', 'Remove the watch before its thread closes');
   }
   thread.state = 'closed'; thread.closedAt = now;
+  if (evidence !== undefined) thread.evidence = evidence;
+  else delete thread.evidence;
   discardThreadBatch(state, threadId);
   const inThread = (turnId: string) => Object.hasOwn(state.turns, turnId) && state.turns[turnId]!.threadId === threadId;
   const cancel: string[] = [];
@@ -448,7 +450,7 @@ export function autoCloseIdleThreads(
 /** D4a / D4: `reopenThread` restores only the thread and clears any prior session so its next Turn starts fresh. */
 export function reopenThread(state: Pick<ThreadsState, 'threads'>, threadId: string): Thread {
   const thread = threadOf(state, threadId);
-  if (thread.state === 'closed') { thread.state = 'open'; delete thread.closedAt; delete thread.session; }
+  if (thread.state === 'closed') { thread.state = 'open'; delete thread.closedAt; delete thread.evidence; delete thread.session; }
   return thread;
 }
 /** D6: records the owner's last viewed position of a thread as the current `sequence` value. */

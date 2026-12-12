@@ -3,23 +3,26 @@ import { cardRunning } from './cards.js';
 import type { CoalesceState } from './coalesce.js';
 import { delegationDue, type DelegationState, type DelegationTimers } from './delegation.js';
 import { mailboxDue, type MailboxState } from './mailbox.js';
+import { questionDue, type QuestionState } from './questions.js';
 import type { StateThreadFactsSlice, Thread, ThreadStatus } from './threads.js';
 import { autoCloseDue } from './thread-actions.js';
 
 /**
- * The times when a Host sync has collaboration work to do (#793 S4, ADR-057 D6/D9): each open input batch's seal, each
- * pending card's expiry, each running card's run deadline (ADR-058 D4), delegation timers
- * (`delegationDue`), mailbox report debounce flushes (`mailboxDue`), and 7-day idle thread auto-close (`autoCloseDue`).
- * L arms its timer with them; H stores their minimum as its scope's due time. Routine slots are K4's.
+ * The times when a Host sync has collaboration work to do (#793 S4, ADR-057 D6/D9, ADR-0082): each open input batch's
+ * seal, each pending card's expiry, each running card's run deadline (ADR-058 D4), expiring questions (`questionDue`),
+ * delegation timers (`delegationDue`), mailbox report debounce flushes (`mailboxDue`), and 7-day idle thread auto-close
+ * (`autoCloseDue`). L arms its timer with them; H stores their minimum as its scope's due time. Routine slots are K4's.
  */
 export function collaborationDue(
   state: Pick<DelegationState, 'delegations'> & CoalesceState & {
     readonly cards: Readonly<Record<string, Card>>;
     readonly mailbox?: MailboxState;
-    readonly threads?: StateThreadFactsSlice['threads'];
+    readonly threads?: QuestionState['threads'];
     readonly threadViews?: StateThreadFactsSlice['threadViews'];
-    readonly turns?: StateThreadFactsSlice['turns'];
-    readonly questions?: StateThreadFactsSlice['questions'];
+    readonly turns?: QuestionState['turns'];
+    readonly budgets?: QuestionState['budgets'];
+    readonly questions?: QuestionState['questions'];
+    readonly team?: QuestionState['team'];
   },
   timers?: DelegationTimers,
   statusOf?: (thread: Thread) => ThreadStatus,
@@ -29,6 +32,15 @@ export function collaborationDue(
     ...Object.values(state.inputBatches ?? {}).filter(batch => batch.state === 'open').map(batch => batch.sealAt),
     ...Object.values(state.cards).filter(card => card.state === 'pending').map(card => card.expiresAt),
     ...Object.values(state.cards).filter(cardRunning).map(card => card.run!.deadlineAt),
+    ...(state.questions && state.turns && state.threads && state.budgets && state.team
+      ? questionDue({
+        questions: state.questions,
+        turns: state.turns,
+        threads: state.threads,
+        budgets: state.budgets,
+        team: state.team,
+      })
+      : []),
     ...delegationDue(state, timers),
     ...mailboxDue(state, canDispatch),
     ...(state.threads && state.threadViews && state.turns
