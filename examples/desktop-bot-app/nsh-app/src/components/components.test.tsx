@@ -184,6 +184,8 @@ describe("app components on the kit", () => {
               ],
               workers: [],
               mainBotId: "w",
+              decisions: [],
+              lastSeenAt: null,
             };
             return view;
           }

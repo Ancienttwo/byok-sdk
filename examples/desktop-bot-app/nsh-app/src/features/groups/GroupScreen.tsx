@@ -462,7 +462,8 @@ const RUN_WINDOW_MS = 10 * 60_000;
 function speakerRuns(items: readonly TopicItem[]): Run[] {
   const runs: { key: string; speaker: string; index: number; items: TopicItem[] }[] = [];
   for (const item of items) {
-    const speaker = item.kind === "post" ? "user" : item.botId;
+    // The Host itself sends synthesis and verify requests to the topic's Bots.
+    const speaker = item.kind === "post" ? "user" : item.kind === "synthesis" || item.kind === "verify" ? "host" : item.botId;
     const last = runs.at(-1);
     if (last !== undefined && last.speaker === speaker && item.at - last.items.at(-1)!.at <= RUN_WINDOW_MS) last.items.push(item);
     else runs.push({ key: item.id, speaker, index: runs.length, items: [item] });
@@ -479,7 +480,7 @@ function speakerRuns(items: readonly TopicItem[]): Run[] {
 function SpeakerRun(props: { run: Run }) {
   const id = () => `topic-run-${props.run.key}`;
   const owner = () => props.run.speaker === "user";
-  const replies = () => props.run.items.filter((item) => item.kind !== "call").length;
+  const replies = () => props.run.items.filter((item) => item.kind === "post" || item.kind === "reply").length;
   return (
     <View
       testID={id()}
@@ -531,6 +532,19 @@ function RunItem(props: { item: TopicItem }) {
         class="flex-row items-center gap-1.5"
       >
         <Icon name="reply" class="size-3.5 text-muted-foreground" />
+        <Recipients bots={item.targets} names />
+      </View>
+    );
+  }
+  if (item.kind === "synthesis" || item.kind === "verify") {
+    return (
+      <View
+        testID={`topic-item-${item.id}`}
+        accessible
+        accessibilityLabel={formatNames(item.targets.map(nameOf))}
+        class="flex-row items-center gap-1.5"
+      >
+        <Icon name="chevron-right" class="size-3.5 text-muted-foreground" />
         <Recipients bots={item.targets} names />
       </View>
     );
