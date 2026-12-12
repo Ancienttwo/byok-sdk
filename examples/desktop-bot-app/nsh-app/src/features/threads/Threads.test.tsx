@@ -144,18 +144,20 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
       },
     });
     await app.waitFor("id:overview");
-    await app.clock.fastForward(3 * day - 60_000);
+    const clock = app.clock;
+    if (clock === null) throw new Error("The reminder test requires a manual clock");
+    await clock.fastForward(3 * day - 60_000);
     expect(app.shows("id:inbox-review")).toBe(false);
     due = true;
-    await app.clock.fastForward(60_000);
+    await clock.fastForward(60_000);
     await app.waitFor("id:review-later-quiet");
     await app.press("id:review-later-quiet");
     await app.waitFor("id:inbox-review", { state: "gone" });
     expect(commands(calls, "thread.review")).toEqual([{ threadId: "quiet", endSeq: 23, action: "later" }]);
-    await app.clock.fastForward(day - 60_000);
+    await clock.fastForward(day - 60_000);
     expect(app.shows("id:inbox-review")).toBe(false);
     due = true;
-    await app.clock.fastForward(60_000);
+    await clock.fastForward(60_000);
     await app.waitFor("id:review-later-quiet");
   });
 
