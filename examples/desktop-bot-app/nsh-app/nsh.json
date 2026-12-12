@@ -144,7 +144,7 @@
       "path": "ext/byok-nsh-adapter"
     },
     "fin-ui": { "github": "aimpact-inc/fin-ui", "tag": "v0.3.0", "version": "^0.3.0" },
-    "gen-ui": { "github": "aimpact-inc/gen-ui", "tag": "v0.1.0", "version": "^0.1.0" },
+    "gen-ui": { "github": "aimpact-inc/gen-ui", "tag": "v0.1.2", "version": "^0.1.2" },
     "nsh-extra": { "version": "^0.9", "features": ["speech"] }
   }
 }
