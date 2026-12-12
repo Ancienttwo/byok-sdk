@@ -517,7 +517,7 @@ export class TopicService {
     const bot = this.#conversation().bot;
     for (const [root, rootSpend] of byRoot) {
       const limit = rootTokenLimit(topic.budget, total, rootSpend);
-      await bot.setRootBudget(root, limit === null ? null : { maxTokens: limit });
+      await bot.setRootLimit(root, limit === null ? null : { maxTokens: limit });
     }
   }
 

@@ -265,7 +265,7 @@ export class ConversationService {
     return {
       bots, roles: this.#roles, models: this.#models(), groups,
       needsYou: (groups.find(group => group.status === 'needs_you')?.total ?? 0) + topicNeedsYou.length,
-      ...(topicNeedsYou.length ? { topicNeedsYou } : {}),
+      topicNeedsYou,
       ...(selected ? { bot: { botId: selected.id, groups: groupThreads(index.threads(selected.id)) } } : {}),
       ...(view ? { thread: view } : {}),
       busy: bots.some(bot => bot.state === 'working' || bot.state === 'profile_updating' || bot.state === 'runtime_unavailable'),

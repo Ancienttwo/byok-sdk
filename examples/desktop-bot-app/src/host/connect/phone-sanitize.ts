@@ -1218,6 +1218,7 @@ function projectBoardView(raw: BoardView): BoardView | typeof BLOCKED {
     models,
     groups,
     needsYou: raw.needsYou,
+    topicNeedsYou: [],
     ...(bot !== undefined ? { bot } : {}),
     ...(thread !== undefined ? { thread } : {}),
     busy: raw.busy,

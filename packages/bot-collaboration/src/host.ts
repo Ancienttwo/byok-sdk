@@ -428,18 +428,17 @@ export class BotCollaboration {
     return this.exclusive(async () => { this.offer = this.checkedOffer(offer); await this.process(); });
   }
   /** ADR-041 §6.2: replaces the user-adjustable Host-wide default per-root budget policy at run time. */
-  setRootBudget(policy: RootBudgetPolicy): Promise<void>;
-  /** ADR-0085: sets or clears (`null`) a per-root budget policy override persisted in the ledger. */
-  setRootBudget(root: string, policy: RootBudgetPolicy | null): Promise<void>;
-  setRootBudget(rootOrPolicy: string | RootBudgetPolicy, policy?: RootBudgetPolicy | null): Promise<void> {
+  setRootBudget(policy: RootBudgetPolicy): Promise<void> {
     return this.exclusive(async () => {
-      if (typeof rootOrPolicy === 'string') {
-        if (!rootOrPolicy) throw new Error('Root id must be a non-empty string');
-        if (this.writeRootBudget(rootOrPolicy, policy ?? null)) await this.process();
-        return;
-      }
-      this.rootBudget = rootBudgetPolicy(rootOrPolicy);
+      this.rootBudget = rootBudgetPolicy(policy);
       await this.process();
+    });
+  }
+  /** ADR-0085: updates or clears (`null`) an existing root's cap in the ledger (e.g. raising, tightening, or clearing after creation; `input`/`forward` `target.rootBudget` sets a new root's initial cap before its first `process()`). */
+  setRootLimit(root: string, policy: RootBudgetPolicy | null): Promise<void> {
+    return this.exclusive(async () => {
+      if (!root) throw new Error('Root id must be a non-empty string');
+      if (this.writeRootBudget(root, policy)) await this.process();
     });
   }
   /** Cumulative spent + live active duration, cost, and tokens for `root`, including retained roots (ADR-0085). */

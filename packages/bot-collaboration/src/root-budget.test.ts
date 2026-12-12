@@ -19,7 +19,7 @@ async function finishWithTokens(id: string, inputTokens: number, outputTokens: n
   }, { timeout: 5000 });
 }
 
-it('enforces per-root maxTokens via setRootBudget(root, policy) to stop open_thread, self-continuation, and cross-Bot chains without affecting other roots', async () => {
+it('enforces per-root maxTokens via target.rootBudget and setRootLimit(root, policy) to stop open_thread, self-continuation, and cross-Bot chains without affecting other roots', async () => {
   fixture = await openTeam({ routeMessages: true });
   const [a, b] = await t.createBots(2) as [string, string];
   const host = t.host();
@@ -77,11 +77,11 @@ it('blocks a queued sibling Turn once its root hits maxTokens, persists the cap 
   const turnA = hash(['thread_open', threadA]);
   const turnB = hash(['thread_open', threadB]);
 
-  // Wait for Part A to run, then finish it with 350 tokens (total 450 >= 400) while lowering cap on a fresh Turn via setRootBudget.
+  // Wait for Part A to run, then finish it with 350 tokens (total 450 >= 400); verify per-root cap persists across reopen and blocks queued Turns.
   await finishWithTokens(turnA, 300, 50);
   expect(host.rootBudgetSpent(root).tokens).toBe(450);
 
-  // Add a follow-up Turn under the same root (or if turnB had not frozen yet): setRootBudget persists across reopen and blocks queued Turns.
+  // Add a follow-up Turn with an initial 0-token cap: persists across reopen and blocks queued Turns until setRootLimit clears it.
   const queued = await host.input('sibling-follow', 'Wait on budget', { threadId: threadA, rootBudget: { maxTokens: 0 } });
   await vi.waitFor(async () => {
     await host.drain();
@@ -95,14 +95,14 @@ it('blocks a queued sibling Turn once its root hits maxTokens, persists the cap 
   expect(t.host().snapshot().turns[queued]).toMatchObject({ status: 'blocked', blockedReason: 'Root budget exhausted' });
   expect(t.host().core.intent(queued)).toBeUndefined();
 
-  // Clearing the per-root budget unblocks and runs the queued Turn immediately.
-  await t.host().setRootBudget(queued, null);
+  // Clearing the per-root limit unblocks and runs the queued Turn immediately.
+  await t.host().setRootLimit(queued, null);
   await finishWithTokens(queued, 20, 10);
   expect(t.host().rootBudgetSpent(queued).tokens).toBe(30);
 
   // Cleanly finish turnB if it already started before turnA settled.
   if (t.host().snapshot().turns[turnB]?.conclusion === undefined) {
-    await t.host().setRootBudget(root, null);
+    await t.host().setRootLimit(root, null);
     await t.finish(turnB);
   }
 }, 60_000);

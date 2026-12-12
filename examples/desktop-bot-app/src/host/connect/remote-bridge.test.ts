@@ -224,6 +224,7 @@ describe('outbound phone sanitizer', () => {
         models: [],
         groups: [],
         needsYou: 0,
+        topicNeedsYou: [],
         thread: {
           botId: 'b1',
           threadId: 't1',
@@ -343,6 +344,7 @@ describe('outbound phone sanitizer', () => {
         models: [],
         groups: [],
         needsYou: 0,
+        topicNeedsYou: [],
         thread: {
           botId: 'b1',
           threadId: 't1',
@@ -448,6 +450,7 @@ describe('outbound phone sanitizer', () => {
         models: [],
         groups: [],
         needsYou: 0,
+        topicNeedsYou: [],
         thread: {
           botId: 'b1',
           threadId: 't1',
@@ -528,6 +531,7 @@ describe('outbound phone sanitizer', () => {
         models: [],
         groups: [{ status: 'working', threads: [sharedThread], total: 1 }],
         needsYou: 0,
+        topicNeedsYou: [],
         bot: {
           botId: 'b1',
           groups: [{ status: 'working', threads: [sharedThread], total: 1 }],

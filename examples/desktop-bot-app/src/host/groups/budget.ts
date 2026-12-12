@@ -12,12 +12,10 @@ export const TOPIC_BUDGET_UNIT = 'tokens' as const;
 export const TOPIC_BUDGET_WARN_NUMERATOR = 4;
 export const TOPIC_BUDGET_WARN_DENOMINATOR = 5;
 
-export type TopicBudgetUnit = 'tokens' | 'usd';
-
 export interface TopicBudget {
   readonly limit: number;
   readonly spent: number;
-  readonly unit: TopicBudgetUnit;
+  readonly unit: typeof TOPIC_BUDGET_UNIT;
 }
 
 /** Why a topic itself needs the owner (beyond an individual worker's thread status). */
@@ -50,10 +48,9 @@ export function budgetParams(params: unknown): { topicId: string; budget: number
   return { topicId: value.topicId, budget };
 }
 
-/** Exact rational check: `spent >= 80% of limit` (4 / 5), free of floating-point rounding drift. */
+/** Exact integer check: `spent >= 80% of limit` (`spent * 5 >= limit * 4`). */
 export function topicBudgetNeedsYou(spent: number, limit: number): boolean {
-  return BigInt(Math.trunc(spent)) * BigInt(TOPIC_BUDGET_WARN_DENOMINATOR)
-    >= BigInt(limit) * BigInt(TOPIC_BUDGET_WARN_NUMERATOR);
+  return spent * TOPIC_BUDGET_WARN_DENOMINATOR >= limit * TOPIC_BUDGET_WARN_NUMERATOR;
 }
 
 /** Whether spend has reached or passed 100 % of the topic limit. */

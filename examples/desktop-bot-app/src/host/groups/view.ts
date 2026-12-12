@@ -8,7 +8,7 @@ import { THREAD_STATUSES, type ThreadStatus } from '../threads/project.ts';
 import type { GroupProfile } from '../store/types.ts';
 import type { TopicBudget, TopicReason } from './budget.ts';
 
-export { budgetParams, type TopicBudget, type TopicBudgetUnit, type TopicNeedsYou, type TopicReason } from './budget.ts';
+export { budgetParams, type TopicBudget, type TopicNeedsYou, type TopicReason } from './budget.ts';
 
 /** One group in the rail. */
 export interface GroupSummary {

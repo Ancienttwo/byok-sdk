@@ -308,7 +308,7 @@ describe('group topic budget lifecycle (#3049 item 9)', () => {
       });
       expect(topics.topic(topicId).topic.status).not.toBe('needs_you');
       expect(topics.topic(topicId).topic.reason).toBeUndefined();
-      expect((await service.view({ botId: null, threadId: null })).topicNeedsYou).toBeUndefined();
+      expect((await service.view({ botId: null, threadId: null })).topicNeedsYou).toEqual([]);
 
       // Deliver Writer's @Reader call (500 tokens remaining on Reader's new root).
       await topics.recover();
@@ -397,7 +397,7 @@ describe('group topic budget lifecycle (#3049 item 9)', () => {
         budget: { limit: 2000, spent: 1050, unit: 'tokens' },
       });
       expect(topics.topic(topicId).topic.reason).toBeUndefined();
-      expect((await service.view({ botId: null, threadId: null })).topicNeedsYou).toBeUndefined();
+      expect((await service.view({ botId: null, threadId: null })).topicNeedsYou).toEqual([]);
 
       // Clearing the budget removes both TopicSummary.budget and K8's per-root policy overrides.
       await topics.setBudget(topicId, null);
