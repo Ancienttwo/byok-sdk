@@ -6,7 +6,7 @@ import { appInfo, batch, computed, effect, lifecycle, resource, setColorScheme, 
 import type { WindowRef } from "nsh/desktop";
 import type { BotConnectorsView, BotConnectorView, BotResourcesView, PageRef, SaveBotParams } from "../../src/bridge/domains/bot.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
-import type { BotProfile, ReportRead } from "../../src/host/store/types.ts";
+import type { BotProfile } from "../../src/host/store/types.ts";
 import type { BotView, ConversationItem, ThreadView } from "../../src/host/conversation/view.ts";
 import type { ThreadStatus } from "../../src/host/threads/project.ts";
 import type {
@@ -31,8 +31,8 @@ import type { ConnectView } from "../../src/bridge/domains/connect.ts";
 import type { UsageView } from "../../src/bridge/domains/usage.ts";
 import type { PermissionRulesView } from "../../src/bridge/domains/permissions.ts";
 import type { CloseSessionParams, EffectShotView, EffectsBackend, EffectsView } from "../../src/host/effects/types.ts";
-import type { ConfirmationRequest } from "./features/conversation/widgets/actions.ts";
-import type { PanelTab } from "./features/conversation/widgets/catalog.ts";
+import type { ConfirmationRequest } from "./features/conversation/genui/actions.tsx";
+import type { PanelTab } from "./features/conversation/genui/surface.ts";
 import type { BridgeMethods, SupervisedHostState } from "../../src/bridge/protocol.ts";
 import { BridgeCallError, bridge, toBridgeCallError } from "./bridge.ts";
 
@@ -1200,7 +1200,7 @@ export async function cancelTurn(turnId: string): Promise<BridgeMethods["thread.
 }
 
 type ActParams = BridgeMethods["thread.act"]["params"];
-/** What the reader entered: an answer's text, or a widget's choices and field values by id. */
+/** What the reader entered: an answer's text by id. A widget's choices live in its surface's `/ui`. */
 type ItemDraftValues = Readonly<Record<string, string | boolean>>;
 
 interface ItemActionDraft {
@@ -1282,6 +1282,11 @@ export async function actOnItem(params: Omit<ActParams, "actionKey">): Promise<v
   }
 }
 
+/** A widget's or a report's submission: its A2UI event context, which the surface resolves to JSON values. */
+export function submitAction(submission: { botId: string; itemKey: string; action: string; values: Readonly<Record<string, unknown>> }): Promise<void> {
+  return actOnItem({ ...submission, values: submission.values as ActParams["values"] });
+}
+
 /** Active appearance override selected in the UI shell. */
 export const appearance = () => appearanceSignal();
 
@@ -1327,8 +1332,7 @@ export type DetailItem = Extract<ConversationItem, { kind: "widget" | "report" }
 
 /**
  * The detail panel of a widget or a report (#2702 D11, ADR-056 D8): which item (its transcript key, `w<n>` or `r<n>`)
- * and tab, the selected panel of each `tabs` node of a report by its element id,
- * and the way back to the opener (Expand, Open report). It closes through `open`, so its `Sheet` leaves with its
+ * and tab, and the way back to the opener (Expand, Open report). A report's filters and tabs are gen-ui reader state. It closes through `open`, so its `Sheet` leaves with its
  * opener still mounted; the transcript forgets it when the item leaves or the transcript unmounts.
  */
 export interface WidgetDetail {
@@ -1337,9 +1341,6 @@ export interface WidgetDetail {
   readonly threadId: string;
   readonly itemKey: string;
   readonly tab: PanelTab;
-  readonly reportTabs: Readonly<Record<string, string>>;
-  /** The value of each report filter, by filter id; absent: its `defaultValue` (ADR-056 D16). */
-  readonly reportFilters: Readonly<Record<string, string>>;
   readonly open: boolean;
   readonly restoreFocus: () => void;
 }
@@ -1412,7 +1413,7 @@ export function openWidgetDetail(botId: string, threadId: string, itemKey: strin
   const docs = untracked(docTabsSignal);
   const kept = docs.find((doc) => sameDoc(doc, { botId, itemKey }));
   const doc: DocTab = kept === undefined
-    ? { botId, threadId, itemKey, tab, reportTabs: {}, reportFilters: {}, restoreFocus }
+    ? { botId, threadId, itemKey, tab, restoreFocus }
     : { ...kept, tab, restoreFocus };
   batch(() => {
     docTabsSignal.set(kept === undefined ? [...docs, doc].slice(-DOC_TABS_MAX) : docs.map((each) => (each === kept ? doc : each)));
@@ -1469,93 +1470,14 @@ export function setWidgetDetailTab(tab: PanelTab): void {
 }
 
 
-/** Selects the panel `panelId` of the report's `tabs` node `tabsId`. */
-export function setReportTab(tabsId: string, panelId: string): void {
-  updateShownDoc((current) => ({ ...current, reportTabs: { ...current.reportTabs, [tabsId]: panelId } }));
-}
-
-/** Sets the report filter `filterId` to `value`: the view shows what that value selects (ADR-056 D16). */
-export function setReportFilter(filterId: string, value: string): void {
-  updateShownDoc((current) => ({ ...current, reportFilters: { ...current.reportFilters, [filterId]: value } }));
-}
-
-/** One report read (ADR-056 D7): which report at which rev the payload was asked for. */
-export interface ReportReadKey {
-  readonly botId: string;
-  readonly itemKey: string;
-  readonly rev: number;
-}
-
-const sameReportRead = (a: ReportReadKey | null, b: ReportReadKey | null) =>
-  a === b || (a !== null && b !== null && a.botId === b.botId && a.itemKey === b.itemKey && a.rev === b.rev);
-
-/** The report whose payload the full view shows; a new rev of it, or another report, reads again. */
-const reportRequestSignal = signal<ReportReadKey | null>(null, { equals: sameReportRead });
-
-/** A `thread.report` answer under the key it was read for. */
-export interface KeyedReportRead extends ReportReadKey {
-  readonly read: ReportRead;
-}
-
 /**
- * The one cached `thread.report` read, by `(botId, itemKey, rev)` (ADR-056 D8). The full view asks for its report with
- * `requestReport`; the value names its key, because the resource keeps the last value while the next one loads.
+ * Runs one failed block of a report again (`thread.retryReportBlock`, ADR-056 D4), by the component that draws it. The
+ * answer is the report's rev; the conversation reads `board.view` again, and its new rev reads the surface again. A
+ * refusal rejects, so gen-ui keeps it as a renderer diagnostic.
  */
-export const reportRead = resource(
-  () => reportRequestSignal(),
-  async (key): Promise<KeyedReportRead> => ({
-    ...key,
-    read: await bridge.call("thread.report", { botId: key.botId, itemKey: key.itemKey }),
-  }),
-);
-
-/** Asks for the payload of `key`'s report; the same key again reads nothing. */
-export function requestReport(key: ReportReadKey): void {
-  reportRequestSignal.set(key);
-}
-
-/** The cached payload of `key`, or undefined while it loads, after a failure, or for another key. */
-export function reportPayloadOf(key: ReportReadKey): ReportRead | undefined {
-  const value = reportRead();
-  return value !== undefined && sameReportRead(value, key) ? value.read : undefined;
-}
-
-/** A block retry's state: running, or the bridge code of its refusal. */
-export interface ReportBlockRetry {
-  readonly running: boolean;
-  readonly error: string | null;
-}
-
-/** By `<itemKey>:<blockId>`. */
-const reportBlockRetriesSignal = signal<ReadonlyMap<string, ReportBlockRetry>>(new Map());
-
-export const reportBlockRetry = (itemKey: string, blockId: string): ReportBlockRetry | undefined =>
-  reportBlockRetriesSignal().get(`${itemKey}:${blockId}`);
-
-function setReportBlockRetry(key: string, state: ReportBlockRetry | null): void {
-  reportBlockRetriesSignal.update((current) => {
-    const next = new Map(current);
-    if (state === null) next.delete(key);
-    else next.set(key, state);
-    return next;
-  });
-}
-
-/**
- * Runs one failed or unavailable block again (`thread.retryReportBlock`, ADR-056 D4). The answer is the report's rev; the
- * conversation reads `board.view` again, and its new rev reads the payload again.
- */
-export async function retryReportBlock(botId: string, itemKey: string, blockId: string): Promise<void> {
-  const key = `${itemKey}:${blockId}`;
-  if (untracked(() => reportBlockRetriesSignal().get(key))?.running) return;
-  setReportBlockRetry(key, { running: true, error: null });
-  try {
-    await bridge.call("thread.retryReportBlock", { botId, itemKey, blockId });
-    setReportBlockRetry(key, null);
-    reloadBoardView();
-  } catch (cause) {
-    setReportBlockRetry(key, { running: false, error: toBridgeCallError(cause).code });
-  }
+export async function retryReportBlock(botId: string, itemKey: string, componentId: string): Promise<void> {
+  await bridge.call("thread.retryReportBlock", { botId, itemKey, componentId });
+  reloadBoardView();
 }
 
 /**
