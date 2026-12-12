@@ -3,7 +3,7 @@ import type { ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { batchableAskEntries, INBOX_LIMIT, inboxEntries, STALL_MS, visibleAskEntries } from "./Inbox.tsx";
 import { starterPage } from "../conversation/Starters.tsx";
 import { inQuietHours, nextDigestAt, noticeOptions, type NotifyPrefs } from "../../notifyPrefs.ts";
-import { askNotices } from "./notices.ts";
+import { askNotices, threadMarks } from "./notices.ts";
 
 const working = (id: string, at: number, extra: Partial<ThreadSummary> = {}): ThreadSummary => ({
   id, botId: "w", origin: "owner", title: id, state: "open", status: "working", approvals: [], at, ...extra,
@@ -48,7 +48,7 @@ test("quiet hours hold notifications, across midnight too (ADR-0069 D1)", () => 
   expect([21, 22, 3, 7, 8].map((hour) => inQuietHours(night, at(hour)))).toEqual([false, true, true, true, false]);
   const lunch = { enabled: true, sound: true, insist: false, quiet: { from: 12, to: 14 } };
   expect([11, 12, 13, 14].map((hour) => inQuietHours(lunch, at(hour)))).toEqual([false, true, true, false]);
-  expect(inQuietHours({ enabled: true, sound: true, insist: false, quiet: null }, at(3))).toBe(false);
+  expect(inQuietHours({ quiet: null }, at(3))).toBe(false);
 });
 
 test("a notification names the Bot, the thread and the kind of ask, never what the Bot wrote (ADR-0069 D2)", () => {
@@ -93,8 +93,15 @@ test("a question that cannot be undone is marked and stays out of the batch, lik
 });
 
 test("a notification plays the system's sound unless the owner turned it off, and still carries no Bot text", () => {
-  const prefs: NotifyPrefs = { enabled: true, sound: true, insist: false, quiet: null };
+  const prefs: NotifyPrefs = { enabled: true, sound: true, insist: false, quiet: null, phone: { on: false, channel: null, done: false } };
   const notice = { key: "q:1", botId: "b", threadId: "t", title: "Writer · Launch post", body: "Has a question for you" };
   expect(noticeOptions(notice, prefs)).toEqual({ id: "q:1", title: "Writer · Launch post", body: "Has a question for you", silent: false });
   expect(noticeOptions(notice, { ...prefs, sound: false }).silent).toBe(true);
+});
+
+test("a thread counts as finished for phone push when it is ready for review or resolved (#3062)", () => {
+  const thread = (id: string, status: ThreadSummary["status"]) =>
+    ({ id, botId: "w", origin: "owner", title: id, state: "open", status, approvals: [], at: 1 }) as unknown as ThreadSummary;
+  expect(threadMarks([thread("a", "working"), thread("b", "ready_for_review"), thread("c", "resolved"), thread("d", "needs_you")])
+    .map((mark) => [mark.id, mark.finished])).toEqual([["a", false], ["b", true], ["c", true], ["d", false]]);
 });

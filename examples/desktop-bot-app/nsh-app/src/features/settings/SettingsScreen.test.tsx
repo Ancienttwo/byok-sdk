@@ -70,6 +70,8 @@ function settingsShell(
     save?: (setting: DreamingSetting) => unknown;
     /** Answers `agents.*`; without it the Host has no agents domain (null), so no AI offers Sign in. */
     agents?: (method: string, params: any) => unknown;
+    /** 飞书 / 钉钉 connected on this device; the rest answer `none`. */
+    cli?: readonly string[];
   } = {},
 ) {
   return {
@@ -91,6 +93,9 @@ function settingsShell(
         if (method === "settings.toolsets") return { revision: "revision-1", toolsets: [] };
         if (method === "settings.skills") return { revision: "skills-1", skills: [] };
         if (method.startsWith("agents.")) return options.agents?.(method, params) ?? null;
+        if (method === "feishu.view" || method === "dingtalk.view") {
+          return { state: options.cli?.includes(method.split(".")[0]!) ? "connected" : "none" };
+        }
         return null;
       },
     },
@@ -208,11 +213,39 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.press("id:settings-notify-sound");
     await app.press("id:settings-notify-insist");
     await app.waitUntil(() => JSON.parse(app.storage()["notify-prefs"] ?? "{}").insist === true);
-    expect(JSON.parse(app.storage()["notify-prefs"]!)).toEqual({ enabled: true, sound: false, insist: true, quiet: null });
+    expect(JSON.parse(app.storage()["notify-prefs"]!)).toEqual({
+      enabled: true, sound: false, insist: true, quiet: null, phone: { on: false, channel: null, done: false },
+    });
 
     await app.press("id:settings-notify");
     await app.waitUntil(() => app.accessibility("id:settings-notify-sound")?.disabled === true);
     expect(app.accessibility("id:settings-notify-insist")?.disabled).toBe(true);
+  });
+
+  test("phone push: a connected 飞书 can be picked, 钉钉 offers Connect, and the choice is kept (#3062)", async () => {
+    const calls: Call[] = [];
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 1400,
+      modules: settingsShell(calls, { cli: ["feishu"] }),
+    });
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:settings-notify-phone-dingtalk-connect");
+    expect(app.accessibility("id:settings-notify-phone")?.checked).toBe("false");
+    expect(app.accessibility("id:settings-notify-phone-done")?.disabled).toBe(true);
+    expect(app.accessibility("id:settings-notify-phone-dingtalk")?.disabled).toBe(true);
+    expect(app.shows("id:settings-notify-phone-feishu-connect")).toBe(false);
+
+    await app.press("id:settings-notify-phone");
+    await app.waitUntil(() => JSON.parse(app.storage()["notify-prefs"] ?? "{}").phone?.on === true);
+    expect(app.accessibility("id:settings-notify-phone-feishu")?.checked).toBe("true");
+    await app.press("id:settings-notify-phone-done");
+    await app.waitUntil(() => JSON.parse(app.storage()["notify-prefs"]!).phone.done === true);
+    expect(JSON.parse(app.storage()["notify-prefs"]!).phone).toEqual({ on: true, channel: "feishu", done: true });
+
+    await app.press("id:settings-notify-phone-dingtalk-connect");
+    await app.waitFor("id:settings-page-connectors");
   });
 
   // Headless runs cannot send a Host state hint (a module stub gets the app's listener as data), so no test drives one;

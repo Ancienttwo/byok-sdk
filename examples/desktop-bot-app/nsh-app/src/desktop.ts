@@ -15,9 +15,11 @@ import trayIcon from "../assets/tray/tray.png";
 import trayTemplateIcon from "../assets/tray/trayTemplate.svg";
 import brand from "../../brand.config.ts";
 import type { SupervisedHostState } from "../../src/bridge/protocol.ts";
-import { inQuietHours, nextDigestAt, noticeOptions, notifyPrefs } from "./notifyPrefs.ts";
+import { inQuietHours, nextDigestAt, noticeOptions, notifyPrefs, type NotifyPrefs } from "./notifyPrefs.ts";
+import { bridge } from "./bridge.ts";
 import {
   bindMainWindow,
+  cliConnectorConnected,
   hideMainWindow,
   openThread,
   requestMainWindowAttention,
@@ -422,6 +424,31 @@ export interface AskNotice {
   readonly urgent: boolean;
 }
 
+/** One finished-or-not mark per thread, for "做完了也推" (#3062): Bot · thread, and whether it is ready for review or resolved. */
+export interface ThreadMark {
+  readonly id: string;
+  readonly title: string;
+  readonly finished: boolean;
+}
+
+/** Whether a notification may go out now: notifications on, not quiet hours, and the app's windows behind others. */
+const away = (prefs: NotifyPrefs) => prefs.enabled && !inQuietHours(prefs, new Date()) && focusedWindow() === null;
+
+/** One line to the owner's phone: Bot · thread and the fixed phrase, never what the Bot wrote (ADR-0069 D2). */
+const phoneLine = (notice: { readonly title: string; readonly body: string }) => t("notify.phoneLine", { title: notice.title, body: notice.body });
+
+/**
+ * Sends lines to the owner's own chat in 飞书 or 钉钉 (#3062) when phone push is on and its service is connected. The
+ * caller has checked `away`. A failed send is only logged: the system notification and the inbox still carry it.
+ */
+function pushToPhone(prefs: NotifyPrefs, lines: readonly string[]): void {
+  const { on, channel } = prefs.phone;
+  if (!on || channel === null || !cliConnectorConnected(channel)) return;
+  for (const text of lines) {
+    void bridge.call(`${channel}.sendToSelf`, { text }).catch((error: unknown) => console.error(`Phone push to ${channel} failed:`, error));
+  }
+}
+
 const DIGEST_ID = "digest";
 /** The asks waiting for the next digest, by key. */
 const digestKeys = new Set<string>();
@@ -443,9 +470,11 @@ function sendDigest(): void {
   if (count === 0 || !prefs.enabled || inQuietHours(prefs, new Date())) return;
   digestKeys.clear();
   if (focusedWindow() !== null) return;
+  const digest = { key: DIGEST_ID, title: brand.productName, body: tCount("notify.digest", count) };
+  pushToPhone(prefs, [phoneLine(digest)]);
   permission ??= Notifications.requestPermission().then((state) => state === "granted", () => false);
   void permission.then((granted) => {
-    if (granted) void Notifications.show(noticeOptions({ key: DIGEST_ID, title: brand.productName, body: tCount("notify.digest", count) }, prefs)).catch(() => undefined);
+    if (granted) void Notifications.show(noticeOptions(digest, prefs)).catch(() => undefined);
   });
 }
 
@@ -472,7 +501,8 @@ export function syncAskNotifications(notices: readonly AskNotice[] | null): void
   if (digestTimer === undefined) scheduleDigest();
   const urgent = fresh.filter((notice) => notice.urgent);
   const prefs = notifyPrefs();
-  if (urgent.length === 0 || !prefs.enabled || inQuietHours(prefs, new Date()) || focusedWindow() !== null) return;
+  if (urgent.length === 0 || !away(prefs)) return;
+  pushToPhone(prefs, urgent.map(phoneLine));
   // Keeps asking (the Dock icon bounces, the taskbar button flashes) until the owner brings the app forward.
   if (prefs.insist) requestMainWindowAttention();
   permission ??= Notifications.requestPermission().then((state) => state === "granted", () => false);
@@ -483,6 +513,24 @@ export function syncAskNotifications(notices: readonly AskNotice[] | null): void
       void Notifications.show(noticeOptions(notice, prefs)).catch(() => undefined);
     }
   });
+}
+
+/** Whether each thread was finished at the last board read; null until the first read, whose finished threads stay quiet. */
+let finishedSeen: ReadonlyMap<string, boolean> | null = null;
+
+/**
+ * "做完了也推" (#3062): one phone line for each thread that finished since the last board read (it was known and not
+ * finished; now ready for review or resolved), when the owner is away. `marks` is null until the Host's first board read.
+ */
+export function syncDoneNotices(marks: readonly ThreadMark[] | null): void {
+  if (!isAvailable || marks === null) return;
+  const seen = finishedSeen;
+  finishedSeen = new Map(marks.map((mark) => [mark.id, mark.finished]));
+  if (seen === null) return;
+  const done = marks.filter((mark) => mark.finished && seen.get(mark.id) === false);
+  const prefs = notifyPrefs();
+  if (done.length === 0 || !prefs.phone.done || !away(prefs)) return;
+  pushToPhone(prefs, done.map((mark) => phoneLine({ title: mark.title, body: t("notify.body.done") })));
 }
 
 /** Synchronizes the desktop system tray, application menu and app-icon badge from reactive store state. */
