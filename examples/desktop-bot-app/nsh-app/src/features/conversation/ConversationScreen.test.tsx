@@ -400,8 +400,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       expect(app.shows("id:widget-confirmation")).toBe(false);
     });
 
-    // gen-ui's standard Confirm has already asked the reader on the card: the app's dialog does not ask again.
-    test("a destructive action sent from the card's own Confirm goes out without the app's dialog", async () => {
+    test("a destructive action from the card's Confirm still asks in the app's dialog, which sends it", async () => {
       const calls: Call[] = [];
       const app = await openConversation(
         conversationShell(calls, (params) =>
@@ -411,6 +410,12 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.press("id:conv-bot-a");
       await app.waitFor("id:a2ui-w18-c1-confirm");
       await app.press("id:a2ui-w18-c1-confirm");
+      await app.waitFor("id:widget-confirmation");
+      expect(app.shows("id:widget-confirmation >> text:Remove HBLH?")).toBe(true);
+      expect(app.shows("id:widget-confirmation-cancel >> text:Keep")).toBe(true);
+      expect(acts(calls)).toEqual([]);
+
+      await app.press("id:widget-confirmation-submit");
       await app.waitUntil(() => acts(calls).length === 1);
       const [sent] = acts(calls).map((call) => call.params);
       expect(sent).toEqual({ botId: "a", itemKey: "w18", action: "watchlist.remove", actionKey: sent.actionKey, values: {} });

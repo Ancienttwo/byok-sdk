@@ -129,7 +129,7 @@ export interface WidgetCardProps {
   botId: string;
   item: WidgetShape;
   /** A submission from the surface: the owner confirms a destructive one first, then sends it (`thread.act`). */
-  onAct: (action: string, values: Readonly<Record<string, unknown>>, sourceComponentId: string) => void;
+  onAct: (action: string, values: Readonly<Record<string, unknown>>) => void;
   onExpand: ExpandPanel;
 }
 
@@ -144,7 +144,7 @@ export function WidgetCard(props: WidgetCardProps) {
     opener = undefined;
   });
   const restoreFocus: RestoreFocus = () => opener?.focus();
-  const source = widgetSource(() => props.item, async (action) => props.onAct(action.name, action.context, action.sourceComponentId));
+  const source = widgetSource(() => props.item, async (action) => props.onAct(action.name, action.context));
   // An acceptance at this rev wins over a failure a lost reply left behind.
   const notice = () => {
     if ((props.item.acceptedActions ?? []).length > 0) return { text: `✓ ${t("widget.notice.submitted")}`, failed: false };
