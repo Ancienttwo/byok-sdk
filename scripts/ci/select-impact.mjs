@@ -573,6 +573,10 @@ const dshWakeEvidenceFiles = new Set([
   'background-job.jsonl', 'background-subagent.jsonl', 'job-kill.jsonl',
   'job-output-wait.jsonl', 'two-background-jobs.jsonl', 'summary.json', 'probe.ts',
 ].map(name => `docs/researches/2026-11-12-1619-dsh-wake-probe/${name}`));
+// Owner 2026-12-12: the main chat design mockups (page and its shots) are research evidence, never CI inputs.
+const mainChatDesignFiles = new Set(['index.html', 'now-receipt-light.png',
+  ...['desktop-main', 'desktop-thread', 'phone-main', 'phone-thread'].flatMap(shot => [`${shot}-light.png`, `${shot}-dark.png`]),
+].map(name => `docs/researches/2026-12-12-main-chat-claude-style/${name}`));
 const rootDocs = new Set(['README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'AGENTS.md', 'CLAUDE.md', 'packages/AGENTS.md', 'packages/CLAUDE.md', 'LICENSE', 'SECURITY.md', 'CONTRIBUTING.md']);
 // #605 W5: w5-runner-probe.yml is workflow_dispatch only and reads no repo
 // file, so it selects only the CI script checks.
@@ -878,7 +882,7 @@ export function selectImpact(paths, context = {}) {
     // so a new model kind, domain or generated file still fails here.
     if (archContextFiles.has(path)
       || /^\.archcontext\/model\/(?:nodes\/(?:capability|component|module)|relations\/relation|flows\/flow)\.(?:sdk|desktop)\.[a-z0-9-]+\.yaml$/.test(path)) continue;
-    if (dshWakeEvidenceFiles.has(path)) continue;
+    if (dshWakeEvidenceFiles.has(path) || mainChatDesignFiles.has(path)) continue;
     if (path === '.gitignore' || rootDocs.has(path) || /^(docs|tasks|deploy\/runbooks)\/.+\.md$/.test(path)) continue;
     // #2596: the harness publication policy is read by `rh` and by no build or
     // test input, so an exact-path change needs no job. The exact file only: any

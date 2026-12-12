@@ -5,10 +5,11 @@ import type { GoogleLoginEvent, GoogleView } from "../../../src/bridge/domains/g
 import type { MicrosoftView } from "../../../src/bridge/domains/microsoft.ts";
 import type { NotionAuthEvent, NotionView } from "../../../src/bridge/domains/notion.ts";
 import type { OAuthLoginEvent } from "../../../src/bridge/domains/oauth.ts";
-import type { OneDriveView } from "../../../src/bridge/domains/onedrive.ts";
+import type { OneDriveSaved, OneDriveSaveTarget, OneDriveView } from "../../../src/bridge/domains/onedrive.ts";
 import { CLI_CONNECTORS, type CliAuthProgress, type CliConnectorId, type CliConnectorView } from "../../../src/bridge/domains/cli-connectors.ts";
 import type { CloudflareLoginEvent, WatchView } from "../../../src/bridge/domains/watch.ts";
 import { bridge } from "../bridge.ts";
+import { appLocale } from "../i18n.ts";
 import { showOnboarding } from "./board.ts";
 import { hostReady, onHostEvent, stateHintCount } from "./host.ts";
 import { route, selectedBotId } from "./navigation.ts";
@@ -181,6 +182,36 @@ export const onedriveView = resource(
   async (): Promise<OneDriveView> => await bridge.call("onedrive.view", undefined),
 );
 
+/** Whether 存到 OneDrive is offered now. */
+export const onedriveConnected = () => {
+  const view = microsoftView();
+  return view?.state === "connected" && view.services.onedrive;
+};
+
+const onedriveSavedReloadSignal = signal(0);
+
+/** The selected Bot's artifacts already in OneDrive (`onedrive.saved`), for the check in a report's 存到 menu. */
+export const onedriveSaved = resource(
+  () => {
+    const botId = selectedBotId();
+    return botId !== null && onedriveConnected() ? { botId, tick: onedriveSavedReloadSignal() } : false;
+  },
+  async (source) => ({ botId: source.botId, saved: await bridge.call("onedrive.saved", { botId: source.botId }) }),
+);
+
+/** The OneDrive copy of one of the selected Bot's artifacts in one form, if it was saved. */
+export function onedriveSavedFor(botId: string, key: string, kind: OneDriveSaved["kind"]): OneDriveSaved | undefined {
+  const value = onedriveSaved();
+  return value?.botId === botId ? value.saved.find((saved) => saved.key === key && saved.kind === kind) : undefined;
+}
+
+/** Saves one artifact to the owner's OneDrive (the same artifact again updates its file) and refreshes the checks. */
+export async function saveToOneDrive(botId: string, target: OneDriveSaveTarget): Promise<OneDriveSaved> {
+  const saved = await bridge.call("onedrive.save", { botId, target });
+  onedriveSavedReloadSignal.update((n) => n + 1);
+  return saved;
+}
+
 /** Reads `microsoft.view` again (after connect, cancel or disconnect). */
 export function reloadMicrosoftView(): void {
   microsoftReloadSignal.update((n) => n + 1);
@@ -194,9 +225,12 @@ export function clearMicrosoftAuth(): void {
   microsoftAuthSignal.set(null);
 }
 
-/** The device's Notion connection (ADR-0076), read while Settings › Connections shows and after each sign-in push. */
+/**
+ * The device's Notion connection (ADR-0076), read once the Host runs, after each sign-in push or change, and on each Host
+ * state hint while Settings › Connections shows. A report offers 存到 Notion while it is connected.
+ */
 export const notionView = resource(
-  () => (hostReady() && onConnectorsPage() ? { tick: notionReloadSignal() + stateHintCount() } : false),
+  () => (hostReady() ? { tick: notionReloadSignal() + (onConnectorsPage() ? stateHintCount() : 0) } : false),
   async (): Promise<NotionView> => await bridge.call("notion.view", undefined),
 );
 
@@ -214,11 +248,13 @@ export function clearNotionAuth(): void {
 }
 
 const cliView = (id: CliConnectorId) => resource(
-  () => (hostReady() && onConnectorsPage() ? { tick: cliReloadSignal() + stateHintCount() } : false),
+  () => (hostReady() ? { tick: cliReloadSignal() + (onConnectorsPage() ? stateHintCount() : 0) } : false),
   async (): Promise<CliConnectorView> => await bridge.call(`${id}.view`, undefined),
 );
 
-/** 飞书 and 钉钉 (ADR-0077): each CLI's connection, read while Settings › Connections shows and after each sign-in push. */
+/**
+ * 飞书 and 钉钉 (ADR-0077): each CLI's connection, read like `notionView`. A report offers 存到 飞书 / 钉钉 while connected.
+ */
 export const cliConnectorViews: Readonly<Record<CliConnectorId, ReturnType<typeof cliView>>> = {
   feishu: cliView("feishu"),
   dingtalk: cliView("dingtalk"),
@@ -235,6 +271,44 @@ export const cliConnectorAuth = (id: CliConnectorId) => cliAuthSignals[id]();
 /** Clears one CLI connector's last sign-in push when a new sign-in starts. */
 export function clearCliConnectorAuth(id: CliConnectorId): void {
   cliAuthSignals[id].set(null);
+}
+
+/** Whether 存到 Notion is offered now. */
+export const notionConnected = () => notionView()?.state === "connected";
+
+/** Whether 存到 飞书 / 钉钉 is offered now. */
+export const cliConnectorConnected = (id: CliConnectorId) => cliConnectorViews[id]()?.state === "connected";
+
+/** A copy saved this session where the Host keeps no rev (Notion, 飞书, 钉钉): the rev it holds and where it opens. */
+export interface RemoteCopy {
+  readonly rev: number;
+  readonly url: string | null;
+}
+
+const remoteCopies = signal<ReadonlyMap<string, RemoteCopy>>(new Map());
+const copyId = (service: "notion" | CliConnectorId, botId: string, key: string) => `${service}/${botId}/${key}`;
+
+/** The copy of one artifact saved this session to Notion, 飞书 or 钉钉. Each save updates the same page or document. */
+export function remoteCopyFor(service: "notion" | CliConnectorId, botId: string, key: string): RemoteCopy | undefined {
+  return remoteCopies().get(copyId(service, botId, key));
+}
+
+function keepCopy(service: "notion" | CliConnectorId, botId: string, key: string, copy: RemoteCopy): void {
+  remoteCopies.update((copies) => new Map(copies).set(copyId(service, botId, key), copy));
+}
+
+/** Saves a report to Notion as a page (the Host writes it from the stored report; ADR-0076). */
+export async function saveToNotion(botId: string, key: string, rev: number): Promise<void> {
+  const saved = await bridge.call("notion.save", { botId, artifactKey: key, kind: "report", locale: appLocale() === "en" ? "en" : "zh" });
+  keepCopy("notion", botId, key, { rev, url: saved.url });
+}
+
+/** Saves a report to 飞书 or 钉钉 as a document from its Markdown (ADR-0077). */
+export async function saveToCliConnector(
+  id: CliConnectorId, botId: string, key: string, rev: number, document: { title: string; markdown: string },
+): Promise<void> {
+  const saved = await bridge.call(`${id}.save`, { artifactId: `${botId}/${key}`, format: "markdown", title: document.title, content: document.markdown });
+  keepCopy(id, botId, key, { rev, url: saved.url });
 }
 
 /**

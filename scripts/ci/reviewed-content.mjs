@@ -628,6 +628,22 @@ export function verifyReviewedContent(path, { base, cwd = process.cwd(), workspa
       delete before.bin['byok-agent-team-mcp'];
       qualify.push('packages/client');
     }
+    // Admit moving the bundled todo TS build inputs from client dependencies to devDependencies
+    // while the previous manifest is the comparison base.
+    const bundledTodoInputs = ['@juicesharp/rpiv-i18n', '@juicesharp/rpiv-config'];
+    if (path === 'packages/client/package.json'
+      && bundledTodoInputs.every(name => typeof before.dependencies?.[name] === 'string'
+        && !Object.hasOwn(after.dependencies ?? {}, name)
+        && !Object.hasOwn(before.devDependencies ?? {}, name)
+        && after.devDependencies?.[name] === before.dependencies[name])) {
+      for (const name of bundledTodoInputs) {
+        delete before.dependencies[name];
+        delete after.devDependencies[name];
+      }
+      if (after.dependencies === undefined && Object.keys(before.dependencies).length === 0) delete before.dependencies;
+      if (before.devDependencies === undefined && Object.keys(after.devDependencies).length === 0) delete after.devDependencies;
+      qualify.push('packages/client');
+    }
     // #2286: core gains exactly its sqlite-node entry, from none or from part A's node-only shape. One-time: remove
     // this admission in the release that ships #2286, once that release's core manifest is the base (as #2218 did).
     const sqliteNode = { types: './dist/sqlite-node.d.ts', default: './dist/sqlite-node.js' };

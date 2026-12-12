@@ -16,13 +16,14 @@ import { ReportCard } from "./reports/ReportCard.tsx";
 import { PageCard } from "./pages/PageCard.tsx";
 import { WidgetCard, WidgetDetailSheet } from "./widgets/WidgetCard.tsx";
 import { WorkingRow } from "./WorkCard.tsx";
-import { ThreadReceipt } from "../threads/ThreadCard.tsx";
+import { ThreadRefs } from "../threads/ThreadCard.tsx";
+import { linkTasks, taskOfLink, transcriptTasks, type TaskRef } from "./taskLinks.ts";
 import { ConfirmCard } from "../effects/ConfirmCard.tsx";
 import { refusalText, STATUS_ICONS, statusText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
 import { createCommand, type Command } from "./command.ts";
 import { BotReactions } from "./Reactions.tsx";
 import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
-import { Button, Card, cn, Dialog, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuItem, focusRing, Icon, Input, motion, Separator, SERIF } from "../../ui/index.ts";
+import { Button, Card, cn, Dialog, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuItem, focusRing, Icon, Input, motion, Separator } from "../../ui/index.ts";
 import { Bubble, copyText, MarkdownView } from "../../components/index.ts";
 import { openChatLink } from "../browser/state.ts";
 import { hideMessage, isHidden, loadHiddenMessages, plainText } from "./messageActions.ts";
@@ -154,12 +155,44 @@ function InputRow(props: { item: () => Item<"input">; forwarding: Forwarding; me
   );
 }
 
-function ReplyRow(props: { item: () => Item<"reply">; forwarding: Forwarding; menu: MessageMenuOwner }) {
+/** A pressed link in a reply: a task's link opens that task beside the conversation, any other goes to `openChatLink`. */
+function openReplyLink(url: string, elsewhere: boolean): void {
+  const task = taskOfLink(url);
+  if (task === null) openChatLink(url, elsewhere);
+  else openThread(task.botId, task.threadId);
+}
+
+/**
+ * The Bot's reply in its own muted bubble at the leading edge (owner 2026-12-12, Claude Projects style), each task it
+ * names a link that opens that task.
+ */
+function ReplyRow(props: {
+  botId: string;
+  item: () => Item<"reply">;
+  /** The tasks the reply's Turn handed out, hung under the bubble and above the reply's actions. */
+  handedOut: () => Item<"threads"> | undefined;
+  tasks: () => readonly TaskRef[];
+  forwarding: Forwarding;
+  menu: MessageMenuOwner;
+}) {
   return (
-    <View class="gap-1">
-      <MessageMenu itemKey={props.item().key} text={props.item().text} markdown owner={props.menu}>
-        <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable serif onLinkPress={openChatLink} />
-      </MessageMenu>
+    <View class="items-start gap-1">
+      <View class="shrink min-w-0 max-w-[88%]">
+        <MessageMenu itemKey={props.item().key} text={props.item().text} markdown owner={props.menu}>
+          <Bubble testID={`conv-row-${props.item().key}-bubble`} tone="bot" class="min-w-0">
+            <MarkdownView
+              testID={`conv-row-${props.item().key}`}
+              markdown={linkTasks(props.item().text, props.tasks())}
+              selectable
+              reading
+              onLinkPress={openReplyLink}
+            />
+          </Bubble>
+        </MessageMenu>
+      </View>
+      <If when={props.handedOut()}>
+        {(handed) => <ThreadRefs testID={`conv-row-${handed().key}`} botId={props.botId} threads={handed().threads} />}
+      </If>
       <MessageActions itemKey={props.item().key} text={plainText(props.item().text)} forwardable={props.item().forwardable} forwarding={props.forwarding} menu={props.menu} />
     </View>
   );
@@ -183,13 +216,7 @@ const firstLine = (text: string): string => text.split("\n").map((line) => line.
 
 /** A collapsed prompt's one line: who said it and, after it, the first words. */
 function betweenThreadsLine(item: PromptItem): { label: string; preview: string } {
-  const reports = item.reports;
-  if (reports === undefined || reports.length === 0) return { label: promptLabel(item), preview: firstLine(item.text) };
-  const [only] = reports;
-  if (reports.length === 1 && only !== undefined) {
-    return { label: t("conversation.prompt.reportFrom", { thread: only.title, status: statusText(only.status) }), preview: firstLine(only.summary) };
-  }
-  return { label: tCount("conversation.prompt.reports", reports.length), preview: reports.map((report) => report.title).join(t("conversation.prompt.listSeparator")) };
+  return { label: promptLabel(item), preview: firstLine(item.text) };
 }
 
 /**
@@ -218,6 +245,55 @@ function QuotedPrompt(props: { item: () => PromptItem }) {
 }
 
 function BetweenThreadsPrompt(props: { item: () => PromptItem }) {
+  return (
+    <If when={props.item().reports?.length} else={<FoldedPrompt item={props.item} />}>
+      {() => <ReportsPrompt item={props.item} />}
+    </If>
+  );
+}
+
+/**
+ * The tasks that reported, as one quiet label hung over the Bot's answer by a hairline elbow (owner 2026-12-12, Claude
+ * Projects style): the task's title for one, "N tasks" for several. A press opens what each one said.
+ */
+function ReportsPrompt(props: { item: () => PromptItem }) {
+  const key = () => `prompt:${props.item().key}`;
+  const open = () => detailsShown(key());
+  const reports = () => props.item().reports ?? [];
+  const label = () => (reports().length === 1 ? reports()[0]!.title : tCount("conversation.prompt.tasks", reports().length));
+  const spoken = () => reports().map((report) => `${report.title}, ${statusText(report.status)}`).join("; ");
+  return (
+    <View testID={`conv-row-${props.item().key}`} class="gap-2">
+      <View class="flex-row pl-5">
+        <View class="w-3.5 self-stretch">
+          <View class="mt-3.5 flex-1 rounded-tl-lg border-l border-t border-border" />
+        </View>
+        <View
+          testID={`conv-row-${props.item().key}-toggle`}
+          accessible
+          role="button"
+          focusable
+          accessibilityLabel={reports().length === 1 ? spoken() : `${label()}: ${spoken()}`}
+          accessibilityState={{ expanded: open() }}
+          onPress={() => setDetailsShown(key(), !open())}
+          class={cn("ml-1 h-7 min-w-0 shrink flex-row items-center rounded-md px-2 hover:bg-accent active:opacity-80", focusRing, motion.color)}
+        >
+          <Text class="min-w-0 shrink line-clamp-1 text-sm text-muted-foreground">{label()}</Text>
+        </View>
+      </View>
+      <If when={open()}>
+        {() => (
+          <View testID={`conv-row-${props.item().key}-body`} class="gap-3 pb-1 pl-10">
+            <Each of={reports()} key={(report) => report.threadId}>{(report) => <ReportPart report={report()} />}</Each>
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
+
+/** What one thread said to another, folded to one line that opens on a press (DESIGN.md §24). */
+function FoldedPrompt(props: { item: () => PromptItem }) {
   const key = () => `prompt:${props.item().key}`;
   const open = () => detailsShown(key());
   const line = () => betweenThreadsLine(props.item());
@@ -242,9 +318,7 @@ function BetweenThreadsPrompt(props: { item: () => PromptItem }) {
       <If when={open()}>
         {() => (
           <View testID={`conv-row-${props.item().key}-body`} class="gap-3 pb-1 pl-2">
-            <If when={props.item().reports} else={<MarkdownView markdown={props.item().text} selectable onLinkPress={openChatLink} />}>
-              {(reports) => <Each of={reports()} key={(report) => report.threadId}>{(report) => <ReportPart report={report()} />}</Each>}
-            </If>
+            <MarkdownView markdown={props.item().text} selectable onLinkPress={openChatLink} />
           </View>
         )}
       </If>
@@ -497,12 +571,29 @@ function WidgetRow(props: { item: () => Item<"widget">; owner: WidgetOwner }) {
 }
 
 /** One mounted row: its branch is chosen once, and it reads `item()` as the same key and kind update (a streaming draft). */
-function RowFor(props: { botId: string; item: () => ConversationItem; owner: WidgetOwner; forwarding: Forwarding; menu: MessageMenuOwner }) {
+function RowFor(props: {
+  botId: string;
+  item: () => ConversationItem;
+  tasks: () => readonly TaskRef[];
+  handedOut: (replyKey: string) => Item<"threads"> | undefined;
+  owner: WidgetOwner;
+  forwarding: Forwarding;
+  menu: MessageMenuOwner;
+}) {
   switch (props.item().kind) {
     case "input":
       return <InputRow item={props.item as () => Item<"input">} forwarding={props.forwarding} menu={props.menu} />;
     case "reply":
-      return <ReplyRow item={props.item as () => Item<"reply">} forwarding={props.forwarding} menu={props.menu} />;
+      return (
+        <ReplyRow
+          botId={props.botId}
+          item={props.item as () => Item<"reply">}
+          handedOut={() => props.handedOut(props.item().key)}
+          tasks={props.tasks}
+          forwarding={props.forwarding}
+          menu={props.menu}
+        />
+      );
     case "prompt":
       return <PromptRow item={props.item as () => PromptItem} />;
     case "clear":
@@ -516,7 +607,7 @@ function RowFor(props: { botId: string; item: () => ConversationItem; owner: Wid
     case "widget":
       return <WidgetRow item={props.item as () => Item<"widget">} owner={props.owner} />;
     case "threads":
-      return <ThreadReceipt testID={`conv-row-${props.item().key}`} threads={(props.item() as Item<"threads">).threads} />;
+      return <ThreadRefs testID={`conv-row-${props.item().key}`} botId={props.botId} threads={(props.item() as Item<"threads">).threads} />;
     case "report": {
       const item = props.item as () => Item<"report">;
       return <ReportCard item={item()} onOpen={(restoreFocus) => props.owner.expand(item().key, restoreFocus, "report")} />;
@@ -585,6 +676,23 @@ export function Transcript(props: TranscriptProps) {
   };
   const shown = () => props.items.filter((item) => !((item.kind === "input" || item.kind === "reply") && isHidden(props.botId, props.threadId, item.key)));
   const folded = () => shown().filter(isFolded).length;
+  /** The tasks this conversation handed out or heard from, named as links in its replies. */
+  const tasks = () => transcriptTasks(props.botId, props.items);
+  /** Task references right after a reply belong to it: they hang under its bubble, above its actions, in its row. */
+  const handedOutBy = () => {
+    const byReply = new Map<string, Item<"threads">>();
+    const rows = visible();
+    rows.forEach((item, index) => {
+      const before = rows[index - 1];
+      if (item.kind === "threads" && before?.kind === "reply") byReply.set(before.key, item);
+    });
+    return byReply;
+  };
+  const handedOut = (replyKey: string) => handedOutBy().get(replyKey);
+  const rows = () => {
+    const hung = new Set([...handedOutBy().values()].map((item) => item.key));
+    return visible().filter((item) => !hung.has(item.key));
+  };
   const unfolded = () => historyUnfolded(props.botId);
   const visible = () => (unfolded() ? shown() : shown().filter((item) => !isFolded(item)));
   const widget = (id: string) =>
@@ -680,16 +788,16 @@ export function Transcript(props: TranscriptProps) {
         accessibilityLabel={t("section.conversation")}
         class="flex-1 min-h-0"
         contentClass="gap-3 p-1"
-        each={visible()}
+        each={rows()}
         keyExtractor={(item) => item.key}
         estimatedItemSize={64}
         alignment="bottom"
         initialScrollAtEnd
         maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 48 }}
         empty={
-          // The Claude app's new chat: one serif line above the composer, then a few tasks to start from (§31).
+          // The Claude app's new chat: one line above the composer, then a few tasks to start from (§31).
           <View class="items-center gap-6 px-4 pb-10">
-            <Text class={`${SERIF} text-center text-2xl font-medium text-foreground`}>{t("conversation.noMessages")}</Text>
+            <Text class="text-center text-2xl font-medium text-foreground">{t("conversation.noMessages")}</Text>
             <Starters botId={props.botId} threadId={props.threadId} />
           </View>
         }
@@ -698,7 +806,9 @@ export function Transcript(props: TranscriptProps) {
           // A List cell outlives its item: scrolling recycles it for another key, and the Host keeps `t<turnId>` when a
           // working Turn ends. Mounting per key and kind gives each row its own renderer and local state.
           <Each of={[item()]} key={(current) => `${current.key}:${current.kind}`}>
-            {(current) => <RowFor botId={props.botId} item={current} owner={owner} forwarding={forwarding} menu={menu} />}
+            {(current) => (
+              <RowFor botId={props.botId} item={current} tasks={tasks} handedOut={handedOut} owner={owner} forwarding={forwarding} menu={menu} />
+            )}
           </Each>
         )}
       </List>
