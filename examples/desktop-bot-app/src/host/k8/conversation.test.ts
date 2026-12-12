@@ -7,7 +7,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createDaemonWithAdapters, type AgentEgressPolicy, type Daemon, type DaemonConfig, type RuntimeAdapter } from '@byok-sdk/client';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
-import { createByokServer, listenLoopback, type ByokServer, type LoopbackListener, type TaskApprovalSnapshot } from '@byok-sdk/server';
+import { createByokServer, listenLoopback, type ByokServer, type LoopbackListener } from '@byok-sdk/server';
 import type { ExecutionTemplate, Json } from '@byok-sdk/server/execution-core';
 import { createBotPersonaProjection, type AgentMessageInput, type BotRuntimeAccess, type ProviderConfiguration } from '@byok-sdk/bot-collaboration';
 import { readSqliteFileUnchanged } from '@byok-sdk/core/sqlite-node';
@@ -1647,7 +1647,7 @@ it('works a group topic from the called Bots\' main, and a Bot calls another by 
   const fx = await open();
   await fx.conversation.saveBot(WRITER);
   await fx.conversation.saveBot(READER);
-  const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
+  const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
   expect(topics.mainBotId()).toBe(WRITER.id);
   expect(() => groupProfile({ id: 'desk', name: ' ' })).toThrow(BridgeError);
   topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: 'Be brief.' }));
@@ -1737,7 +1737,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
   it('closes all open child threads across archive retries without touching other topics', async () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
     topics.saveGroup(groupProfile({ id: 'other', name: 'Other board', announcement: '' }));
 
@@ -1801,7 +1801,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
   it('rejects concurrent posts and mutations while a group or topic is archiving, and releases the guard on close failure', async () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
     topics.saveGroup(groupProfile({ id: 'other', name: 'Other board', announcement: '' }));
 
@@ -1892,7 +1892,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
     await fx.conversation.saveBot(READER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const topicId = await topics.post({ actionId: 'retry-p1', groupId: 'desk', text: 'Start topic', mentions: [] });
@@ -1925,7 +1925,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
     const GAMMA = { id: 'gamma', name: 'Charlotte', role: 'Checks C', persona: 'Brief.', model: 'default' };
     const fx = await open();
     for (const bot of [WRITER, ALPHA, BETA, GAMMA]) await fx.conversation.saveBot(bot);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const topicId = await topics.post({ actionId: 'cap-1', groupId: 'desk', text: 'Check everything', mentions: [] });
@@ -1983,7 +1983,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
       models: base => ({ default: base, spare: base }),
     });
     await fx.conversation.saveBot(WRITER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const topicB = await topics.post({ actionId: 'att-b', groupId: 'desk', text: 'Quiet topic', mentions: [] });
@@ -2040,7 +2040,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
     await fx.conversation.saveBot(READER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const plainBefore = await fx.conversation.send('ans-plain-1', WRITER.id, mainThreadId(WRITER.id), 'Plain secret');
@@ -2091,7 +2091,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
   it('preserves topic ownership in history() after 7-day K8 command replay records expire', async () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const plainEarly = await fx.conversation.send('exp-plain-1', WRITER.id, mainThreadId(WRITER.id), 'Early plain');
@@ -2141,13 +2141,7 @@ describe('group topic memory follow-ups (#3049)', () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
     await fx.conversation.saveBot(READER);
-    const approvalByTask = new Map<string, TaskApprovalSnapshot>();
-    const topics = new TopicService({
-      store: fx.store,
-      conversation: () => fx.conversation,
-      changed: () => {},
-      server: { tasks: { ...fx.server.tasks, approvals: async id => approvalByTask.get(id) ?? fx.server.tasks.approvals(id) } },
-    });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     // Another topic with an answered question must never leak into `topicId`.
@@ -2205,23 +2199,13 @@ describe('group topic memory follow-ups (#3049)', () => {
     const rChildSession = await running(fx, rChildTurn);
     const rChildTaskId = fx.conversation.bot.core.intent(rChildTurn)!.taskId;
     const toolResolvedAt = new Date(Date.now() + 10_000).toISOString();
-    approvalByTask.set(rChildTaskId, {
-      taskId: rChildTaskId,
-      dropped: 0,
-      cursor: 2,
-      items: [
-        {
-          kind: 'approval', approvalId: 'ap-1', lifecycle: 'approval-responded', status: 'approved', correlation: 'paired',
-          firstRevision: 1, sourceRevisions: [1], sourceEnvelopeIds: ['env-1'],
-          summary: 'Run release dry-run', decision: 'approve', resolvedBy: 'host', resolvedAt: toolResolvedAt,
-        },
-        {
-          kind: 'approval', approvalId: 'ap-pending', lifecycle: 'approval-requested', status: 'pending', correlation: 'unpaired-request',
-          firstRevision: 2, sourceRevisions: [2], sourceEnvelopeIds: ['env-2'],
-          summary: 'Pending command',
-        },
-      ],
-    });
+    expect(fx.conversation.recordToolApprovalDecision({
+      taskId: rChildTaskId, approvalId: 'ap-1', kind: 'approve', question: 'Run release dry-run', at: Date.parse(toolResolvedAt),
+    })).toBe(true);
+    // Recording the same tool approval again is idempotent.
+    expect(fx.conversation.recordToolApprovalDecision({
+      taskId: rChildTaskId, approvalId: 'ap-1', kind: 'approve', question: 'Run release dry-run', at: Date.parse(toolResolvedAt),
+    })).toBe(false);
     await rChildSession.finish({
       confirmable_action: [{
         action: CREATE_BOT_ACTION,
@@ -2277,7 +2261,7 @@ describe('group topic memory follow-ups (#3049)', () => {
     // The Main Bot is the oldest Bot (ties broken by id), so Reader is created later to keep Writer as Main.
     clock = 1_000_001;
     await fx.conversation.saveBot(READER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const topicId = await topics.post({ actionId: 'seen-p1', groupId: 'desk', text: 'Track rollout', mentions: [] });
@@ -2316,7 +2300,7 @@ describe('group topic memory follow-ups (#3049)', () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
     await fx.conversation.saveBot(READER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     // 1. Stale ready_for_review with an open child thread (cancelled so no 3s thread_report wakes main) -> eligible; child thread must close.
@@ -2389,7 +2373,7 @@ describe('group topic memory follow-ups (#3049)', () => {
   it('ranks similar topics via TopicService.similar across archived and live topics (zh + en)', async () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const zhArch = await topics.post({ actionId: 'sim-1', groupId: 'desk', text: '港股财报季复盘清单', mentions: [] });
@@ -2423,7 +2407,7 @@ describe('group topic memory follow-ups (#3049)', () => {
     // The Main Bot is the oldest Bot (ties broken by id), so Reader is created later to keep Writer as Main.
     clock = base + 2_000;
     await fx.conversation.saveBot(READER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     clock = base + 5_000;
