@@ -711,7 +711,6 @@ describe('finance observation resolution', () => {
   });
 });
 
-/** What a stored finance card shows: its place, its rev, the fin-ui component and props it draws, and its bound snapshot. */
 function shownCard({ anchor, threadId, component, record }: WidgetRecord) {
   const [componentId, bound] = Object.entries(record.hostBoundByComponentId)[0]!;
   const { id: _id, component: drawn, '@catalogId': _catalog, snapshot: _path, ...props } = record.components.find(({ id }) => id === componentId)!;
