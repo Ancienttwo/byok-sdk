@@ -101,7 +101,7 @@ export interface HostContext {
   /** Single `DaemonConfig.resolveOfferOptions` hook, bound once K8 opens so reader resource folders apply. */
   readonly offerOptions: { bind(resolver: NonNullable<DaemonConfig['resolveOfferOptions']>): void };
   /** Lossless runtime `tool_use` file-path sink, bound once K8 opens so topic file touches persist before egress coalescing. */
-  readonly touchedFiles?: { bind(recorder: TaskFileRecorder): void };
+  readonly touchedFiles: { bind(recorder: TaskFileRecorder): void };
   /** Aborted when Host shutdown starts, before in-flight RPCs are drained, so long probes cancel promptly. */
   readonly shutdownSignal?: AbortSignal;
   readonly server: ByokServer;

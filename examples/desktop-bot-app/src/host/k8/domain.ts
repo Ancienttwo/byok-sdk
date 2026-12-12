@@ -125,7 +125,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         connector: port => watches.connector(port),
       } } : {}),
     });
-    context.touchedFiles?.bind((taskId, paths) => conversation.recordTaskFiles(taskId, paths));
+    context.touchedFiles.bind((taskId, paths) => conversation.recordTaskFiles(taskId, paths));
     await effects.bind({
       store,
       daemon: context.daemon,

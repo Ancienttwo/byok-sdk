@@ -642,7 +642,7 @@ export class Conversation {
   }
 
   /** Drains projections, completes ready thread cleanups after daemon unpin, and retains ended roots. */
-  async settle(signal?: AbortSignal): Promise<void> {
+  private async settle(signal?: AbortSignal): Promise<void> {
     await this.flushProjections();
     await this.settleThreadCleanups(signal);
     const retain = (root: string) => this.bot.retain({ acknowledgedRoots: [root], now: (this.options.now ?? Date.now)(), retentionMs: RETENTION_MS });

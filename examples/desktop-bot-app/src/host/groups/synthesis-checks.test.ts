@@ -602,7 +602,7 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
     }
   }, 90_000);
 
-  it('Item 2: persists expiry-, rule-, and owner-decided topic decisions idempotently and retains them across Conversation.settle() retention', async () => {
+  it('Item 2: persists expiry-, rule-, and owner-decided topic decisions idempotently across K8 root retention', async () => {
     let clock = Date.now();
     const fx = await openFixture({ now: () => clock });
     for (const bot of [WRITER, READER]) await fx.conversation.saveBot(bot);
@@ -686,20 +686,13 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
       if (!turn) throw new Error('Waiting for action_result Turn');
       return turn.id;
     }, { timeout: 10_000 });
-    // Resolving the child thread closes it with no mailbox report on `answerRoot`, so `Conversation.settle()` can retain it directly.
+    // Resolving the child thread closes it with no mailbox report on `answerRoot` so both roots can be retained.
     await (await running(fx, cardResultTurnId)).finish({
       resolve_thread: [{ threadId: childThreadId, evidence: [{ kind: 'test', ref: 'canary-smoke: pass' }] }],
     }, true, 'Watcher created and canary verified.');
     await ended(fx, cardResultTurnId, READER.id);
 
-    // 3. Run `Conversation.settle()`: K8 retains `answerRoot`, removing its Turns and Card from live state.
-    await fx.conversation.settle();
-    const afterSettle = fx.conversation.bot.snapshot();
-    expect(afterSettle.turns[answerRoot]).toBeUndefined();
-    expect(afterSettle.cards[card.id]).toBeUndefined();
-    expect(fx.store.retainableRoots()).not.toContain(answerRoot);
-
-    // 4. Finish any flushed `thread_report` Turn of `mainTurnId`, then retain `mainTurnId` so `expiryQ` leaves live K8 state too.
+    // 3. Finish any flushed `thread_report` Turn of `mainTurnId`, bump `main` past the compact window, and retain both roots.
     const reportTurn = Object.values(fx.conversation.bot.snapshot().turns)
       .find(row => row.botId === READER.id && row.source === 'thread_report' && row.root === mainTurnId && row.conclusion === undefined);
     if (reportTurn) {
@@ -709,13 +702,18 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
     const bump = await fx.conversation.send('dec-ret-bump', READER.id, mainThreadId(READER.id), 'Bump window');
     await (await running(fx, bump)).finish({}, true, 'Bumped.');
     await ended(fx, bump, READER.id);
-    const retainedMain = retainInLedger(
+    const retained = retainInLedger(
       fx.conversation.bot.ledger,
-      { acknowledgedRoots: [mainTurnId], now: clock, retentionMs: 7 * 86_400_000 },
+      { acknowledgedRoots: [answerRoot, mainTurnId], now: clock, retentionMs: 7 * 86_400_000 },
       { contextTurnLimit: 1, handoff: { recentBytes: 0, earlyBytes: 0, totalBytes: 1024 } },
     );
-    expect(retainedMain.archivedRoots).toBe(1);
-    expect(fx.conversation.bot.snapshot().questions[expiryQ.id]).toBeUndefined();
+    expect(retained.archivedRoots + retained.alreadyArchivedRoots).toBe(2);
+    expect(retained.archivedRoots).toBeGreaterThanOrEqual(1);
+    const afterRetain = fx.conversation.bot.snapshot();
+    expect(afterRetain.turns[answerRoot]).toBeUndefined();
+    expect(afterRetain.cards[card.id]).toBeUndefined();
+    expect(afterRetain.turns[mainTurnId]).toBeUndefined();
+    expect(afterRetain.questions[expiryQ.id]).toBeUndefined();
 
     // Every decision still reads back from `topic_decisions`, oldest first, with exact `by` attribution and no duplicates.
     const view = await topics.topic(topicId);
