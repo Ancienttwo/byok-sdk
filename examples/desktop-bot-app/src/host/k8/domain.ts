@@ -33,6 +33,7 @@ import {
   checkConnectorSwitch, connectorsParams, connectorsView, driveConnection, MICROSOFT_CONNECTORS, microsoftConnection, notionConnection,
   setConnectorParams,
 } from '../connectors/view.ts';
+import { ConflictChecker } from '../groups/conflict-check.ts';
 import { TopicService } from '../groups/service.ts';
 import { groupProfile, idParam, pinParams, topicPost } from '../groups/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
@@ -80,6 +81,9 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   const watchOptions = watches?.k8Options(() => store.connectorBots('cloudflare'));
   // ADR-0080: a Bot's new reply may call another Bot into a topic; the scan starts once the posts left over are given again.
   const topics = new TopicService({ store, conversation: () => conversation, changed: context.changed });
+  const conflicts = new ConflictChecker({
+    store, conversation: () => conversation, server: context.server, runtime: context.runtime, changed: context.changed,
+  });
   let topicsLive = false;
   const changed = () => {
     context.changed();
@@ -148,6 +152,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   }
   await topics.recover();
   topicsLive = true;
+  conflicts.start();
   toolsets.bindPolicy({
     bots: () => store.bots(),
     active: () => conversation.activeToolsetUses(),
@@ -469,6 +474,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       'group.pinTopic': params => {
         const { topicId, pinned } = pinParams(params);
         topics.pin(topicId, pinned);
+        if (pinned) topics.scan();
         return null;
       },
       'group.archiveTopic': async params => {
@@ -480,6 +486,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     close: async () => {
       closed = true;
       topicsLive = false;
+      await conflicts.stop();
       await topics.settled();
       unsubscribe();
       service.close();

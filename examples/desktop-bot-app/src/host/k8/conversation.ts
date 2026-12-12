@@ -14,7 +14,7 @@ import { CREATE_BOT_BRANCH } from '../conversation/create-bot.ts';
 import type { HostStore } from '../store/store.ts';
 import type { TurnUsageSink } from '../usage/types.ts';
 import type { TaskOwner } from '../task-links.ts';
-import type { BotProfile, InputEntry, Roster, TurnProjection, WidgetActionSubmission, WidgetCaller } from '../store/types.ts';
+import type { BotProfile, HiddenRootKind, InputEntry, Roster, TurnProjection, WidgetActionSubmission, WidgetCaller } from '../store/types.ts';
 
 /** Room for the templates' base instruction above K8's default `instructionMaxBytes` (#2922). */
 export const HOST_INSTRUCTION_ALLOWANCE_BYTES = 8 * 1024;
@@ -421,6 +421,9 @@ export class Conversation {
   /** Archives a Bot for good: the store commits the roster, then K8 receives it. */
   async archiveBot(id: string): Promise<void> { await this.applyRoster(this.options.store.archiveBot(id)); }
 
+  /** Current model execution templates registered with K8. */
+  modelTemplates(): Readonly<Record<string, BotExecutionTemplate>> { return this.models; }
+
   /** The id of a Bot's `main` thread, where the owner talks to its coordinator. */
   mainThreadId(botId: string): string { return this.bot.mainThreadId(botId); }
 
@@ -455,13 +458,23 @@ export class Conversation {
       const turns = this.bot.snapshot().turns;
       const turn = turns[turnId];
       const topics = this.topicRoots(botId);
+      const hidden = this.hiddenRoots(botId);
       // A forward runs before the Host records it: it belongs to the topic of the reply it forwards.
       const source = turn?.forwardedFrom === undefined ? undefined : turns[turn.forwardedFrom.turnId];
       const topic = turn === undefined ? undefined : topics.get(turn.root) ?? (source && this.topicRoots(source.botId).get(source.root));
       if (turn?.source === 'answer' && topic !== undefined) {
-        this.options.store.recordTopicForward(turn.root, topic, botId);
+        this.options.store.recordTopicForward(turn.root, topic, botId, 'answer');
       }
-      rows = rows.filter(row => topics.get(row.projection.root) === topic);
+      if (topic !== undefined) {
+        rows = rows.filter(row => topics.get(row.projection.root) === topic);
+      } else if (turn !== undefined && hidden.has(turn.root)) {
+        rows = rows.filter(row => row.projection.root === turn.root);
+      } else {
+        const hiddenOrigin = turn?.source === 'answer' ? this.answerHiddenRoot(botId, threadId, turn.root, hidden) : undefined;
+        rows = hiddenOrigin !== undefined
+          ? rows.filter(row => row.projection.root === hiddenOrigin || row.projection.root === turn.root)
+          : rows.filter(row => topics.get(row.projection.root) === undefined && !hidden.has(row.projection.root));
+      }
     }
     return rows
       .map(turn => historyRowFromTurn({ ...turn.projection, ...(turn.reply === undefined ? {} : { reply: turn.reply }) }));
@@ -504,6 +517,41 @@ export class Conversation {
       }
     }
     return forwards;
+  }
+
+  /** Roots of hidden background `main` inputs for `botId` (e.g. periodic cross-topic conflict checks). */
+  hiddenRoots(botId: string): Map<string, HiddenRootKind> {
+    const inputs = this.options.store.botHiddenInputs(botId);
+    const roots = new Map<string, HiddenRootKind>();
+    if (!inputs.length) return roots;
+    const threadId = this.bot.mainThreadId(botId);
+    const turnByAction = new Map<string, string>();
+    for (const entry of this.options.store.transcript(threadId)) {
+      if (entry.kind === 'input' && entry.turnId !== undefined) turnByAction.set(entry.actionId, entry.turnId);
+    }
+    const storedByTurn = new Map(this.options.store.turns(botId).map(turn => [turn.turnId, turn]));
+    for (const { actionId, kind } of inputs) {
+      const turnId = turnByAction.get(actionId);
+      const root = turnId !== undefined
+        ? (storedByTurn.get(turnId)?.root ?? turnId)
+        : this.bot.inputRoot(actionId, { threadId });
+      if (root !== undefined) roots.set(root, kind);
+    }
+    return roots;
+  }
+
+  private answerHiddenRoot(botId: string, threadId: string, answerRoot: string, hidden: ReadonlyMap<string, HiddenRootKind>): string | undefined {
+    if (!hidden.size) return undefined;
+    const state = this.bot.snapshot();
+    const storedByTurn = new Map(this.options.store.turns(botId).map(turn => [turn.turnId, turn]));
+    for (const question of Object.values(state.questions)) {
+      if (question.answer === undefined || hash(['answer', question.id]) !== answerRoot) continue;
+      const origin = state.turns[question.turnId] ?? storedByTurn.get(question.turnId);
+      if (origin && origin.botId === botId && origin.threadId === threadId && hidden.has(origin.root)) {
+        return origin.root;
+      }
+    }
+    return undefined;
   }
 
   /**
@@ -577,7 +625,7 @@ export class Conversation {
     const turn = value as unknown as TurnProjection;
     if (turn.source === 'answer' && turn.threadId === this.bot.mainThreadId(turn.botId)) {
       const topicId = this.topicRoots(turn.botId).get(turn.root);
-      if (topicId !== undefined) this.options.store.recordTopicForward(turn.root, topicId, turn.botId);
+      if (topicId !== undefined) this.options.store.recordTopicForward(turn.root, topicId, turn.botId, 'answer');
     }
     const conclusion = turn.conclusion;
     const terminalState = conclusion === 'succeeded' ? 'complete' : conclusion === 'failed' || conclusion === 'cancelled' ? conclusion : undefined;
