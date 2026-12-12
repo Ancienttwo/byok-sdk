@@ -15,6 +15,8 @@ interface Mapped<E extends string> {
   /** The `reason` and issue keyword the model sees. */
   readonly rule: string;
   readonly message: string;
+  /** gen-ui's own message names the model's text that failed, such as the unsupported number, so it is passed on. */
+  readonly modelText?: true;
 }
 
 type WidgetCode = Exclude<WidgetErrorCode, 'WIDGET_TASK_INACTIVE'>;
@@ -82,8 +84,8 @@ const REPORT_CODES = {
   quota_exceeded: { error: 'REPORT_TURN_LIMIT', rule: 'revs-per-report', message: 'This report has reached its patch revision limit' },
   citation_invalid: { error: 'REPORT_SPEC_INVALID', rule: 'unknown_block', message: 'Cite only blocks of this report that show data' },
   evidence_unsupported: {
-    error: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', rule: 'unsupported_number',
-    message: 'No cited block shows a number in this text; write only numbers that the cited blocks display',
+    error: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', rule: 'unsupported_number', modelText: true,
+    message: 'No cited block shows this number; write only numbers that the cited blocks display',
   },
   stale_base_rev: { error: 'REPORT_REV_CONFLICT', rule: 'rev-conflict', message: 'Read the current report and retry with its revision' },
   filter_invalid: null,
@@ -128,9 +130,11 @@ function argumentPointer(pointer: string, components: readonly { readonly id?: u
 
 const ISSUES = 20;
 
-function failure<E extends string>(entries: readonly Mapped<E>[], pointers: readonly string[]): ToolFailure<E> {
-  const issues: ResultIssue[] = entries.map((entry, index) => ({ pointer: pointers[index]!, keyword: entry.rule, message: entry.message }));
-  return { error: entries[0]!.error, reason: entries[0]!.rule, issues: issues.slice(0, ISSUES), truncated: issues.length > ISSUES };
+function failure<E extends string>(entries: readonly { entry: Mapped<E>; error: ReportError }[], pointers: readonly string[]): ToolFailure<E> {
+  const issues: ResultIssue[] = entries.map(({ entry, error }, index) => ({
+    pointer: pointers[index]!, keyword: entry.rule, message: entry.modelText ? `${error.message}. ${entry.message}` : entry.message,
+  }));
+  return { error: entries[0]!.entry.error, reason: entries[0]!.entry.rule, issues: issues.slice(0, ISSUES), truncated: issues.length > ISSUES };
 }
 
 export interface RefusalContext {
@@ -144,7 +148,7 @@ export function widgetRefusal(errors: readonly ReportError[], context: RefusalCo
   const kept = entries.filter(({ entry }) => entry.error === entries[0]!.entry.error);
   return {
     ok: false,
-    failure: failure(kept.map(({ entry }) => entry), kept.map(({ error }) =>
+    failure: failure(kept, kept.map(({ error }) =>
       argumentPointer(error.pointer, context.components, context.pointers, () => '/snapshotRef'))),
   };
 }
@@ -157,7 +161,7 @@ export function reportRefusal(errors: readonly ReportError[], context: RefusalCo
   currentRev: number): Extract<ReportToolOutcome<never>, { ok: false }> {
   const entries = errors.map(error => ({ error, entry: mapped(REPORT_CODES, REPORT_RESOLVER_REASONS, error) }));
   const kept = entries.filter(({ entry }) => entry.error === entries[0]!.entry.error);
-  const result = failure(kept.map(({ entry }) => entry), kept.map(({ error }) =>
+  const result = failure(kept, kept.map(({ error }) =>
     argumentPointer(error.pointer, context.components, context.pointers, context.bindingPointer)));
   if (result.error === 'REPORT_REV_CONFLICT') {
     return { ok: false, failure: { ...result, error: 'REPORT_REV_CONFLICT', issues: [{ pointer: '/baseRev', keyword: 'rev-conflict', message: result.issues[0]!.message }], currentRev } };

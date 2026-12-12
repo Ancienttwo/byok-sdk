@@ -494,7 +494,15 @@ export class HostStore {
       } finally {
         reader.close();
       }
-      if (version === MIGRATABLE_SCHEMA) migrateHostStore(dbPath, SCHEMA, db => migrationRows(db, file));
+      if (version === MIGRATABLE_SCHEMA) {
+        try {
+          migrateHostStore(dbPath, SCHEMA, db => migrationRows(db, file));
+        } catch (error) {
+          // The table set and foreign keys are checked while the new file is written, past the rows the precheck converts.
+          if (!(error instanceof StoreMigrationRefused)) throw error;
+          throw new StoreFormatError(`Host store ${file} cannot move to schema ${SCHEMA_VERSION}: ${error.message}`, { code: 'host_store_migration_refused' });
+        }
+      }
     }
     const db = new DatabaseSync(dbPath);
     const store = new HostStore(db, now);

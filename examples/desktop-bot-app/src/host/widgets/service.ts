@@ -92,7 +92,7 @@ export interface WidgetServiceOptions {
  * Authorizes and dispatches the calls of the widget toolset. It never
  * logs, and an error never echoes an assertion, a nonce, a context path, a raw body or an argument value. A schema
  * refusal returns the structured issues of `validateWidgetArgs`, whose JSON Pointers can contain keys from the
- * arguments; a report's unsupported number returns the model's own token (ADR-056 D3).
+ * arguments; a report's unsupported number returns the model's own token in gen-ui's message (ADR-056 D3).
  */
 export class WidgetService {
   readonly #options: WidgetServiceOptions;
