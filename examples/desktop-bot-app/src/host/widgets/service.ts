@@ -1,15 +1,43 @@
+import { HostSurfaceItem, type HostItemRecord } from '@aimpact-inc/gen-ui-host';
 import type { Daemon } from '@byok-sdk/client';
 import { HostMcpTaskAssertionError, verifyHostMcpTaskAssertion, type ByokServer } from '@byok-sdk/server';
+import type { ModelArgs, WidgetItemId } from '../../widgets/spec.ts';
+import { translateWidget } from '../../widgets/translate.ts';
 import type { RenderWidgetResult, ReportToolOutcome, ToolOutcome, WidgetOutcome } from '../../widgets/types.ts';
 import { validateWidgetArgs } from '../../widgets/validate.ts';
+import { itemConfig, TASK_OBSERVATION_SOURCE } from '../genui/config.ts';
+import { widgetRefusal } from '../genui/errors.ts';
 import type { Conversation } from '../k8/conversation.ts';
 import type { ReportToolRead } from '../reports/service.ts';
 import { refuseCall, widgetTaskInactive, type HostStore } from '../store/store.ts';
-import type { ReportWriteResult, WidgetCaller } from '../store/types.ts';
+import type { AdmittedWidget, ReportWriteResult, WidgetCaller } from '../store/types.ts';
 import { WIDGET_CATALOG, WIDGET_TOOL_ROUTES, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, type WidgetToolRoute } from './protocol.ts';
 import { resolveSnapshot, snapshotRefUnavailable, snapshotRefUnresolved } from './snapshot.ts';
 
 const SNAPSHOT_WAIT_MS = 5_000;
+
+/**
+ * gen-ui's create, or its edit of `current` for a `replaces`, of one validated `render_widget` call. A finance widget's
+ * binding resolves to `snapshot`, the data tool result that the service already resolved.
+ */
+export function admitWidget(args: ModelArgs, snapshot: unknown) {
+  return (id: WidgetItemId, current: HostItemRecord | undefined): WidgetOutcome<AdmittedWidget> => {
+    const submission = translateWidget(args, current === undefined ? 1 : current.rev + 1);
+    const config = itemConfig(id, 'card', () => (
+      snapshot === undefined ? { ok: false, reason: 'unresolved' } : { ok: true, snapshotRoot: snapshot, sourceId: TASK_OBSERVATION_SOURCE }
+    ));
+    const model = { components: submission.components, ...(submission.bindings === undefined ? {} : { bindings: submission.bindings }) };
+    const refusal = (errors: Parameters<typeof widgetRefusal>[0]) => widgetRefusal(errors, { components: submission.components, pointers: submission.pointers });
+    if (current === undefined) {
+      const created = HostSurfaceItem.create(config, model, { uiInitial: submission.uiInitial });
+      return created.ok ? { ok: true, value: { record: created.item.record(), actions: submission.actions } } : refusal(created.errors);
+    }
+    const restored = HostSurfaceItem.restore(config, current);
+    if (!restored.ok) throw new Error(`Stored widget ${id} no longer restores: ${restored.errors[0]?.code}`);
+    const edited = restored.item.edit({ baseRev: current.rev, submission: model });
+    return edited.ok ? { ok: true, value: { record: restored.item.record(), actions: submission.actions } } : refusal(edited.errors);
+  };
+}
 
 export type WidgetHandler = (request: Request) => Promise<Response>;
 
@@ -151,14 +179,15 @@ export class WidgetService {
       for (;;) {
         const attempt = await server.tasks.attempt(taskId);
         if (!attempt || attempt.cancellation !== undefined || (attempt.status !== 'claimed' && attempt.status !== 'running')) return widgetTaskInactive();
-        if (!('snapshotRef' in args.value)) return store.writeWidget(args.value, caller);
+        const target = { component: args.value.component, replaces: args.value.replaces };
+        if (!('snapshotRef' in args.value)) return store.writeWidget(caller, target, admitWidget(args.value, undefined));
         if (!caller.activeTurn()) return widgetTaskInactive();
         if (shutdownSignal?.aborted) return snapshotRefUnavailable();
         if (waitSignal?.aborted) return snapshotRefUnresolved();
 
         // Keep the final index read and the store's transactional K8 check and write in one synchronous step.
         const snapshot = resolveSnapshot(daemon.readTaskMcpObservations(taskId), args.value.snapshotRef);
-        if (!('afterRevision' in snapshot)) return snapshot.ok ? store.writeWidget(args.value, caller, snapshot.value) : snapshot;
+        if (!('afterRevision' in snapshot)) return snapshot.ok ? store.writeWidget(caller, target, admitWidget(args.value, snapshot.value)) : snapshot;
 
         if (waitSignal === undefined) {
           const timeout = new AbortController();

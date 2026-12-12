@@ -1,12 +1,15 @@
+import { closeSync, fsyncSync, openSync, renameSync, rmSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { validateSnapshot as validateFinanceSnapshot, type FinanceComponent } from '@aimpact-inc/fin-ui-spec';
 import { catalogComponentOf, FINANCE_CATALOG_ID } from '@aimpact-inc/fin-ui-spec/adapters';
 import { HostSurfaceItem, type HostItemConfig, type HostItemRecord } from '@aimpact-inc/gen-ui-host';
+import { readSqliteSnapshot } from '@byok-sdk/core/sqlite-node';
 import { reportLayoutSpec, translateReportSpec, validateReportLayout, type ReportLayoutSpec } from '@byok-sdk/protocol/report-layout';
 import { z } from 'zod';
 import { FINANCE_PROPS, FULL_CATALOG, isPlainObject, type ModelArgs } from '../../widgets/spec.ts';
 import { translateWidget, type WidgetActionTable } from '../../widgets/translate.ts';
 import { validateWidgetArgs } from '../../widgets/validate.ts';
-import { STANDARD_CATALOG_ID } from '../genui/catalogs.ts';
+import { boundBlockOf, withUpgradeMounts } from '../reports/upgrade.ts';
 import { itemConfig, TASK_OBSERVATION_SOURCE } from '../genui/config.ts';
 
 /**
@@ -20,6 +23,9 @@ import { itemConfig, TASK_OBSERVATION_SOURCE } from '../genui/config.ts';
  * A finance snapshot that fin-ui 0.3.0 no longer accepts (in practice one without `subject`) keeps no binding: its card
  * or report block becomes the standard `UpgradeRequired`, and the subject is never filled from the model-written `code`.
  */
+
+/** The one older store schema that this build moves to its own. */
+export const MIGRATABLE_SCHEMA = 17;
 
 export class StoreMigrationRefused extends Error {
   readonly row: string;
@@ -238,42 +244,82 @@ export function migrateReport(id: number, rev: number, payloadJson: string, item
     return { ok: true, catalogId: FINANCE_CATALOG_ID, component: catalogComponentOf(pin.component), ...(pin.kind === 'bound' ? { props: pin.props } : {}) };
   });
   if (!translated.ok) throw new StoreMigrationRefused(row, translated.rule, `block ${translated.index}`);
-  const submission = withUpgradeBlocks(translated.value, pinned);
+  const mounts = new Map(translated.value.components.flatMap(component => {
+    const pin = pinned.get(boundBlockOf(component) ?? '');
+    return pin?.kind === 'upgrade'
+      ? [[component.id as string, { missingCatalogId: FINANCE_CATALOG_ID, missingComponent: catalogComponentOf(pin.component) }] as const] : [];
+  }));
+  const submission = withUpgradeMounts(translated.value, mounts);
   const snapshots = new Map([...pinned].flatMap(([blockId, pin]) => (pin.kind === 'bound' ? [[blockId, pin.snapshot] as const] : [])));
   return { spec: spec.value, record: commit(row, 'report', rev, submission, {}, snapshots) };
 }
 
+export interface ConvertedRows {
+  readonly widgets: ReadonlyMap<number, MigratedWidget>;
+  readonly reports: ReadonlyMap<number, MigratedReport>;
+}
+
+/** Every widget and report row of a schema-17 store, converted; the first row that cannot move refuses them all. */
+export function convertStoreRows(db: DatabaseSync): ConvertedRows {
+  const widgets = new Map<number, MigratedWidget>();
+  for (const row of db.prepare('SELECT id, item FROM widgets ORDER BY id').all() as unknown as { id: number; item: string }[]) {
+    widgets.set(row.id, migrateWidget(row.id, row.item));
+  }
+  const reports = new Map<number, MigratedReport>();
+  for (const row of db.prepare('SELECT id, rev, payload, items FROM reports ORDER BY id').all() as unknown as { id: number; rev: number; payload: string; items: string }[]) {
+    reports.set(row.id, migrateReport(row.id, row.rev, row.payload, row.items));
+  }
+  return { widgets, reports };
+}
+
+const userTables = (db: DatabaseSync, schema: string): string[] =>
+  (db.prepare(`SELECT name FROM ${schema}.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all() as unknown as { name: string }[])
+    .map(row => row.name);
+
 /**
- * Replaces the data block of each upgrade-only block by `UpgradeRequired` in place, keeping its id and `visibleWhen`,
- * and drops its binding. A citation names a Host-bound block (gen-ui `citation_invalid` otherwise), so a narrative or
- * callout loses its citations of such a block, and the whole list when none is left.
+ * Moves the schema-17 store at `file` to schema 18. It reads a private snapshot of the file and its WAL, writes the new
+ * store beside it from `schemaSql`, copies every table but `widgets` and `reports` as it is, and writes those two from
+ * `convert`. Only then does it touch the old store: a checkpoint folds its WAL into the main file, so no old WAL can be
+ * replayed onto the new file, and a rename replaces it. A refusal or a failure before the rename leaves the old files
+ * as they were; a crash between the checkpoint and the rename leaves a complete schema-17 store, which migrates again.
  */
-function withUpgradeBlocks(submission: { components: Record<string, unknown>[]; bindings: Record<string, Readonly<Record<string, unknown>>> },
-  pinned: ReadonlyMap<string, Pinned>): Submission {
-  const upgraded = new Map<string, FinanceComponent>();
-  const bindings = { ...submission.bindings };
-  const components = submission.components.map(component => {
-    const snapshot = component.snapshot;
-    const blockId = isPlainObject(snapshot) && typeof snapshot['@path'] === 'string' ? snapshot['@path'].replace(/^\/bindings\//, '') : undefined;
-    const pin = blockId === undefined ? undefined : pinned.get(blockId);
-    if (pin?.kind !== 'upgrade') return component;
-    delete bindings[blockId!];
-    upgraded.set(component.id as string, pin.component);
-    return {
-      id: component.id, component: 'UpgradeRequired', '@catalogId': STANDARD_CATALOG_ID,
-      missingCatalogId: FINANCE_CATALOG_ID, missingComponent: catalogComponentOf(pin.component),
-      ...(component.visibleWhen === undefined ? {} : { visibleWhen: component.visibleWhen }),
-    };
+export function migrateHostStore(file: string, schemaSql: string, convert: (db: DatabaseSync) => ConvertedRows): void {
+  const target = `${file}.schema-18`;
+  rmSync(target, { force: true });
+  readSqliteSnapshot(file, (old, copyPath) => {
+    const rows = convert(old);
+    const db = new DatabaseSync(target);
+    let built = false;
+    try {
+      db.prepare('ATTACH DATABASE ? AS old').run(copyPath);
+      db.exec('BEGIN');
+      db.exec(schemaSql);
+      const tables = userTables(db, 'main');
+      if (JSON.stringify(userTables(db, 'old')) !== JSON.stringify(tables)) throw new StoreMigrationRefused('schema', 'tables', 'the store has other tables than schema 17');
+      for (const table of tables) {
+        if (table === 'meta') db.exec(`INSERT OR REPLACE INTO main.meta SELECT key, value FROM old.meta WHERE key <> 'schema'`);
+        else if (table !== 'widgets' && table !== 'reports') db.exec(`INSERT INTO main."${table}" SELECT * FROM old."${table}"`);
+      }
+      db.exec('DELETE FROM main.sqlite_sequence; INSERT INTO main.sqlite_sequence SELECT * FROM old.sqlite_sequence');
+      const widget = db.prepare(`INSERT INTO main.widgets (id, bot_id, thread_id, turn_id, anchor, component, record, actions)
+        SELECT id, bot_id, thread_id, turn_id, anchor, ?, ?, ? FROM old.widgets WHERE id = ?`);
+      for (const [id, { component, record, actions }] of rows.widgets) widget.run(component, JSON.stringify(record), JSON.stringify(actions), id);
+      const report = db.prepare(`INSERT INTO main.reports (id, bot_id, thread_id, turn_id, anchor, spec, record)
+        SELECT id, bot_id, thread_id, turn_id, anchor, ?, ? FROM old.reports WHERE id = ?`);
+      for (const [id, { spec, record }] of rows.reports) report.run(JSON.stringify(spec), JSON.stringify(record), id);
+      if (db.prepare('PRAGMA main.foreign_key_check').all().length > 0) throw new StoreMigrationRefused('schema', 'foreign_keys', 'a row names a missing parent');
+      db.exec('COMMIT');
+      db.exec('DETACH DATABASE old');
+      built = true;
+    } finally {
+      db.close();
+      if (!built) rmSync(target, { force: true });
+    }
   });
-  if (upgraded.size === 0) return submission;
-  return {
-    components: components.map(component => {
-      if (!Array.isArray(component.citations)) return component;
-      const citations = (component.citations as string[]).filter(cited => !upgraded.has(cited));
-      if (citations.length === component.citations.length) return component;
-      const { citations: _dropped, ...rest } = component;
-      return citations.length === 0 ? rest : { ...rest, citations };
-    }),
-    bindings,
-  };
+  const fd = openSync(target, 'r');
+  try { fsyncSync(fd); } finally { closeSync(fd); }
+  const live = new DatabaseSync(file);
+  try { live.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } finally { live.close(); }
+  renameSync(target, file);
+  for (const sidecar of [`${file}-wal`, `${file}-shm`]) rmSync(sidecar, { force: true });
 }
