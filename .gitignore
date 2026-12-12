@@ -123,9 +123,11 @@ Thumbs.db
 
 # Rust native crate build output
 packages/client/native/agent-memory-fs/target/
+packages/core/tests/rust-hpke-interop/target/
 examples/desktop-bot-app/native/**/target/
 
 # NSH Mixed build cache and adapter target output
+packages/core/tests/nsh-quickjs/.nsh/
 examples/desktop-bot-app/nsh-app/.nsh/
 examples/desktop-bot-app/nsh-app/target/
 examples/desktop-bot-app/nsh-app/ext/**/target/

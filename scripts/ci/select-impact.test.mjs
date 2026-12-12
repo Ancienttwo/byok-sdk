@@ -517,6 +517,28 @@ test('a platform family is selected only by a path it owns', () => {
   for (const path of ['packages/client/src/daemon/task-runner.ts', 'packages/protocol/src/task.ts', 'packages/core/src/index.ts', 'packages/server/src/index.ts']) {
     assert.deepEqual(selectImpact([path]).families.filter(id => id in familyOwners), [], path);
   }
+  // #3082: test-only core HPKE interop fixtures (rust-hpke crate and hardened NSH QuickJS runner) select packages/core; unmapped Rust files fail closed.
+  for (const path of [
+    'packages/core/tests/rust-hpke-interop/Cargo.toml',
+    'packages/core/tests/rust-hpke-interop/Cargo.lock',
+    'packages/core/tests/rust-hpke-interop/rust-toolchain.toml',
+    'packages/core/tests/rust-hpke-interop/src/main.rs',
+    'packages/core/tests/nsh-quickjs/nsh.json',
+    'packages/core/tests/nsh-quickjs/package.json',
+    'packages/core/tests/nsh-quickjs/App.tsx',
+    'packages/core/tests/nsh-quickjs/hpke-vectors.test.ts',
+    'packages/core/vitest.config.ts',
+  ]) {
+    const impact = selectImpact([path]);
+    assert.ok(impact.dirs.includes('packages/core'), path);
+    assert.deepEqual(impact.families.filter(id => id in familyOwners), [], path);
+  }
+  for (const path of [
+    'packages/core/tests/rust-hpke-interop/build.rs',
+    'packages/core/tests/rust-hpke-interop/other.rs',
+  ]) {
+    assert.throws(() => selectImpact([path]), /mapping/i, path);
+  }
 });
 
 test('versioned HostStore fixtures select the desktop suite and WAL sidecars fail closed', () => {

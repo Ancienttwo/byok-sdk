@@ -11,7 +11,13 @@ import {
   sealProviderProvisioningRequest,
   type SealingPublicJwk,
 } from '../../sealed-provider-secret';
-import { runIndependentInterop, runRfc9180A31Conformance } from './hpke-conformance';
+import {
+  runIndependentInterop,
+  runRfc9180A31Conformance,
+  runRustHpkeVectorsConformance,
+  runWycheproofAesGcmConformance,
+  runWycheproofEcdhP256Conformance,
+} from './hpke-conformance';
 
 async function expectCode(label: string, promise: Promise<unknown>, code: string): Promise<void> {
   try {
@@ -28,6 +34,9 @@ const bunVersion = (globalThis as { Bun?: { version: string } }).Bun?.version;
 async function main(): Promise<void> {
   const encryptions = await runRfc9180A31Conformance();
   await runIndependentInterop();
+  const wycheproofEcdh = await runWycheproofEcdhP256Conformance();
+  const wycheproofAesGcm = await runWycheproofAesGcmConformance();
+  const rustHpkeVectors = await runRustHpkeVectorsConformance();
 
   const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
   const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
@@ -56,7 +65,14 @@ async function main(): Promise<void> {
   const tampered = { ...request, header: { ...request.header, operationGeneration: 2 } };
   await expectCode('tampered generation', openProviderProvisioningSecret({ request: tampered, recipient: { keyId, publicJwk, privateKey: pair.privateKey } }), 'sealed_secret_open_failed');
 
-  process.stdout.write(`${JSON.stringify({ ok: true, runtime: bunVersion === undefined ? 'not-bun' : `bun ${bunVersion}`, encryptions })}\n`);
+  process.stdout.write(`${JSON.stringify({
+    ok: true,
+    runtime: bunVersion === undefined ? 'not-bun' : `bun ${bunVersion}`,
+    encryptions,
+    wycheproofEcdh: wycheproofEcdh.total,
+    wycheproofAesGcm: wycheproofAesGcm.total,
+    rustHpkeVectors,
+  })}\n`);
 }
 
 main().catch((error: unknown) => {

@@ -1,0 +1,11 @@
+[package]
+name = "byok-rust-hpke-interop"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+hpke = { version = "=0.15.2", default-features = false, features = ["nistp", "aes", "hkdfsha2", "getrandom", "alloc"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

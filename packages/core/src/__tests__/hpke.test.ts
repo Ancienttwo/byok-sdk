@@ -11,7 +11,15 @@ import {
 } from '../hpke';
 import { SealingPublicJwkSchema, encodeBase64Url } from '../sealed-provider-secret';
 import vectors from './fixtures/rfc9180-a3-1-base.json';
-import { fromHex, importP256PrivateKey, runIndependentInterop, runRfc9180A31Conformance } from './support/hpke-conformance';
+import {
+  fromHex,
+  importP256PrivateKey,
+  runIndependentInterop,
+  runRfc9180A31Conformance,
+  runRustHpkeVectorsConformance,
+  runWycheproofAesGcmConformance,
+  runWycheproofEcdhP256Conformance,
+} from './support/hpke-conformance';
 
 const info = new TextEncoder().encode('info');
 const aad = new TextEncoder().encode('aad');
@@ -41,9 +49,35 @@ describe('RFC 9180 Appendix A.3.1 oracle (DHKEM(P-256, HKDF-SHA256), HKDF-SHA256
   });
 });
 
-describe('independent implementation interop (@hpke/core, test-only)', () => {
-  it('opens each other\'s ciphertext in both directions', async () => {
+describe('independent implementation interop (@hpke/core and rust-hpke fixture)', () => {
+  it('opens each other\'s ciphertext in both directions against @hpke/core', async () => {
     await expect(runIndependentInterop()).resolves.toBeUndefined();
+  });
+
+  it('opens every rust-hpke 0.15.2 sealed vector and rejects tampered tag, AAD, and info', async () => {
+    await expect(runRustHpkeVectorsConformance()).resolves.toBe(4);
+  });
+});
+
+describe('Project Wycheproof vectors (ECDH P-256 and AES-GCM)', () => {
+  it('passes all 355 Wycheproof ECDH secp256r1 ecpoint vectors (valid, invalid curve, twist, compressed)', async () => {
+    await expect(runWycheproofEcdhP256Conformance()).resolves.toEqual({
+      total: 355,
+      valid: 330,
+      invalid: 24,
+      compressedRejected: 1,
+    });
+  });
+
+  it('passes all 137 Wycheproof AES-GCM 128/256-bit 96-bit-IV & zero-IV vectors', async () => {
+    await expect(runWycheproofAesGcmConformance()).resolves.toEqual({
+      total: 137,
+      aes128Valid: 40,
+      aes128Invalid: 27,
+      aes256Valid: 39,
+      aes256Invalid: 27,
+      zeroIvRejected: 4,
+    });
   });
 });
 
