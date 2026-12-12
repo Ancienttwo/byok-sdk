@@ -588,6 +588,8 @@ export interface RunRecord {
   readonly dataset: typeof FIXTURE_DATASET;
   readonly engine: { readonly id: string; readonly version?: string; readonly verdict?: string; readonly executableSource?: string };
   readonly labels: Readonly<Record<string, string>>;
+  /** The run closed and reopened its thread before each later Turn (`ScenarioOptions.freshSession`). */
+  readonly freshSession?: true;
   readonly scenario: { readonly id: string; readonly revision: number };
   readonly locale: Locale;
   readonly botId: string;
@@ -611,9 +613,13 @@ export interface RetryAttempt {
 
 /** The S3 assertions of one run (#2974), each judged from the run's own records. */
 export interface RunChecks {
-  /** Each later Turn: it found the earlier report without an id (`read_report` listing) and edited that report in place. */
+  /**
+   * Each later Turn: it found the earlier report without an id (`read_report` listing) and edited that report in place.
+   * `route` says how it found the report: `listed`, `session_memory` (an id the prompt does not give, from its resumed
+   * engine session, with no listing) or `none`. Only `listed` passes.
+   */
   readonly idFreeDiscovery: readonly {
-    readonly turn: number; readonly pass: boolean; readonly firstWidgetCall?: string; readonly listed: boolean; readonly composeCalls: number;
+    readonly turn: number; readonly pass: boolean; readonly route: 'listed' | 'session_memory' | 'none'; readonly firstWidgetCall?: string; readonly listed: boolean; readonly composeCalls: number;
     readonly reportKey?: string; readonly revBefore?: number; readonly revAfter?: number; readonly newReports: number;
   }[];
   /** Each later Turn: the blocks its patches added are bound and ready. */
@@ -640,10 +646,13 @@ function discoveryChecks(scenario: Scenario, locale: Locale, turns: readonly Tur
     const edited = turn.reports.find(report => earlier.has(report.key));
     const before = edited === undefined ? undefined : earlier.get(edited.key)!;
     const newReports = turn.reports.filter(report => !earlier.has(report.key)).length;
+    const idFree = !REPORT_ID_IN_PROMPT.test(scenario.turns[index]![locale]);
+    const recalled = widgetCalls.some(call => (call.tool === READ_REPORT_TOOL || call.tool === PATCH_REPORT_TOOL)
+      && typeof (call.input as { reportId?: unknown } | undefined)?.reportId === 'string');
     idFreeDiscovery.push({
       turn: turn.turn,
-      pass: !REPORT_ID_IN_PROMPT.test(scenario.turns[index]![locale]) && listed && turn.counts.composeReport.calls === 0 && newReports === 0
-        && edited !== undefined && edited.rev > before!.rev,
+      pass: idFree && listed && turn.counts.composeReport.calls === 0 && newReports === 0 && edited !== undefined && edited.rev > before!.rev,
+      route: listed ? 'listed' : idFree && recalled ? 'session_memory' : 'none',
       ...(first === undefined ? {} : { firstWidgetCall: `${first.tool} ${JSON.stringify(first.input ?? {})}` }),
       listed, composeCalls: turn.counts.composeReport.calls, newReports,
       ...(edited === undefined ? {} : { reportKey: edited.key, revBefore: before!.rev, revAfter: edited.rev }),
@@ -704,6 +713,11 @@ export interface ScenarioOptions {
   readonly onTurn?: (record: TurnRecord) => void;
   /** The Host store's reports: with it the run records cited texts and drives a single-block retry after its Turns. */
   readonly reportReader?: ReportReader;
+  /**
+   * Close and reopen the thread before each later Turn. A reopened thread drops its engine session (ADR-057 D4), so the
+   * next Turn starts fresh and can find an earlier report only through `read_report`; the thread's reports stay.
+   */
+  readonly freshSession?: boolean;
 }
 
 /** Runs one scenario's Turns, in order, in a new Bot. A Turn that ends without any MCP call stops the scenario. */
@@ -722,6 +736,10 @@ export async function runScenario(options: ScenarioOptions): Promise<RunRecord> 
   const turns: TurnRecord[] = [];
   for (const [index, prompts] of scenario.turns.entries()) {
     const prompt = prompts[locale];
+    if (index > 0 && options.freshSession === true) {
+      await handlers['thread.close']({ threadId });
+      await handlers['thread.reopen']({ threadId });
+    }
     const record = await runTurn({
       handlers, daemon, botId, threadId, turn: index + 1, prompt, timeoutMs, ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }),
       ...(options.reportReader === undefined ? {} : { reportReader: options.reportReader }),
@@ -752,7 +770,7 @@ export async function runScenario(options: ScenarioOptions): Promise<RunRecord> 
       id: engine, ...(runtime?.version === undefined ? {} : { version: runtime.version }), ...(runtime?.verdict === undefined ? {} : { verdict: runtime.verdict }),
       ...(runtime?.executableSource === undefined ? {} : { executableSource: runtime.executableSource }),
     },
-    labels: options.labels ?? {}, scenario: { id: scenario.id, revision: SCENARIO_REVISION }, locale, botId,
+    labels: options.labels ?? {}, ...(options.freshSession === true ? { freshSession: true as const } : {}), scenario: { id: scenario.id, revision: SCENARIO_REVISION }, locale, botId,
     startedAt: startedAt.toISOString(), elapsedMs: Date.now() - startedAt.getTime(), turns, checks,
   };
 }
@@ -807,7 +825,7 @@ export interface S3Summary extends S3Measures {
   readonly firstCallAdmitted: { readonly turns: number; readonly admitted: number };
   /** Figure refusals by code: how many, and how many the next call of the same tool fixed (accepted). */
   readonly figureRefusals: Readonly<Record<string, { readonly count: number; readonly nextAccepted: number; readonly noNextCall: number }>>;
-  readonly idFreeDiscovery: { readonly turns: number; readonly pass: number };
+  readonly idFreeDiscovery: { readonly turns: number; readonly pass: number; readonly sessionMemory: number };
   readonly bindingAdded: { readonly turns: number; readonly pass: number };
   readonly readReportRawValues: { readonly runs: number; readonly pass: number };
   readonly citedTexts: { readonly texts: number; readonly resolved: number };
@@ -850,7 +868,7 @@ function s3Summary(runs: readonly RunRecord[]): S3Summary {
     ...s3Measures(turns), byLocale,
     firstCallAdmitted: { turns: firsts.length, admitted: firsts.filter(({ outcome }) => outcome === 'ok').length },
     figureRefusals: figures,
-    idFreeDiscovery: { turns: discovery.length, pass: discovery.filter(({ pass }) => pass).length },
+    idFreeDiscovery: { turns: discovery.length, pass: discovery.filter(({ pass }) => pass).length, sessionMemory: discovery.filter(({ route }) => route === 'session_memory').length },
     bindingAdded: { turns: added.length, pass: added.filter(({ pass }) => pass).length },
     readReportRawValues: { runs: runs.length, pass: runs.filter(run => run.checks.readReportRawValues.pass).length },
     citedTexts: runs.reduce((sum, run) => ({ texts: sum.texts + run.checks.citedTexts.texts, resolved: sum.resolved + run.checks.citedTexts.resolved }), { texts: 0, resolved: 0 }),

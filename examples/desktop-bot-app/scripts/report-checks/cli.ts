@@ -43,6 +43,7 @@ Options:
   --turn-timeout-ms <n>  Cancel a Turn after this long (default 900000)
   --label <key=value>    Repeatable; recorded in every record, e.g. model=<the engine's default model>
   --keep-host            Keep the temporary Host data root
+  --fresh-session        Close and reopen the thread before each later Turn: no resumed engine session
 `;
 
 class UsageError extends Error {}
@@ -56,6 +57,7 @@ interface Options {
   readonly turnTimeoutMs: number;
   readonly labels: Readonly<Record<string, string>>;
   readonly keepHost: boolean;
+  readonly freshSession: boolean;
 }
 
 function parse(argv: readonly string[]): Options {
@@ -64,7 +66,8 @@ function parse(argv: readonly string[]): Options {
     options: {
       engine: { type: 'string' }, scenario: { type: 'string', multiple: true }, locale: { type: 'string', multiple: true },
       execute: { type: 'boolean', default: false }, out: { type: 'string' }, 'turn-timeout-ms': { type: 'string' },
-      label: { type: 'string', multiple: true }, 'keep-host': { type: 'boolean', default: false }, help: { type: 'boolean', default: false },
+      label: { type: 'string', multiple: true }, 'keep-host': { type: 'boolean', default: false },
+      'fresh-session': { type: 'boolean', default: false }, help: { type: 'boolean', default: false },
     },
   });
   if (values.help) throw new UsageError('');
@@ -89,7 +92,7 @@ function parse(argv: readonly string[]): Options {
   }));
   return {
     engine, scenarios, locales, execute: values.execute, ...(values.out === undefined ? {} : { out: path.resolve(values.out) }),
-    turnTimeoutMs: timeout, labels, keepHost: values['keep-host'],
+    turnTimeoutMs: timeout, labels, keepHost: values['keep-host'], freshSession: values['fresh-session'],
   };
 }
 
@@ -169,12 +172,13 @@ export async function main(argv: readonly string[]): Promise<number> {
       const run = await runScenario({
         handlers, daemon: host.daemon, engine: options.engine, ...(runtime === undefined ? {} : { runtime }), toolsetsRevision, scenario, locale,
         timeoutMs: options.turnTimeoutMs, labels: options.labels, ...(reportStore === undefined ? {} : { reportReader: reportStore }),
+        ...(options.freshSession ? { freshSession: true } : {}),
         onTurn: turn => log(`  Turn ${turn.turn}: ${turn.conclusion}${turn.reason === undefined ? '' : ` (${turn.reason})`}, ${turn.mcpCalls.length} MCP call(s), ${turn.reports.length} report(s), ${turn.refusals.length} refusal(s), ${Math.round(turn.elapsedMs / 1000)} s`),
       });
       runs.push(run);
       const { idFreeDiscovery, bindingAdded, readReportRawValues, citedTexts, retry } = run.checks;
-      log(`  Checks: discovery ${idFreeDiscovery.map(({ pass }) => pass).join('/') || '-'}, binding added ${bindingAdded.map(({ pass }) => pass).join('/') || '-'}, read_report raw values ${readReportRawValues.pass ? 'none' : readReportRawValues.keys.join(' ')}, cited ${citedTexts.resolved}/${citedTexts.texts}, retry ${retry === undefined ? '-' : `${retry.pass} (${retry.attempts.length})`}`);
-      await writeFile(path.join(options.out, `${options.engine}-${scenario.id}-${locale}.json`), `${JSON.stringify(run, null, 2)}\n`);
+      log(`  Checks: discovery ${idFreeDiscovery.map(({ pass, route }) => `${pass} (${route})`).join('/') || '-'}, binding added ${bindingAdded.map(({ pass }) => pass).join('/') || '-'}, read_report raw values ${readReportRawValues.pass ? 'none' : readReportRawValues.keys.join(' ')}, cited ${citedTexts.resolved}/${citedTexts.texts}, retry ${retry === undefined ? '-' : `${retry.pass} (${retry.attempts.length})`}`);
+      await writeFile(path.join(options.out, `${options.engine}-${scenario.id}-${locale}${options.freshSession ? '-fresh-session' : ''}.json`), `${JSON.stringify(run, null, 2)}\n`);
       const first = run.turns[0];
       if (first !== undefined && first.mcpCalls.length === 0 && first.conclusion !== 'replied') {
         log(`The engine ended its first Turn without a tool call: ${first.conclusion}${first.reason === undefined ? '' : `: ${first.reason}`}. Check ${ENGINES[options.engine].credential}.`);

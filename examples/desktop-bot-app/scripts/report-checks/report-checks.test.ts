@@ -300,7 +300,7 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
     expect(second!.widgets.map(({ component }) => component)).toEqual(['price_chart', 'shareholding', 'event_timeline']);
     expect(second!.readReportRawKeys).toEqual([]);
     expect(run.checks).toMatchObject({
-      idFreeDiscovery: [{ turn: 2, pass: true, firstWidgetCall: 'read_report {}', listed: true, composeCalls: 0, reportKey: 'r1', revBefore: 1, revAfter: 2, newReports: 0 }],
+      idFreeDiscovery: [{ turn: 2, pass: true, route: 'listed', firstWidgetCall: 'read_report {}', listed: true, composeCalls: 0, reportKey: 'r1', revBefore: 1, revAfter: 2, newReports: 0 }],
       bindingAdded: [{ turn: 2, pass: true, added: ['b_price', 'b_holders', 'b_actions'], ready: 3 }],
       readReportRawValues: { pass: true, keys: [] },
       citedTexts: { texts: 1, resolved: 1 },
@@ -316,7 +316,7 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
         turns: 2, formed: 2, formedPerTurn: 1, createEditCalls: 12, createEditRefused: 5, refusedRatio: 0.42,
         byLocale: { 'zh-Hans': { turns: 2, formed: 2 } }, firstCallAdmitted: { turns: 2, admitted: 1 },
         figureRefusals: { REPORT_NARRATIVE_UNSUPPORTED_NUMBER: { count: 1, nextAccepted: 1, noNextCall: 0 } },
-        idFreeDiscovery: { turns: 1, pass: 1 }, bindingAdded: { turns: 1, pass: 1 }, readReportRawValues: { runs: 1, pass: 1 },
+        idFreeDiscovery: { turns: 1, pass: 1, sessionMemory: 0 }, bindingAdded: { turns: 1, pass: 1 }, readReportRawValues: { runs: 1, pass: 1 },
         citedTexts: { texts: 1, resolved: 1 }, retry: { runs: 1, pass: 1, attempts: 5 },
       },
       renderWidget: { calls: 6, refused: 1 }, composeReport: { calls: 2, refused: 1 },
