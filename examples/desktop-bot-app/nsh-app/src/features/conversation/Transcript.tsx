@@ -29,6 +29,7 @@ import { openChatLink } from "../browser/state.ts";
 import { hideMessage, isHidden, loadHiddenMessages, plainText } from "./messageActions.ts";
 import { MessageMenu, type MessageMenuOwner } from "./MessageMenu.tsx";
 import { Starters } from "./Starters.tsx";
+import { ChoiceMeta } from "./ChoiceMeta.tsx";
 
 type Item<K extends ConversationItem["kind"]> = Extract<ConversationItem, { kind: K }>;
 
@@ -393,6 +394,11 @@ function EndedRow(props: { item: () => Item<"ended"> }) {
   );
 }
 
+/** A choice answer as the owner saw it: its option's label, else the text as given. */
+function answerLabel(options: readonly { readonly id: string; readonly label: string }[], answer: string): string {
+  return options.find((option) => option.id === answer)?.label ?? answer;
+}
+
 function QuestionRow(props: { item: () => Item<"question"> }) {
   const botId = selectedBotId()!;
   const itemKey = () => props.item().key;
@@ -416,18 +422,47 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
     const current = question();
     return current.answerKind === "single_choice" ? current.recommended : undefined;
   };
+  const choice = () => {
+    const current = question();
+    return current.answerKind === "single_choice" ? current : undefined;
+  };
+  /** The option K8 picks when the question expires unanswered. */
+  const fallback = () => choice()?.expires?.default;
+  const open = () => props.item().answer === undefined && props.item().closed !== true;
   const submit = (value: string) => void actOnItem({ botId, itemKey: itemKey(), action: "answer", values: { answer: value } });
   return (
     <Card size="sm">
       <Text class="text-sm text-foreground">{question().question}</Text>
+      <If when={open() ? choice() : undefined}>
+        {(current) => (
+          <ChoiceMeta
+            testID={`conv-question-${props.item().id}`}
+            undoable={current().undoable}
+            expiresAt={props.item().expiresAt}
+            defaultLabel={current().options.find((option) => option.id === current().expires?.default)?.label}
+          />
+        )}
+      </If>
       <If
-        when={props.item().answer === undefined && props.item().closed !== true}
+        when={open()}
         else={
-          <Text class="text-xs text-muted-foreground">
-            {props.item().answer === undefined
-              ? t("conversation.questionClosed")
-              : t("conversation.answered", { answer: props.item().answer ?? "" })}
-          </Text>
+          <View class="flex-row items-center gap-1">
+            <If when={props.item().answeredBy === "expiry"}>
+              <View testID={`conv-question-${props.item().id}-expired`}>
+                <Icon name="clock" class="size-3.5 text-muted-foreground" />
+              </View>
+            </If>
+            <Text
+              class="text-xs text-muted-foreground"
+              accessibilityLabel={props.item().answeredBy === "expiry"
+                ? t("choice.answeredOnExpiry", { answer: answerLabel(options(), props.item().answer ?? "") })
+                : undefined}
+            >
+              {props.item().answer === undefined
+                ? t("conversation.questionClosed")
+                : t("conversation.answered", { answer: answerLabel(options(), props.item().answer ?? "") })}
+            </Text>
+          </View>
         }
       >
         <If
@@ -468,7 +503,10 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
                   disabled={busy()}
                   onPress={() => submit(option().id)}
                 >
-                  {option().id === recommended() ? t("conversation.recommendedOption", { label: option().label }) : option().label}
+                  <If when={option().id === fallback()}>
+                    <Icon name="clock" />
+                  </If>
+                  <Text>{option().id === recommended() ? t("conversation.recommendedOption", { label: option().label }) : option().label}</Text>
                 </Button>
               )}
             </Each>

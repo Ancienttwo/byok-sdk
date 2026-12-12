@@ -15,7 +15,7 @@ import trayIcon from "../assets/tray/tray.png";
 import trayTemplateIcon from "../assets/tray/trayTemplate.svg";
 import brand from "../../brand.config.ts";
 import type { SupervisedHostState } from "../../src/bridge/protocol.ts";
-import { inQuietHours, noticeOptions, notifyPrefs } from "./notifyPrefs.ts";
+import { inQuietHours, nextDigestAt, noticeOptions, notifyPrefs } from "./notifyPrefs.ts";
 import {
   bindMainWindow,
   hideMainWindow,
@@ -418,6 +418,35 @@ export interface AskNotice {
   readonly threadId: string;
   readonly title: string;
   readonly body: string;
+  /** Holds up two threads or more, or expires: shown at once. The rest wait for the digest (ADR-0069 D6). */
+  readonly urgent: boolean;
+}
+
+const DIGEST_ID = "digest";
+/** The asks waiting for the next digest, by key. */
+const digestKeys = new Set<string>();
+let digestTimer: ReturnType<typeof setTimeout> | undefined;
+/** What pressing the digest opens: the overview's inbox. */
+let showAsks: (() => void) | null = null;
+
+function scheduleDigest(): void {
+  clearTimeout(digestTimer);
+  const now = new Date();
+  digestTimer = setTimeout(sendDigest, nextDigestAt(now).getTime() - now.getTime());
+}
+
+/** At a digest hour: one notification counting what still waits, unless the owner is here, it is quiet hours or nothing waits. */
+function sendDigest(): void {
+  scheduleDigest();
+  const count = digestKeys.size;
+  const prefs = notifyPrefs();
+  if (count === 0 || !prefs.enabled || inQuietHours(prefs, new Date())) return;
+  digestKeys.clear();
+  if (focusedWindow() !== null) return;
+  permission ??= Notifications.requestPermission().then((state) => state === "granted", () => false);
+  void permission.then((granted) => {
+    if (granted) void Notifications.show(noticeOptions({ key: DIGEST_ID, title: brand.productName, body: tCount("notify.digest", count) }, prefs)).catch(() => undefined);
+  });
 }
 
 /** The asks already known; null until the first board read, whose asks stay quiet (they were waiting before). */
@@ -436,15 +465,20 @@ export function syncAskNotifications(notices: readonly AskNotice[] | null): void
   const seen = asksSeen;
   asksSeen = new Set(notices.map((notice) => notice.key));
   if (seen === null) return;
+  // An ask answered meanwhile leaves the digest.
+  for (const key of digestKeys) if (!asksSeen.has(key)) digestKeys.delete(key);
   const fresh = notices.filter((notice) => !seen.has(notice.key));
+  for (const notice of fresh) if (!notice.urgent) digestKeys.add(notice.key);
+  if (digestTimer === undefined) scheduleDigest();
+  const urgent = fresh.filter((notice) => notice.urgent);
   const prefs = notifyPrefs();
-  if (fresh.length === 0 || !prefs.enabled || inQuietHours(prefs, new Date()) || focusedWindow() !== null) return;
+  if (urgent.length === 0 || !prefs.enabled || inQuietHours(prefs, new Date()) || focusedWindow() !== null) return;
   // Keeps asking (the Dock icon bounces, the taskbar button flashes) until the owner brings the app forward.
   if (prefs.insist) requestMainWindowAttention();
   permission ??= Notifications.requestPermission().then((state) => state === "granted", () => false);
   void permission.then((granted) => {
     if (!granted) return;
-    for (const notice of fresh) {
+    for (const notice of urgent) {
       noticeTargets.set(notice.key, { botId: notice.botId, threadId: notice.threadId });
       void Notifications.show(noticeOptions(notice, prefs)).catch(() => undefined);
     }
@@ -456,6 +490,7 @@ export function syncDesktopChrome(options: Omit<ApplicationMenuBuildOptions, "pr
   if (!isAvailable) {
     return;
   }
+  showAsks = options.onShowAsks;
   const fullOptions: ApplicationMenuBuildOptions = {
     ...options,
     productName: brand.productName,
@@ -539,6 +574,10 @@ export function installDesktopShell(win: WindowRef | null): () => void {
   // A pressed notification brings the window forward on its thread (ADR-0069 D3).
   const stopPress = Notifications.on("press", ({ id }) => {
     showMainWindow();
+    if (id === DIGEST_ID) {
+      showAsks?.();
+      return;
+    }
     const target = noticeTargets.get(id);
     if (target !== undefined) openThread(target.botId, target.threadId);
   });

@@ -74,6 +74,14 @@ export function ApprovalCard(props: ApprovalCardProps) {
             {t(`conversation.approval.reject.${kind()}`)}
           </Button>
           <Button
+            testID={`${testID()}-always`}
+            variant="outline"
+            disabled={busy()}
+            onPress={() => void decision.decide("approve", true)}
+          >
+            {t("conversation.approval.always")}
+          </Button>
+          <Button
             testID={`${testID()}-approve`}
             loading={decision.running() === "approve"}
             disabled={busy()}

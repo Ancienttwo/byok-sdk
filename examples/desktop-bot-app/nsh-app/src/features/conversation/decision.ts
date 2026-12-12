@@ -14,8 +14,8 @@ export interface ApprovalDecisionControl {
   running: () => DecisionKind | null;
   /** The Host's refusal of the last attempt, as display text, or null. */
   error: () => string | null;
-  /** Decides once `confirm` agrees; a decision already running, or a target without an id, does nothing. */
-  decide: (kind: DecisionKind) => Promise<void>;
+  /** Decides once `confirm` agrees; a decision already running, or a target without an id, does nothing. `always` on an approve also allows the tool from now on. */
+  decide: (kind: DecisionKind, always?: boolean) => Promise<void>;
 }
 
 /**
@@ -39,12 +39,12 @@ export function approvalDecisionControl(
       const code = state()?.error;
       return code == null ? null : errorText(code);
     },
-    decide: async (kind) => {
+    decide: async (kind, always = false) => {
       if (target() === undefined || running() !== null) return;
       if (!(await confirm(kind))) return;
       // Read again after the confirmation: a re-run gives the Turn a new task id meanwhile.
       const current = target();
-      if (current !== undefined) await decideApproval(current.taskId, current.approvalId, kind);
+      if (current !== undefined) await decideApproval(current.taskId, current.approvalId, kind, always);
     },
   };
 }

@@ -59,3 +59,19 @@ export function noticeOptions(
 ): { id: string; title: string; body: string; silent: boolean } {
   return { id: notice.key, title: notice.title, body: notice.body, silent: !prefs.sound };
 }
+
+/** Local hours of the digest: one notification counting the asks that were not urgent (ADR-0069 D6). */
+export const DIGEST_HOURS = [9, 18] as const;
+
+/** The next digest time after `now`. */
+export function nextDigestAt(now: Date): Date {
+  for (const hour of DIGEST_HOURS) {
+    const at = new Date(now);
+    at.setHours(hour, 0, 0, 0);
+    if (at > now) return at;
+  }
+  const at = new Date(now);
+  at.setDate(at.getDate() + 1);
+  at.setHours(DIGEST_HOURS[0], 0, 0, 0);
+  return at;
+}

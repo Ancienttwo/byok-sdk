@@ -9,7 +9,7 @@ import { createCommand } from "../conversation/command.ts";
 import {
   cardErrorText, cardTitle, conditionText, everyText, expiresText, phaseGlyph, phaseText, sourceText, windowText,
 } from "./copy.ts";
-import { Button, Card } from "../../ui/index.ts";
+import { Button, Card, Icon } from "../../ui/index.ts";
 
 /**
  * A confirmation card in the transcript (DESIGN.md §26, ADR-058 D2, ADR-059 D9): everything the card would run, in
@@ -21,13 +21,15 @@ export function ConfirmCard(props: { item: () => CardItem }) {
   const item = props.item;
   const testID = () => `conv-card-${item().id}`;
   const command = createCommand(cardErrorText);
-  const pressed = signal<"confirm" | "reject" | "stop" | null>(null);
-  const run = (which: "confirm" | "reject" | "stop", work: () => Promise<unknown>) => {
+  const pressed = signal<"confirm" | "always" | "reject" | "stop" | null>(null);
+  const run = (which: "confirm" | "always" | "reject" | "stop", work: () => Promise<unknown>) => {
     pressed.set(which);
     void command.run(work).finally(() => pressed.set(null));
   };
   const pending = () => item().phase === "pending";
   const stoppable = () => item().phase === "starting" || item().phase === "running";
+  /** A standing rule can cover the card's kind of action: not a new Bot, and not a rule proposal itself. */
+  const ruleable = () => item().subject.kind !== "bot" && item().subject.kind !== "rule_proposal";
 
   let declineButton: ViewRef | undefined;
   cleanup(() => {
@@ -88,6 +90,17 @@ export function ConfirmCard(props: { item: () => CardItem }) {
             >
               {t("effects.card.decline")}
             </Button>
+            <If when={ruleable()}>
+              <Button
+                testID={`${testID()}-always`}
+                variant="outline"
+                loading={pressed() === "always"}
+                disabled={pressed() !== null || !hostReady()}
+                onPress={() => run("always", () => decideCard(item().id, "confirmed", true))}
+              >
+                {t("effects.card.always")}
+              </Button>
+            </If>
             <Button
               testID={`${testID()}-confirm`}
               loading={pressed() === "confirm"}
@@ -126,6 +139,17 @@ function Subject(props: { subject: CardSubject; testID: string }) {
       </If>
       <If when={props.subject.kind === "bot" ? props.subject : undefined}>
         {(subject) => <BotFacts subject={subject()} testID={props.testID} />}
+      </If>
+      <If when={props.subject.kind === "rule_proposal" ? props.subject : undefined}>
+        {(subject) => (
+          <View testID={`${props.testID}-rule`} class="gap-1.5">
+            <View class="flex-row items-center gap-2">
+              <Icon name="shield" class="size-3.5 text-muted-foreground" />
+              <Text class="text-sm font-medium text-foreground">{subject().action}</Text>
+            </View>
+            <Text class="text-sm text-foreground">{subject().reason}</Text>
+          </View>
+        )}
       </If>
       <If when={props.subject.kind === "secret" ? props.subject : undefined}>
         {(subject) => <Text class="text-sm text-foreground">{subject().name}</Text>}

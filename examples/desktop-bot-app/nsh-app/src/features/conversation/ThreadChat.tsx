@@ -20,6 +20,7 @@ import { ProgressCount, StatusGlyph } from "../threads/StatusGlyph.tsx";
 import { progressLabel, statusLine, threadErrorText, threadFacts, threadName } from "../threads/copy.ts";
 import type { MentionTarget } from "../threads/mention.ts";
 import { createCommand } from "./command.ts";
+import { EvidenceList } from "../threads/Evidence.tsx";
 import { Composer } from "./Composer.tsx";
 import { Transcript } from "./Transcript.tsx";
 import { Button, Icon, Input, Spinner } from "../../ui/index.ts";
@@ -270,6 +271,9 @@ function ThreadRow(props: { current: ThreadView }) {
             </Button>
           </If>
         </View>
+      </If>
+      <If when={thread().evidence}>
+        {(evidence) => <View class="pl-11 pr-4 pb-2"><EvidenceList evidence={evidence()} testID="conv-thread-evidence" /></View>}
       </If>
       <If when={thread().parent}>
         {(parent) => (
