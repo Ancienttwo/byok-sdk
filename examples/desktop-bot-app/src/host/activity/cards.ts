@@ -3,8 +3,6 @@
  * embedded server and sends the result to the renderer, which renders it and folds nothing itself.
  */
 import type { ByokServer, TaskApprovalSnapshot, TaskTimelineSnapshot } from '@byok-sdk/server';
-import type { ProductToolsetPolicy } from '../permissions/product-toolsets.ts';
-import { approvalToolTarget } from '../permissions/tool-rules.ts';
 import type { InlineApproval, TaskOwner } from '../task-links.ts';
 
 type TaskRecord = NonNullable<Awaited<ReturnType<ByokServer['tasks']['get']>>>;
@@ -46,14 +44,17 @@ export function pendingApprovals(approvals: TaskApprovalSnapshot | null | undefi
   return approvals?.items.filter(item => item.status === 'pending') ?? [];
 }
 
-/** The pending approvals one can decide by id, for an inline approval card. */
+/**
+ * The pending approvals one can decide by id, for an inline approval card. `toolOf` names the Host MCP tool an approval
+ * asks for; it is passed in so this view module imports nothing from the Host's permission code (nsh-app reads its types).
+ */
 export function inlineApprovals(
   approvals: TaskApprovalSnapshot | null | undefined,
-  productToolsets?: Pick<ProductToolsetPolicy, 'rows' | 'mcpToolRules'>,
+  toolOf: (summary: string) => InlineApproval['tool'],
 ): InlineApproval[] {
   return pendingApprovals(approvals).flatMap(item => {
     if (item.approvalId === undefined) return [];
-    const tool = productToolsets && item.summary !== undefined ? approvalToolTarget(item.summary, productToolsets) : undefined;
+    const tool = item.summary === undefined ? undefined : toolOf(item.summary);
     return [{
       approvalId: item.approvalId,
       undoability: 'unknown',

@@ -97,7 +97,7 @@ export async function createActivityDomain(context: HostContext): Promise<HostDo
       const count = pendingApprovals(approvals).length;
       if (count === 0) return;
       byBot.set(owner.botId, (byBot.get(owner.botId) ?? 0) + count);
-      byTask.set(taskId, inlineApprovals(approvals, context.productToolsets));
+      byTask.set(taskId, inlineApprovals(approvals, summary => approvalToolTarget(summary, context.productToolsets)));
     }));
     return { byBot, byTask };
   });
