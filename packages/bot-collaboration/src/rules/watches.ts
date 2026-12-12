@@ -227,7 +227,7 @@ export function proposeWatch(state: WatchStateRows, turn: Turn, taskId: string, 
           watchId, version, config, state: 'active', threadId: watchThreadId(turn.botId, watchId),
           preview: { pushPath: `${WATCH_ROUTES.push}/${source.id}`, vendor: source.channel.vendor, usage },
         },
-      }, publish, matchStandingRule);
+      }, now, publish, matchStandingRule);
     }
     watchesOf(state).checks[id] = { id, turnId: turn.id, taskId, action: item.action, summary: item.summary, draft: item.draft, watchId, version, config };
     return undefined;
@@ -236,12 +236,13 @@ export function proposeWatch(state: WatchStateRows, turn: Turn, taskId: string, 
   const target: WatchState = item.action === 'watch_pause' ? 'paused' : item.action === 'watch_resume' ? 'active' : 'removed';
   if (target !== 'removed' && row.state === target) throw new WatchError('watch_state', `watch_state: the watch is already ${target}`);
   return stageWatchCard(state, turn.botId, { id, turnId: turn.id, action: { action: item.action, summary: item.summary, draft: item.draft }, state: 'pending', expiresAt: now + 86_400_000,
-    watch: { watchId: row.id, version: row.version, config: row.config, state: target, threadId: row.threadId } }, publish, matchStandingRule);
+    watch: { watchId: row.id, version: row.version, config: row.config, state: target, threadId: row.threadId } }, now, publish, matchStandingRule);
 }
 function stageWatchCard(
   state: WatchStateRows,
   botId: string,
   card: Card,
+  now: number,
   publish: Publish,
   matchStandingRule?: MatchStandingRule,
 ): Card {
@@ -250,7 +251,7 @@ function stageWatchCard(
     if (bot && !bot.archived && bot.participation !== 'suspended') {
       try {
         admitWatchDecision(state, card);
-        applyStandingRule(card, botId, matchStandingRule);
+        applyStandingRule(card, botId, matchStandingRule, now);
       } catch (error) {
         if (!(error instanceof WatchError)) throw error;
       }
@@ -296,7 +297,7 @@ export function settleWatchCheck(state: WatchStateRows, checkId: string, result:
       expiresAt: now + 86_400_000, watch: { watchId: check.watchId, version: check.version, config: check.config, state: 'active',
         threadId: watchThreadId(turn.botId, check.watchId),
         preview: { value: result.value, asOf: result.asOf, checkedAt: result.checkedAt, satisfied: result.satisfied, nextCheckAt: result.nextCheckAt, usage } } };
-    return stageWatchCard(state, turn.botId, card, publish, matchStandingRule);
+    return stageWatchCard(state, turn.botId, card, now, publish, matchStandingRule);
   } catch (error) {
     if (error instanceof WatchError) return reject(`watch_dry_run_failed:${error.code}`);
     throw error;

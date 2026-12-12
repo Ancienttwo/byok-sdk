@@ -99,7 +99,7 @@ function questionDecision(question: Question, origin: Turn): TopicDecision {
 
 function cardDecision(card: Card, origin: Turn): TopicDecision {
   const kind = card.state === 'confirmed' ? 'approve' : 'decline';
-  return { at: card.decidedAt!, botId: origin.botId, kind, question: card.action.summary, answer: kind, by: 'owner' };
+  return { at: card.decidedAt!, botId: origin.botId, kind, question: card.action.summary, answer: kind, by: card.state === 'confirmed' ? card.confirmedBy! : 'owner' };
 }
 
 /** Derives the topic's answered decisions across all Bots under the topic's roots, oldest first. */

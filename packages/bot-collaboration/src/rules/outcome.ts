@@ -200,7 +200,7 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
     const id = hash([taskId, 'confirmable_action', index]);
     const card: Card = { id, turnId: turn.id, action: { action: action.action, summary: action.summary, draft },
       state: 'pending', expiresAt: ports.now() + 86_400_000 };
-    applyStandingRule(card, turn.botId, ports.matchStandingRule);
+    applyStandingRule(card, turn.botId, ports.matchStandingRule, ports.now());
     state.cards[id] = card;
     ports.publish(`card:${id}`, json(card));
     if (card.state === 'pending') ports.deliver?.(turn, `card:${id}`, action.summary);
