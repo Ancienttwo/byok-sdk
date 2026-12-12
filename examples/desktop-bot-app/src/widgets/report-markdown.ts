@@ -1,9 +1,12 @@
-import type { ReportRecord } from '../store/types.ts';
+import type { ReportRecord } from '../host/store/types.ts';
 
 const literal = (text: string) => text.replace(/[\r\n]+/g, ' ').replace(/[\\*`_~\[\]<>|]/g, '\\$&');
 
-/** Export the stored report layout. Data blocks are finance widgets, whose pinned snapshots it does not render. */
-export function reportMarkdown(report: ReportRecord): { title: string; markdown: string } {
+/**
+ * A report as Markdown (Notion pages, 飞书 and 钉钉 documents): its stored layout spec. A data block draws a bound
+ * finance snapshot, which has no Markdown form, so it is left out; the spec has no table element of its own.
+ */
+export function reportMarkdown(report: Pick<ReportRecord, 'spec'>): { title: string; markdown: string } {
   const { spec } = report;
   const elements = new Map(spec.elements.map(element => [element.id, element]));
   const sections: string[] = [];

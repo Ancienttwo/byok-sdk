@@ -405,6 +405,7 @@ describe('outbound phone sanitizer', () => {
     const report = {
       rev: 2,
       surface: { kind: 'surface', messages: [], bindings: { d1: { snapshotRoot: { private: true } } } },
+      spec: { schemaVersion: 'dynamic_report.v1', root: 'root', elements: [{ id: 'root', type: 'report_root', props: { title: 'Spec title' } }] },
       summary: { blockCount: 3, readyBlockCount: 2, degradedBlockCount: 1, asOf: '2026-12-01' },
       items: [{ ref: 'd1@fnv1a64:03eec74630ec1a8d' }, { ref: 'd3@fnv1a64:9a1f' }],
     };
@@ -422,6 +423,7 @@ describe('outbound phone sanitizer', () => {
     if (reply.ok) {
       expectTypeOf(reply.result).toEqualTypeOf<phoneContract.PhoneMethodResult<'thread.report'>>();
       expectTypeOf(reply.result).not.toHaveProperty('surface');
+      expect('spec' in reply.result).toBe(false);
     }
     report.summary = { ...report.summary, asOf: 7 as never };
     await expect(phone.call('thread.report', params)).resolves.toMatchObject({ ok: false, code: 'method_failed' });

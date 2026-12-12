@@ -3,7 +3,7 @@ import type { NotionArtifactRef, NotionSaved, NotionView } from '../../bridge/do
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { HostStore } from '../store/store.ts';
 import { NotionApi, NotionPageGoneError } from './api.ts';
-import { reportMarkdown } from './report-markdown.ts';
+import { reportMarkdown } from '../../widgets/report-markdown.ts';
 
 export const NOTION_MCP_URL = 'https://mcp.notion.com/mcp';
 

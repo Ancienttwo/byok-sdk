@@ -34,7 +34,10 @@ export function reportRead(report: ReportRecord, item: HostSurfaceItem): ReportS
     const latest = report.record.bindings[name]?.attempts.at(-1);
     return latest?.status === 'ready' && latest.digest !== undefined ? [{ ref: `${name}@${latest.digest}` }] : [];
   });
-  return { rev: report.record.rev, surface: item.readForRenderer(RENDERER), summary: { blockCount, readyBlockCount, degradedBlockCount, asOf }, items };
+  return {
+    rev: report.record.rev, surface: item.readForRenderer(RENDERER), spec: report.spec,
+    summary: { blockCount, readyBlockCount, degradedBlockCount, asOf }, items,
+  };
 }
 
 /**

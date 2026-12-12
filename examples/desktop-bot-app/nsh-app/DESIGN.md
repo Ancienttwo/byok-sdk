@@ -1465,7 +1465,7 @@ replaces the Rooms group chat (archived at tag `archive/rooms`).
 Mocks (light/dark): project files `google-drive-connector/`.
 
 - **Settings › Connections.** One flat row under the Cloudflare one: the Drive mark in a 40 pt tile and "Google Drive"; once connected, the account email under it. Not connected: ghost `Sign in with phone` and primary `Connect` (`Sign in again` when the sign-in expired). Signing in: a card with a spinner and `Cancel` (browser), or Google's code with a QR code, `Open link` and `Cancel` (phone). Connected: a success badge and `⋯` (open folder, use another account, disconnect). No description lines.
-- **Report view.** One icon button with the Drive mark in the header row, after Print (Report tab: a PDF) or Export CSV (Data tab: a Google Sheet), shown only while Drive is connected. Not in Drive at this rev: a press saves it (into the same Drive file when an older rev is there); in Drive at this rev: a small success-colour check on the mark, and a press opens the file in Drive. Tooltip and screen-reader name: `Save to Google Drive` / `Open in Drive`. No second button.
+- **Report view.** Saving to Drive is one entry of the report's 存到… menu (§41).
 - **Marks.** A saved report's card shows cloud-check + "In Google Drive" at the left of its footer (the card keeps its height); its Library row shows the cloud-check icon before the kind.
 - **Per Bot** (owner 2026-12-11). Bot settings › Tools: the Drive mark, "Google Drive" and a switch, no description. On: every report the Bot makes is saved to Drive as a PDF by itself, and saved again into the same file when it changes. Off: the owner saves from the report view.
 
@@ -1513,4 +1513,12 @@ tile, its name, and once connected a success badge and `⋯`. No description lin
   the vendor's page as a QR code with its code, `Open link` and `Cancel`; the page also opens in the browser. 飞书
   titles its two steps "Step 1 of 2: create the app" / "Step 2 of 2: allow access". A company that has not turned on
   CLI access: a warning badge "Waiting for your admin" and `Retry`. `⋯`: disconnect.
-- **Marks.** One picture per connector (`ConnectorMark.tsx`), the same in Settings and in Bot settings › Tools.
+- **Marks.** One picture per connector (`ConnectorMark.tsx`), the same in Settings, in Bot settings › Tools and in the
+  存到… menu (bare, at icon size).
+- **存到… in a report's view** (`reports/SaveMenu.tsx`). One `ghost` icon button (`cloud-upload`) in the header row after
+  Print or Export CSV, shown only while a service is connected. Its menu lists each connected service: its mark and
+  its name. The Report tab offers Google Drive and OneDrive (a PDF), Notion (a page), 飞书 and 钉钉 (a document from the
+  report's Markdown); the Data tab offers Google Drive (a Google Sheet) and OneDrive (a spreadsheet). A service that
+  holds this rev shows a `check` at the row's end, and a press opens the copy there; otherwise a press saves, into the
+  same file, page or document when an older rev is there. Notion, 飞书 and 钉钉 keep no rev on the Host, so their check
+  lasts for this run of the app. A failure shows under the header row's end, naming the service.
