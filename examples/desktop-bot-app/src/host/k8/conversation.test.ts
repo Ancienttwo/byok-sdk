@@ -1816,7 +1816,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
       { localId: 'new_thread_1', title: 'Other work', request: 'Do other', provider: 'default', reason: 'Split' },
     ] }, true, 'Opened thread in other group.');
     await ended(fx, otherTurn);
-    const otherThread = topics.topic(otherTopic).workers[0]!.threads[0]!.threadId;
+    const otherThread = (await topics.topic(otherTopic)).workers[0]!.threads[0]!.threadId;
 
     const realClose = fx.conversation.closeThread.bind(fx.conversation);
     let enteredGroupClose!: () => void;
