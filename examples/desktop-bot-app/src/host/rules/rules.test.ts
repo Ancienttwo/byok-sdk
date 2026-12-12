@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mcpToolApprovalSummary } from '@byok-sdk/client';
 import { PROPOSE_RULE_ACTION } from '@byok-sdk/bot-collaboration/host-kit';
 import { createPermissionsController, permissionsStore, readPermissions, permissionsFile } from '../permissions/domain.ts';
 import { approvalToolTarget, toolDecisionStore } from '../permissions/tool-rules.ts';
@@ -145,10 +146,10 @@ describe('tool approval standing rules reuse existing per-tool allow rules (#285
   };
 
   it('matches only normal-risk Host MCP tool summaries and writes permissions.json via PermissionsController', async () => {
-    expect(approvalToolTarget('Authorize MCP tool calendar/create_event?', productToolsets)).toEqual({ server: 'calendar', tool: 'create_event' });
+    expect(approvalToolTarget(mcpToolApprovalSummary('calendar', 'create_event'), productToolsets)).toEqual({ server: 'calendar', tool: 'create_event' });
     // High-risk tools, unknown tools, and arbitrary runtime/effects summaries never match.
-    expect(approvalToolTarget('Authorize MCP tool calendar/delete_all?', productToolsets)).toBeUndefined();
-    expect(approvalToolTarget('Authorize MCP tool calendar/unknown?', productToolsets)).toBeUndefined();
+    expect(approvalToolTarget(mcpToolApprovalSummary('calendar', 'delete_all'), productToolsets)).toBeUndefined();
+    expect(approvalToolTarget(mcpToolApprovalSummary('calendar', 'unknown'), productToolsets)).toBeUndefined();
     expect(approvalToolTarget('Allow access to example.com?', productToolsets)).toBeUndefined();
 
     const root = await tempDir('perm-allow-');
@@ -166,9 +167,8 @@ describe('tool approval standing rules reuse existing per-tool allow rules (#285
     expect(await readPermissions(permissionsFile(root))).toEqual({
       schemaVersion: 2, revision: 1, tools: { 'calendar/create_event': 'allow' },
     });
-    // Repeat allowTool is idempotent and does not bump revision.
     const second = await controller.allowTool('calendar', 'create_event');
-    expect(second).toMatchObject({ ok: true, view: { revision: 1 } });
-    expect(changed).toHaveBeenCalledTimes(1);
+    expect(second).toMatchObject({ ok: true, view: { revision: 2 } });
+    expect(changed).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { mcpToolApprovalSummary } from '@byok-sdk/client';
 import { createEnvelope, PROTOCOL_VERSION, type Envelope } from '@byok-sdk/protocol';
 import { createByokServer, type ByokServer, type TaskApprovalSnapshot, type TaskTimelineSnapshot } from '@byok-sdk/server';
 import type { HostContext } from '../domains.ts';
@@ -150,7 +151,7 @@ describe('activity domain', () => {
         reject: vi.fn(),
         timeline: async () => undefined,
         approvals: async () => approvalSnapshot('task-1', [
-          { approvalId: 'ap-mcp', summary: 'Authorize MCP tool calendar/create_event?', status: 'pending' },
+          { approvalId: 'ap-mcp', summary: mcpToolApprovalSummary('calendar', 'create_event'), status: 'pending' },
           { approvalId: 'ap-other', summary: 'Run rm -rf?', status: 'pending' },
         ]),
         get: async () => undefined,
@@ -163,7 +164,7 @@ describe('activity domain', () => {
       await vi.waitFor(() => expect(changed).toHaveBeenCalled());
       const pending = await links.approvals();
       expect(pending.byTask.get('task-1')).toEqual([
-        { approvalId: 'ap-mcp', summary: 'Authorize MCP tool calendar/create_event?', undoability: 'unknown', tool: { server: 'calendar', tool: 'create_event' } },
+        { approvalId: 'ap-mcp', summary: mcpToolApprovalSummary('calendar', 'create_event'), undoability: 'unknown', tool: { server: 'calendar', tool: 'create_event' } },
         { approvalId: 'ap-other', summary: 'Run rm -rf?', undoability: 'unknown' },
       ]);
       // Non-MCP / high-risk approval fails closed BEFORE calling server.tasks.approve.

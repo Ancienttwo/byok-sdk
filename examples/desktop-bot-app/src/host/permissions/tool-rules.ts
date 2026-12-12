@@ -1,4 +1,4 @@
-import type { HostMcpToolRule } from '@byok-sdk/client';
+import { mcpToolApprovalSummary, type HostMcpToolRule } from '@byok-sdk/client';
 import {
   BROWSER_TOOLSET_ID, BROWSER_TOOL_SPECS, DESKTOP_TOOLSET_ID, DESKTOP_TOOL_SPECS, type EffectToolSpec,
 } from '../../effects/protocol.ts';
@@ -68,14 +68,14 @@ export interface ApprovalToolTarget {
 }
 
 /**
- * Matches an approval summary emitted by the Host MCP gateway (`Authorize MCP tool <server>/<tool>?`) against the
- * Host's known tool catalog, excluding `high-risk` tools that per-tool `allow` never auto-approves.
+ * Matches an approval summary emitted by the Host MCP gateway against the Host's known tool catalog,
+ * excluding `high-risk` tools that per-tool `allow` never auto-approves.
  */
 export function approvalToolTarget(
   summary: string,
   product: Pick<ProductToolsetPolicy, 'rows' | 'mcpToolRules'>,
 ): ApprovalToolTarget | undefined {
   const match = hostToolCatalog(product, {}).find(row =>
-    row.access !== 'high-risk' && `Authorize MCP tool ${row.server}/${row.tool}?` === summary);
+    row.access !== 'high-risk' && mcpToolApprovalSummary(row.server, row.tool) === summary);
   return match ? { server: match.server, tool: match.tool } : undefined;
 }

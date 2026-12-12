@@ -1,5 +1,6 @@
 import { PROPOSE_RULE_ACTION, type CardStart, type ProposeRuleDraft } from '@byok-sdk/bot-collaboration/host-kit';
 import type { Json } from '@byok-sdk/server/execution-core';
+import { z } from 'zod';
 import type { AddStandingRuleParams, RemoveStandingRuleParams } from '../../bridge/domains/rules.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { CardPort } from '../k8/conversation.ts';
@@ -8,42 +9,22 @@ import type { StandingRule } from '../store/types.ts';
 
 const ACTION_MAX_LENGTH = 128;
 
-function plainRecord(params: unknown, method: string): Record<string, unknown> {
-  if (typeof params !== 'object' || params === null || Array.isArray(params)) {
-    throw new BridgeError('invalid_params', `${method} needs an object`);
-  }
-  return params as Record<string, unknown>;
-}
-
-/** Validates a standing-rule action name; `propose_rule` itself can never be auto-confirmed. */
-function checkAction(action: string): string {
-  if (action.length === 0 || action.length > ACTION_MAX_LENGTH || /\s/.test(action)) {
-    throw new BridgeError('invalid_params', 'action must be a non-empty identifier without whitespace');
-  }
-  if (action === PROPOSE_RULE_ACTION) {
-    throw new BridgeError('invalid_params', 'Cannot create a standing rule for propose_rule');
-  }
-  return action;
-}
+const addRuleSchema = z.strictObject({
+  botId: z.string().refine(value => value.trim() !== '').nullable(),
+  action: z.string().min(1).max(ACTION_MAX_LENGTH).refine(value => !/\s/.test(value) && value !== PROPOSE_RULE_ACTION),
+});
+const removeRuleSchema = z.strictObject({ id: z.string().min(1) });
 
 export function addRuleParams(raw: unknown): AddStandingRuleParams {
-  const value = plainRecord(raw, 'rules.add');
-  if (Object.keys(value).length !== 2 || !Object.hasOwn(value, 'botId') || !Object.hasOwn(value, 'action')) {
-    throw new BridgeError('invalid_params', 'rules.add takes { botId, action }');
-  }
-  if ((value.botId !== null && typeof value.botId !== 'string') || typeof value.action !== 'string') {
-    throw new BridgeError('invalid_params', 'rules.add takes { botId: string | null, action: string }');
-  }
-  return { botId: value.botId, action: value.action };
+  const parsed = addRuleSchema.safeParse(raw);
+  if (!parsed.success) throw new BridgeError('invalid_params', 'rules.add takes { botId: string | null, action: string }');
+  return parsed.data;
 }
 
 export function removeRuleParams(raw: unknown): RemoveStandingRuleParams {
-  const value = plainRecord(raw, 'rules.remove');
-  const keys = Object.keys(value);
-  if (keys.length !== 1 || typeof value.id !== 'string' || value.id === '') {
-    throw new BridgeError('invalid_params', 'rules.remove takes { id }');
-  }
-  return { id: value.id };
+  const parsed = removeRuleSchema.safeParse(raw);
+  if (!parsed.success) throw new BridgeError('invalid_params', 'rules.remove takes { id }');
+  return parsed.data;
 }
 
 /**
@@ -64,13 +45,9 @@ export class StandingRulesService {
   }
 
   add(input: AddStandingRuleParams): StandingRule {
-    const action = checkAction(input.action);
-    if (input.botId !== null && input.botId.trim() === '') {
-      throw new BridgeError('invalid_params', 'botId must be null or a non-empty string');
-    }
     let rule: StandingRule;
     try {
-      rule = this.#store.addStandingRule({ botId: input.botId, action });
+      rule = this.#store.addStandingRule(input);
     } catch (error) {
       if (error instanceof StoreConflictError) throw new BridgeError('invalid_params', error.message);
       throw error;

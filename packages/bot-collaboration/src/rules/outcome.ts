@@ -198,18 +198,14 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
       });
     } else if (!closed('propose_rule')) {
       const proposal = outcome.propose_rule;
-      if (proposal.action === PROPOSE_RULE_ACTION) {
-        reject('propose_rule', 'Cannot propose a standing rule for propose_rule');
-      } else {
-        const id = hash([taskId, 'propose_rule']);
-        const draft = json({ botId: turn.botId, action: proposal.action, reason: proposal.reason });
-        // Standing-rule proposals always require owner confirmation; never call matchStandingRule.
-        const card: Card = { id, turnId: turn.id, action: { action: PROPOSE_RULE_ACTION, summary: proposal.reason, draft },
-          state: 'pending', expiresAt: ports.now() + 86_400_000 };
-        state.cards[id] = card;
-        ports.publish(`card:${id}`, json(card));
-        ports.deliver?.(turn, `card:${id}`, proposal.reason);
-      }
+      const id = hash([taskId, 'propose_rule']);
+      const draft = json({ botId: turn.botId, action: proposal.action, reason: proposal.reason });
+      // Standing-rule proposals always require owner confirmation; never call matchStandingRule.
+      const card: Card = { id, turnId: turn.id, action: { action: PROPOSE_RULE_ACTION, summary: proposal.reason, draft },
+        state: 'pending', expiresAt: ports.now() + 86_400_000 };
+      state.cards[id] = card;
+      ports.publish(`card:${id}`, json(card));
+      ports.deliver?.(turn, `card:${id}`, proposal.reason);
     }
   }
   if (outcome.ask_user && !closed('ask_user')) {

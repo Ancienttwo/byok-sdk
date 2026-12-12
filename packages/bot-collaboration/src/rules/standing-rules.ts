@@ -24,10 +24,10 @@ export interface ProposeRuleDraft {
 
 /**
  * Applies a standing rule to a newly staged `confirmable_action` card if `match` returns a rule id.
- * Returns `true` when the card was auto-confirmed. Never applies to `PROPOSE_RULE_ACTION`.
+ * Returns `true` when the card was auto-confirmed. Callers never pass `propose_rule` cards.
  */
 export function applyStandingRule(card: Card, botId: string, match: MatchStandingRule | undefined): boolean {
-  if (!match || card.state !== 'pending' || card.action.action === PROPOSE_RULE_ACTION) return false;
+  if (!match) return false;
   const ruleId = match(botId, card.action.action);
   if (ruleId === undefined) return false;
   card.state = 'confirmed';

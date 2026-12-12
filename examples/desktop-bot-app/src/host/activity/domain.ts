@@ -119,11 +119,9 @@ export async function createActivityDomain(context: HostContext): Promise<HostDo
           await server.tasks.approve(taskId, { approvalId });
           return null;
         }
-        const approvals = (await server.tasks.approvals(taskId)) ?? null;
+        const approvals = await server.tasks.approvals(taskId);
         const item = pendingApprovals(approvals).find(entry => entry.approvalId === approvalId);
-        const target = item?.summary === undefined || !context.productToolsets
-          ? undefined
-          : approvalToolTarget(item.summary, context.productToolsets);
+        const target = item?.summary === undefined ? undefined : approvalToolTarget(item.summary, context.productToolsets);
         if (!target) {
           throw new BridgeError('invalid_params', 'always is only supported for pending Host MCP tool approvals');
         }

@@ -42,13 +42,13 @@ export interface ActivityCard {
 }
 
 /** The pending approvals of a folded timeline: the one rule the card summary and the per-Bot count share. */
-export function pendingApprovals(approvals: TaskApprovalSnapshot | null): TaskApprovalSnapshot['items'] {
+export function pendingApprovals(approvals: TaskApprovalSnapshot | null | undefined): TaskApprovalSnapshot['items'] {
   return approvals?.items.filter(item => item.status === 'pending') ?? [];
 }
 
 /** The pending approvals one can decide by id, for an inline approval card. */
 export function inlineApprovals(
-  approvals: TaskApprovalSnapshot | null,
+  approvals: TaskApprovalSnapshot | null | undefined,
   productToolsets?: Pick<ProductToolsetPolicy, 'rows' | 'mcpToolRules'>,
 ): InlineApproval[] {
   return pendingApprovals(approvals).flatMap(item => {

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { botRoutines, PROPOSE_RULE_ACTION, stateOf, threadFacts, ThreadError, type Autonomy, type CollaborationState, type MessageRef, type Turn, type TurnCancelResult, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
+import { botRoutines, stateOf, threadFacts, ThreadError, type Autonomy, type CollaborationState, type MessageRef, type Turn, type TurnCancelResult, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import { buildReportEnvelope, REPORT_LAYOUT_SCHEMA_VERSION } from '@byok-sdk/protocol/report-layout';
 import { todoProgress, type ByokServer, type TodoProgress } from '@byok-sdk/server';
@@ -7,7 +7,7 @@ import type { LedgerState } from '@byok-sdk/server/execution-core';
 import type { BotResourceModelRefusal, BotSkillRefusal, BotToolsetRefusal } from '../../bridge/domains/bot.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import { OWNER_PRINCIPAL, type Conversation } from '../k8/conversation.ts';
-import { StandingRulesService } from '../rules/service.ts';
+import { addRuleParams, StandingRulesService } from '../rules/service.ts';
 import type { CheckBotSkills } from '../settings/skills-controller.ts';
 import { StoreConflictError, WidgetActionInputError, type HostStore } from '../store/store.ts';
 import type { BotProfile, ReportRecord, TranscriptEntry, TurnRecord } from '../store/types.ts';
@@ -448,10 +448,8 @@ export class ConversationService {
     const snapshot = this.#conversation.bot.snapshot();
     if (!Object.hasOwn(snapshot.cards, cardId)) throw new BridgeError('invalid_params', `card_not_found: Card ${cardId} not found`);
     const card = snapshot.cards[cardId]!;
-    if (always && card.action.action === PROPOSE_RULE_ACTION) {
-      throw new BridgeError('invalid_params', 'always cannot be used on a propose_rule card');
-    }
     const botId = snapshot.turns[card.turnId]!.botId;
+    const ruleInput = always ? addRuleParams({ botId, action: card.action.action }) : undefined;
     if (always && snapshot.team.bots[botId]?.archived) {
       throw new BridgeError('invalid_params', `Bot ${botId} is archived`);
     }
@@ -464,7 +462,7 @@ export class ConversationService {
         if (current !== undefined && current.state !== 'pending') throw new BridgeError('invalid_params', `card_decided: ${(error as Error).message}`);
         throw error;
       }
-      if (always) this.#standingRules.add({ botId, action: card.action.action });
+      if (ruleInput) this.#standingRules.add(ruleInput);
     } finally {
       this.changed();
     }

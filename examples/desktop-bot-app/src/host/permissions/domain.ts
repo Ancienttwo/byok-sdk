@@ -82,9 +82,6 @@ export function createPermissionsController(deps: PermissionsControllerDeps): Pe
       const known = hostToolCatalog(productToolsets, {}).some(row => row.server === server && row.tool === tool);
       if (!known) return { ok: false, code: 'permission_tool_unknown', message: 'This app has no such tool' };
       const key = toolKey(server, tool);
-      if (expected === undefined && nextDecision !== null && current.tools?.[key] === nextDecision) {
-        return { ok: true, view: view() };
-      }
       const { [key]: _old, ...rest } = current.tools ?? {};
       const nextTools = nextDecision === null ? rest : { ...rest, [key]: nextDecision };
       const { tools: _tools, ...base } = current;

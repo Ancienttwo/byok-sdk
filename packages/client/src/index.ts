@@ -681,6 +681,7 @@ export {
   classifyToolCall, createAutoToolAuthorizationGate, parseToolAuthorizationMode,
   parseToolAuthorizationPolicy, SENSITIVE_HOME_PATHS,
 } from './tool-authorization.js';
+export { mcpToolApprovalSummary } from './daemon/task-runner/host-mcp-permissions.js';
 export type {
   ToolAuthorizationDenialCode, ToolAuthorizationGate, ToolAuthorizationHomeAccess, ToolAuthorizationLane,
   ToolAuthorizationMode, ToolAuthorizationTask,
