@@ -56,7 +56,7 @@ it('records a cross-Bot delegation on main in observe, while an executor thread 
   const exec = setup('observe', 'task-exec', { thread: 'owner' });
   applyTurnOutcome(exec.state, 't1', 'task-exec', { delegate: [{ to: 'main', title: 'Task', request: 'Draft it' }] }, exec.ports);
   expect(exec.state.budgets.t1).toEqual({
-    continuation: 1, thread: 0, threadMessage: 0, spentDurationMs: 0, spentCost: 0,
+    continuation: 1, thread: 0, threadMessage: 0, spentDurationMs: 0, spentCost: 0, spentTokens: 0,
     threadContinuations: { [exec.turn.threadId!]: 1 },
   });
   expect(Object.values(exec.state.turns).filter(row => row.source === 'continuation')).toHaveLength(1);
