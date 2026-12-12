@@ -457,11 +457,10 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
 /**
  * A report registry for the real Host, where the stub runtime renders base widgets only: a progress widget of the Bot is
  * a block that draws a one-holder `Shareholding`, ready once the progress reaches 50 and empty before, and a retry reads
- * the widget again. It exercises the extension seam of `composeHost`; the public app's own registry refuses progress as
- * model-filled (see below).
+ * again the widget that the block's pinned request names. It exercises the extension seam of `composeHost`; the public
+ * app's own registry refuses progress as model-filled (see below).
  */
 function progressReports(store: HostStore): ReportExtensions {
-  const cited = new Map<string, string>();
   const holdersOf = (botId: string, widgetId: string | undefined) => {
     const source = widgetId === undefined ? undefined : store.widgetSource(botId, widgetId);
     const bar = source?.component === 'progress' ? source.record.components.find(({ component }) => component === 'Progress') : undefined;
@@ -482,11 +481,10 @@ function progressReports(store: HostStore): ReportExtensions {
         const widgetId = widgetIdOf(block.binding);
         const snapshot = holdersOf(scope.botId, widgetId);
         if (snapshot === undefined) return { ok: false, rule: 'block_ref_not_found' };
-        cited.set(block.blockId, widgetId!);
-        return { ok: true, value: { source: widgetId!, component: 'Shareholding', props: {}, snapshot } };
+        return { ok: true, value: { source: widgetId!, component: 'Shareholding', props: {}, snapshot, request: { widgetId: widgetId! } } };
       },
-      rerun: async (block, _attemptId, scope) => {
-        const snapshot = holdersOf(scope.botId, cited.get(block.bindingName));
+      rerun: async (_block, _attemptId, scope) => {
+        const snapshot = holdersOf(scope.botId, widgetIdOf(scope.request));
         return snapshot === undefined ? { kind: 'unavailable' } : { kind: 'snapshot', snapshotRoot: snapshot, sourceId: TASK_OBSERVATION_SOURCE };
       },
     },
@@ -591,8 +589,8 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
 
     // A record that gen-ui would refuse, written past it: a damaged store, or one that a stricter gen-ui reads.
     const damaged: WidgetCaller = { activeTurn: () => ({ id: 'damaged', botId: WRITER.id, source: 'answer', threadId }), inputRoot: () => undefined };
-    const { spec, record } = store.report(WRITER.id, 'r1')!;
-    const written = store.writeReport(damaged, id => ({ ok: true, value: { spec, record: {
+    const { spec, record, requests } = store.report(WRITER.id, 'r1')!;
+    const written = store.writeReport(damaged, id => ({ ok: true, value: { spec, requests, record: {
       ...record, itemId: id, components: record.components.map(component => component.component === 'Narrative' ? { ...component, text: 'The first backfill is at 99%.' } : component),
     } } }));
     expect(written).toEqual({ ok: true, value: { id: 'r2', rev: 1 } });
@@ -711,10 +709,10 @@ describe('finance observation resolution', () => {
   });
 });
 
-function shownCard({ anchor, threadId, component, record }: WidgetRecord) {
+function shownCard({ anchor, threadId, component, record, request }: WidgetRecord) {
   const [componentId, bound] = Object.entries(record.hostBoundByComponentId)[0]!;
   const { id: _id, component: drawn, '@catalogId': _catalog, snapshot: _path, ...props } = record.components.find(({ id }) => id === componentId)!;
-  return { anchor, threadId, component, rev: record.rev, drawn, props, snapshot: record.bindings[bound.bindingName]!.snapshotRoot };
+  return { anchor, threadId, component, rev: record.rev, drawn, props, snapshot: record.bindings[bound.bindingName]!.snapshotRoot, request };
 }
 
 function openSnapshotService(index = observations([priceUse, priceResult])) {
@@ -763,14 +761,16 @@ describe('render_widget with task observations', () => {
     expect(wait).toHaveBeenCalledExactlyOnceWith(taskId, 1, expect.any(AbortSignal));
     expect(read.mock.calls).toEqual([[taskId], [taskId]]);
     const card = { anchor: 0, threadId: mainThreadId(WRITER.id), component: 'price_chart', drawn: 'PriceChart' };
-    expect(store.widgets(WRITER.id).map(shownCard)).toEqual([{ ...card, rev: 1, props: price.item.props, snapshot: price.item.snapshot }]);
+    expect(store.widgets(WRITER.id).map(shownCard)).toEqual([{
+      ...card, rev: 1, props: price.item.props, snapshot: price.item.snapshot, request: financeArgs(price.args).snapshotRef,
+    }]);
 
     const updated = LIVE_UPDATES.find(fixture => fixture.name === 'w05 rev 2')!;
     const ref = financeArgs(updated.args).snapshotRef;
     indexes.set(taskId, observations([priceUse, priceResult, toolUse(ref, 'next-call'), { ...toolResult(ref, structured(updated.payload)), toolCallId: 'next-call' }]));
     const replaced = { id: 'w1', rev: 2 };
     expect(await render({ ...updated.args, replaces: created.id })).toEqual({ ok: true, value: replaced });
-    expect(store.widgets(WRITER.id).map(shownCard)).toEqual([{ ...card, rev: 2, props: updated.item.props, snapshot: updated.item.snapshot }]);
+    expect(store.widgets(WRITER.id).map(shownCard)).toEqual([{ ...card, rev: 2, props: updated.item.props, snapshot: updated.item.snapshot, request: ref }]);
   });
 
   const missingResult = hostFixture('no result within the wait');

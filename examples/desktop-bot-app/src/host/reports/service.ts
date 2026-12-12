@@ -4,6 +4,7 @@
  */
 import { FINANCE_CATALOG_ID } from '@aimpact-inc/fin-ui-spec/adapters';
 import { HostSurfaceItem, type BlockStatus, type HostItemRecord, type RetryErrorCode } from '@aimpact-inc/gen-ui-host';
+import type { JsonValue } from '@byok-sdk/core';
 import {
   applyReportSpecPatch, parseReportPatch, REPORT_LIMITS, translateReportSpec, validateReportLayout,
   type ReportLayoutError, type ReportLayoutSpec, type ReportPatchError, type ReportPatchRule, type ReportSchemaIssue,
@@ -213,6 +214,22 @@ function surfaceOf(spec: ReportLayoutSpec, blocks: ReadonlyMap<string, BlockDraw
   return { submission: { components, bindings: fresh }, sources, fields };
 }
 
+/** The request a stored report's block pinned, if any. */
+function pinnedRequest(stored: ReportRecord, blockId: string): JsonValue | undefined {
+  return Object.hasOwn(stored.requests, blockId) ? stored.requests[blockId] : undefined;
+}
+
+/** Each block's request: a held block keeps the one it pinned, a new block takes its registry's. */
+function requestsOf(spec: ReportLayoutSpec, blocks: ReadonlyMap<string, BlockDraw>, stored?: ReportRecord): Record<string, JsonValue> {
+  const requests: Record<string, JsonValue> = {};
+  for (const { blockId } of spec.blocks) {
+    const draw = blocks.get(blockId)!;
+    const request = 'retained' in draw ? stored && pinnedRequest(stored, blockId) : draw.request;
+    if (request !== undefined && request !== null) requests[blockId] = request;
+  }
+  return requests;
+}
+
 function refusalContext(spec: ReportLayoutSpec, surface: ReturnType<typeof surfaceOf>) {
   return {
     components: surface.submission.components, pointers: surface.sources, fields: surface.fields,
@@ -229,7 +246,9 @@ export function composeReport(args: unknown, caller: WidgetCaller, extensions: R
   const surface = surfaceOf(spec, blocks);
   return extensions.outlet.write(caller, (id): ReportToolOutcome<AdmittedReport> => {
     const created = HostSurfaceItem.create(reportConfig(id, blocks), surface.submission);
-    return created.ok ? { ok: true, value: { spec, record: created.item.record() } } : reportRefusal(created.errors, refusalContext(spec, surface), 0);
+    return created.ok
+      ? { ok: true, value: { spec, record: created.item.record(), requests: requestsOf(spec, blocks) } }
+      : reportRefusal(created.errors, refusalContext(spec, surface), 0);
   });
 }
 
@@ -250,7 +269,9 @@ export function patchReport(args: unknown, caller: WidgetCaller, extensions: Rep
     const surface = surfaceOf(spec, blocks, stored.record);
     const item = restore(stored, blocks);
     const edited = item.edit({ baseRev, submission: surface.submission });
-    return edited.ok ? { ok: true, value: { spec, record: item.record() } } : reportRefusal(edited.errors, refusalContext(spec, surface), edited.currentRev);
+    return edited.ok
+      ? { ok: true, value: { spec, record: item.record(), requests: requestsOf(spec, blocks, stored) } }
+      : reportRefusal(edited.errors, refusalContext(spec, surface), edited.currentRev);
   });
 }
 
@@ -384,14 +405,16 @@ export class ReportService {
     if (ineligible === 'block_ready') return { rev: stored.record.rev };
     if (ineligible !== null) throw retryRefusal(ineligible);
     const scope = { botId, turnId: stored.turnId };
-    const result = await item.retryBlock(componentId, (block, attemptId) => this.#extensions.registry.rerun(block, attemptId, scope));
+    const result = await item.retryBlock(componentId, (block, attemptId) => (
+      this.#extensions.registry.rerun(block, attemptId, { ...scope, request: pinnedRequest(stored, block.bindingName) })
+    ));
     if (!result.ok) {
       if (result.code === 'block_ready') return { rev: result.currentRev };
       throw retryRefusal(result.code);
     }
     // The retried record replaces the stored one only if no patch or other retry moved it meanwhile.
     const written = this.#extensions.outlet.update(botId, itemKey, latest => latest.record.rev === stored.record.rev
-      ? { ok: true, value: { spec: latest.spec, record: item.record() } }
+      ? { ok: true, value: { spec: latest.spec, record: item.record(), requests: latest.requests } }
       : { ok: false, refusal: 'block_replaced' as const });
     if (written === undefined) throw unknownReport();
     if (!written.ok) throw retryRefusal(written.refusal);

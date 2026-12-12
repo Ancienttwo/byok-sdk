@@ -1,5 +1,6 @@
 import { catalogComponentOf } from '@aimpact-inc/fin-ui-spec/adapters';
 import type { FinanceComponent } from '@aimpact-inc/fin-ui-spec';
+import type { JsonValue } from '@byok-sdk/core';
 import { BASE_PROPS, FINANCE_PROPS, isPlainObject } from '../../widgets/spec.ts';
 import type { HostStore } from '../store/store.ts';
 import type { ReportBlockRegistry, ReportExtensions, ReportOutlet } from './extensions.ts';
@@ -21,8 +22,9 @@ const WIDGET_OWN = new Set(['id', 'component', '@catalogId', 'snapshot']);
 /**
  * The default block registry: a block cites a finance widget that `render_widget` accepted earlier in the same Turn
  * (option D). Finance components are host-bound, base components model-filled (O11). A block pins the snapshot of the
- * widget's current rev and draws its fin-ui props. It cannot rerun a binding: a finance snapshot resolves only in its
- * own task's observation index, and the Host calls no data tool itself (O3).
+ * widget's current rev and draws its fin-ui props, and its request is the data tool call of that rev. It cannot rerun a
+ * binding: a finance snapshot resolves only in its own task's observation index, and the Host calls no data tool
+ * itself (O3). A custom registry that owns its data tools reruns from that request.
  */
 export function widgetBlockRegistry(store: Pick<HostStore, 'widgetSource'>): ReportBlockRegistry {
   return {
@@ -49,6 +51,8 @@ export function widgetBlockRegistry(store: Pick<HostStore, 'widgetSource'>): Rep
           source: widgetId, component: drawn.component,
           props: Object.fromEntries(Object.entries(drawn).filter(([key]) => !WIDGET_OWN.has(key))),
           snapshot: binding.snapshotRoot,
+          // SAFETY: a `snapshotRef` is part of the JSON arguments of `render_widget`.
+          request: source.request as JsonValue | null,
         },
       };
     },

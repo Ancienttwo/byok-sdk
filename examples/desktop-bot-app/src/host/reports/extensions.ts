@@ -5,6 +5,7 @@
  * order of `compose_report` (D3), the renderer and the bridge are not extension points.
  */
 import type { RerunBlockContext, RerunResult } from '@aimpact-inc/gen-ui-host';
+import type { JsonValue } from '@byok-sdk/core';
 import type { ReportBlockSpec } from '@byok-sdk/protocol/report-layout';
 import type { ReportToolOutcome } from '../../widgets/types.ts';
 import type { HostStore } from '../store/store.ts';
@@ -53,6 +54,16 @@ export interface ResolvedReportBlock {
   readonly props: Readonly<Record<string, unknown>>;
   /** The snapshot the block pins. */
   readonly snapshot: unknown;
+  /**
+   * What `rerun` needs to fetch this block's data again, pinned with the snapshot and kept by the Host beside the
+   * report; null when the binding cannot be rerun. Only the registry reads it.
+   */
+  readonly request: JsonValue | null;
+}
+
+/** A retry's scope: the report's, and the request its block pinned (undefined when it pinned none). */
+export interface ReportRerunScope extends ReportScope {
+  readonly request: JsonValue | undefined;
 }
 
 /** The block registry: the one place that decides what a block is and where its data comes from (ADR-056 §3). */
@@ -67,8 +78,8 @@ export interface ReportBlockRegistry {
    * `block_ref_duplicate`, which the caller checks across blocks.
    */
   resolve(block: ReportBlockSpec, scope: ReportScope): { ok: true; value: ResolvedReportBlock } | { ok: false; rule: Exclude<BlockRefRule, 'block_ref_unknown_kind' | 'block_ref_model_filled' | 'block_ref_duplicate'> };
-  /** Reruns a block's binding for a single-block retry (gen-ui's `RerunHandler`, with the report's scope). */
-  rerun(block: RerunBlockContext, attemptId: string, scope: ReportScope): Promise<RerunResult>;
+  /** Reruns a block's binding for a single-block retry (gen-ui's `RerunHandler`, with the report's scope and the block's request). */
+  rerun(block: RerunBlockContext, attemptId: string, scope: ReportRerunScope): Promise<RerunResult>;
 }
 
 /**

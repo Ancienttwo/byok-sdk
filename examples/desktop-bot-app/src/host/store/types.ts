@@ -1,9 +1,10 @@
 import { CLI_CONNECTORS } from '../../bridge/domains/cli-connectors.ts';
 import type { Turn } from '@byok-sdk/bot-collaboration/host-kit';
 import type { HostItemRecord } from '@aimpact-inc/gen-ui-host';
+import type { JsonValue } from '@byok-sdk/core';
 import type { ReportLayoutSpec } from '@byok-sdk/protocol/report-layout';
 import type { PageItemId, PageVersionSummary } from '../../pages/types.ts';
-import type { WidgetItemId } from '../../widgets/spec.ts';
+import type { SnapshotRef, WidgetItemId } from '../../widgets/spec.ts';
 import type { WidgetActionTable } from '../../widgets/translate.ts';
 
 /** One Bot of the roster. The Host store is the team authority; K8 receives the roster as `applyTeam` snapshots. */
@@ -167,6 +168,11 @@ export interface TurnRecord {
 export interface AdmittedWidget {
   readonly record: HostItemRecord;
   readonly actions: WidgetActionTable;
+  /**
+   * The data tool call whose result the current rev binds, or null for a widget without one. gen-ui keeps only the
+   * snapshot (ADR-068 D3.3), so a report block can rerun its binding only from this. It never reaches a reader.
+   */
+  readonly request: SnapshotRef | null;
 }
 
 /** One widget: its current record, and the transcript position that its first rev fixed (ADR-053 D2). */
@@ -190,6 +196,7 @@ export interface WidgetSource {
   readonly folded: boolean;
   readonly component: string;
   readonly record: HostItemRecord;
+  readonly request: SnapshotRef | null;
 }
 
 /** `r` and the Host's report counter in decimal, without zero padding: the transcript key and the item id. */
@@ -199,6 +206,11 @@ export type ReportItemId = `r${number}`;
 export interface AdmittedReport {
   readonly spec: ReportLayoutSpec;
   readonly record: HostItemRecord;
+  /**
+   * By blockId, the data request each block pinned when it was resolved, for its single-block retry; a block whose
+   * registry gave none is absent. It never reaches a reader.
+   */
+  readonly requests: Readonly<Record<string, JsonValue>>;
 }
 
 /** One accepted report. Its rev is the record's: 1 when composed, one more for each accepted patch or block retry. */

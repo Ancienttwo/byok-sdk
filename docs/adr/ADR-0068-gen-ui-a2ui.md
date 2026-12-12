@@ -233,7 +233,7 @@ Host 绑定组件有四组要求。
   - **astrozi-ai 的命理目录**：在 `mingli-ui` 与 `fengshui-ui`。
   - **外部使用者的目录**：用同一套注册 API。
 - **版本。** `catalogId` 是不透明字符串，带主版本号，例如 `aimpact-inc/gen-ui/standard/v1`。未知目录与组件按 D4 处理。
-- **宿主绑定由声明判定。** D3.1 的声明取代 `ReportBlockRegistry.kindClass` 的手写分类（`examples/desktop-bot-app/src/host/reports/defaults.ts:38`）。`resolve` 与 `rerun` 仍由应用提供：前者就是 D3.3 的 resolver，后者负责重跑单块。
+- **宿主绑定由声明判定。** D3.1 的声明取代 `ReportBlockRegistry.kindClass` 的手写分类（`examples/desktop-bot-app/src/host/reports/defaults.ts:38`）。`resolve` 与 `rerun` 仍由应用提供：前者就是 D3.3 的 resolver，后者负责重跑单块。gen-ui 只存 `snapshotRoot`，`RerunBlockContext` 也只带绑定名，所以 `resolve` 在固定快照时一并给出重跑所需的数据请求（桌面版是被引用 widget 那一版的 `snapshotRef`），Host 把它按 `blockId` 存在研报记录旁，重试时交给 `rerun`；它不进模型读取、`thread.report` 与渲染数据。公版 `rerun` 仍回 `unavailable`（Host 不自己调用数据工具），能自己取数的定制版用这份请求重跑；17 迁移来的研报没有请求，重试同样得到 `unavailable`。
 
 ### D6. 筛选、可见性与导出
 
