@@ -9,35 +9,78 @@
  */
 import { stateOf, threadFacts } from '@byok-sdk/bot-collaboration/host-kit';
 import { threadStatus } from '@byok-sdk/bot-collaboration/rules';
+import type { ByokServer, TaskApprovalSnapshot } from '@byok-sdk/server';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { Conversation } from '../k8/conversation.ts';
 import { OWNER_PRINCIPAL } from '../k8/conversation.ts';
 import { StoreConflictError, type HostStore } from '../store/store.ts';
-import type { BotRow, GroupProfile, InputEntry, TopicPostRecord, TopicRow, TranscriptEntry } from '../store/types.ts';
+import type { BotRow, GroupProfile, InputEntry, TopicBotRow, TopicPostRecord, TopicRow, TranscriptEntry } from '../store/types.ts';
 import type { ThreadStatus } from '../threads/project.ts';
+import { expandTopicRoots, topicDecisions, topicTaskTurns } from './decisions.ts';
+import { hasSimilarQuery, similarTopics, type SimilarTopic } from './similar.ts';
 import {
   hashtags, topicTitle, topStatus, type GroupBot, type GroupSummary, type GroupView, type TopicItem, type TopicSummary, type TopicView, type TopicWorker,
 } from './view.ts';
 
 /** How many Bot-to-Bot calls one owner post may lead to in its topic. */
 export const BOT_CALLS_PER_POST = 2;
+/** Days of inactivity after which an unpinned idle/ready_for_review/resolved topic auto-archives (#3049). */
+export const TOPIC_STALE_DAYS = 14;
+/** Interval between periodic stale-topic auto-archive sweeps (6 hours). */
+export const TOPIC_ARCHIVE_SWEEP_MS = 6 * 60 * 60 * 1000;
+const TOPIC_STALE_MS = TOPIC_STALE_DAYS * 86_400_000;
+const ARCHIVABLE_STATUSES: ReadonlySet<ThreadStatus> = new Set(['idle', 'ready_for_review', 'resolved']);
 /** A Bot's call is keyed by the transcript `seq` of the reply that makes it. */
 const CALL_PREFIX = 'call-';
 
 type Reply = Extract<TranscriptEntry, { kind: 'reply' }>;
 
+/**
+ * Time of the newest item the owner had seen before this open, or null on the first open or when no new reply arrived.
+ * Owner posts written strictly before the first unseen reply and calls triggered by seen replies advance the boundary
+ * so the divider sits right before the new replies.
+ */
+function computeLastSeenAt(previousViewed: number, replies: readonly Reply[], posts: readonly TopicPostRecord[]): number | null {
+  if (previousViewed === 0) return null;
+  let firstUnseenReplyAt: number | undefined;
+  let seenAt: number | undefined;
+  for (const reply of replies) {
+    if (reply.seq > previousViewed) {
+      firstUnseenReplyAt = firstUnseenReplyAt === undefined ? reply.at : Math.min(firstUnseenReplyAt, reply.at);
+    } else {
+      seenAt = seenAt === undefined ? reply.at : Math.max(seenAt, reply.at);
+    }
+  }
+  if (firstUnseenReplyAt === undefined || seenAt === undefined) return null;
+  for (const post of posts) {
+    if (post.author === 'user') {
+      if (post.at < firstUnseenReplyAt) seenAt = Math.max(seenAt, post.at);
+    } else if (post.actionId.startsWith(CALL_PREFIX)) {
+      const callSeq = Number(post.actionId.slice(CALL_PREFIX.length));
+      if (callSeq <= previousViewed && post.at <= firstUnseenReplyAt) seenAt = Math.max(seenAt, post.at);
+    }
+  }
+  return seenAt;
+}
+
 export interface TopicServiceOptions {
   readonly store: HostStore;
   readonly conversation: () => Conversation;
   readonly changed: () => void;
+  readonly server?: Pick<ByokServer, 'tasks'>;
+  readonly now?: () => number;
 }
 
 export class TopicService {
   readonly #store: HostStore;
   readonly #conversation: () => Conversation;
   readonly #changed: () => void;
+  readonly #server?: Pick<ByokServer, 'tasks'>;
+  readonly #now: () => number;
   #running: Promise<void> | undefined;
   #again = false;
+  #sweeping: Promise<string[]> | undefined;
+  #sweepTimer: ReturnType<typeof setInterval> | undefined;
   readonly #archivingGroups = new Map<string, Promise<void>>();
   readonly #archivingTopics = new Map<string, Promise<void>>();
 
@@ -45,6 +88,8 @@ export class TopicService {
     this.#store = options.store;
     this.#conversation = options.conversation;
     this.#changed = options.changed;
+    this.#server = options.server;
+    this.#now = options.now ?? Date.now;
   }
 
   /** The Main Bot: the oldest unarchived Bot (the first-run Bot). Null while there is none. */
@@ -68,7 +113,7 @@ export class TopicService {
     for (const row of this.#store.groupBots(groupId)) {
       if (!open.has(row.topicId)) continue;
       const entry = bots.get(row.botId) ?? { topics: 0, needsYou: 0, joined: 0 };
-      const worker = this.#worker(row.topicId, row.botId, row.calledBy);
+      const worker = this.#worker(row.topicId, row);
       bots.set(row.botId, { topics: entry.topics + 1, needsYou: entry.needsYou + (worker.status === 'needs_you' ? 1 : 0), joined: Math.max(entry.joined, row.joined) });
     }
     const groupBots: GroupBot[] = [...bots].sort(([, a], [, b]) => b.joined - a.joined)
@@ -77,26 +122,54 @@ export class TopicService {
   }
 
   /** One topic; reading it marks its replies so far as seen by the owner. */
-  topic(topicId: string): TopicView {
+  async topic(topicId: string): Promise<TopicView> {
+    const previousViewed = this.#store.topic(topicId).viewed;
     const replies = this.#replies(topicId);
     if (replies.length) this.#store.markTopicViewed(topicId, Math.max(...replies.map(reply => reply.seq)));
     const topic = this.#store.topic(topicId);
     const group = this.#store.groups().find(row => row.id === topic.groupId)!;
+    const posts = this.#store.topicPosts(topicId);
+    const lastSeenAt = computeLastSeenAt(previousViewed, replies, posts);
     const items: TopicItem[] = [];
-    for (const post of this.#store.topicPosts(topicId)) {
+    for (const post of posts) {
       items.push(post.author === 'user'
         ? { kind: 'post', id: post.actionId, text: post.text, at: post.at, targets: post.targets, mentioned: post.mentions.length > 0 }
         : { kind: 'call', id: post.actionId, botId: post.author, targets: post.targets, at: post.at });
     }
-    for (const reply of this.#replies(topicId)) items.push({ kind: 'reply', id: `reply-${reply.seq}`, botId: reply.botId, text: reply.text, at: reply.at });
+    for (const reply of replies) items.push({ kind: 'reply', id: `reply-${reply.seq}`, botId: reply.botId, text: reply.text, at: reply.at });
     // A call is written right after the reply that makes it, so a reply sorts first at the same time.
     const rank = (item: TopicItem) => (item.kind === 'reply' ? 0 : 1);
     items.sort((a, b) => a.at - b.at || rank(a) - rank(b));
-    const workers = this.#store.topicBots(topicId).map(row => this.#worker(topicId, row.botId, row.calledBy));
+    const workers = this.#store.topicBots(topicId).map(row => this.#worker(topicId, row));
+    const summary = this.#topicSummary(topic, this.#tags(topic.groupId).get(topicId) ?? []);
+    const mainBotId = this.mainBotId();
+    const ledger = this.#conversation().bot.ledger.snapshot();
+    const state = stateOf(ledger.application);
+    const expanded = expandTopicRoots(state, this.#topicRoots(topicId));
+    const taskTurns = topicTaskTurns(ledger, state, expanded);
+    const approvalsByTask = new Map<string, TaskApprovalSnapshot>();
+    if (this.#server && taskTurns.size > 0) {
+      const snapshots = await Promise.all([...taskTurns.keys()].map(async id => [id, await this.#server!.tasks.approvals(id)] as const));
+      for (const [id, snapshot] of snapshots) if (snapshot !== undefined) approvalsByTask.set(id, snapshot);
+    }
+    const decisions = topicDecisions({ ledger, state, rootsByBot: expanded, approvalsByTask });
     return {
-      topic: { ...this.#topicSummary(topic, this.#tags(topic.groupId).get(topicId) ?? []), groupId: group.id, groupName: group.name },
-      items, workers, mainBotId: this.mainBotId(),
+      topic: { ...summary, groupId: group.id, groupName: group.name },
+      items, workers, decisions, lastSeenAt, mainBotId,
     };
+  }
+
+  /** Up to 3 topics of `groupId` similar to draft `text` (archived topics included), best match first. */
+  similar(groupId: string, text: string): SimilarTopic[] {
+    this.#store.group(groupId);
+    if (!hasSimilarQuery(text)) return [];
+    const candidates = this.#store.topics(groupId).map(topic => {
+      const posts = this.#store.topicPosts(topic.id);
+      const firstPost = posts.find(post => post.author === 'user')!;
+      const { at } = this.#latestActivity(posts, this.#replies(topic.id));
+      return { topicId: topic.id, title: topic.title, firstPost: firstPost.text, archived: topic.archived, at };
+    });
+    return similarTopics(candidates, text);
   }
 
   saveGroup(group: GroupProfile): void {
@@ -216,9 +289,49 @@ export class TopicService {
     })();
   }
 
-  /** Waits for a running scan (tests and Host close). */
+  /** Archives each unpinned, unarchived topic older than {@link TOPIC_STALE_DAYS} whose status is idle, ready_for_review or resolved. */
+  sweepStaleTopics(now = this.#now()): Promise<string[]> {
+    if (this.#sweeping) return this.#sweeping;
+    const run = (async () => {
+      const archived: string[] = [];
+      for (const candidate of this.#store.liveTopics()) {
+        const topic = this.#store.topic(candidate.id);
+        if (topic.archived || topic.pinned || this.#isArchiving(topic.groupId, topic.id)) continue;
+        const summary = this.#topicSummary(topic, []);
+        if (now - summary.at <= TOPIC_STALE_MS || !ARCHIVABLE_STATUSES.has(summary.status)) continue;
+        await this.archiveTopic(topic.id);
+        archived.push(topic.id);
+      }
+      return archived;
+    })();
+    this.#sweeping = run;
+    return run.finally(() => {
+      if (this.#sweeping === run) this.#sweeping = undefined;
+    });
+  }
+
+  /** Starts the periodic stale-topic auto-archive sweep (every {@link TOPIC_ARCHIVE_SWEEP_MS}). */
+  startSweep(): void {
+    if (this.#sweepTimer !== undefined) return;
+    this.#sweepTimer = setInterval(() => {
+      void this.sweepStaleTopics().catch(error => console.error('Topic auto-archive sweep failed:', error));
+    }, TOPIC_ARCHIVE_SWEEP_MS);
+    this.#sweepTimer.unref();
+  }
+
+  /** Stops the periodic stale-topic auto-archive sweep. */
+  stopSweep(): void {
+    if (this.#sweepTimer === undefined) return;
+    clearInterval(this.#sweepTimer);
+    this.#sweepTimer = undefined;
+  }
+
+  /** Waits for any running scan or auto-archive sweep (tests and Host close). */
   async settled(): Promise<void> {
-    while (this.#running) await this.#running;
+    while (this.#running || this.#sweeping) {
+      if (this.#running) await this.#running;
+      if (this.#sweeping) await this.#sweeping.catch(() => {});
+    }
   }
 
   async #scanOnce(): Promise<void> {
@@ -371,22 +484,43 @@ export class TopicService {
   }
 
   /** One called Bot: the threads its Turns under the topic's roots opened, and the most pressing status. */
-  #worker(topicId: string, botId: string, calledBy: string): TopicWorker {
+  #worker(topicId: string, row: TopicBotRow): TopicWorker {
+    const { botId, calledBy, joined } = row;
     const roots = this.#botRoots(topicId, botId);
     const conversation = this.#conversation();
     const main = conversation.mainThreadId(botId);
     const ledger = conversation.bot.ledger.snapshot();
     const state = stateOf(ledger.application);
-    const turns = this.#store.turns(botId).filter(turn => roots.has(turn.root));
+    const allTurns = this.#store.turns(botId);
+    const turns = allTurns.filter(turn => roots.has(turn.root));
     const liveTurns = Object.values(state.turns).filter(turn => turn.botId === botId && roots.has(turn.root));
     const threadIds = [...new Set([
       ...turns.map(turn => turn.threadId),
       ...liveTurns.map(turn => turn.threadId),
     ].filter((id): id is string => id !== undefined && id !== main))];
+    const times = threadIds.length ? this.#store.threadTimes() : undefined;
     const threads = threadIds.flatMap(threadId => {
       const thread = state.threads[threadId];
-      return thread ? [{ threadId, title: thread.title, status: conversation.bot.threadStatus(threadId, OWNER_PRINCIPAL).status as ThreadStatus }] : [];
+      return thread ? [{
+        threadId, title: thread.title,
+        status: conversation.bot.threadStatus(threadId, OWNER_PRINCIPAL).status as ThreadStatus,
+        lastAt: times!.get(threadId) ?? thread.createdAt,
+      }] : [];
     });
+    const rootOf = new Map<string, string>();
+    for (const turn of allTurns) rootOf.set(turn.turnId, turn.root);
+    for (const turn of liveTurns) rootOf.set(turn.id, turn.root);
+    let lastAt = joined;
+    for (const entry of this.#store.transcript(main)) {
+      if (entry.kind === 'reply') {
+        if (roots.has(rootOf.get(entry.turnId) ?? '')) lastAt = Math.max(lastAt, entry.at);
+      } else if (entry.kind === 'input' && entry.turnId !== undefined) {
+        if (roots.has(rootOf.get(entry.turnId) ?? entry.turnId)) lastAt = Math.max(lastAt, entry.at);
+      }
+    }
+    for (const post of this.#store.topicPosts(topicId)) {
+      if (post.targets.includes(botId)) lastAt = Math.max(lastAt, post.at);
+    }
     const replied = turns.some(turn => turn.threadId === main && turn.reply !== undefined);
     const topicMainTurnIds = new Set(liveTurns.filter(turn => turn.threadId === main).map(turn => turn.id));
     const mainThread = state.threads[main];
@@ -426,19 +560,24 @@ export class TopicService {
     } else {
       own = !roots.size && this.#live(botId) ? 'working' : replied ? 'ready_for_review' : 'idle';
     }
-    return { botId, calledBy, status: topStatus([own, ...threads.map(thread => thread.status)]), threads };
+    return { botId, calledBy, status: topStatus([own, ...threads.map(thread => thread.status)]), lastAt, threads };
+  }
+
+  #latestActivity(posts: readonly TopicPostRecord[], replies: readonly Reply[]): { from: string; text: string; at: number } {
+    const latestPost = posts.filter(post => post.author === 'user').at(-1)!;
+    const latestReply = replies.reduce<Reply | undefined>((latest, reply) => (latest === undefined || reply.at >= latest.at ? reply : latest), undefined);
+    return latestReply && latestReply.at >= latestPost.at
+      ? { from: latestReply.botId, text: latestReply.text, at: latestReply.at }
+      : { from: 'user', text: latestPost.text, at: latestPost.at };
   }
 
   #topicSummary(topic: TopicRow, tags: readonly string[]): TopicSummary {
     const posts = this.#store.topicPosts(topic.id);
     const replies = this.#replies(topic.id);
     const userPosts = posts.filter(post => post.author === 'user');
-    const latestPost = userPosts.at(-1)!;
-    const latestReply = replies.reduce<Reply | undefined>((latest, reply) => (latest === undefined || reply.at >= latest.at ? reply : latest), undefined);
-    const latest = latestReply && latestReply.at >= latestPost.at ? { from: latestReply.botId, text: latestReply.text, at: latestReply.at }
-      : { from: 'user', text: latestPost.text, at: latestPost.at };
+    const latest = this.#latestActivity(posts, replies);
     const rows = this.#store.topicBots(topic.id);
-    const workers = topic.archived ? [] : rows.map(row => this.#worker(topic.id, row.botId, row.calledBy));
+    const workers = topic.archived ? [] : rows.map(row => this.#worker(topic.id, row));
     const unread = !topic.archived && replies.some(reply => reply.seq > topic.viewed);
     return {
       id: topic.id, title: topic.title, tags, pinned: topic.pinned, archived: topic.archived, created: topic.created,
@@ -462,7 +601,7 @@ export class TopicService {
   async #closeThreads(topicId: string): Promise<void> {
     const conversation = this.#conversation();
     for (const row of this.#store.topicBots(topicId)) {
-      for (const thread of this.#worker(topicId, row.botId, row.calledBy).threads) {
+      for (const thread of this.#worker(topicId, row).threads) {
         if (conversation.bot.snapshot().threads[thread.threadId]?.state === 'open') await conversation.closeThread(thread.threadId);
       }
     }
