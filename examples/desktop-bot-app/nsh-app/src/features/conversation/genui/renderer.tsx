@@ -8,7 +8,7 @@ import brand from "../../../../../brand.config.ts";
 import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
 import type { RENDERER_CATALOG_IDS } from "../../../../../src/host/genui/wire.ts";
 import { t } from "../../../i18n.ts";
-import { parseAllowedExternalUrl } from "../../../links.ts";
+import { openAllowedExternalUrl, parseAllowedExternalUrl } from "../../../links.ts";
 import { openSettings } from "../../../store.ts";
 import { Button } from "../../../ui/index.ts";
 import { financeBlockTables } from "./data.ts";
@@ -104,7 +104,7 @@ export function registryOf(
 ): CatalogRegistry {
   const strings = standardStrings();
   const registry = new CatalogRegistry();
-  registry.register(standardCatalog({ strings, allowLink }));
+  registry.register(standardCatalog({ strings, allowLink, openLink: openAllowedExternalUrl }));
   registry.register(
     withDataFallback(
       finance(financeCatalog({ strings, locale, ...(convention === undefined ? {} : { convention }), allowedOrigins: brand.externalOrigins })),

@@ -200,6 +200,24 @@ describe("a real NSH List (ADR-053 D2)", () => {
   });
 });
 
+describe("a choice in a recycled List row", () => {
+  // gen-ui keeps a surface's `/ui` with the reader state of its item and rev, so the row's next mount reads it back.
+  test("a choice in progress survives its row scrolling out of the List and back", async () => {
+    const MONTHLY = "id:a2ui-w20-c1-option-monthly";
+    const app = await launch();
+    await app.press("id:show-choice list");
+    await app.waitFor(MONTHLY);
+    await app.press(MONTHLY);
+    expect(app.accessibility(MONTHLY)?.selected).toBe(true);
+    await app.scroll("id:choice-list", 4000);
+    // The row is gone, not only scrolled away: the List let go of it.
+    await app.waitFor("id:choice-unmounts >> text:unmounted 1");
+    await app.scroll("id:choice-list", -4000);
+    await app.waitFor(MONTHLY);
+    expect(app.accessibility(MONTHLY)?.selected).toBe(true);
+  });
+});
+
 describe("keyboard and screen reader, in three languages", () => {
   for (const [locale, expand, data] of [
     ["en-US", "Expand Data connection", "Data"],

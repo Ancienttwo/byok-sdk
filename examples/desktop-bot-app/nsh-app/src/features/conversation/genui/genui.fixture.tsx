@@ -1,10 +1,10 @@
-import { effect, List, mount, signal, Text, View, windowSize, type JSX } from "nsh";
+import { cleanup, effect, List, mount, signal, Text, untracked, View, windowSize, type JSX } from "nsh";
 import { dropWidgetDetail, noteWindowWidth, openWidgetDetail, submitAction, widgetDetailInInspector, type DetailItem } from "../../../store.ts";
 import { Button } from "../../../ui/index.ts";
 import { GenUiItem } from "gen-ui";
 import { WidgetDetailPane, WidgetDetailSheet } from "./Details.tsx";
 import { itemAppearance, itemRenderer, registryOf } from "./renderer.tsx";
-import { CONNECTION, FAILED, READY, STATEMENT, progress, surfaceOf, tabbed, type WidgetFixture } from "./fixtures.ts";
+import { CHOICE, CONNECTION, FAILED, READY, STATEMENT, progress, surfaceOf, tabbed, type WidgetFixture } from "./fixtures.ts";
 import { ReportCard } from "./ReportCard.tsx";
 import { WidgetCard, widgetProjection, widgetSource } from "./WidgetCard.tsx";
 
@@ -134,6 +134,38 @@ function RevList() {
   );
 }
 
+/** How many times the List let go of the choice card's row: a test sees that it was recycled, not only scrolled away. */
+const choiceUnmounts = signal(0);
+
+function CountedChoice() {
+  cleanup(() => choiceUnmounts.set(untracked(choiceUnmounts) + 1));
+  return <WidgetCard botId={BOT} item={CHOICE} onAct={act(CHOICE)} onExpand={() => {}} />;
+}
+
+/** A choice card at the top of a real NSH List, with enough rows after it that scrolling down recycles its row. */
+function ChoiceList() {
+  const fillers = Array.from({ length: 30 }, (_, index) => ({ key: `filler-${index}` }));
+  return (
+    <View class="gap-2">
+      <Text testID="choice-unmounts">{`unmounted ${choiceUnmounts()}`}</Text>
+      <List
+        testID="choice-list"
+        class="h-160"
+        contentClass="gap-3 p-1"
+        each={[{ key: CHOICE.key }, ...fillers]}
+        keyExtractor={(row) => row.key}
+        estimatedItemSize={64}
+      >
+        {(row) => (
+          <Each of={[row()]} key={(current) => current.key}>
+            {(current) => (current().key === CHOICE.key ? <CountedChoice /> : <Text class="h-16">{current().key}</Text>)}
+          </Each>
+        )}
+      </List>
+    </View>
+  );
+}
+
 function ReportStage(props: { item: typeof READY.item }) {
   return (
     <Stage
@@ -151,6 +183,7 @@ const CASES: Readonly<Record<string, () => JSX.Element>> = {
   links: () => <WidgetStage item={LINKS} />,
   "failing chart": () => <FailingChart />,
   list: () => <RevList />,
+  "choice list": () => <ChoiceList />,
 };
 
 /** As `App.tsx`: the store follows the window width, which places the detail panel. */
