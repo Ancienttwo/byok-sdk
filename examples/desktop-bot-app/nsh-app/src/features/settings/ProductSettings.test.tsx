@@ -136,7 +136,9 @@ const sent = (calls: Call[], prefix: string) =>
 describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)", () => {
   test("a build with no product account and no inbound MCP shows no Connect apps section and no built-in tools", async () => {
     const calls: Call[] = [];
-    const app = await openSettingsPage(shell(calls, { connect: () => PUBLIC_CONNECT }));
+    const app = await openSettingsPage(
+      shell(calls, { connect: () => PUBLIC_CONNECT, answer: (method) => (method === "notion.view" ? { state: "none" } : null) }),
+    );
     await app.waitUntil(() => calls.some((call) => call.method === "connect.view"));
     await app.press("id:settings-nav-connectors");
     await app.waitFor("id:settings-page-connectors");

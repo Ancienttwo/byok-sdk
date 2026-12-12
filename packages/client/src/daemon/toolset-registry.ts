@@ -10,6 +10,9 @@ import {
   type HostReservedToolsetConfig,
   type HostReservedToolsetServerConfig,
   type McpToolsetConfig,
+  type McpToolsetConnection,
+  type McpToolsetConnectionRef,
+  type McpToolsetConnectionResolver,
   type McpToolsetLifecycleState,
   type McpToolsetObservation,
   type McpToolsetObservedTools,
@@ -45,9 +48,16 @@ const LIFECYCLE_STATES = new Set<McpToolsetLifecycleState>([
 export type McpToolsetConfigInput = Record<string, McpToolsetConfig> | undefined;
 export type HostReservedToolsetConfigInput = Record<string, HostReservedToolsetConfig> | undefined;
 
+/** Normalized registry entries may mix server types, but only user entries may refer to connections. */
+type RegisteredToolset = {
+  readonly exposure?: 'direct' | 'search';
+  readonly mcpServers: Readonly<Record<string, HostReservedToolsetServerConfig | McpToolsetConnectionRef>>;
+};
+
 export interface McpToolsetRegistrySnapshot {
+  readonly resolveMcpConnection?: McpToolsetConnectionResolver;
   readonly revision: string;
-  readonly toolsets: ReadonlyMap<string, McpToolsetConfig | HostReservedToolsetConfig>;
+  readonly toolsets: ReadonlyMap<string, RegisteredToolset>;
   readonly configuredToolsets: readonly ToolsetId[];
   readonly definitionRevisions: ReadonlyMap<string, string>;
 }
@@ -222,10 +232,26 @@ function validateHttpUrl(raw: unknown, label: string): string {
   return raw;
 }
 
-function canonicalServers(toolset: McpToolsetConfig | HostReservedToolsetConfig): readonly unknown[] {
+/** Never include the binding id or a resolver diagnostic in a refusal or a task event. */
+export function lookupMcpConnection(
+  resolve: McpToolsetConnectionResolver | undefined, toolsetId: string, serverName: string, connectionId: string,
+): McpToolsetConnection | undefined {
+  try {
+    const connection = resolve?.({ toolsetId, serverName, connectionId });
+    if (connection?.signal instanceof AbortSignal && !connection.signal.aborted && typeof connection.connect === 'function') {
+      return connection;
+    }
+  } catch {
+    // The resolver is Host code. Its error may include private account details.
+  }
+  return undefined;
+}
+
+function canonicalServers(toolset: RegisteredToolset): readonly unknown[] {
   return Object.entries(toolset.mcpServers)
     .sort(([left], [right]) => compareCodeUnits(left, right))
     .map(([name, server]) => {
+      if ('connectionId' in server) return [name, 'connection', server.connectionId] as const;
       if (isMcpHttpServerConfig(server)) {
         const headerEntries = Object.entries(server.headers ?? {}).sort(([a], [b]) => compareCodeUnits(a, b));
         return [
@@ -249,7 +275,7 @@ function canonicalServers(toolset: McpToolsetConfig | HostReservedToolsetConfig)
 }
 
 /** The full content identity of one local definition, including any search exposure. */
-function canonicalToolset(toolset: McpToolsetConfig | HostReservedToolsetConfig): unknown {
+function canonicalToolset(toolset: RegisteredToolset): unknown {
   // Omitted and explicit direct exposure retain the original digest bytes.
   return { servers: canonicalServers(toolset), ...(toolset.exposure === 'search' ? { exposure: toolset.exposure } : {}) };
 }
@@ -257,6 +283,7 @@ function canonicalToolset(toolset: McpToolsetConfig | HostReservedToolsetConfig)
 function resolveToolsets(
   configured: McpToolsetConfigInput | HostReservedToolsetConfigInput,
   field: 'mcpToolsets' | 'hostReservedToolsets',
+  resolveMcpConnection?: McpToolsetConnectionResolver,
 ) {
   const allowHostExtensions = field === 'hostReservedToolsets';
   const label = `DaemonConfig.${field}`;
@@ -274,7 +301,7 @@ function resolveToolsets(
     );
   }
 
-  const resolved = new Map<string, McpToolsetConfig | HostReservedToolsetConfig>();
+  const resolved = new Map<string, RegisteredToolset>();
   const definitionRevisions = new Map<string, string>();
   for (const [toolsetId, rawToolset] of toolsetEntries.sort(([left], [right]) => compareCodeUnits(left, right))) {
     if (!ToolsetIdSchema.safeParse(toolsetId).success) {
@@ -318,7 +345,7 @@ function resolveToolsets(
       );
     }
 
-    const servers: Record<string, HostReservedToolsetServerConfig> = {};
+    const servers: Record<string, HostReservedToolsetServerConfig | McpToolsetConnectionRef> = {};
     for (const [serverName, rawServer] of serverEntries.sort(([left], [right]) => compareCodeUnits(left, right))) {
       if (!ToolsetIdSchema.safeParse(serverName).success) {
         throw new McpToolsetValidationError(
@@ -345,6 +372,22 @@ function resolveToolsets(
         );
       }
       const serverKeys = Object.keys(rawServer);
+      if (Object.hasOwn(rawServer, 'connectionId')) {
+        const where = `${label}.${toolsetId}.mcpServers.${serverName}`;
+        if (allowHostExtensions || serverKeys.length !== 1) {
+          throw new McpToolsetValidationError('mcp_toolset_forbidden_field', `${where} only accepts a standalone user connection reference`);
+        }
+        if (exposure === 'search') {
+          throw new McpToolsetValidationError('mcp_toolset_invalid_exposure', `${where} requires direct exposure`);
+        }
+        const { connectionId } = rawServer as { connectionId: unknown };
+        if (typeof connectionId !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/u.test(connectionId)
+          || !lookupMcpConnection(resolveMcpConnection, toolsetId, serverName, connectionId)) {
+          throw new McpToolsetValidationError('mcp_toolset_invalid_config', `${where} requires an approved Host connection`);
+        }
+        servers[serverName] = Object.freeze({ connectionId });
+        continue;
+      }
       const httpCandidate = allowHostExtensions && ('url' in rawServer || (rawServer as { type?: unknown }).type === 'http');
       if (httpCandidate) {
         if (serverKeys.some((key) => key !== 'type' && key !== 'url' && key !== 'headers' && key !== 'approveTools')) {
@@ -442,8 +485,9 @@ function resolveToolsets(
 function buildState(
   configured: McpToolsetConfigInput,
   reserved: ReturnType<typeof resolveToolsets>,
+  resolveMcpConnection?: McpToolsetConnectionResolver,
 ): McpToolsetRegistrySnapshot {
-  const { resolved, definitionRevisions } = resolveToolsets(configured, 'mcpToolsets');
+  const { resolved, definitionRevisions } = resolveToolsets(configured, 'mcpToolsets', resolveMcpConnection);
   const reservedServerNames = new Set(
     [...reserved.resolved.values()].flatMap((toolset) => Object.keys(toolset.mcpServers)),
   );
@@ -466,6 +510,7 @@ function buildState(
   const canonical = configuredToolsets.map((toolsetId) => [toolsetId, canonicalToolset(resolved.get(toolsetId)!)] as const);
   return Object.freeze({
     revision: digest(canonical),
+    ...(resolveMcpConnection && { resolveMcpConnection }),
     toolsets: new Map([...resolved, ...reserved.resolved]),
     configuredToolsets,
     definitionRevisions: new Map([...definitionRevisions, ...reserved.definitionRevisions]),
@@ -570,9 +615,13 @@ export class McpToolsetRegistry {
   private observations = new Map<string, StoredObservation>();
   private observedTools = new Map<string, StoredObservedTools>();
 
-  constructor(configured?: McpToolsetConfigInput, hostReservedToolsets?: HostReservedToolsetConfigInput) {
+  constructor(
+    configured?: McpToolsetConfigInput,
+    hostReservedToolsets?: HostReservedToolsetConfigInput,
+    private readonly resolveMcpConnection?: McpToolsetConnectionResolver,
+  ) {
     this.reserved = resolveToolsets(hostReservedToolsets, 'hostReservedToolsets');
-    this.state = buildState(configured, this.reserved);
+    this.state = buildState(configured, this.reserved, this.resolveMcpConnection);
   }
 
   snapshot(): McpToolsetRegistrySnapshot {
@@ -597,7 +646,7 @@ export class McpToolsetRegistry {
       throw new McpToolsetRevisionConflictError(expectedRevision, this.state.revision);
     }
     const previousRevision = this.state.revision;
-    const candidate = buildState(configured, this.reserved);
+    const candidate = buildState(configured, this.reserved, this.resolveMcpConnection);
     if (candidate.revision === previousRevision) {
       return Object.freeze({
         previousRevision,

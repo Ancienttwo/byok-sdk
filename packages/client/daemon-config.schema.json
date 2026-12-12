@@ -1816,7 +1816,19 @@
               "required": [
                 "command"
               ],
-              "additionalProperties": false
+              "additionalProperties": false,
+              "x-byok-embeddedAlternative": {
+                "type": "object",
+                "properties": {
+                  "connectionId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "connectionId"
+                ],
+                "additionalProperties": false
+              }
             }
           }
         },
@@ -1825,7 +1837,12 @@
         ],
         "additionalProperties": false
       },
-      "description": "Device-local registry behind wire-level `requiredToolsets` ids. Only\nlogical ids cross the SaaS wire; MCP executable definitions stay here.\nToolsets define local stdio servers and default to direct exposure.\nSearch exposure requires a qualified runtime and an ordinary offer."
+      "description": "Device-local registry behind wire-level `requiredToolsets` ids. Only\nlogical ids cross the SaaS wire; MCP executable definitions stay here.\nToolsets define local stdio servers or embedded Host connections.\nConnections require direct exposure and an ordinary task gateway.\nSearch exposure requires a qualified runtime and an ordinary offer."
+    },
+    "resolveMcpConnection": {
+      "x-byok-surface": "embedded-only",
+      "not": {},
+      "description": "Embedded Host lookup for locally approved toolset connections. Never supplied by the task or CLI."
     },
     "hostReservedToolsets": {
       "x-byok-surface": "embedded-only",

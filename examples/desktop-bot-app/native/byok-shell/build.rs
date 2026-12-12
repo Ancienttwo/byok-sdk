@@ -1,8 +1,10 @@
-//! Reads `name` and the trailing `id` segment from `nsh-app/nsh.json` at build time
-//! so `byok-shell` and its tests use the configured product name and product id.
+#[path = "src/brand.rs"]
+mod brand;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=src/brand.rs");
+    println!("cargo:rerun-if-changed=../../brand.config.ts");
     println!("cargo:rerun-if-changed=../../nsh-app/nsh.json");
 
     let app: serde_json::Value = serde_json::from_str(include_str!("../../nsh-app/nsh.json"))
@@ -26,17 +28,17 @@ fn main() {
         .filter(|value| !value.is_empty())
         .expect("nsh.json needs a non-empty \"id\"");
 
-    let product_id = id
-        .rsplit_once('.')
-        .filter(|(prefix, tail)| {
+    assert!(
+        id.rsplit_once('.').is_some_and(|(prefix, tail)| {
             !prefix.is_empty()
                 && !tail.is_empty()
                 && tail
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-        })
-        .map(|(_, tail)| tail)
-        .expect("nsh.json \"id\" must be a reverse-DNS id ending in a portable productId segment");
+        }),
+        "nsh.json needs a reverse-DNS app id"
+    );
+    let product_id = brand::product_id(std::path::Path::new("../.."));
 
     println!("cargo:rustc-env=BYOK_PRODUCT_NAME={name}");
     println!("cargo:rustc-env=BYOK_PRODUCT_ID={product_id}");

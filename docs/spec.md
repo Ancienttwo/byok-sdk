@@ -3705,7 +3705,7 @@ records their selected servers in the live task's MCP observation index.
 ### Toolset definitions
 
 The device operator configures each id in `DaemonConfig.mcpToolsets` as one or
-more stdio MCP servers. Each definition accepts `command`, `args`, optional
+more MCP servers. A local stdio definition accepts `command`, `args`, optional
 `approveTools` (exact local Host-approved tool names), and optional
 `taskContext: true` (required to request task assertions);
 environment variables, headers, remote URLs, tokens, and cookies are not part
@@ -3717,6 +3717,15 @@ Runtime selection also requires an adapter that advertises `mcpToolsets`; no
 semantic fallback to a tool-less runtime exists.
 The Host is responsible for credentials its connectors echo in tool replies
 in both direct and search exposure.
+
+An embedded Host can also configure a user server as `{ connectionId }`
+([ADR-0081](adr/ADR-0081-connected-user-toolsets.md), #2978).
+`DaemonConfig.resolveMcpConnection` binds this local reference to the toolset
+and server. A changed binding requires a new ID. Missing or revoked connections
+cannot be selected. These servers require direct exposure, ordinary tasks and
+a loopback gateway. The gateway applies the Host's per-tool authorization and
+passes only the task-local endpoint to the adapter. Revocation aborts the
+binding's active work. Discovery and wire selection still use toolset IDs.
 
 In search mode, the outer runtime's MCP call timeout bounds the approval
 window for high-risk tool calls.
@@ -4118,8 +4127,8 @@ the one recipe that ties them together. The skill seam per runtime is in the
   because each of them configures an adapter that `createDaemon` builds.
 - MCP toolsets: `DaemonConfig.mcpToolsets`
   (`packages/client/src/daemon/create-daemon.ts:357`), a
-  `Record<string, McpToolsetConfig>` of stdio servers.
-- Approvals: the optional `approveTools` on each `McpToolsetConfig` server
+  `Record<string, McpToolsetConfig>` of stdio servers or embedded connection references.
+- Approvals: the optional `approveTools` on a user stdio server
   (`packages/client/src/types.ts:203`).
 - Tool authorization: `DaemonConfig.toolAuthorization`, the
   `ToolAuthorizationPolicy` of `auto` and `all` with rules (see
@@ -6152,9 +6161,15 @@ their own Claude and Codex, with one button.
   `env` whose program the Host finds), `added`, `needs_key` (a local server
   with `env`), `needs_program` (a local server whose program is not on this
   computer's `PATH`), `remote` (an HTTP server) or `unsupported`. An imported
-  server keeps the absolute path of its program, as user toolsets require. User toolsets are local stdio servers without
-  `env`, so `needs_key` and `remote` tools are listed with the reason and
-  never imported in part.
+  stdio server keeps the absolute path of its program. Bulk import skips
+  `needs_key` and `remote` entries. For supported definitions the person can
+  connect a tool individually from the scan or the catalog.
+- Desktop bridge 31 adds `tools.connect({ key, revision })` (#2978). The Host
+  rechecks the selected definition and verifies the connection before adding
+  it. The matching `tools.cancelConnect({ key, revision })` can stop the
+  pending operation before the registry commit. Linear uses remote MCP OAuth.
+  Brave Search uses the local `@brave/brave-search-mcp-server` 2.2.0 program
+  with an OS-managed key. The user chooses Bot access separately.
 - `tools.import({ keys })` adds each importable tool through the same Settings
   skill and toolset controllers as a manual add, so the SDK verifies every
   folder and definition. A skill keeps its folder in place. The id is the
@@ -6168,7 +6183,8 @@ Settings › Tools shows a catalog this repository maintains
 added, search and categories. The catalog shows no usage counts: it has none to
 show.
 
-- An entry is a skill that needs no key or sign-in. Its files
+- In addition to the connected tools above, the catalog offers skills that
+  need no key or sign-in. A skill's files
   are either written in the catalog itself or pinned to one commit of a public
   GitHub repository, file by file, with each file's size and SHA-256.
 - An entry also lists what it runs on this computer beyond its own files: the
@@ -7114,7 +7130,7 @@ upgrade manifest track the public contract. A CLI config file and an embedded
 Host supply the same static `toolAuthorization` policy and the same
 bundled-runtime isolation options; `createDaemonWithAdapters` configures
 injected adapters directly. Host-only options (`hostReservedToolsets`,
-`readerToolsetDefaults`, `resolveOfferOptions`) are accepted
+`readerToolsetDefaults`, `resolveOfferOptions`, `resolveMcpConnection`) are accepted
 only in embedded Hosts and refused in CLI config files: `readerToolsetDefaults`
 attaches only to ordinary `memory-reader` offers. `resolveOfferOptions`
 receives `taskId` and `agentRef` and can return per-offer MCP tool rules

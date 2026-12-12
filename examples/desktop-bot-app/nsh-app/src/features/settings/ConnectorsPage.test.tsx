@@ -112,10 +112,10 @@ async function openSheetTools(modules: ReturnType<typeof watchShell>) {
 const sent = (calls: Call[], prefix: string) => calls.filter((call) => call.method.startsWith(prefix) && call.method !== "watch.view");
 
 describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)", () => {
-  test("a Host without the Worker template has no connectors", async () => {
+  test("a Host without the Worker template shows no Cloudflare row", async () => {
     const calls: Call[] = [];
-    const app = await openConnectors(watchShell(calls, () => null));
-    await app.waitFor("id:connectors-none");
+    const app = await openConnectors(watchShell(calls, () => null, (method) => (method === "notion.view" ? { state: "none" } : null)));
+    await app.waitFor("id:notion-section");
     expect(app.shows("id:watches-section")).toBe(false);
   });
 

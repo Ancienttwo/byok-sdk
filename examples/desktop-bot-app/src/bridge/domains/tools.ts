@@ -1,12 +1,12 @@
 import type { BridgeDomain } from '../domain.ts';
 import type {
-  CatalogInstallItem, CatalogInstallKind, ToolsAddParams, ToolsAddResult, ToolsCatalogView, ToolsImportParams, ToolsImportResult, ToolsScanView,
+  CatalogInstallItem, CatalogInstallKind, ToolsAddParams, ToolsAddResult, ToolsCatalogView, ToolsConnectParams, ToolsConnectResult, ToolsImportParams, ToolsImportResult, ToolsScanView,
 } from '../../host/tools/types.ts';
 
 export type {
-  CatalogCategory, CatalogEntryView, CatalogMissing, CatalogProgram, CatalogPublisher, FoundTool, FoundToolSource, ImportOutcome, ToolsAddParams, ToolsAddResult,
+  ToolConnection, CatalogCategory, CatalogEntryView, CatalogMissing, CatalogProgram, CatalogPublisher, FoundTool, FoundToolSource, ImportOutcome, ToolsAddParams, ToolsAddResult,
   CatalogInstallErrorCode, CatalogInstallItem, CatalogInstallKind, CatalogInstallPlan, CatalogInstallProgress,
-  ToolsCatalogView, ToolsImportParams, ToolsImportResult, ToolsScanView,
+  ToolsCatalogView, ToolsConnectParams, ToolsConnectResult, ToolsImportParams, ToolsImportResult, ToolsScanView,
 } from '../../host/tools/types.ts';
 
 /**
@@ -16,6 +16,8 @@ export type {
 export interface ToolsMethods {
   'tools.scan': { params: undefined; result: ToolsScanView };
   'tools.import': { params: ToolsImportParams; result: ToolsImportResult };
+  'tools.connect': { params: ToolsConnectParams; result: ToolsConnectResult };
+  'tools.cancelConnect': { params: ToolsConnectParams; result: { cancelled: boolean } };
   'tools.catalog': { params: undefined; result: ToolsCatalogView };
   'tools.add': { params: ToolsAddParams; result: ToolsAddResult };
   'tools.install': { params: ToolsAddParams; result: { queued: true } };
@@ -25,7 +27,7 @@ export interface ToolsMethods {
 }
 
 export const TOOLS_DOMAIN = {
-  renderer: ['tools.scan', 'tools.import', 'tools.catalog', 'tools.add', 'tools.install', 'tools.installCancel', 'tools.installed', 'tools.uninstall'],
+  renderer: ['tools.scan', 'tools.import', 'tools.connect', 'tools.cancelConnect', 'tools.catalog', 'tools.add', 'tools.install', 'tools.installCancel', 'tools.installed', 'tools.uninstall'],
   main: [],
   shellToHost: [],
 } as const satisfies BridgeDomain<ToolsMethods>;
