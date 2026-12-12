@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OsCredentialEntry } from '../daemon/device-credential-store.js';
 import { MCP_MAX_FRAME_BYTES } from '../mcp/frame-limit.js';
 import { McpRemoteOAuth, type McpAuthorizationEvent } from '../daemon/remote-mcp-oauth.js';
+import { McpStdioClient } from '../mcp/client.js';
+import { startMcpLoopbackGateway } from '../mcp/loopback-gateway.js';
 import { startFakeRemoteMcp } from './fixtures/fake-remote-mcp.js';
 
 const remote = () => new McpRemoteOAuth({ productId: 'test', storeDir: '/unused' });
@@ -51,6 +53,47 @@ describe('remote MCP OAuth', () => {
       });
     } finally {
       await client.close();
+    }
+  });
+
+  it('refreshes a linked account behind the task gateway and enforces each tool decision before dispatch', async () => {
+    server.close();
+    const called = vi.fn();
+    server = await startFakeRemoteMcp({ tools: ['echo', 'blocked'], callTool: called });
+    expect(await remote().authorize({ serverUrl: server.url, openUrl })).toEqual({ state: 'succeeded' });
+    const oauth = remote();
+    const lifetime = new AbortController();
+    const gateway = await startMcpLoopbackGateway({ servers: {
+      account: {
+        kind: 'connection',
+        connection: { signal: lifetime.signal, connect: signal => oauth.connect(server.url, signal) },
+        authorize: async call => call.name === 'echo' ? { decision: 'allow' }
+          : { decision: 'deny', code: 'tool_authorization_denied', reason: 'Blocked by Host' },
+      },
+    } });
+    const client = new McpStdioClient(gateway.servers.account!, { env: {} });
+    try {
+      await client.connect();
+      expect(client.serverInfo().name).toBe('fake-remote-mcp');
+      expect(server.refreshes).toEqual(['refresh-1']);
+      expect((await client.listTools()).map(tool => tool.name)).toEqual(['echo', 'blocked']);
+      await expect(client.callTool('blocked', {})).resolves.toMatchObject({ isError: true });
+      expect(called).not.toHaveBeenCalled();
+      await expect(client.callTool('echo', { value: 'ok' })).resolves.toMatchObject({
+        content: [{ type: 'text', text: '{"value":"ok"}' }],
+      });
+      expect(called).toHaveBeenCalledTimes(1);
+      server.rejectRefresh();
+      await expect(client.callTool('echo', {})).rejects.toThrow();
+      expect(await oauth.status(server.url)).toBe('expired');
+      expect(called).toHaveBeenCalledTimes(1);
+      expect(server.registrations).toHaveLength(1);
+      lifetime.abort();
+      await oauth.disconnect(server.url);
+      await expect(client.listTools()).rejects.toThrow();
+    } finally {
+      await client.close();
+      await gateway.close();
     }
   });
 

@@ -12,6 +12,7 @@ import { joinHandlers, type MethodHandlers, type MethodTable } from '../bridge/d
 import { MAIN_METHODS, type HostMethods, type MainMethod, type HostBridgeEvent } from '../bridge/protocol.ts';
 import { createActivityDomain } from './activity/domain.ts';
 import { createAgentsDomain } from './agents/domain.ts';
+import type { ToolConnections } from './tools/connections.ts';
 import { createToolsDomain } from './tools/domain.ts';
 import { createEffectsDomain } from './effects/domain.ts';
 import { createConnectDomain, type ConnectOptions } from './connect/domain.ts';
@@ -90,6 +91,7 @@ export interface HostContext {
   /** The owner's per-tool decisions every offer reads; `permissions.setToolDecision` replaces them. */
   readonly toolDecisions: ToolDecisionStore;
   readonly sdkHelperHost?: SdkHelperHostConfig;
+  readonly toolConnections?: ToolConnections;
   readonly daemonConfig: DaemonConfig;
   /** The runtime adapters `composeHost` built for `createDaemonWithAdapters`, reused by on-demand auth probes. */
   readonly adapters: readonly RuntimeAdapter[];

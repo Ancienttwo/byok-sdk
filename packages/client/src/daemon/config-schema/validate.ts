@@ -70,7 +70,13 @@ function validateValue(value: unknown, schema: DaemonConfigJsonSchema, path: str
       : { code: 'distribution_owned', path, message: `config field "${path}" is distribution-owned and must not be supplied` });
     return;
   }
-  const functionAlternative = schema['x-byok-embeddedAlternative'] === 'function';
+  const alternative = schema['x-byok-embeddedAlternative'];
+  if (typeof alternative === 'object' && source === 'embedded' && isPlainObject(value)
+    && alternative.required?.every(key => Object.hasOwn(value, key))) {
+    validateValue(value, alternative, path, source, issues);
+    return;
+  }
+  const functionAlternative = alternative === 'function';
   if (functionAlternative && typeof value === 'function') {
     // Embedded construction resolves the function; a config file sets the object form.
     if (source === 'cli') {

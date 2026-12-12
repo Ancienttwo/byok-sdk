@@ -1,4 +1,3 @@
-import { ByokShell } from "byok-nsh-adapter";
 import { BridgeCallError } from "../../src/bridge/error.ts";
 import type { BridgeMethods, RendererMethod } from "../../src/bridge/protocol.ts";
 import type { CustodyChange, CustodyStatusOf } from "../../src/custody/protocol.ts";
@@ -28,10 +27,9 @@ export function toBridgeCallError(error: unknown): BridgeCallError {
   return new BridgeCallError(code, message);
 }
 
-/** Creates a typed bridge over a raw transport invoker (defaults to `ByokShell.call`). */
+/** Creates a typed bridge over the transport selected by the app. */
 export function createBridge(
-  invoke: (method: string, params?: unknown | null) => Promise<unknown> = (method, params) =>
-    ByokShell.call(method, params),
+  invoke: (method: string, params?: unknown | null) => Promise<unknown>,
 ): AdapterBridge {
   return {
     call: async (method, params) => {
@@ -44,8 +42,20 @@ export function createBridge(
   };
 }
 
-/** Default production bridge routed through `ByokShell.call`. */
-export const bridge: AdapterBridge = createBridge();
+/** The store is a singleton per app. Its composition root supplies the transport before startup. */
+let transport: AdapterBridge | undefined;
+
+export function bindBridge(client: AdapterBridge): void {
+  if (transport) throw new Error("A bridge is already bound to this store");
+  transport = client;
+}
+
+export const bridge: AdapterBridge = {
+  async call(method, params) {
+    if (!transport) throw new BridgeCallError("host_exited", "No Host bridge bound to this store");
+    return transport.call(method, params);
+  },
+};
 
 /**
  * ADR-052 D2 Option A secret boundary: clears the reactive secret signal synchronously

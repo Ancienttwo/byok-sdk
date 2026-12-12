@@ -3857,3 +3857,73 @@ rl.on('line', line => {{
     );
     slow_sup.stop().expect("clean shutdown");
 }
+
+#[test]
+fn tool_credential_uses_custody_stdin_and_returns_only_a_matching_receipt() {
+    let tmp = TempDir::new("byok-tool-custody");
+    let spec = write_node_script(tmp.path(), "tool-custody.mjs", r#"
+import readline from 'node:readline';
+const send = value => process.stdout.write(JSON.stringify(value) + '\n');
+if (process.argv[2] === 'byok-desktop-custody') {
+  let raw = '';
+  for await (const chunk of process.stdin) raw += chunk;
+  const { op, revision, secret } = JSON.parse(raw);
+  const fixture = 'synthetic-tool-key';
+  if (secret !== fixture || op !== 'tool_credential' ||
+      JSON.stringify([process.argv, process.env]).includes(fixture)) process.exit(2);
+  if (revision.startsWith('a')) send({ ok: true, status: { revision, stored: true } });
+  if (revision.startsWith('b')) send({ ok: true, status: { revision: 'a'.repeat(64), stored: true } });
+  if (revision.startsWith('c')) send({ ok: true, status: { revision, stored: true, secret } });
+  if (revision.startsWith('d')) {
+    send({ ok: false, code: 'tool_store_unavailable', message: secret });
+    process.exitCode = 1;
+  }
+} else {
+  for await (const line of readline.createInterface({ input: process.stdin })) {
+    const { id, method, params } = JSON.parse(line);
+    if (method === 'hello') {
+      send({ id, result: { bridgeVersion: params.bridgeVersion } });
+      send({ event: 'state', state: { state: 'running', pid: process.pid, activeWork: 0 } });
+    } else if (method === 'shutdown') {
+      send({ id, result: null });
+      process.exit(0);
+    } else {
+      // No provider refresh or secret-bearing requests belong on the Host channel.
+      send({ id, error: { code: 'method_failed', message: 'unexpected Host request' } });
+    }
+  }
+}
+"#);
+    let supervisor = Arc::new(HostSupervisor::new(
+        HostSupervisorConfig::new(spec, BridgeContract::load().unwrap()),
+        |_| {},
+        || {},
+    ));
+    supervisor.start();
+    assert!(wait_until(Duration::from_secs(5), || {
+        matches!(supervisor.last_state(), Some(SupervisedHostState::Running { .. }))
+    }));
+    let router = ShellRouter::new(Arc::clone(&supervisor), MaintenanceLock::new(), "0.0.1");
+    let submit = |revision: &str| {
+        let payload = json!({"op":"tool_credential","revision":revision,"secret":"synthetic-tool-key"});
+        router.dispatch_keys_submit(SecretBytes::new(serde_json::to_vec(&payload).unwrap()))
+    };
+    let revision = "a".repeat(64);
+    assert_eq!(submit(&revision).unwrap(), json!({"revision":revision,"stored":true}));
+    for (revision, code) in [
+        ("b".repeat(64), "custody_failed"),
+        ("c".repeat(64), "custody_failed"),
+        ("d".repeat(64), "tool_store_unavailable"),
+        ("A".repeat(64), "custody_request_invalid"),
+        ("a".repeat(63), "custody_request_invalid"),
+    ] {
+        let err = submit(&revision).expect_err("must reject unconfirmed storage");
+        assert_eq!(err.code, code);
+        assert!(!err.message.contains("synthetic-tool-key"));
+    }
+    for op in ["list", "sources"] {
+        let payload = SecretBytes::from_string(json!({ "op": op }).to_string());
+        assert_eq!(router.dispatch_keys_submit(payload).unwrap_err().code, "invalid_params");
+    }
+    supervisor.stop().unwrap();
+}

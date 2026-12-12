@@ -425,7 +425,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
   });
 
   const SKILL_METHODS = new Set([
-    "settings.skills", "settings.addSkillFolder", "settings.removeSkill", "settings.reloadSkills", "shell.pickFolder", "tools.scan", "tools.import",
+    "settings.skills", "settings.addSkillFolder", "settings.removeSkill", "settings.reloadSkills", "shell.pickFolder", "tools.scan", "tools.import", "tools.connect", "tools.cancelConnect", "keys.submit",
     "tools.catalog", "tools.add", "tools.install", "tools.installCancel", "tools.installed", "tools.uninstall",
   ]);
 
@@ -556,8 +556,8 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
 
     await app.press("id:settings-tools-import-view");
     await app.waitFor("id:settings-tools-import-list");
-    expect(app.shows("id:settings-tools-found-claude:mcp:notion-line >> text:From Claude · needs an online sign-in, coming in a later version")).toBe(true);
-    expect(app.shows("id:settings-tools-found-codex:mcp:github-line >> text:From Codex · needs a key, coming in a later version")).toBe(true);
+    expect(app.shows("id:settings-tools-found-claude:mcp:notion-line >> text:From Claude · unsupported online connection")).toBe(true);
+    expect(app.shows("id:settings-tools-found-codex:mcp:github-line >> text:From Codex · unsupported key setup")).toBe(true);
     expect(app.shows("id:settings-tools-found-claude:mcp:notion-import")).toBe(false);
     expect(app.shows("id:settings-tools-found-codex:skill:pdf")).toBe(false);
 
@@ -573,6 +573,84 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
   const today = new Date().toISOString().slice(0, 10);
   const catalogEntry = (id: string, category: string, extra: Record<string, unknown> = {}) => ({
     id, kind: "skill", category, publisher: "app", verified: true, featured: false, addedOn: today, status: "addable", missing: [], ...extra,
+  });
+
+  test("Review a scanned sign-in separately, cancel with Escape, then add and refresh both views (#2978)", async () => {
+    const calls: Call[] = [];
+    const connection = { kind: "oauth", key: "scan:linear", revision: "r1", target: "https://mcp.linear.app/mcp" };
+    let added = false;
+    const app = await openSkills(calls, (method) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      const status = added ? "added" : "remote";
+      if (method === "tools.scan") return { found: [{ key: "claude:mcp:linear", kind: "mcp", source: "claude", name: "Linear", status, connection }] };
+      if (method === "tools.catalog") return { entries: [catalogEntry("linear-mcp", "code", { kind: "mcp", status, connection })] };
+      if (method !== "tools.connect") return null;
+      added = true;
+      return { ok: true, id: "linear-mcp" };
+    });
+    await app.waitFor("id:settings-tools-import-view");
+    expect(app.shows("id:settings-tools-import-all")).toBe(false);
+    await app.press("id:settings-tools-import-view");
+    const button = "id:settings-tools-found-claude:mcp:linear-connect";
+    await app.press(button);
+    await app.waitFor("id:tool-connect-target");
+    expect(app.shows("text:https://mcp.linear.app/mcp")).toBe(true);
+    expect(app.shows("id:tool-connect-key")).toBe(false);
+    await app.keyboard.press("Escape");
+    await app.waitUntil(() => !app.shows("id:tool-connect"));
+    expect(count(calls, "tools.connect")).toBe(0);
+    await app.press(button);
+    await app.press("id:tool-connect-submit");
+    await app.waitFor("id:tools-catalog-linear-mcp-added");
+    await app.waitUntil(() => !app.shows("id:settings-tools-import-view"));
+    expect(skillParams(calls, "tools.connect")).toEqual([{ key: connection.key, revision: "r1" }]);
+    expect(count(calls, "keys.submit")).toBe(0);
+    expect(count(calls, "bot.save")).toBe(0);
+  });
+
+  test("A catalog key goes only to custody and a changed program needs a new review (#2978)", async () => {
+    const calls: Call[] = [];
+    const connection = { kind: "key", key: "catalog:brave-search-mcp", target: "/tools/brave-search-mcp-server", revision: "r1" };
+    const app = await openSkills(calls, (method, params) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.catalog") return { entries: [catalogEntry("brave-search-mcp", "web", { kind: "mcp", status: "needs_key", connection })] };
+      if (method === "keys.submit") return { stored: true, revision: params.revision };
+      if (method === "tools.connect") return { ok: false, code: "tool_changed" };
+      return null;
+    });
+    await app.waitFor("id:tools-catalog-brave-search-mcp-connect");
+    await app.press("id:tools-catalog-brave-search-mcp-connect");
+    await app.waitFor("id:tool-connect-key");
+    await app.type("id:tool-connect-key", "fixture-only");
+    await app.press("id:tool-connect-submit");
+    await app.waitFor("id:tool-connect-error");
+    expect(app.shows("text:This tool changed. Review it again.")).toBe(true);
+    expect(app.shows("id:tool-connect-submit")).toBe(false);
+    expect(skillParams(calls, "keys.submit")).toEqual([{ op: "tool_credential", revision: "r1", secret: "fixture-only" }]);
+    expect(skillParams(calls, "tools.connect")).toEqual([{ key: connection.key, revision: "r1" }]);
+    expect(count(calls, "tools.add")).toBe(0);
+    expect(count(calls, "tools.import")).toBe(0);
+    await app.press("id:tool-connect-cancel");
+    await app.waitUntil(() => count(calls, "tools.catalog") === 2);
+  });
+
+  test("A different custody revision cannot add a tool (#2978)", async () => {
+    const calls: Call[] = [];
+    const connection = { kind: "key", key: "catalog:brave-search-mcp", target: "/tools/brave-search-mcp-server", revision: "a".repeat(64) };
+    const app = await openSkills(calls, (method) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.catalog") return { entries: [catalogEntry("brave-search-mcp", "web", { kind: "mcp", status: "needs_key", connection })] };
+      if (method === "keys.submit") return { stored: true, revision: "b".repeat(64) };
+      return null;
+    });
+    await app.waitFor("id:tools-catalog-brave-search-mcp-connect");
+    await app.press("id:tools-catalog-brave-search-mcp-connect");
+    await app.waitFor("id:tool-connect-key");
+    await app.type("id:tool-connect-key", "fixture-only");
+    await app.press("id:tool-connect-submit");
+    await app.waitFor("id:tool-connect-error");
+    expect(count(calls, "tools.connect")).toBe(0);
+    expect(app.shows("id:tool-connect-key")).toBe(false);
   });
 
   test("a shelf holds as many 220 pt cards a row as fit in the page column, never more than five (#2994)", async () => {
