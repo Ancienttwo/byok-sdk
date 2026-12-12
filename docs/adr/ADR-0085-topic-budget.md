@@ -18,14 +18,13 @@ Desktop BBS topics (ADR-0080) coordinate work across one or more Bots by dispatc
 
 ### 1. Spend unit: `'tokens'` across all runtimes
 
-Neither `AgentEvent` (`type: 'usage'`) nor `TerminalInferenceUsage` carries a USD cost field for any runtime (subscription or API-key), and `usageOfExecution` never populated `cost` for real executions. Every runtime (Pi, Claude, Codex, Agy, Grok, DSH, OpenCode, Cursor) reports token counters on `TerminalInferenceUsage` (`docs/spec.md`). Topic budgets therefore account in `'tokens'`, and `TopicBudget.unit` is `'tokens'`.
+Neither `AgentEvent` (`type: 'usage'`) nor `TerminalInferenceUsage` carries a USD cost field for any runtime (subscription or API-key), and `usageOfExecution` never populated `cost` for real executions. Every runtime (`RUNTIME_IDS`: Pi, Claude, Codex, Agy) reports token counters on `TerminalInferenceUsage` (`docs/spec.md`). Topic budgets therefore account in `'tokens'`, and `TopicBudget.unit` is `'tokens'`.
 
 `tokensOfTerminalUsage` in `@byok-sdk/bot-collaboration` extracts token counts honoring each runtime's native counter semantics without re-interpreting billing:
 
 - **Pi** (`stepGranularity: 'step'`): sum `steps` using `totalTokens` or `inputTokens + outputTokens` (`inputTokens` already includes cache read and write counters).
 - **Claude** (`turn_aggregate`): `inputTokens` is uncached input only, so sum `inputTokens + cachedInputTokens + cacheWriteInputTokens + outputTokens` when `totalTokens` is absent.
-- **DSH** (`turn_aggregate`): the `scope: 'root'` step already accumulates child usage alongside `scope: 'subagent'` steps, so count `scope === 'root'` steps only.
-- **Codex, Agy, Grok, OpenCode, Cursor** (`turn_aggregate`): sum `steps` using `totalTokens` or `inputTokens + outputTokens`; fall back to top-level `promptTokens + completionTokens` (plus `cachedInputTokens` for Claude) when `steps` is absent.
+- **Codex, Agy** (`turn_aggregate`): sum `steps` using `totalTokens` or `inputTokens + outputTokens`; fall back to top-level `promptTokens + completionTokens` (plus `cachedInputTokens` for Claude) when `steps` is absent.
 
 ### 2. Enforcement authority: K8 per-root budget overrides
 

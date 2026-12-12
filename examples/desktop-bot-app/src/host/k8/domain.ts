@@ -34,8 +34,9 @@ import {
   checkConnectorSwitch, connectorsParams, connectorsView, driveConnection, MICROSOFT_CONNECTORS, microsoftConnection, notionConnection,
   setConnectorParams,
 } from '../connectors/view.ts';
+import { ConflictChecker } from '../groups/conflict-check.ts';
 import { TopicService } from '../groups/service.ts';
-import { budgetParams, groupProfile, idParam, pinParams, topicPost } from '../groups/view.ts';
+import { budgetParams, groupProfile, idParam, pinParams, similarParams, topicPost } from '../groups/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { BotResources } from '../resources/service.ts';
 import { StoreConflictError } from '../store/store.ts';
@@ -80,7 +81,10 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   // ADR-059 D14: the connection is device-wide; the Bots that may use it are the store's switches.
   const watchOptions = watches?.k8Options(() => store.connectorBots('cloudflare'));
   // ADR-0080: a Bot's new reply may call another Bot into a topic; the scan starts once the posts left over are given again.
-  const topics = new TopicService({ store, conversation: () => conversation, changed: context.changed });
+  const topics = new TopicService({ store, conversation: () => conversation, server: context.server, changed: context.changed });
+  const conflicts = new ConflictChecker({
+    store, conversation: () => conversation, server: context.server, runtime: context.runtime, changed: context.changed,
+  });
   let topicsLive = false;
   const changed = () => {
     context.changed();
@@ -115,6 +119,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         closed: () => closed,
         newBotId: randomUUID,
       }, port, live),
+      standingRules: context.standingRules,
       ...(watches ? { watches: {
         options: watchOptions!, connected: () => watches.connected(), confirmable: () => watches.confirmable(),
         connector: port => watches.connector(port),
@@ -148,7 +153,10 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     throw error;
   }
   await topics.recover();
+  await topics.sweepStaleTopics();
+  topics.startSweep();
   topicsLive = true;
+  conflicts.start();
   toolsets.bindPolicy({
     bots: () => store.bots(),
     active: () => conversation.activeToolsetUses(),
@@ -173,6 +181,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     ]),
     skillLabels: () => new Map(skills.verifiedSkills().map(skill => [skill.id, skill.label] as const)),
     topicNeedsYou: () => topics.needsYou(),
+    standingRules: context.standingRules,
   });
   // ADR-064 D6: each composer's model gets its facts from the runtime's own model list, read in the background
   // (the adapter caches it); until then a model shows no listed facts. A read that fails or finds the runtime signed
@@ -471,6 +480,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       'group.pinTopic': params => {
         const { topicId, pinned } = pinParams(params);
         topics.pin(topicId, pinned);
+        if (pinned) topics.scan();
         return null;
       },
       'group.archiveTopic': async params => {
@@ -484,10 +494,16 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         service.changed();
         return null;
       },
+      'group.similar': params => {
+        const { groupId, text } = similarParams(params);
+        return topics.similar(groupId, text);
+      },
     },
     close: async () => {
       closed = true;
       topicsLive = false;
+      topics.stopSweep();
+      await conflicts.stop();
       await topics.settled();
       unsubscribe();
       service.close();

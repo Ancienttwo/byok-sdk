@@ -2,6 +2,7 @@
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { ActivityMethods } from '../../bridge/domains/activity.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
+import { approvalToolTarget } from '../permissions/tool-rules.ts';
 import type { InlineApproval, PendingApprovals } from '../task-links.ts';
 import { activityCard, inlineApprovals, pendingApprovals, taskTimes } from './cards.ts';
 
@@ -11,10 +12,26 @@ const TRACKED_LIMIT = 50;
 const isId = (value: unknown): value is string => typeof value === 'string' && value !== '';
 
 /** The renderer's params are the untrusted boundary: validate once here and pass the typed value on. */
-function decisionParams(method: string, params: unknown, withReason: boolean): { taskId: string; approvalId: string; reason?: string } {
+function approveParams(params: unknown): { taskId: string; approvalId: string; always: boolean } {
+  if (typeof params !== 'object' || params === null || Array.isArray(params)) {
+    throw new BridgeError('invalid_params', 'activity.approve needs { taskId: string, approvalId: string, always?: boolean }');
+  }
+  const value = params as Record<string, unknown>;
+  for (const key of Object.keys(value)) {
+    if (key !== 'taskId' && key !== 'approvalId' && key !== 'always') {
+      throw new BridgeError('invalid_params', 'activity.approve needs { taskId: string, approvalId: string, always?: boolean }');
+    }
+  }
+  if (!isId(value.taskId) || !isId(value.approvalId) || (value.always !== undefined && typeof value.always !== 'boolean')) {
+    throw new BridgeError('invalid_params', 'activity.approve needs { taskId: string, approvalId: string, always?: boolean }');
+  }
+  return { taskId: value.taskId, approvalId: value.approvalId, always: value.always === true };
+}
+
+function rejectParams(params: unknown): { taskId: string; approvalId: string; reason?: string } {
   const value = params as { taskId?: unknown; approvalId?: unknown; reason?: unknown } | null;
-  if (!isId(value?.taskId) || !isId(value.approvalId) || (withReason && value.reason !== undefined && typeof value.reason !== 'string')) {
-    throw new BridgeError('invalid_params', `${method} needs { taskId: string, approvalId: string${withReason ? ', reason?: string' : ''} }`);
+  if (!isId(value?.taskId) || !isId(value.approvalId) || (value.reason !== undefined && typeof value.reason !== 'string')) {
+    throw new BridgeError('invalid_params', 'activity.reject needs { taskId: string, approvalId: string, reason?: string }');
   }
   return { taskId: value.taskId, approvalId: value.approvalId, ...(typeof value.reason === 'string' ? { reason: value.reason } : {}) };
 }
@@ -80,7 +97,7 @@ export async function createActivityDomain(context: HostContext): Promise<HostDo
       const count = pendingApprovals(approvals).length;
       if (count === 0) return;
       byBot.set(owner.botId, (byBot.get(owner.botId) ?? 0) + count);
-      byTask.set(taskId, inlineApprovals(approvals));
+      byTask.set(taskId, inlineApprovals(approvals, context.productToolsets));
     }));
     return { byBot, byTask };
   });
@@ -97,12 +114,24 @@ export async function createActivityDomain(context: HostContext): Promise<HostDo
         return card(taskId);
       },
       'activity.approve': async params => {
-        const { taskId, approvalId } = decisionParams('activity.approve', params, false);
+        const { taskId, approvalId, always } = approveParams(params);
+        if (!always) {
+          await server.tasks.approve(taskId, { approvalId });
+          return null;
+        }
+        const approvals = await server.tasks.approvals(taskId);
+        const item = pendingApprovals(approvals).find(entry => entry.approvalId === approvalId);
+        const target = item?.summary === undefined ? undefined : approvalToolTarget(item.summary, context.productToolsets);
+        if (!target) {
+          throw new BridgeError('invalid_params', 'always is only supported for pending Host MCP tool approvals');
+        }
         await server.tasks.approve(taskId, { approvalId });
+        const saved = await context.permissionsController.allowTool(target.server, target.tool);
+        if (!saved.ok) throw new Error(saved.message);
         return null;
       },
       'activity.reject': async params => {
-        const { taskId, approvalId, reason } = decisionParams('activity.reject', params, true);
+        const { taskId, approvalId, reason } = rejectParams(params);
         await server.tasks.reject(taskId, reason, { approvalId });
         return null;
       },

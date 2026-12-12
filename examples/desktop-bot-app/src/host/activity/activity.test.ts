@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { mcpToolApprovalSummary } from '@byok-sdk/client';
 import { createEnvelope, PROTOCOL_VERSION, type Envelope } from '@byok-sdk/protocol';
 import { createByokServer, type ByokServer, type TaskApprovalSnapshot, type TaskTimelineSnapshot } from '@byok-sdk/server';
 import type { HostContext } from '../domains.ts';
@@ -126,6 +127,58 @@ describe('activity domain', () => {
     await handlers['activity.approve']({ taskId: 'task-1', approvalId: 'ap-1' });
     expect(approve).toHaveBeenCalledWith('task-1', { approvalId: 'ap-1' });
     await close!();
+  });
+
+  it('writes the existing per-tool allow rule on activity.approve({ always: true }) and fails closed for non-MCP approvals (ADR-0084)', async () => {
+    const productToolsets = {
+      rows: [{
+        id: 'prod-calendar', label: 'Calendar', source: 'product' as const, locked: true as const, readOnly: true as const,
+        attachment: 'all_bots' as const,
+        servers: [{ name: 'calendar', transport: 'http' as const, approveTools: ['create_event'] }],
+      }],
+      mcpToolRules: [{ server: 'calendar', tool: 'create_event', access: 'write' as const, decision: 'ask' as const }],
+    };
+    const allowTool = vi.fn(async () => ({ ok: true as const, view: { revision: 1, productToolsets: productToolsets.rows, tools: [] } }));
+    const approve = vi.fn(async () => {});
+    const changed = vi.fn();
+    const links = new TaskLinks();
+    links.bindOwners(() => new Map([['task-1', { botId: 'writer', turnId: 'turn-1' }]]));
+    const server = {
+      events: createdEvents(['task-1']),
+      tasks: {
+        events: feed(),
+        approve,
+        reject: vi.fn(),
+        timeline: async () => undefined,
+        approvals: async () => approvalSnapshot('task-1', [
+          { approvalId: 'ap-mcp', summary: mcpToolApprovalSummary('calendar', 'create_event'), status: 'pending' },
+          { approvalId: 'ap-other', summary: 'Run rm -rf?', status: 'pending' },
+        ]),
+        get: async () => undefined,
+      },
+    } as unknown as ByokServer;
+    const { handlers, close } = await createActivityDomain({
+      server, changed, tasks: links, productToolsets, permissionsController: { allowTool },
+    } as unknown as HostContext);
+    try {
+      await vi.waitFor(() => expect(changed).toHaveBeenCalled());
+      const pending = await links.approvals();
+      expect(pending.byTask.get('task-1')).toEqual([
+        { approvalId: 'ap-mcp', summary: mcpToolApprovalSummary('calendar', 'create_event'), undoability: 'unknown', tool: { server: 'calendar', tool: 'create_event' } },
+        { approvalId: 'ap-other', summary: 'Run rm -rf?', undoability: 'unknown' },
+      ]);
+      // Non-MCP / high-risk approval fails closed BEFORE calling server.tasks.approve.
+      await expect(handlers['activity.approve']({ taskId: 'task-1', approvalId: 'ap-other', always: true }))
+        .rejects.toMatchObject({ code: 'invalid_params' });
+      expect(approve).not.toHaveBeenCalled();
+      expect(allowTool).not.toHaveBeenCalled();
+
+      await handlers['activity.approve']({ taskId: 'task-1', approvalId: 'ap-mcp', always: true });
+      expect(approve).toHaveBeenCalledWith('task-1', { approvalId: 'ap-mcp' });
+      expect(allowTool).toHaveBeenCalledWith('calendar', 'create_event');
+    } finally {
+      await close!();
+    }
   });
 
   it('links each card to its Bot and Turn and counts a Bot\'s pending approvals as the sum over its cards (#2698 D2)', async () => {

@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import type { HandoffPack } from '@byok-sdk/protocol';
 import { hash, canonical } from '@byok-sdk/server/execution-core/canonical';
 import { botTurnInstruction, contextPack, contextTurns, historyRowFromTurn, turnContext, turnInstruction, type BotHistoryState, type ContextHistory } from './context';
+import { forwardRequest } from './thread-actions';
 import type { CrossBotResourcePolicy } from './context-scope';
 import { reactionMessageKey } from './threads';
 import type { ContextState } from './schema';
@@ -280,4 +281,79 @@ it('#2707: prunes cross-Bot workspace resources/secrets across ordinary and bot_
     expect(() => turnInstruction(baseState, history, userTurn, limits, [], undefined, undefined, bad as unknown as CrossBotResourcePolicy))
       .toThrow('Invalid cross-Bot resource policy');
   }
+});
+
+it('#3049: preserves attributed forwarded external results across session reset and handoff compaction within context budget', () => {
+  const forwardedReq = forwardRequest(
+    { text: 'Revenue reached $42M in Q3 with 18% margin.', author: 'bot', from: 'Analyst', fromBotId: 'analyst' },
+    'Analyst called you by name.',
+    'bot',
+  );
+  const state: ContextState & BotHistoryState = {
+    team: {
+      bots: {
+        main: { id: 'main', name: 'Lead', role: 'Lead', mainBot: true, archived: false, readyRevision: '1' },
+        analyst: { id: 'analyst', name: 'Analyst', role: 'Analyst', mainBot: false, archived: false, readyRevision: '1' },
+      },
+      notes: [],
+      homeOperations: [],
+    },
+    delegations: {},
+    replies: {},
+    threads: {
+      thread: { id: 'thread', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0, lastTurnOrdinal: 3 },
+    },
+    turns: {
+      f1: { id: 'f1', root: 'f1', botId: 'main', threadId: 'thread', ordinal: 1, source: 'user', request: forwardedReq, hop: 0, status: 'succeeded', authority: 'bot', forwardedFrom: { turnId: 'src-1' }, conclusion: 'succeeded', endSeq: 1 },
+      t2: { id: 't2', root: 't2', botId: 'main', threadId: 'thread', ordinal: 2, source: 'user', request: 'Follow-up', hop: 0, status: 'succeeded', authority: 'owner', conclusion: 'succeeded', endSeq: 2 },
+      t3: { id: 't3', root: 't3', botId: 'main', threadId: 'thread', ordinal: 3, source: 'user', request: 'Synthesize now', hop: 0, status: 'queued', authority: 'owner' },
+    },
+    cards: {},
+    questions: {},
+    rejected: [],
+  };
+
+  // Session reset (`fresh`) keeps forwarded external results in `threadDigest.forwards` with their attributed request frame.
+  const reset = botTurnInstruction(state, state.turns.t3!, limits, [], undefined, undefined, undefined, undefined, undefined, undefined, 'fresh');
+  const digest = (reset.context as { threadDigest?: { forwards?: Array<{ turnId: string; request: string }> } }).threadDigest;
+  expect(digest?.forwards).toEqual([{ turnId: 'f1', request: forwardedReq }]);
+  expect(digest?.forwards?.[0]?.request).toContain('"from":"Analyst"');
+  expect(digest?.forwards?.[0]?.request).toContain('"fromBotId":"analyst"');
+
+  // External injected history built via historyRowFromTurn retains forwardedFrom across ledger retention and session reset.
+  const injectedRow = historyRowFromTurn({ ...state.turns.f1!, owner: 'main', reply: 'Noted' });
+  const injected = contextTurns([injectedRow], 'thread');
+  expect(injected[0]?.forwardedFrom).toEqual({ turnId: 'src-1' });
+  expect(() => contextTurns([{ ...injectedRow, forwardedFrom: { turnId: 42 } }], 'thread')).toThrow('Invalid injected history');
+  const retainedState: ContextState & BotHistoryState = { ...state, turns: { t3: state.turns.t3! } };
+  const resetInjected = botTurnInstruction(retainedState, state.turns.t3!, limits, [], injected, undefined, undefined, undefined, undefined, undefined, 'fresh');
+  const injectedDigest = (resetInjected.context as { threadDigest?: { forwards?: Array<{ turnId: string; request: string }> } }).threadDigest;
+  expect(injectedDigest?.forwards).toEqual([{ turnId: 'f1', request: forwardedReq }]);
+
+  // Under a tight context budget, `threadDigest.forwards` trims oldest-first and stays inside `contextMaxBytes`.
+  const olderReq = forwardRequest({ text: 'Older finding: ' + 'A'.repeat(900), author: 'bot', from: 'Analyst', fromBotId: 'analyst' }, undefined, 'bot');
+  const newerReq = forwardRequest({ text: 'Newer finding: ' + 'B'.repeat(900), author: 'bot', from: 'Analyst', fromBotId: 'analyst' }, undefined, 'bot');
+  const twoInjected = contextTurns([
+    { id: 'old-fwd', root: 'old-fwd', threadId: 'thread', source: 'user', request: olderReq, hop: 0, status: 'succeeded', conclusion: 'succeeded', outcomeSummary: [], forwardedFrom: { turnId: 'src-old' } },
+    { id: 'new-fwd', root: 'new-fwd', threadId: 'thread', source: 'user', request: newerReq, hop: 0, status: 'succeeded', conclusion: 'succeeded', outcomeSummary: [], forwardedFrom: { turnId: 'src-new' } },
+  ], 'thread');
+  const fullTwo = botTurnInstruction(retainedState, state.turns.t3!, limits, [], twoInjected, undefined, undefined, undefined, undefined, undefined, 'fresh');
+  const fullBytes = Buffer.byteLength(JSON.stringify(fullTwo.context), 'utf8');
+  const tight = botTurnInstruction(retainedState, state.turns.t3!, { ...limits, contextMaxBytes: fullBytes - 500 }, [], twoInjected, undefined, undefined, undefined, undefined, undefined, 'fresh');
+  const tightDigest = (tight.context as { threadDigest?: { forwards?: Array<{ turnId: string; request: string }> } }).threadDigest;
+  expect(tightDigest?.forwards?.map(row => row.turnId)).toEqual(['new-fwd']);
+  expect(tightDigest?.forwards?.[0]?.request).toContain('"from":"Analyst"');
+
+  // Handoff compaction into `earlier` excerpts preserves `from` attribution at the front of the framed forward.
+  const longFwd = forwardRequest({ text: 'Long external result: ' + 'X'.repeat(1200), author: 'bot', from: 'Analyst', fromBotId: 'analyst' }, 'Tail note', 'bot');
+  const compacted = botTurnInstruction(retainedState, state.turns.t3!, {
+    ...limits,
+    handoff: { recentBytes: 200, earlyBytes: 2048, totalBytes: 4096 },
+  }, [], contextTurns([
+    { id: 'long-fwd', root: 'long-fwd', threadId: 'thread', source: 'user', request: longFwd, hop: 0, status: 'succeeded', conclusion: 'succeeded', outcomeSummary: [], forwardedFrom: { turnId: 'src-long' } },
+    { id: 'recent-1', root: 'recent-1', threadId: 'thread', source: 'user', request: 'Short turn', hop: 0, status: 'succeeded', conclusion: 'succeeded', outcomeSummary: [] },
+  ], 'thread'));
+  if (!('history' in compacted.context)) throw new Error('Expected a Bot Turn context');
+  expect(compacted.context.history.earlier).toHaveLength(1);
+  expect(compacted.context.history.earlier[0]!.lines[0]!.text).toContain('"from":"Analyst"');
 });

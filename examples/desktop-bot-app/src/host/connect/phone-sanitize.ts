@@ -448,10 +448,14 @@ function projectInlineApproval(raw: unknown): InlineApproval | undefined {
   if (!isPlainRecord(raw) || typeof raw.approvalId !== 'string' || typeof raw.undoability !== 'string' || !UNDOABILITIES.has(raw.undoability)) {
     return undefined;
   }
+  const tool = isPlainRecord(raw.tool) && typeof raw.tool.server === 'string' && typeof raw.tool.tool === 'string'
+    ? { server: raw.tool.server, tool: raw.tool.tool }
+    : undefined;
   return {
     approvalId: raw.approvalId,
     undoability: raw.undoability as InlineApproval['undoability'],
     ...(typeof raw.summary === 'string' ? { summary: raw.summary } : {}),
+    ...(tool !== undefined ? { tool } : {}),
   };
 }
 
@@ -507,7 +511,7 @@ function projectThreadReason(raw: unknown): ThreadReason | undefined {
         undoability: raw.undoability as ThreadApproval['undoability'],
       };
     case 'action':
-      if ((raw.subject !== 'watch' && raw.subject !== 'bot' && raw.subject !== 'secret' && raw.subject !== 'other') || typeof raw.target !== 'string') {
+      if ((raw.subject !== 'watch' && raw.subject !== 'bot' && raw.subject !== 'rule_proposal' && raw.subject !== 'secret' && raw.subject !== 'other') || typeof raw.target !== 'string') {
         return undefined;
       }
       return { kind: 'action', subject: raw.subject, target: raw.target };
@@ -906,6 +910,10 @@ function projectCardSubject(raw: unknown): CardSubject | undefined {
   switch (raw.kind) {
     case 'secret':
       return typeof raw.name === 'string' ? { kind: 'secret', name: raw.name } : undefined;
+    case 'rule_proposal':
+      return typeof raw.botId === 'string' && typeof raw.action === 'string' && typeof raw.reason === 'string'
+        ? { kind: 'rule_proposal', botId: raw.botId, action: raw.action, reason: raw.reason }
+        : undefined;
     case 'other':
       // Drop CardItem.subject other.draft by default (untyped action draft JSON).
       return typeof raw.action === 'string' ? ({ kind: 'other', action: raw.action } as unknown as CardSubject) : undefined;
@@ -1184,6 +1192,8 @@ function projectConversationItem(raw: unknown): PhoneConversationItem | undefine
         ...(typeof raw.runEnd === 'string' && CARD_RUN_ENDS.has(raw.runEnd)
           ? { runEnd: raw.runEnd as Extract<ConversationItem, { kind: 'card' }>['runEnd'] }
           : {}),
+        ...(raw.confirmedBy === 'owner' || raw.confirmedBy === 'rule' ? { confirmedBy: raw.confirmedBy } : {}),
+        ...(typeof raw.confirmedRuleId === 'string' ? { confirmedRuleId: raw.confirmedRuleId } : {}),
       };
     }
     default:
