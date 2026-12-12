@@ -1,6 +1,6 @@
 import type { TurnCancelResult } from '@byok-sdk/bot-collaboration/host-kit';
 import type { AgentEventSpill } from '@byok-sdk/protocol';
-import type { ReportEnvelope } from '@byok-sdk/protocol/report-layout';
+import type { SurfaceSummaryEnvelope } from '@aimpact-inc/gen-ui-host';
 import type { WatchCondition, WatchConfig, WatchHealth, WatchUsageProjection } from '@byok-sdk/protocol/watch';
 import type {
   ApprovalProjectionItem,
@@ -29,7 +29,7 @@ import type {
   Question,
   ThreadView,
 } from '../conversation/view.ts';
-import type { ReportRead } from '../store/types.ts';
+import type { ReportSurfaceRead } from '../genui/wire.ts';
 import type { BotActivity, ThreadApproval, ThreadGroup, ThreadReason, ThreadSummary } from '../threads/project.ts';
 import type { PhoneRemoteMethod, RemoteBridgeEvent, RemoteCallResult } from './remote-bridge.ts';
 
@@ -76,7 +76,6 @@ const TOOL_STATES: ReadonlySet<ToolTimelineState> = new Set([
 const PROMPT_ORIGINS: ReadonlySet<PromptItem['origin']> = new Set([
   'thread_open', 'thread_message', 'thread_report', 'forward', 'bot_request', 'routine', 'watch',
 ]);
-const WIDGET_STATES = new Set(['ready', 'partial', 'empty', 'degraded']);
 const WATCH_ACTIONS = new Set(['watch_create', 'watch_update', 'watch_pause', 'watch_resume', 'watch_remove']);
 const WATCH_HEALTHS: ReadonlySet<WatchHealth> = new Set(['ok', 'source_error', 'inbox_full', 'calendar_expired']);
 const WATCH_COOLDOWNS = new Set(['15m', '30m', '1h', '2h', '4h', '8h', '12h', '1d', '2d', '3d', '7d']);
@@ -168,19 +167,10 @@ function projectThreadCancel(raw: TurnCancelResult): TurnCancelResult | typeof B
   };
 }
 
-/**
- * Drops `ReportRead.payload` and `ReportItemCopy.item` by default so unprojected report payloads
- * and arbitrary item JSON blobs never reach the phone.
- */
-function projectReportRead(raw: ReportRead): unknown {
-  if (!isPlainRecord(raw) || !isFiniteNumber(raw.rev) || !Array.isArray(raw.items)) return BLOCKED;
-  const items: Array<{ readonly ref: string }> = [];
-  for (const entry of raw.items) {
-    if (isPlainRecord(entry) && typeof entry.ref === 'string') {
-      items.push({ ref: entry.ref });
-    }
-  }
-  return { rev: raw.rev, items };
+/** Drops the report's surface: phones render no report surface, and its components carry the bound data. */
+function projectReportRead(raw: ReportSurfaceRead): unknown {
+  if (!isPlainRecord(raw) || !isFiniteNumber(raw.rev)) return BLOCKED;
+  return { rev: raw.rev };
 }
 
 function projectEventKey(raw: unknown): TimelineEventKey | undefined {
@@ -736,41 +726,15 @@ function projectQuestion(raw: unknown): Question['value'] | undefined {
   return undefined;
 }
 
-function projectReportEnvelope(raw: unknown): ReportEnvelope | undefined {
-  if (!isPlainRecord(raw)) return undefined;
-  if (raw.schemaVersion !== 'dynamic_report.v1' || typeof raw.reportId !== 'string'
-    || (raw.status !== 'completed' && raw.status !== 'failed') || typeof raw.title !== 'string'
-    || (raw.layout !== 'report' && raw.layout !== 'dashboard') || typeof raw.digest !== 'string'
-    || !isPlainRecord(raw.summary)) {
+function projectSummaryEnvelope(raw: unknown): SurfaceSummaryEnvelope | undefined {
+  if (!isPlainRecord(raw) || typeof raw.itemId !== 'string' || raw.presentation !== 'report' || !isFiniteNumber(raw.rev)
+    || typeof raw.digest !== 'string' || !isFiniteNumber(raw.blockCount) || !isFiniteNumber(raw.readyBlockCount)
+    || !isFiniteNumber(raw.degradedBlockCount) || (typeof raw.asOf !== 'string' && raw.asOf !== null)) {
     return undefined;
   }
-  const subjects = copyStringArray(raw.summary.subjects);
-  const staleDatasets = copyStringArray(raw.summary.staleDatasets);
-  if (subjects === undefined || staleDatasets === undefined
-    || !isFiniteNumber(raw.summary.blockCount) || !isFiniteNumber(raw.summary.readyBlockCount)
-    || !isFiniteNumber(raw.summary.degradedBlockCount)
-    || (typeof raw.summary.asOf !== 'string' && raw.summary.asOf !== null)) {
-    return undefined;
-  }
-  const error = isPlainRecord(raw.error) && typeof raw.error.code === 'string'
-    ? { code: raw.error.code as NonNullable<ReportEnvelope['error']>['code'] }
-    : undefined;
   return {
-    schemaVersion: 'dynamic_report.v1',
-    reportId: raw.reportId,
-    status: raw.status,
-    title: raw.title,
-    layout: raw.layout,
-    digest: raw.digest,
-    summary: {
-      subjects,
-      blockCount: raw.summary.blockCount,
-      readyBlockCount: raw.summary.readyBlockCount,
-      degradedBlockCount: raw.summary.degradedBlockCount,
-      asOf: raw.summary.asOf,
-      staleDatasets,
-    },
-    ...(error !== undefined ? { error } : {}),
+    itemId: raw.itemId, presentation: 'report', rev: raw.rev, digest: raw.digest, blockCount: raw.blockCount,
+    readyBlockCount: raw.readyBlockCount, degradedBlockCount: raw.degradedBlockCount, asOf: raw.asOf,
   };
 }
 
@@ -1062,31 +1026,15 @@ function projectConversationItem(raw: unknown): ConversationItem | undefined {
       };
     }
     case 'widget': {
-      // Drop widget data (props, snapshot) by default; phones render no widget surfaces or actions.
-      if (raw.specVersion !== 1 || typeof raw.id !== 'string' || !isFiniteNumber(raw.rev)
-        || typeof raw.component !== 'string' || typeof raw.state !== 'string'
-        || !WIDGET_STATES.has(raw.state) || typeof raw.folded !== 'boolean') {
-        return undefined;
-      }
+      // Drop the surface and the action table: phones render no widget surfaces or actions.
+      if (!isFiniteNumber(raw.rev) || typeof raw.folded !== 'boolean') return undefined;
       const acceptedActions = copyStringArray(raw.acceptedActions);
-      const page = isPlainRecord(raw.page) && isFiniteNumber(raw.page.shown) && isFiniteNumber(raw.page.total)
-        ? { shown: raw.page.shown, total: raw.page.total }
-        : undefined;
-      const source = isPlainRecord(raw.source) && typeof raw.source.label === 'string' && typeof raw.source.asOf === 'string'
-        ? { label: raw.source.label, asOf: raw.source.asOf }
-        : undefined;
       return {
         kind: 'widget',
-        specVersion: 1,
-        id: raw.id,
         key: raw.key,
         rev: raw.rev,
-        component: raw.component,
-        state: raw.state,
         folded: raw.folded,
         ...(acceptedActions !== undefined ? { acceptedActions } : {}),
-        ...(page !== undefined ? { page } : {}),
-        ...(source !== undefined ? { source } : {}),
       } as unknown as ConversationItem;
     }
     case 'threads': {
@@ -1099,15 +1047,13 @@ function projectConversationItem(raw: unknown): ConversationItem | undefined {
       return { kind: 'threads', key: raw.key, folded: raw.folded, threads };
     }
     case 'report': {
-      if (!isFiniteNumber(raw.rev) || raw.schemaVersion !== 'dynamic_report.v1' || typeof raw.folded !== 'boolean') {
-        return undefined;
-      }
+      if (!isFiniteNumber(raw.rev) || typeof raw.title !== 'string' || typeof raw.folded !== 'boolean') return undefined;
       return {
         kind: 'report',
         key: raw.key as Extract<ConversationItem, { kind: 'report' }>['key'],
         rev: raw.rev,
-        schemaVersion: 'dynamic_report.v1',
-        envelope: raw.envelope === null ? null : projectReportEnvelope(raw.envelope) ?? null,
+        title: raw.title,
+        envelope: raw.envelope === null ? null : projectSummaryEnvelope(raw.envelope) ?? null,
         folded: raw.folded,
       };
     }

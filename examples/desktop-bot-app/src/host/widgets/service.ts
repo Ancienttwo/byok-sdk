@@ -4,7 +4,7 @@ import { HostMcpTaskAssertionError, verifyHostMcpTaskAssertion, type ByokServer 
 import type { ModelArgs, WidgetItemId } from '../../widgets/spec.ts';
 import { translateWidget } from '../../widgets/translate.ts';
 import type { RenderWidgetResult, ReportToolOutcome, ToolOutcome, WidgetOutcome } from '../../widgets/types.ts';
-import { validateWidgetArgs } from '../../widgets/validate.ts';
+import { validateSnapshot, validateWidgetArgs } from '../../widgets/validate.ts';
 import { itemConfig, TASK_OBSERVATION_SOURCE } from '../genui/config.ts';
 import { widgetRefusal } from '../genui/errors.ts';
 import type { Conversation } from '../k8/conversation.ts';
@@ -187,7 +187,11 @@ export class WidgetService {
 
         // Keep the final index read and the store's transactional K8 check and write in one synchronous step.
         const snapshot = resolveSnapshot(daemon.readTaskMcpObservations(taskId), args.value.snapshotRef);
-        if (!('afterRevision' in snapshot)) return snapshot.ok ? store.writeWidget(caller, target, admitWidget(args.value, snapshot.value)) : snapshot;
+        if (!('afterRevision' in snapshot)) {
+          if (!snapshot.ok) return snapshot;
+          const selected = validateSnapshot(args.value, snapshot.value);
+          return selected.ok ? store.writeWidget(caller, target, admitWidget(args.value, selected.value)) : selected;
+        }
 
         if (waitSignal === undefined) {
           const timeout = new AbortController();

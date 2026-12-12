@@ -11,7 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Daemon, DaemonTaskMcpObservation, HostMcpToolRule, McpToolsetConfig } from '@byok-sdk/client';
-import type { ReportPayload } from '@byok-sdk/protocol/report-layout';
+import type { RendererReadEnvelope } from '@aimpact-inc/gen-ui-host';
 import type { ComposedDomains } from '../../src/host/domains.ts';
 import type { ConversationItem } from '../../src/host/conversation/view.ts';
 import type { RuntimeView } from '../../src/host/settings/types.ts';
@@ -315,17 +315,17 @@ export function countReadReportCalls(list: readonly McpCall[]): ReadReportCounts
   return { calls: list.length, ok, other };
 }
 
+/** A report as the renderer reads it: its envelope counts, its bound blocks and the component types of its surface. */
 export interface ReportRecordSummary {
   readonly key: string;
   readonly rev: number;
   readonly title: string;
-  readonly layout: string;
-  readonly subjects: readonly string[];
   readonly blockCount: number;
   readonly readyBlockCount: number;
   readonly degradedBlockCount: number;
+  /** Each bound block: its binding, the component that draws it, and its status. */
   readonly blocks: readonly { readonly blockId: string; readonly kind: string; readonly status: string }[];
-  readonly elementTypes: Readonly<Record<string, number>>;
+  readonly componentTypes: Readonly<Record<string, number>>;
   readonly narrativeChars: number;
 }
 
@@ -350,24 +350,28 @@ export interface TurnRecord {
     readonly readReport: ReadReportCounts;
   };
   readonly refusals: readonly Refusal[];
-  readonly widgets: readonly { readonly key: string; readonly component: string; readonly rev: number; readonly state: string }[];
+  readonly widgets: readonly { readonly key: string; readonly component: string; readonly rev: number }[];
   readonly reports: readonly ReportRecordSummary[];
 }
 
-function summarizeReport(key: string, rev: number, payload: ReportPayload, subjects: readonly string[]): ReportRecordSummary {
-  const elementTypes: Record<string, number> = {};
+function summarizeReport(item: Extract<ConversationItem, { kind: 'report' }>, surface: RendererReadEnvelope): ReportRecordSummary {
+  if (surface.kind !== 'surface') throw new Error(`Report ${item.key} reads as upgrade_required: a Host defect`);
+  const { components, dataModel } = surface.createSurface.createSurface;
+  const componentTypes: Record<string, number> = {};
   let narrativeChars = 0;
-  for (const element of payload.spec.elements) {
-    elementTypes[element.type] = (elementTypes[element.type] ?? 0) + 1;
-    if (element.type === 'narrative') narrativeChars += element.props.markdown.length;
+  const blocks: ReportRecordSummary['blocks'][number][] = [];
+  for (const component of components) {
+    componentTypes[component.component] = (componentTypes[component.component] ?? 0) + 1;
+    if (component.component === 'Narrative' && typeof component.text === 'string') narrativeChars += component.text.length;
+    const path = (component.snapshot as { '@path'?: unknown } | undefined)?.['@path'];
+    if (typeof path === 'string' && path.startsWith('/bindings/')) {
+      blocks.push({ blockId: path.slice('/bindings/'.length), kind: component.component, status: dataModel.status[component.id] ?? 'none' });
+    }
   }
-  const kinds = new Map(payload.spec.blocks.map(block => [block.blockId, block.kind]));
-  const blocks = payload.blocks.map(block => ({ blockId: block.blockId, kind: kinds.get(block.blockId) ?? '', status: block.attempts.at(-1)?.status ?? 'none' }));
-  const root = payload.spec.elements.find(element => element.type === 'report_root');
+  const envelope = item.envelope!;
   return {
-    key, rev, title: root?.props.title ?? '', layout: root?.props.layout ?? '', subjects,
-    blockCount: blocks.length, readyBlockCount: blocks.filter(({ status }) => status === 'ready').length,
-    degradedBlockCount: blocks.filter(({ status }) => status !== 'ready').length, blocks, elementTypes, narrativeChars,
+    key: item.key, rev: surface.rev, title: item.title, blockCount: envelope.blockCount, readyBlockCount: envelope.readyBlockCount,
+    degradedBlockCount: envelope.degradedBlockCount, blocks, componentTypes, narrativeChars,
   };
 }
 
@@ -433,17 +437,19 @@ export async function runTurn({ handlers, daemon, botId, threadId, turn, prompt,
     calls: list.length, accepted: list.filter(({ outcome }) => outcome === 'ok').length, refused: list.filter(({ outcome }) => outcome === 'refused').length,
   });
 
-  // A new widget, or a new rev of an earlier one (`replaces`).
+  // A new widget, or a new rev of an earlier one (`replaces`), with the component of the call that wrote it.
+  const rendered = new Map(of(RENDER_WIDGET_TOOL).flatMap(call => call.outcome === 'ok'
+    ? [[(call.value as { id: string }).id, (call.input as { component: string }).component] as const] : []));
   const widgets = items.flatMap(item => item.kind === 'widget' && (before.get(item.key) as { rev?: number } | undefined)?.rev !== item.rev
-    ? [{ key: item.key, component: item.component, rev: item.rev, state: item.state }] : []);
+    ? [{ key: item.key, component: rendered.get(item.key) ?? '', rev: item.rev }] : []);
   // A new report, or a new rev of an earlier one (`patch_report`).
   const reports: ReportRecordSummary[] = [];
   for (const item of items) {
     if (item.kind !== 'report' || (before.get(item.key) as { rev?: number } | undefined)?.rev === item.rev) continue;
-    // Compose and patch refuse an envelope over L1's limit, so a stored report without one is a Host defect, not a model result.
-    if (item.envelope === null) throw new Error(`Report ${item.key} has no envelope (ADR-056 D5): a Host defect`);
+    // Every stored record was admitted by this build, so a report without an envelope is a Host defect, not a model result.
+    if (item.envelope === null) throw new Error(`Report ${item.key} has no envelope: a Host defect`);
     const read = await handlers['thread.report']({ botId, itemKey: item.key });
-    reports.push(summarizeReport(item.key, read.rev, read.payload, item.envelope.summary.subjects));
+    reports.push(summarizeReport(item, read.surface));
   }
   return {
     turn, prompt, turnId, taskIds: [...followers.keys()], elapsedMs, conclusion,

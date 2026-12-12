@@ -1,0 +1,31 @@
+import { HostSurfaceItem } from '@aimpact-inc/gen-ui-host';
+import type { ReportRecord, WidgetRecord } from '../store/types.ts';
+import { itemConfig } from './config.ts';
+import { RENDERER_CATALOG_IDS, type ReportViewItem, type WidgetViewItem } from './wire.ts';
+
+const RENDERER = new Set<string>(RENDERER_CATALOG_IDS);
+
+/** A read needs no binding: every bound block of a stored record keeps its pinned snapshot. */
+const reader = (itemId: string, presentation: 'card' | 'report') => itemConfig(itemId, presentation, () => ({ ok: false, reason: 'unresolved' }));
+
+/** A stored widget as the renderer reads it. Its record was admitted by this build, so a refusal is a store defect. */
+export function widgetView(widget: WidgetRecord): Omit<WidgetViewItem, 'folded'> {
+  const restored = HostSurfaceItem.restore(reader(widget.id, 'card'), widget.record);
+  if (!restored.ok) throw new Error(`Stored widget ${widget.id} no longer restores: ${restored.errors[0]?.code}`);
+  return {
+    kind: 'widget', key: widget.id, rev: widget.record.rev, surface: restored.item.readForRenderer(RENDERER), actions: widget.actions,
+    ...(widget.acceptedActions.length === 0 ? {} : { acceptedActions: widget.acceptedActions }),
+  };
+}
+
+/**
+ * A stored report as a thread lists it: its title and summary envelope. A record that no longer restores is shown
+ * without an envelope, so the rest of the conversation still is; `onRefused` reports it.
+ */
+export function reportView(report: ReportRecord, onRefused: (code: string) => void): Omit<ReportViewItem, 'folded'> {
+  const root = report.spec.elements.find(element => element.id === report.spec.root);
+  if (root?.type !== 'report_root') throw new Error(`Stored report ${report.id} has no report_root`);
+  const restored = HostSurfaceItem.restore(reader(report.id, 'report'), report.record);
+  if (!restored.ok) onRefused(restored.errors[0]?.code ?? 'rejected');
+  return { kind: 'report', key: report.id, rev: report.record.rev, title: root.props.title, envelope: restored.ok ? restored.item.summaryEnvelope() : null };
+}

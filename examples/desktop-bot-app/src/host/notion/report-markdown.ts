@@ -1,26 +1,11 @@
-import { currentReadyAttempt } from '@byok-sdk/protocol/report-layout';
-import type { BasePropsMap } from '../../widgets/spec.ts';
 import type { ReportRecord } from '../store/types.ts';
 
 const literal = (text: string) => text.replace(/[\r\n]+/g, ' ').replace(/[\\*`_~\[\]<>|]/g, '\\$&');
 
-function tableMarkdown(props: BasePropsMap['table']): string {
-  const cell = (value: string | number | null | undefined, type?: string) =>
-    typeof value === 'number' && type === 'percent' ? `${value}%` : literal(String(value ?? ''));
-  const line = (cells: string[]) => `| ${cells.join(' | ')} |`;
-  return [
-    line(props.columns.map(column => cell(column.label))),
-    line(props.columns.map(() => '---')),
-    ...props.rows.map(row => line(props.columns.map(column =>
-      cell(Object.hasOwn(row, column.key) ? row[column.key] : undefined, column.type)))),
-  ].join('\n');
-}
-
-/** Export the stored report layout and its pinned table data without reading a renderer snapshot. */
+/** Export the stored report layout. Data blocks are finance widgets, whose pinned snapshots it does not render. */
 export function reportMarkdown(report: ReportRecord): { title: string; markdown: string } {
-  const { spec, blocks } = report.payload;
+  const { spec } = report;
   const elements = new Map(spec.elements.map(element => [element.id, element]));
-  const copies = new Map(report.items.map(copy => [copy.ref, copy.item]));
   const sections: string[] = [];
   const walk = (id: string, level: number) => {
     const node = elements.get(id)!;
@@ -45,17 +30,6 @@ export function reportMarkdown(report: ReportRecord): { title: string; markdown:
         if (node.props.title) sections.push(`${heading} ${literal(node.props.title)}`);
         sections.push(node.props.body);
         break;
-      case 'data_block': {
-        const record = blocks.find(block => block.blockId === node.props.blockId)!;
-        const attempt = currentReadyAttempt(record);
-        if (attempt === null) break;
-        const item = copies.get(attempt.snapshot.ref) as { component: string; props: BasePropsMap['table'] } | undefined;
-        if (item?.component === 'table') {
-          if (item.props.title) sections.push(`${heading} ${literal(item.props.title)}`);
-          sections.push(tableMarkdown(item.props));
-        }
-        break;
-      }
     }
     if ('children' in node) for (const child of node.children) walk(child, level);
   };
