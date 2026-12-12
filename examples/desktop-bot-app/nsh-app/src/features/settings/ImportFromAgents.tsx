@@ -4,6 +4,7 @@ import { formatNumber, t } from "../../i18n.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { importAgentTools, scanAgentTools } from "../../store.ts";
 import { Button, Icon, Spinner } from "../../ui/index.ts";
+import type { ReviewTool } from "./ToolConnectionDialog.tsx";
 import { Row, SettingsGroup } from "./SettingsLayout.tsx";
 
 /** The `.one` or `.other` form of a message that also takes other values. */
@@ -17,6 +18,7 @@ const SOURCE_NAME: Readonly<Record<FoundTool["source"], string>> = { claude: "Cl
 /** The plain line under a found tool: where it is from, and why it cannot come in when it cannot. */
 function foundLine(tool: FoundTool): string {
   const from = t("tools.import.from", { agent: SOURCE_NAME[tool.source] });
+  if (tool.connection) return from;
   if (tool.status === "importable" || tool.status === "added") return tool.description ? `${from} · ${tool.description}` : from;
   return `${from} · ${t(`tools.import.reason.${tool.status}`)}`;
 }
@@ -32,8 +34,8 @@ function agentsLabel(tools: readonly FoundTool[]): string {
  * It reads once when the page opens; View lists each one with the reason it can or cannot come in, Import all brings in
  * every one that can. A tool that needs a key or an online sign-in is listed, never imported half-way.
  */
-export function ImportFromAgents(props: { onImported?: () => void }) {
-  const scan = resource(() => scanAgentTools());
+export function ImportFromAgents(props: { onImported?: () => void; onReview: ReviewTool; toolRevision: number }) {
+  const scan = resource(() => ({ revision: props.toolRevision }), () => scanAgentTools());
   const open = signal(false);
   const busy = signal<string | null>(null);
   const outcome = signal<{ readonly imported: number; readonly failed: readonly string[] } | null>(null);
@@ -45,6 +47,7 @@ export function ImportFromAgents(props: { onImported?: () => void }) {
 
   const found = (): readonly FoundTool[] => (scan() as ToolsScanView | null | undefined)?.found ?? [];
   const importable = () => found().filter((tool) => tool.status === "importable");
+  const connectable = () => found().some((tool) => tool.connection !== undefined && tool.status !== "added");
   const listed = () => found().filter((tool) => tool.status !== "added");
 
   const run = async (label: string, keys: readonly string[]) => {
@@ -87,7 +90,7 @@ export function ImportFromAgents(props: { onImported?: () => void }) {
             <Text class="text-sm font-medium text-foreground">
               {importable().length > 0
                 ? t(plural("tools.import.title", importable().length), { agents: agentsLabel(importable()), count: formatNumber(importable().length) })
-                : t(plural("tools.import.titleNone", listed().length), { agents: agentsLabel(listed()), count: formatNumber(listed().length) })}
+                : t(plural(connectable() ? "tools.import.title" : "tools.import.titleNone", listed().length), { agents: agentsLabel(listed()), count: formatNumber(listed().length) })}
             </Text>
             <If when={names()}>{(line) => <Text class="text-xs text-muted-foreground">{line()}</Text>}</If>
           </View>
@@ -117,6 +120,20 @@ export function ImportFromAgents(props: { onImported?: () => void }) {
                     <Text class="text-xs text-muted-foreground">{foundLine(tool())}</Text>
                   </View>
                 </View>
+                <If when={tool().connection}>
+                  {(connection) => (
+                    <Button
+                      testID={`settings-tools-found-${tool().key}-connect`}
+                      variant="outline"
+                      size="sm"
+                      disabled={busy() !== null}
+                      accessibilityLabel={t("tools.connect.title", { name: tool().name })}
+                      onPress={() => props.onReview(tool().name, connection())}
+                    >
+                      {t("tools.connect.button")}
+                    </Button>
+                  )}
+                </If>
                 <If when={tool().status === "importable"}>
                   <Button
                     testID={`settings-tools-found-${tool().key}-import`}

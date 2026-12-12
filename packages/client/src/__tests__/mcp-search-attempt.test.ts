@@ -304,7 +304,7 @@ it('freezes the catalog across hub restart and reload, then uses a fresh snapsho
   const changed = path.join(storeDir, 'changed.json');
   await writeFile(changed, JSON.stringify({ pages: [[replyTool]] }));
   const { inner: old } = mixed.get('host')!.mcpServers;
-  if (!old || 'url' in old) throw new Error('expected stdio inner server');
+  if (!old || !('command' in old)) throw new Error('expected stdio inner server');
   registry.reload({ ...Object.fromEntries(mixed) as Record<string, import('../types').McpToolsetConfig>, host: { exposure: 'search', mcpServers: { inner: { ...old, args: [inner, changed, old.args![2]!] } } } }, registry.status().revision);
   const restarted = await connectHub(spec);
   expect(JSON.stringify(await restarted.search())).toContain('inner');

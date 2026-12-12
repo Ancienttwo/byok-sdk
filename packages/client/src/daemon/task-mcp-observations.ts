@@ -79,7 +79,7 @@ export class TaskMcpObservationIndex {
       for (const [server, toolsetId] of resolvedMcp.toolsetIdByServer) {
         bindings[server] = Object.freeze({
           toolsetId,
-          exposure: Object.hasOwn(resolvedMcp.servers, server) ? 'direct' : 'search',
+          exposure: Object.hasOwn(resolvedMcp.searchServers, server) ? 'search' : 'direct',
         });
       }
     }

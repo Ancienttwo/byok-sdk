@@ -1,6 +1,9 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { BRIDGE_VERSION, buildBridgeContract } from '../../bridge/protocol.ts';
 import type { BoardView } from '../conversation/types.ts';
 import type { ThreadSummary } from '../threads/project.ts';
@@ -400,6 +403,36 @@ describe('outbound phone sanitizer', () => {
     }
   });
 
+  it('exposes only the phone report shape and counts each latest attempt once', async () => {
+    const ready = (asOf: string) => ({ status: 'ready', asOf });
+    const report = {
+      rev: 2, items: [{ ref: 'w1@1', item: { private: true } }],
+      payload: { blocks: [
+        { attempts: [ready('2025-01-01'), { status: 'failed' }] },
+        { attempts: [ready('2026-12-02')] },
+        { attempts: [{ status: 'unavailable' }, ready('2026-12-01')] },
+      ] },
+    };
+    const handlers = new Proxy({}, { get: () => () => report }) as Parameters<typeof createRemoteBridge>[0];
+    const { host } = createRemoteBridge(handlers, runningStatus, new AbortController().signal);
+    const params = { botId: 'b', itemKey: 'r1' };
+    const desktop = await host.call('thread.report', params);
+    expect(desktop).toEqual({ ok: true, result: report });
+    const phone = createPhoneRemoteBridge(host);
+    const reply = await phone.call('thread.report', params);
+    expect(reply).toEqual({ ok: true, result: {
+      rev: 2, items: [{ ref: 'w1@1' }],
+      summary: { blockCount: 3, readyBlockCount: 2, degradedBlockCount: 1, asOf: '2026-12-01' },
+    } });
+    if (reply.ok) {
+      expectTypeOf(reply.result).toEqualTypeOf<phoneContract.PhoneMethodResult<'thread.report'>>();
+      expectTypeOf(reply.result).not.toHaveProperty('payload');
+      expectTypeOf(reply.result.items[0]!).not.toHaveProperty('item');
+    }
+    report.payload.blocks[1]!.attempts = [ready('invalid')];
+    await expect(phone.call('thread.report', params)).resolves.toMatchObject({ ok: false, code: 'method_failed' });
+  });
+
   it('drops ReportItemCopy.item and report payload on thread.report', () => {
     const reply = sanitizePhoneCallResult('thread.report', {
       ok: true,
@@ -437,7 +470,10 @@ describe('outbound phone sanitizer', () => {
     expect(serialized).not.toContain('oauth2/v2/auth');
     if (reply.ok) {
       expect('payload' in reply.result).toBe(false);
-      expect(reply.result).toEqual({ rev: 3, items: [{ ref: 'w1@1' }] });
+      expect(reply.result).toEqual({
+        rev: 3, items: [{ ref: 'w1@1' }],
+        summary: { blockCount: 1, readyBlockCount: 0, degradedBlockCount: 1, asOf: null },
+      });
     }
   });
 
@@ -480,8 +516,12 @@ describe('outbound phone sanitizer', () => {
             state: 'ready',
             folded: false,
             page: { shown: 1, total: 1 },
+          }, {
+            kind: 'page', key: 'g1', pageId: 1, title: 'Desktop page', version: 1, versions: [], folded: false,
+          }, {
+            kind: 'report', key: 'r1', rev: 1, schemaVersion: 'dynamic_report.v1', envelope: null, folded: false,
           }],
-          artifacts: ['w1'],
+          artifacts: ['r1', 'g1', 'w1', 'w99'],
           cancellable: [],
           forwardTargets: [],
         },
@@ -495,7 +535,13 @@ describe('outbound phone sanitizer', () => {
     expect(serialized).not.toContain('secret-snapshot-data');
     expect(serialized).not.toContain('/Users/alice/.env');
     if (reply.ok) {
+      expect(reply.result.thread!.items.map(item => item.key)).toEqual(['w1', 'r1']);
+      expect(reply.result.thread!.artifacts).toEqual(['r1', 'w1']);
       const widget = reply.result.thread!.items[0]!;
+      if (widget.kind === 'widget') {
+        expectTypeOf(widget).not.toHaveProperty('props');
+        expectTypeOf(widget).not.toHaveProperty('snapshot');
+      }
       expect('props' in widget).toBe(false);
       expect('snapshot' in widget).toBe(false);
       expect(widget).toEqual({
@@ -619,16 +665,23 @@ describe('Node-free phone contract export', () => {
     expect(phoneContract.PHONE_REMOTE_METHODS).toBe(PHONE_REMOTE_METHODS);
     expect(phoneContract.BRIDGE_VERSION).toBe(BRIDGE_VERSION);
 
-    const entry = fileURLToPath(new URL('./phone-contract.ts', import.meta.url));
+    // Resolve from another workspace. A relative source import cannot detect a missing package export.
+    const consumer = mkdtempSync(join(tmpdir(), 'byok-phone-'));
+    const scope = join(consumer, 'node_modules', '@byok-sdk');
+    mkdirSync(scope, { recursive: true });
+    symlinkSync(fileURLToPath(new URL('../../../', import.meta.url)), join(scope, 'example-desktop-bot-app'), 'junction');
     const result = await build({
-      entryPoints: [entry],
+      stdin: {
+        resolveDir: consumer,
+        contents: "export { PHONE_REMOTE_METHODS, BRIDGE_VERSION } from '@byok-sdk/example-desktop-bot-app/phone-contract';",
+      },
       bundle: true,
       write: false,
       metafile: true,
       platform: 'neutral',
       format: 'esm',
       mainFields: ['module', 'main'],
-    });
+    }).finally(() => rmSync(consumer, { recursive: true, force: true }));
     const inputs = Object.keys(result.metafile.inputs);
     expect(inputs.some(file => file.startsWith('node:'))).toBe(false);
     const bundledCode = result.outputFiles[0]!.text;

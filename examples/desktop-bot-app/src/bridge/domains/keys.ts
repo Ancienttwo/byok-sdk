@@ -5,13 +5,13 @@
  * main answers `keys.submit` and `keys.list` itself, and no method returns a secret.
  */
 import type { ProviderStatus } from '@byok-sdk/keys';
-import type { CustodyChange, WatchCredentialStored } from '../../custody/protocol.ts';
+import type { CustodyChange, CustodyStatusOf } from '../../custody/protocol.ts';
 import type { ImportSources, MagpieGateway } from '../../keys/import-sources.ts';
 import type { BridgeDomain } from '../domain.ts';
 
 export interface KeysMethods {
   /** Main only: one custody child writes the profile and key; the result is the registry's secret-free status. */
-  'keys.submit': { params: CustodyChange; result: ProviderStatus | WatchCredentialStored };
+  'keys.submit': { params: CustodyChange; result: CustodyStatusOf<CustodyChange> };
   /** Main only: one custody child reads statuses, then the Host reconciles its catalog from the persisted profiles. */
   'keys.list': { params: undefined; result: readonly ProviderStatus[] };
   /** Main only: one custody child reads the owner's cc-switch providers, secret-free (ADR-0071). */

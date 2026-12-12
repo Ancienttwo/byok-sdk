@@ -1497,3 +1497,20 @@ the default browser, where it runs in a sandbox, and the app shows only its titl
 | Versions menu opens | Kit `DropdownMenu` popup motion | `motion-reduce:transition-none` |
 | A new version arrives | The card re-renders on the next `board.view` read | Identical |
 | Drag / swipe / throw | None | N/A |
+
+## 41. Microsoft 365, Notion, 飞书 and 钉钉 in Settings › Connections (#3062, owner 2026-12-11)
+
+Mocks (light/dark): project files `more-connectors/`. Each is one flat row like Google Drive's (§39): its mark in a 40 pt
+tile, its name, and once connected a success badge and `⋯`. No description lines.
+
+- **Microsoft 365** (ADR-0078, shown only when the build ships a Microsoft client). Same row as Google Drive, from the
+  one shared OAuth row (`OAuthConnector.tsx`). Connected, the line under the name is the account and the services it
+  holds (`ann@outlook.com · OneDrive · Outlook`). `⋯`: open the OneDrive folder, Add Outlook (only while Outlook is
+  not granted), use another account, disconnect.
+- **Notion** (ADR-0076). Only `Connect`: Notion's sign-in returns to this computer, so there is no phone sign-in.
+  Signing in: a card with a spinner, `Open link` and `Cancel`. `⋯`: disconnect.
+- **飞书 / 钉钉** (ADR-0077). `Connect` installs the vendor CLI if needed (a card with a spinner and `Cancel`), then shows
+  the vendor's page as a QR code with its code, `Open link` and `Cancel`; the page also opens in the browser. 飞书
+  titles its two steps "Step 1 of 2: create the app" / "Step 2 of 2: allow access". A company that has not turned on
+  CLI access: a warning badge "Waiting for your admin" and `Retry`. `⋯`: disconnect.
+- **Marks.** One picture per connector (`ConnectorMark.tsx`), the same in Settings and in Bot settings › Tools.
