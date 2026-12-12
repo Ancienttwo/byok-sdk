@@ -3,7 +3,7 @@
  * the owner calls any Bot into a topic with `@`, and a topic that calls nobody goes to the Main Bot. Each called Bot gets
  * the topic on its `main`, which splits the work into threads, so K8 knows nothing of groups. The Host handlers live in `src/host/k8/domain.ts`.
  */
-import type { GroupSummary, GroupView, TopicView } from '../../host/groups/view.ts';
+import type { GroupSummary, GroupView, SimilarTopic, TopicView } from '../../host/groups/view.ts';
 import type { BridgeDomain } from '../domain.ts';
 
 /** A group name has at most this many code points, as a thread title (ADR-057 D1). */
@@ -38,10 +38,12 @@ export interface GroupMethods {
   'group.pinTopic': { params: { topicId: string; pinned: boolean }; result: null };
   /** Archives a topic for good; the threads of the Bots working it close. */
   'group.archiveTopic': { params: { topicId: string }; result: null };
+  /** Up to 3 topics of a group similar to draft `text` (archived included), best match first. */
+  'group.similar': { params: { groupId: string; text: string }; result: SimilarTopic[] };
 }
 
 export const GROUP_DOMAIN = {
-  renderer: ['group.list', 'group.view', 'group.save', 'group.archive', 'group.topic', 'group.post', 'group.pinTopic', 'group.archiveTopic'],
+  renderer: ['group.list', 'group.view', 'group.save', 'group.archive', 'group.topic', 'group.post', 'group.pinTopic', 'group.archiveTopic', 'group.similar'],
   main: [],
   shellToHost: [],
 } as const satisfies BridgeDomain<GroupMethods>;

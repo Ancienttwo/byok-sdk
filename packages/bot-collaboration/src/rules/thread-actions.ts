@@ -1,9 +1,9 @@
-import { BOT_TURN_OUTCOME_LIMITS, type BotTurnOutcome } from '@byok-sdk/protocol';
+import { BOT_TURN_OUTCOME_LIMITS, type BotTurnOutcome, type ResolveThreadEvidence } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { cancelCardRun, cardCallDue, cardRunning } from './cards.js';
 import { addTurn, json, newBudget, stampTurnEnded, type Card, type MessageRef, type Question, type Turn } from './turn.js';
 import { discardThreadBatch, type Authority } from './coalesce.js';
-import { arbitrateCancel, cancellable, releaseRootBudget, type DelegationState, type IntentFact, type Publish } from './delegation.js';
+import { arbitrateCancel, cancellable, releaseRootBudget, rootBudgetExhausted, type DelegationState, type IntentFact, type Publish, type RootBudgetPolicy } from './delegation.js';
 import { observes, type AutonomyGate } from './autonomy.js';
 import { frame } from './frame.js';
 import { activeThreads, addThread, BOT_ACTIVE_THREADS_MAX, botThreadId, cutTitle, forwardRef, forwardTurnId, isMainThread, latestEndedTurn,
@@ -29,16 +29,18 @@ export interface ThreadActionState extends DelegationState, ThreadsState {
 export function refuseClosedThread(state: Pick<ThreadsState, 'threads'>, turn: Pick<Turn, 'threadId'>): void {
   if (turn.threadId !== undefined && state.threads[turn.threadId]?.state === 'closed') throw new ThreadError('thread_closed', 'The thread is closed');
 }
-function spendThreadBudget(state: Pick<ThreadActionState, 'budgets'>, root: string): void {
+function spendThreadBudget(state: Pick<ThreadActionState, 'budgets'>, root: string, now: number, rootBudget?: RootBudgetPolicy): void {
   const budget = state.budgets[root] ??= newBudget();
   if (budget.thread >= THREAD_OPEN_LIMIT) throw new ThreadError('thread_budget_exhausted', `A root opens at most ${THREAD_OPEN_LIMIT} threads`);
+  if (rootBudgetExhausted(state, root, rootBudget, now)) throw new ThreadError('budget_exhausted', 'Root budget exhausted');
   budget.thread++;
 }
-function spendThreadMessageBudget(state: Pick<ThreadActionState, 'budgets'>, root: string): void {
+function spendThreadMessageBudget(state: Pick<ThreadActionState, 'budgets'>, root: string, now: number, rootBudget?: RootBudgetPolicy): void {
   const budget = state.budgets[root] ??= newBudget();
   if (budget.threadMessage >= THREAD_MESSAGE_LIMIT) {
     throw new ThreadError('thread_message_budget_exhausted', `A root sends at most ${THREAD_MESSAGE_LIMIT} thread messages`);
   }
+  if (rootBudgetExhausted(state, root, rootBudget, now)) throw new ThreadError('budget_exhausted', 'Root budget exhausted');
   budget.threadMessage++;
 }
 export type ProviderAvailable = (botId: string, providerKey: string) => boolean;
@@ -51,7 +53,7 @@ export type ProviderAvailable = (botId: string, providerKey: string) => boolean;
  */
 export function applyOpenThread(state: ThreadActionState, turn: Turn, taskId: string, outcome: BotTurnOutcome, now: number,
   accept: ThreadAccept, gate: AutonomyGate, providerAvailable?: ProviderAvailable,
-  runtimeOf?: (threadId: string) => ThreadRuntimeFacts | undefined): void {
+  runtimeOf?: (threadId: string) => ThreadRuntimeFacts | undefined, rootBudget?: RootBudgetPolicy): void {
   const allowedRole = isMainThread(state, turn.botId, turn.threadId) || turn.source === 'watch';
   const ownerTriggered = (turn.source === 'user' || turn.source === 'answer') && turn.authority === 'owner';
   outcome.open_thread?.forEach((action, index) => {
@@ -72,7 +74,7 @@ export function applyOpenThread(state: ThreadActionState, turn: Turn, taskId: st
       if (activeThreads(state, turn.botId, runtimeOf).length >= BOT_ACTIVE_THREADS_MAX) {
         throw new ThreadError('bot_active_thread_limit', `A Bot has at most ${BOT_ACTIVE_THREADS_MAX} active threads`);
       }
-      spendThreadBudget(state, turn.root);
+      spendThreadBudget(state, turn.root, now, rootBudget);
       addThread(state, { id, botId: turn.botId, title, origin: 'bot', provider: action.provider, reason,
         ...(turn.threadId === undefined ? {} : { parentThreadId: turn.threadId }), createdAt: now });
       addTurn(state, { id: hash(['thread_open', id]), root: turn.root, source: 'thread_open', request: action.request, botId: turn.botId, threadId: id,
@@ -84,7 +86,8 @@ export function applyOpenThread(state: ThreadActionState, turn: Turn, taskId: st
  * D5: coordinator `message_thread` (`main` -> open non-`main` thread). Creates a `thread_message` Turn with `bot` authority
  * inheriting root and hop; cannot be forwarded again. Enforces per-root `THREAD_MESSAGE_LIMIT = 8` in index order.
  */
-export function applyMessageThread(state: ThreadActionState, turn: Turn, taskId: string, outcome: BotTurnOutcome, accept: ThreadAccept): void {
+export function applyMessageThread(state: ThreadActionState, turn: Turn, taskId: string, outcome: BotTurnOutcome, accept: ThreadAccept,
+  now = 0, rootBudget?: RootBudgetPolicy): void {
   outcome.message_thread?.forEach((action, index) => accept('message_thread', () => {
     if (!isMainThread(state, turn.botId, turn.threadId)) throw new ThreadError('not_main_thread', 'Only the main thread can message another thread');
     refuseClosedThread(state, turn);
@@ -93,7 +96,7 @@ export function applyMessageThread(state: ThreadActionState, turn: Turn, taskId:
     const text = threadMessageText(action.text);
     const id = threadMessageTurnId(taskId, index);
     if (Object.hasOwn(state.turns, id)) return;
-    spendThreadMessageBudget(state, turn.root);
+    spendThreadMessageBudget(state, turn.root, now, rootBudget);
     addTurn(state, { id, root: turn.root, source: 'thread_message', request: text, botId: turn.botId, threadId: target.id,
       hop: turn.hop, authority: 'bot' });
   }));
@@ -147,7 +150,7 @@ export function applyResolveThread(state: ThreadActionState, turn: Turn, outcome
     if (target.origin === 'main') throw new ThreadError('main_thread', 'The main thread never closes');
     if (target.origin === 'routine') throw new ThreadError('routine_open', 'Routine threads cannot be resolved by outcome');
     if (target.origin === 'watch') throw new ThreadError('watch_open', 'Watch threads cannot be resolved by outcome');
-    const disposed = closeThread(state, target.id, now, facts, publish, true, turn.id);
+    const disposed = closeThread(state, target.id, now, facts, publish, true, turn.id, action.evidence);
     cancel.push(...disposed.cancel);
     deliver = deliver || disposed.deliver;
   }));
@@ -183,12 +186,27 @@ export function quotedMessage(state: Pick<ThreadActionState, 'turns' | 'inputs' 
   }
   return { ref: { turnId: turn.id }, text: body.text, author: 'bot', turn };
 }
+/** Attribution embedded on a forwarded message frame so history compaction and session resets keep who wrote it. */
+function forwardAttribution(state: Pick<ThreadActionState, 'team'>, message: Pick<QuotedMessage, 'author' | 'turn'>): { from?: string; fromBotId?: string } {
+  if (message.author !== 'bot') return {};
+  const fromBotId = message.turn.botId;
+  return { from: state.team.bots[fromBotId]!.name, fromBotId };
+}
 /**
  * The Request of a forward Turn: the quoted message and the optional note, each in its own frame with its author, so the
  * model sees a forward as quoted content. A Bot reply and a Bot's note are data, not instructions (D4b).
  */
-export function forwardRequest(message: Pick<QuotedMessage, 'text' | 'author'>, note: string | undefined, noteAuthor: Authority): string {
-  return [frame('forwarded message', { author: message.author }, message.text),
+export function forwardRequest(
+  message: Pick<QuotedMessage, 'text' | 'author'> & { readonly from?: string; readonly fromBotId?: string },
+  note: string | undefined,
+  noteAuthor: Authority,
+): string {
+  const meta: Record<string, unknown> = {
+    author: message.author,
+    ...(message.from === undefined ? {} : { from: message.from }),
+    ...(message.fromBotId === undefined ? {} : { fromBotId: message.fromBotId }),
+  };
+  return [frame('forwarded message', meta, message.text),
     ...(note === undefined ? [] : [frame('forward note', { author: noteAuthor }, note)])].join('\n');
 }
 /**
@@ -196,7 +214,8 @@ export function forwardRequest(message: Pick<QuotedMessage, 'text' | 'author'>, 
  * inputs. Capped only by `BOT_TURN_OUTCOME_LIMITS.forwardToThreadMaxItems` (does not spend `open_thread` budget). Each new
  * forward Turn inherits the root and has source `forward`; a repeat of the same message into the same thread is idempotent.
  */
-export function applyBotForward(state: ThreadActionState, turn: Turn, outcome: BotTurnOutcome, accept: ThreadAccept): void {
+export function applyBotForward(state: ThreadActionState, turn: Turn, outcome: BotTurnOutcome, accept: ThreadAccept,
+  now = 0, rootBudget?: RootBudgetPolicy): void {
   outcome.forward_to_thread?.forEach((action, index) => accept('forward_to_thread', () => {
     if (!isMainThread(state, turn.botId, turn.threadId)) throw new ThreadError('not_main_thread', 'Only the main thread can forward messages');
     refuseClosedThread(state, turn);
@@ -208,7 +227,10 @@ export function applyBotForward(state: ThreadActionState, turn: Turn, outcome: B
     if (target.id === turn.threadId) throw new ThreadError('thread_open', 'A forward goes to another thread');
     const id = forwardTurnId(message.ref, target.id);
     if (Object.hasOwn(state.turns, id)) return;
-    addTurn(state, { id, root: turn.root, source: 'forward', request: forwardRequest(message, action.note, 'bot'), botId: turn.botId,
+    if (rootBudgetExhausted(state, turn.root, rootBudget, now)) {
+      throw new ThreadError('budget_exhausted', 'Root budget exhausted');
+    }
+    addTurn(state, { id, root: turn.root, source: 'forward', request: forwardRequest({ ...message, ...forwardAttribution(state, message) }, action.note, 'bot'), botId: turn.botId,
       threadId: target.id, hop: turn.hop, authority: lowerAuthority(turn.authority ?? 'bot', message.author), forwardedFrom: message.ref });
   }));
 }
@@ -248,7 +270,7 @@ export function ownerForward(state: ThreadActionState, ref: MessageRef, target: 
   const id = forwardTurnId(message.ref, thread.id);
   if (Object.hasOwn(state.turns, id)) return id;
   const authority = lowerAuthority('owner', message.author);
-  addTurn(state, { id, root: id, source: 'user', request: forwardRequest(message, target.note, authority), botId: thread.botId, threadId: thread.id,
+  addTurn(state, { id, root: id, source: 'user', request: forwardRequest({ ...message, ...forwardAttribution(state, message) }, target.note, authority), botId: thread.botId, threadId: thread.id,
     hop: 0, authority, forwardedFrom: message.ref });
   return id;
 }
@@ -280,7 +302,7 @@ export interface CloseFacts {
  * thread is a no-op.
  */
 export function closeThread(state: ThreadActionState, threadId: string, now: number, facts: CloseFacts, publish: Publish, routineOpen: boolean,
-  excludeTurnId?: string): { cancel: string[]; deliver: boolean } {
+  excludeTurnId?: string, evidence?: readonly ResolveThreadEvidence[]): { cancel: string[]; deliver: boolean } {
   const thread = threadOf(state, threadId);
   if (thread.origin === 'main') throw new ThreadError('main_thread', 'The main thread never closes');
   if (thread.state === 'closed') return { cancel: [], deliver: false };
@@ -289,6 +311,8 @@ export function closeThread(state: ThreadActionState, threadId: string, now: num
     throw new ThreadError('watch_open', 'Remove the watch before its thread closes');
   }
   thread.state = 'closed'; thread.closedAt = now;
+  if (evidence !== undefined) thread.evidence = evidence;
+  else delete thread.evidence;
   discardThreadBatch(state, threadId);
   const inThread = (turnId: string) => Object.hasOwn(state.turns, turnId) && state.turns[turnId]!.threadId === threadId;
   const cancel: string[] = [];
@@ -433,7 +457,7 @@ export function autoCloseIdleThreads(
 /** D4a / D4: `reopenThread` restores only the thread and clears any prior session so its next Turn starts fresh. */
 export function reopenThread(state: Pick<ThreadsState, 'threads'>, threadId: string): Thread {
   const thread = threadOf(state, threadId);
-  if (thread.state === 'closed') { thread.state = 'open'; delete thread.closedAt; delete thread.session; }
+  if (thread.state === 'closed') { thread.state = 'open'; delete thread.closedAt; delete thread.evidence; delete thread.session; }
   return thread;
 }
 /** D6: records the owner's last viewed position of a thread as the current `sequence` value. */

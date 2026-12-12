@@ -22,7 +22,7 @@ const RUNNING: ThreadSummary = {
 };
 const ASKING: ThreadSummary = {
   id: "delegation:d2", botId: "r", origin: "delegation", title: "Check the quote", from: "w", state: "open",
-  status: "needs_you", reason: { kind: "question", questionId: "q1", question: "Which year?", choice: { options: [{ id: "y25", label: "2025" }, { id: "y26", label: "2026" }], recommended: "y26" } }, approvals: [], at: 4,
+  status: "needs_you", reason: { kind: "question", questionId: "q1", question: "Which year?", choice: { options: [{ id: "y25", label: "2025" }, { id: "y26", label: "2026" }], recommended: "y26", undoable: true } }, approvals: [], at: 4,
 };
 const DONE: ThreadSummary = {
   id: "delegation:d0", botId: "r", origin: "delegation", title: "Old task", from: "w", state: "closed", status: "resolved",
@@ -70,7 +70,7 @@ function view(params: { botId: string | null; threadId: string | null }): BoardV
   const base = {
     bots: [WRITER, RESEARCHER], roles: [], models: MODELS,
     groups: groups([...THREADS.w!, ...THREADS.r!].filter((thread) => thread.status !== "idle")),
-    needsYou: 1, busy: false, deviceName: "Studio Mac",
+    needsYou: 1, topicNeedsYou: [], busy: false, deviceName: "Studio Mac",
   };
   if (params.botId === null) return base;
   const threads = THREADS[params.botId] ?? [];
@@ -479,7 +479,7 @@ function threadHost(
     const all = [...threads.values()];
     const base = {
       bots: [bot("w", "Writer", seed.skills === undefined ? {} : { skills: seed.skills.own })], roles: [], models: MODELS, groups: groups(all.filter((thread) => thread.status !== "idle")),
-      needsYou: 0, busy: true, deviceName: "Studio Mac",
+      needsYou: 0, topicNeedsYou: [], busy: true, deviceName: "Studio Mac",
     };
     if (params.botId === null) return base;
     const thread = threads.get(params.threadId ?? mainId("w"));
@@ -1191,7 +1191,7 @@ describe("A thread's AI, fresh start and rename (#2856, ADR-057 D4, D9, ADR-064)
             return null;
           }
           if (method === "board.view") {
-            const base = { bots: [WRITER], roles: [], models: MODELS, groups: groups([summary()]), needsYou: 0, busy: false, deviceName: "Studio Mac" };
+            const base = { bots: [WRITER], roles: [], models: MODELS, groups: groups([summary()]), needsYou: 0, topicNeedsYou: [], busy: false, deviceName: "Studio Mac" };
             if (params.botId === null) return base;
             const thread = params.threadId === SHOP.id ? summary() : WRITER_MAIN;
             return {

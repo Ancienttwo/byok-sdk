@@ -127,7 +127,7 @@ describe('PHONE_REMOTE_METHODS gate & thread.act restriction', () => {
     for (const excluded of [
       'thread.cancelCard', 'bot.save', 'bot.setAutonomy', 'bot.archive',
       'routine.list', 'routine.setLifecycle',
-      'group.list', 'group.save',
+      'group.list', 'group.save', 'topic.setBudget',
       'watch.view', 'watch.setState',
       'usage.view',
       'thread.clear', 'thread.rename', 'thread.close', 'thread.reopen', 'thread.forward', 'thread.retryReportBlock',
@@ -139,7 +139,7 @@ describe('PHONE_REMOTE_METHODS gate & thread.act restriction', () => {
         setupHint: expect.any(String),
       });
     }
-    expect(REMOTE_BRIDGE_METHODS.filter(method => !phoneAllowed.has(method))).toHaveLength(27);
+    expect(REMOTE_BRIDGE_METHODS.filter(method => !phoneAllowed.has(method))).toHaveLength(29);
     await expect(phone.call('constructor', undefined)).resolves.toMatchObject({ ok: false, code: 'unknown_method' });
     expect(handler).not.toHaveBeenCalled();
   });
@@ -227,6 +227,7 @@ describe('outbound phone sanitizer', () => {
         models: [],
         groups: [],
         needsYou: 0,
+        topicNeedsYou: [],
         thread: {
           botId: 'b1',
           threadId: 't1',
@@ -346,6 +347,7 @@ describe('outbound phone sanitizer', () => {
         models: [],
         groups: [],
         needsYou: 0,
+        topicNeedsYou: [],
         thread: {
           botId: 'b1',
           threadId: 't1',
@@ -484,6 +486,7 @@ describe('outbound phone sanitizer', () => {
         models: [],
         groups: [],
         needsYou: 0,
+        topicNeedsYou: [],
         thread: {
           botId: 'b1',
           threadId: 't1',
@@ -574,6 +577,7 @@ describe('outbound phone sanitizer', () => {
         models: [],
         groups: [{ status: 'working', threads: [sharedThread], total: 1 }],
         needsYou: 0,
+        topicNeedsYou: [],
         bot: {
           botId: 'b1',
           groups: [{ status: 'working', threads: [sharedThread], total: 1 }],
@@ -596,6 +600,112 @@ describe('outbound phone sanitizer', () => {
       expect(reply.result.groups[0]!.threads[0]).toEqual(sharedThread);
       expect(reply.result.bot!.groups[0]!.threads[0]).toEqual(sharedThread);
       expect(reply.result.thread!.thread).toEqual(sharedThread);
+    }
+  });
+
+  it('ADR-0082: preserves QuestionChoice undoable/expiresAt/default, ConversationItem expiresAt/answeredBy/answeredAt, CardItem decidedAt, and ThreadSummary evidence on board.view', () => {
+    const askingThread: ThreadSummary = {
+      id: 't-ask',
+      botId: 'b1',
+      origin: 'main',
+      title: null,
+      state: 'open',
+      status: 'needs_you',
+      reason: {
+        kind: 'question',
+        questionId: 'q1',
+        question: 'Ship tonight?',
+        choice: {
+          options: [{ id: 'ship', label: 'Ship', consequence: 'Deploys live' }, { id: 'hold', label: 'Hold' }],
+          recommended: 'hold',
+          undoable: false,
+          expiresAt: 1700000900000,
+          default: 'hold',
+        },
+      },
+      approvals: [],
+      at: 1700000000000,
+    };
+    const resolvedThread: ThreadSummary = {
+      id: 't-done',
+      botId: 'b1',
+      origin: 'owner',
+      title: 'Fix bug',
+      state: 'closed',
+      status: 'resolved',
+      approvals: [],
+      evidence: [
+        { kind: 'diff', ref: 'abc1234', note: 'fixed race' },
+        { kind: 'test', ref: 'vitest: 4 passed' },
+      ],
+      at: 1700000100000,
+    };
+    const questionItem = {
+      kind: 'question' as const,
+      key: 'qq1',
+      id: 'q1',
+      question: {
+        question: 'Ship tonight?',
+        answerKind: 'single_choice' as const,
+        options: [{ id: 'ship', label: 'Ship', consequence: 'Deploys live' }, { id: 'hold', label: 'Hold' }],
+        recommended: 'hold',
+        undoable: false,
+        expires: { minutes: 15, default: 'hold' },
+      },
+      expiresAt: 1700000900000,
+      answer: 'hold',
+      answeredBy: 'expiry' as const,
+      answeredAt: 1700000900000,
+    };
+    const cardItem = {
+      kind: 'card' as const,
+      key: 'kc1',
+      id: 'c1',
+      folded: false,
+      subject: { kind: 'secret' as const, name: 'API_KEY' },
+      undoability: 'not-undoable' as const,
+      summary: 'Store key',
+      phase: 'succeeded' as const,
+      expiresAt: 1700086400000,
+      decidedAt: 1700000500000,
+    };
+    const reply = sanitizePhoneCallResult('board.view', {
+      ok: true,
+      result: {
+        bots: [],
+        roles: [],
+        models: [],
+        groups: [
+          { status: 'needs_you', threads: [askingThread], total: 1 },
+          { status: 'resolved', threads: [resolvedThread], total: 1 },
+        ],
+        needsYou: 1,
+        topicNeedsYou: [],
+        bot: {
+          botId: 'b1',
+          groups: [
+            { status: 'needs_you', threads: [askingThread], total: 1 },
+            { status: 'resolved', threads: [resolvedThread], total: 1 },
+          ],
+        },
+        thread: {
+          botId: 'b1',
+          threadId: 't-ask',
+          thread: askingThread,
+          items: [questionItem, cardItem],
+          artifacts: [],
+          cancellable: [],
+          forwardTargets: [],
+        },
+        busy: false,
+        deviceName: 'Mac',
+      },
+    });
+    expect(reply.ok).toBe(true);
+    if (reply.ok) {
+      expect(reply.result.groups[0]!.threads[0]).toEqual(askingThread);
+      expect(reply.result.groups[1]!.threads[0]).toEqual(resolvedThread);
+      expect(reply.result.thread!.items).toEqual([questionItem, cardItem]);
     }
   });
 

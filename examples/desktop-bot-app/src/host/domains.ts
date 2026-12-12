@@ -20,9 +20,11 @@ import type { DraftUpdate } from './conversation/view.ts';
 import { createUsageDomain } from './usage/domain.ts';
 import { createBrowserDomain } from './browser/domain.ts';
 import type { UsageOptions } from './usage/types.ts';
-import { createPermissionsDomain, type PermissionsStore } from './permissions/domain.ts';
+import { createPermissionsController, createPermissionsDomain, type PermissionsController, type PermissionsStore } from './permissions/domain.ts';
 import type { ProductToolsetPolicy } from './permissions/product-toolsets.ts';
 import type { ToolDecisionStore } from './permissions/tool-rules.ts';
+import { createRulesDomain } from './rules/domain.ts';
+import { StandingRulesService } from './rules/service.ts';
 import { HostStore } from './store/store.ts';
 import { createGoogleDomain } from './google/domain.ts';
 import type { GoogleConnection } from './google/service.ts';
@@ -142,6 +144,10 @@ export interface HostContext {
   readonly tasks: TaskLinks;
   /** The k8 domain owns provider configuration in its ledger; the settings domain exposes it on the bridge. */
   readonly providers: LateProviders;
+  /** Single serialized writer for `permissions.json` shared by `permissions.*` and `activity.approve({ always: true })`. */
+  readonly permissionsController: PermissionsController;
+  /** Single owner-side service for standing auto-confirm rules (ADR-0084) shared by `rules.*`, K8, and `thread.decideCard`. */
+  readonly standingRules: StandingRulesService;
 }
 
 /** One domain on the Host: a handler for each of its methods that main does not answer, and what it closes before the daemon stops. */
@@ -179,7 +185,7 @@ async function closeAll(domains: readonly { close?(): Promise<void> }[]): Promis
 type OAuthConnectors = Pick<HostContext, 'google' | 'drive' | 'microsoft' | 'onedrive' | 'outlook'>;
 
 export async function composeDomains(
-  host: Omit<HostContext, 'profiles' | 'tasks' | 'providers' | 'store' | 'cliConnectors' | 'notion' | 'autoSave' | keyof OAuthConnectors>,
+  host: Omit<HostContext, 'profiles' | 'tasks' | 'providers' | 'store' | 'cliConnectors' | 'notion' | 'autoSave' | 'permissionsController' | 'standingRules' | keyof OAuthConnectors>,
   notionOptions: Omit<ConstructorParameters<typeof NotionService>[0], 'store' | 'changed' | 'shutdownSignal' | 'onConnected'>,
   createConnectors: (store: HostStore) => OAuthConnectors,
 ): Promise<ComposedDomains> {
@@ -211,6 +217,14 @@ export async function composeDomains(
       profiles: new ProviderProfiles(keysDbPath(host.hostStorageRoot)),
       tasks: new TaskLinks(),
       providers: new LateProviders(),
+      permissionsController: createPermissionsController({
+        permissions: host.permissions,
+        toolDecisions: host.toolDecisions,
+        productToolsets: host.productToolsets,
+        hostStorageRoot: host.hostStorageRoot,
+        changed: host.changed,
+      }),
+      standingRules: new StandingRulesService(store, host.changed),
     };
     const open = async <M extends MethodTable<M>>(create: (context: HostContext) => Promise<HostDomain<M>>) => {
       const domain = await create(context);
@@ -232,6 +246,7 @@ export async function composeDomains(
       await open(createConnectDomain),
       await open(createUsageDomain),
       await open(createPermissionsDomain),
+      await open(createRulesDomain),
       await open(createAgentsDomain),
       await open(createToolsDomain),
       await open(createBrowserDomain),

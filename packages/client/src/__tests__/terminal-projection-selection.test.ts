@@ -249,7 +249,7 @@ describe('submit_result: stage, ack and turn_end', () => {
     const schema = composeBotTurnOutcomeSchema({ ask_user: botTurnOutcomeFragments.askUser() });
     await offerResult(runner, 'contract-task', { mode: 'result-document', contract: BOT_TURN_OUTCOME_CONTRACT, schema });
     const contextToken = resultToken(adapter);
-    const ask = (second: string) => ({ ask_user: { question: 'which', answerKind: 'single_choice', recommended: 'a', options: [{ id: 'a', label: 'A' }, { id: second, label: 'B' }] } });
+    const ask = (second: string) => ({ ask_user: { question: 'which', answerKind: 'single_choice', recommended: 'a', undoable: true, options: [{ id: 'a', label: 'A' }, { id: second, label: 'B' }] } });
     expect(await runner.submitAgentResult({ contextToken, outcome: ask('a') })).toMatchObject({ state: 'rejected', reason: 'contract-mismatch',
       issues: [{ pointer: '/ask_user/options/1/id', keyword: 'duplicate-option-id', message: 'Duplicate option id' }] });
     expect(await stagedOnDisk(hostStorageRoot, 'contract-task')).toBeUndefined();

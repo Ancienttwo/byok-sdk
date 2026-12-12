@@ -8,6 +8,7 @@ import { isMainThread, ThreadError, type ThreadRuntimeFacts, type ThreadsState }
 import { addRoutineThread, applyBotForward, applyBotReact, applyMessageThread, applyOpenThread, applyResolveThread, applyRetargetThread,
   applyRetitleThread, refuseClosedThread, type ProviderAvailable } from './thread-actions.js';
 import { isWatchAction, proposeWatch, WatchError, type WatchContext, type WatchesState } from './watches.js';
+import { applyStandingRule, PROPOSE_RULE_ACTION, type MatchStandingRule } from './standing-rules.js';
 
 /**
  * The outcome of one Bot Turn as pure rules (#739 D1): the frozen-schema check, the audit-only cases,
@@ -54,8 +55,14 @@ export interface OutcomePorts {
   onCloseCancel?(turnIds: readonly string[]): void;
   /** User-adjustable per-root duration/cost budget policy (ADR-041 §6.2). Absent uses `DEFAULT_ROOT_BUDGET`. */
   rootBudget?: RootBudgetPolicy;
+  /**
+   * Synchronous standing-rule lookup (ADR-0084). When it returns a rule id for `(botId, action)`, the newly staged
+   * `confirmable_action` card is confirmed immediately with `confirmedBy: 'rule'` and `confirmedRuleId`.
+   * Never invoked for `propose_rule` cards.
+   */
+  matchStandingRule?: MatchStandingRule;
 }
-/** Formats an `ask_user` prompt for delivery, preserving `recommended` and per-option `consequence` on `single_choice` (ADR-057 D5, D10). */
+/** Formats an `ask_user` prompt for delivery, preserving `recommended`, `consequence`, `undoable` and `expires` on `single_choice` (ADR-057 D5/D10, ADR-0082). */
 function formatAskUser(question: AskUserAction): string {
   if (question.answerKind !== 'single_choice') return question.question;
   const lines = question.options.map(option => {
@@ -63,13 +70,27 @@ function formatAskUser(question: AskUserAction): string {
     const consequence = option.consequence ? ` — ${option.consequence}` : '';
     return `- ${option.label}${rec}${consequence}`;
   });
-  return [question.question, ...lines].join('\n');
+  const notes: string[] = [];
+  if (!question.undoable) notes.push('Note: this choice cannot be undone.');
+  if (question.expires !== undefined) {
+    const label = question.options.find(option => option.id === question.expires!.default)?.label ?? question.expires.default;
+    notes.push(`Defaults to "${label}" after ${question.expires.minutes} min if unanswered.`);
+  }
+  return [question.question, ...lines, ...notes].join('\n');
 }
 export function recordAskUser(
   state: Pick<OutcomeState, 'questions'>, turn: Turn, id: string, question: AskUserAction,
-  ports: Pick<OutcomePorts, 'publish' | 'deliver'>,
+  ports: Pick<OutcomePorts, 'now' | 'publish' | 'deliver'>,
 ): void {
-  state.questions[id] = { id, turnId: turn.id, value: question };
+  const expiresAt = question.answerKind === 'single_choice' && question.expires !== undefined
+    ? ports.now() + question.expires.minutes * 60_000
+    : undefined;
+  state.questions[id] = {
+    id,
+    turnId: turn.id,
+    value: question,
+    ...(expiresAt === undefined ? {} : { expiresAt }),
+  };
   ports.publish(`question:${id}`, json(state.questions[id]));
   ports.deliver?.(turn, `question:${id}`, formatAskUser(question));
 }
@@ -166,8 +187,8 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
     if (isWatchAction(action.action)) {
       accept('confirmable_action', () => {
         const card = proposeWatch(state, turn, taskId, index, { action: action.action, summary: action.summary, draft }, ports.watch,
-          ports.now(), ports.publish);
-        if (card) ports.deliver?.(turn, `card:${card.id}`, action.summary);
+          ports.now(), ports.publish, ports.matchStandingRule);
+        if (card && card.state === 'pending') ports.deliver?.(turn, `card:${card.id}`, action.summary);
       });
       return;
     }
@@ -177,18 +198,37 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
       return;
     }
     const id = hash([taskId, 'confirmable_action', index]);
-    state.cards[id] = { id, turnId: turn.id, action: { action: action.action, summary: action.summary, draft },
+    const card: Card = { id, turnId: turn.id, action: { action: action.action, summary: action.summary, draft },
       state: 'pending', expiresAt: ports.now() + 86_400_000 };
-    ports.publish(`card:${id}`, json(state.cards[id]));
-    ports.deliver?.(turn, `card:${id}`, action.summary);
+    applyStandingRule(card, turn.botId, ports.matchStandingRule, ports.now());
+    state.cards[id] = card;
+    ports.publish(`card:${id}`, json(card));
+    if (card.state === 'pending') ports.deliver?.(turn, `card:${id}`, action.summary);
   });
+  if (outcome.propose_rule) {
+    if (main || turn.source === 'watch') {
+      accept('propose_rule', () => {
+        throw new Error(main ? 'Coordinator main Turn cannot propose a standing rule' : 'This Turn cannot propose a standing rule');
+      });
+    } else if (!closed('propose_rule')) {
+      const proposal = outcome.propose_rule;
+      const id = hash([taskId, 'propose_rule']);
+      const draft = json({ botId: turn.botId, action: proposal.action, reason: proposal.reason });
+      // Standing-rule proposals always require owner confirmation; never call matchStandingRule.
+      const card: Card = { id, turnId: turn.id, action: { action: PROPOSE_RULE_ACTION, summary: proposal.reason, draft },
+        state: 'pending', expiresAt: ports.now() + 86_400_000 };
+      state.cards[id] = card;
+      ports.publish(`card:${id}`, json(card));
+      ports.deliver?.(turn, `card:${id}`, proposal.reason);
+    }
+  }
   if (outcome.ask_user && !closed('ask_user')) {
     recordAskUser(state, turn, hash([taskId, 'ask_user']), outcome.ask_user, ports);
   }
   // D5 / D7 / #2751: thread actions, reactions, resolve_thread, then delegation.
-  applyOpenThread(state, turn, taskId, outcome, ports.now(), accept, gate, ports.providerAvailable, ports.threadRuntime);
-  applyMessageThread(state, turn, taskId, outcome, accept);
-  applyBotForward(state, turn, outcome, accept);
+  applyOpenThread(state, turn, taskId, outcome, ports.now(), accept, gate, ports.providerAvailable, ports.threadRuntime, ports.rootBudget);
+  applyMessageThread(state, turn, taskId, outcome, accept, ports.now(), ports.rootBudget);
+  applyBotForward(state, turn, outcome, accept, ports.now(), ports.rootBudget);
   applyRetitleThread(state, turn, outcome, accept);
   applyRetargetThread(state, turn, outcome, accept, ports.providerAvailable);
   applyBotReact(state, turn, outcome, accept);

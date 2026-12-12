@@ -6,9 +6,9 @@ import * as rules from './rules/delegation.js';
 export { BOT_REPLY_MAX_BYTES, BOT_REQUEST_MAX_BYTES, CONTEXT_FIXED_MAX_BYTES, DEFAULT_CANCEL_GRACE_MS, DEFAULT_INSTRUCTION_MAX_BYTES,
   DEFAULT_ROOT_BUDGET, DEFAULT_ROOT_MAX_DURATION_MS, FRAME_MAX_BYTES, HOP_LIMIT, OPEN_DELEGATION_ENTRY_MAX_BYTES, OPEN_DELEGATIONS_MAX_BYTES,
   OPEN_DELEGATIONS_MAX_ITEMS, REPLY_REQUEST_MAX_BYTES, REPLY_RETRY_MAX_MS, REPLY_UNCERTAIN_AFTER_MS, ROOT_CONTINUATION_LIMIT,
-  ROSTER_ENTRY_MAX_BYTES, THREAD_CONTINUATION_LIMIT, applyDelegate, cancellable, crossBotRequest, delegationBlock, delegationDue, endChain,
-  instructionOverhead, isCrossBot, minimumInstructionBytes, observeStart, openDelegations, openDelegationsContext, reconcileReply,
-  releaseRootBudget, reserveRootBudget, resolveDelegation, retryReply, rootBudgetExhausted, rootBudgetPolicy, rootBudgetSpent, settleRootBudget,
+  ROSTER_ENTRY_MAX_BYTES, THREAD_CONTINUATION_LIMIT, applyDelegate, cancellable, crossBotRequest, delegationBlock, delegationDue, effectiveRootBudget,
+  endChain, instructionOverhead, isCrossBot, minimumInstructionBytes, observeStart, openDelegations, openDelegationsContext, reconcileReply,
+  releaseRootBudget, reserveRootBudget, resolveDelegation, retryReply, rootBudgetExhausted, rootBudgetOverride, rootBudgetPolicy, rootBudgetSpent, settleRootBudget,
   type DelegationTimers, type RootBudgetPolicy } from './rules/delegation.js';
 
 /** The K4 facts of each Turn, read by Turn id when a rule asks for them. */

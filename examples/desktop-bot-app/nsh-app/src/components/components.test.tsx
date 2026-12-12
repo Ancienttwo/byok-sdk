@@ -158,7 +158,7 @@ describe("app components on the kit", () => {
     const GROUP: GroupSummary = { id: "group-1", name: "Hive", announcement: "", topics: 1, at: Date.now(), unread: false };
     const TOPIC: TopicSummary = {
       id: "topic-1", title: "Launch", tags: [], pinned: false, archived: false, created: Date.now() - 30_000, at: Date.now() - 5_000,
-      latest: { from: "r", text: "Sources verified." }, bots: ["w", "c", "r"], status: "ready_for_review", replies: 3, unread: false, toMain: false,
+      latest: { from: "r", text: "Sources verified." }, bots: ["w", "c", "r"], status: "ready_for_review", budget: null, replies: 3, unread: false, toMain: false,
     };
     const calls: { method: string; params: any }[] = [];
 
@@ -184,6 +184,8 @@ describe("app components on the kit", () => {
               ],
               workers: [],
               mainBotId: "w",
+              decisions: [],
+              lastSeenAt: null,
             };
             return view;
           }
@@ -209,6 +211,7 @@ describe("app components on the kit", () => {
               models: MODELS,
               groups: [{ status: "working", threads: [THREAD_W, THREAD_C], total: 2 }],
               needsYou: 0,
+              topicNeedsYou: [],
               busy: false,
               deviceName: "Studio Mac",
             };

@@ -112,6 +112,7 @@ function boardView(params: { botId: string | null; threadId: string | null }): B
     models: [{ id: "zai-chat", label: "ZAI Chat", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: false, resources: true }],
     groups: [],
     needsYou: 0,
+    topicNeedsYou: [],
     busy: false,
     deviceName: "Studio Mac",
   };
