@@ -1,10 +1,12 @@
 import { effect, List, mount, signal, Text, View, windowSize, type JSX } from "nsh";
 import { dropWidgetDetail, noteWindowWidth, openWidgetDetail, submitAction, widgetDetailInInspector, type DetailItem } from "../../../store.ts";
 import { Button } from "../../../ui/index.ts";
+import { GenUiItem } from "gen-ui";
 import { WidgetDetailPane, WidgetDetailSheet } from "./Details.tsx";
+import { itemAppearance, itemRenderer, registryOf } from "./renderer.tsx";
 import { CONNECTION, FAILED, READY, STATEMENT, progress, surfaceOf, tabbed, type WidgetFixture } from "./fixtures.ts";
 import { ReportCard } from "./ReportCard.tsx";
-import { WidgetCard } from "./WidgetCard.tsx";
+import { WidgetCard, widgetProjection, widgetSource } from "./WidgetCard.tsx";
 
 /** Test entry for gen-ui items: one case at a time, chosen by its `show-<name>` button. */
 const BOT = "fixture";
@@ -33,6 +35,31 @@ function Stage(props: { item: DetailItem; card: JSX.Element }) {
         </View>
       </If>
     </View>
+  );
+}
+
+/** The app's catalogs, with fin-ui's statement chart replaced by one that throws while it draws. */
+function FailingChart() {
+  const registry = registryOf("en", (finance) => ({
+    ...finance,
+    components: {
+      ...finance.components,
+      StatementChart: {
+        render: () => {
+          throw new Error("chart failed");
+        },
+      },
+    },
+  }));
+  const source = widgetSource(() => STATEMENT, async () => {});
+  return (
+    <GenUiItem
+      renderer={itemRenderer(registry, source)}
+      botId={BOT}
+      itemKey={STATEMENT.key}
+      projection={widgetProjection(() => STATEMENT)}
+      appearance={itemAppearance("failing-chart")}
+    />
   );
 }
 
@@ -122,6 +149,7 @@ const CASES: Readonly<Record<string, () => JSX.Element>> = {
   connection: () => <WidgetStage item={CONNECTION} />,
   statement: () => <WidgetStage item={STATEMENT} />,
   links: () => <WidgetStage item={LINKS} />,
+  "failing chart": () => <FailingChart />,
   list: () => <RevList />,
 };
 

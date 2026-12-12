@@ -59,18 +59,22 @@ function withDataFallback(catalog: CatalogImplementation, locale: RoleLocale): C
       name,
       {
         ...implementation,
-        render: (ctx) => (
-          <ErrorBoundary
-            fallback={() => (
-              <View testID={`${ctx.testID}-fallback`} class="gap-1">
-                <Text class="text-xs text-muted-foreground">{`✕ ${t("report.block.notDrawn")}`}</Text>
-                <DataView tables={() => financeBlockTables(name as CatalogComponent, ctx.props(), locale)} />
-              </View>
-            )}
-          >
-            {implementation.render(ctx)}
-          </ErrorBoundary>
-        ),
+        render: (ctx) => {
+          // Drawn as a child component, so that a throw while drawing lands inside the boundary.
+          const Drawn = () => implementation.render(ctx);
+          return (
+            <ErrorBoundary
+              fallback={() => (
+                <View testID={`${ctx.testID}-fallback`} class="gap-1">
+                  <Text class="text-xs text-muted-foreground">{`✕ ${t("report.block.notDrawn")}`}</Text>
+                  <DataView tables={() => financeBlockTables(name as CatalogComponent, ctx.props(), locale)} />
+                </View>
+              )}
+            >
+              <Drawn />
+            </ErrorBoundary>
+          );
+        },
       },
     ]),
   );
@@ -87,17 +91,27 @@ export function catalogRegistry(locale: RoleLocale, convention: PriceConvention 
   const key = `${locale}:${convention ?? ""}`;
   const known = registries.get(key);
   if (known !== undefined) return known;
+  const registry = registryOf(locale, (finance) => finance, convention);
+  registries.set(key, registry);
+  return registry;
+}
+
+/** The app's catalogs, with `finance` able to stand in for one of fin-ui's components (a screen test's failing chart). */
+export function registryOf(
+  locale: RoleLocale,
+  finance: (catalog: CatalogImplementation) => CatalogImplementation,
+  convention?: PriceConvention,
+): CatalogRegistry {
   const strings = standardStrings();
   const registry = new CatalogRegistry();
   registry.register(standardCatalog({ strings, allowLink }));
   registry.register(
     withDataFallback(
-      financeCatalog({ strings, locale, ...(convention === undefined ? {} : { convention }), allowedOrigins: brand.externalOrigins }),
+      finance(financeCatalog({ strings, locale, ...(convention === undefined ? {} : { convention }), allowedOrigins: brand.externalOrigins })),
       locale,
     ),
   );
   if (registry.supportedCatalogIds().join() !== REGISTERED.join()) throw new Error("The registered catalogs drifted from the bridge contract");
-  registries.set(key, registry);
   return registry;
 }
 

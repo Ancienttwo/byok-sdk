@@ -124,6 +124,17 @@ describe("model text and links (ADR-053 D8)", () => {
   });
 });
 
+describe("a chart that fails on screen (ADR-053 D7.8)", () => {
+  test("a fin-ui chart that throws while it draws shows its Data table in its place", async () => {
+    const app = await launch();
+    await app.press("id:show-failing chart");
+    await app.waitFor("id:a2ui-w2-f1-fallback");
+    expect(app.shows("id:a2ui-w2-f1-fallback >> text:✕ This block could not be drawn.")).toBe(true);
+    expect(app.count("id:a2ui-w2-f1-fallback >> role:table")).toBeGreaterThan(0);
+    expect(app.shows("id:a2ui-w2-f1-fallback >> text:Revenue")).toBe(true);
+  });
+});
+
 describe("a failed block (ADR-056 D4)", () => {
   test("Retry asks the Host to run the block again by its component id", async () => {
     const calls: Call[] = [];
