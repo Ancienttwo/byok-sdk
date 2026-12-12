@@ -1,6 +1,6 @@
 import type { BotTurnOutcome } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
-import { addTurn, json, newBudget, stampTurnEnded, type Json, type Rejection, type ReplyEntry, type Turn, type TurnsState, type Verdict } from './turn.js';
+import { addTurn, json, newBudget, stampTurnEnded, type Json, type Rejection, type ReplyEntry, type RootBudgetPolicy, type Turn, type TurnsState, type Verdict } from './turn.js';
 import { frame, REPLY_META_MAX_BYTES } from './frame.js';
 import { observes, type AutonomyGate } from './autonomy.js';
 import { inactive } from './team.js';
@@ -92,15 +92,11 @@ export const FRAME_MAX_BYTES = 96;
 /** ADR-057 D5 / ADR-041 §6.2: self-continuation cap per thread and total per root. */
 export const THREAD_CONTINUATION_LIMIT = 4;
 export const ROOT_CONTINUATION_LIMIT = 16;
-/** ADR-041 §6.2: default per-root execution duration cap (2 hours); `maxCost` is unset (unlimited) by default. */
+/** ADR-041 §6.2: default per-root execution duration cap (2 hours); `maxCost` and `maxTokens` are unset (unlimited) by default. */
 export const DEFAULT_ROOT_MAX_DURATION_MS = 2 * 60 * 60 * 1000;
-/** User-adjustable per-root duration and cost caps (ADR-041 §6.2). Absent `maxCost` means no cost cap. */
-export interface RootBudgetPolicy {
-  readonly maxDurationMs?: number;
-  readonly maxCost?: number;
-}
+export type { RootBudgetPolicy };
 export const DEFAULT_ROOT_BUDGET: RootBudgetPolicy = { maxDurationMs: DEFAULT_ROOT_MAX_DURATION_MS };
-/** Validates and normalizes `BotOptions.rootBudget` (ADR-041 §6.2). */
+/** Validates and normalizes `BotOptions.rootBudget` (ADR-041 §6.2, ADR-0085). */
 export function rootBudgetPolicy(options?: RootBudgetPolicy): RootBudgetPolicy {
   if (!options) return DEFAULT_ROOT_BUDGET;
   const maxDurationMs = options.maxDurationMs === undefined ? DEFAULT_ROOT_MAX_DURATION_MS : options.maxDurationMs;
@@ -110,7 +106,44 @@ export function rootBudgetPolicy(options?: RootBudgetPolicy): RootBudgetPolicy {
   if (options.maxCost !== undefined && (!Number.isFinite(options.maxCost) || options.maxCost <= 0)) {
     throw new Error('rootBudget.maxCost must be a positive finite number');
   }
-  return options.maxCost === undefined ? { maxDurationMs } : { maxDurationMs, maxCost: options.maxCost };
+  if (options.maxTokens !== undefined && (!Number.isFinite(options.maxTokens) || options.maxTokens < 0)) {
+    throw new Error('rootBudget.maxTokens must be a non-negative finite number');
+  }
+  return {
+    maxDurationMs,
+    ...(options.maxCost === undefined ? {} : { maxCost: options.maxCost }),
+    ...(options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
+  };
+}
+/** Validates a per-root budget override persisted on `Budget.policy` (ADR-0085). Absent fields inherit the Host default. */
+export function rootBudgetOverride(options: RootBudgetPolicy): RootBudgetPolicy {
+  const { maxDurationMs, maxCost, maxTokens } = options;
+  if (maxDurationMs === undefined && maxCost === undefined && maxTokens === undefined) {
+    throw new Error('Per-root budget override must set at least one limit');
+  }
+  if (maxDurationMs !== undefined && (!Number.isFinite(maxDurationMs) || maxDurationMs <= 0)) {
+    throw new Error('rootBudget.maxDurationMs must be a positive finite number');
+  }
+  if (maxCost !== undefined && (!Number.isFinite(maxCost) || maxCost <= 0)) {
+    throw new Error('rootBudget.maxCost must be a positive finite number');
+  }
+  if (maxTokens !== undefined && (!Number.isFinite(maxTokens) || maxTokens < 0)) {
+    throw new Error('rootBudget.maxTokens must be a non-negative finite number');
+  }
+  return {
+    ...(maxDurationMs === undefined ? {} : { maxDurationMs }),
+    ...(maxCost === undefined ? {} : { maxCost }),
+    ...(maxTokens === undefined ? {} : { maxTokens }),
+  };
+}
+/** Effective budget policy for `root`: its persisted per-root override merged over the Host default `policy`. */
+export function effectiveRootBudget(
+  state: Pick<TurnsState, 'budgets'>,
+  root: string,
+  policy: RootBudgetPolicy = DEFAULT_ROOT_BUDGET,
+): RootBudgetPolicy {
+  const override = state.budgets[root]?.policy;
+  return override ? { ...policy, ...override } : policy;
 }
 export const HOP_LIMIT = 4;
 export const DEFAULT_INSTRUCTION_MAX_BYTES = 65_536;
@@ -166,12 +199,12 @@ export function releaseRootBudget(state: Pick<TurnsState, 'budgets'>, root: stri
   delete row.active[executionId];
   if (!Object.keys(row.active).length) delete row.active;
 }
-/** Settles observed duration and cost of one execution into `budgets[root]`. Idempotent by `executionId`. */
+/** Settles observed duration, cost, and tokens of one execution into `budgets[root]`. Idempotent by `executionId`. */
 export function settleRootBudget(
   state: Pick<TurnsState, 'budgets'>,
   root: string,
   executionId: string,
-  usage: { readonly durationMs?: number; readonly cost?: number; readonly endedAt?: number },
+  usage: { readonly durationMs?: number; readonly cost?: number; readonly tokens?: number; readonly endedAt?: number },
 ): void {
   const row = budget(state, root);
   if (row.settled?.[executionId]) return;
@@ -184,16 +217,18 @@ export function settleRootBudget(
     ? usage.durationMs
     : active && usage.endedAt !== undefined ? Math.max(0, usage.endedAt - active.startedAt) : 0;
   const cost = usage.cost !== undefined && Number.isFinite(usage.cost) && usage.cost >= 0 ? usage.cost : 0;
+  const tokens = usage.tokens !== undefined && Number.isFinite(usage.tokens) && usage.tokens >= 0 ? usage.tokens : 0;
   row.spentDurationMs += durationMs;
   row.spentCost += cost;
+  row.spentTokens += tokens;
   (row.settled ??= {})[executionId] = true;
 }
-/** Cumulative spent + live active duration and cost for `root` at `now` (ADR-041 §6.2). */
+/** Cumulative spent + live active duration, cost, and tokens for `root` at `now` (ADR-041 §6.2, ADR-0085). */
 export function rootBudgetSpent(state: Pick<TurnsState, 'budgets'>, root: string, now: number): {
-  durationMs: number; cost: number; settledDurationMs: number; settledCost: number;
+  durationMs: number; cost: number; tokens: number; settledDurationMs: number; settledCost: number; settledTokens: number;
 } {
   const row = state.budgets[root];
-  if (!row) return { durationMs: 0, cost: 0, settledDurationMs: 0, settledCost: 0 };
+  if (!row) return { durationMs: 0, cost: 0, tokens: 0, settledDurationMs: 0, settledCost: 0, settledTokens: 0 };
   let activeDurationMs = 0;
   let activeCost = 0;
   for (const run of Object.values(row.active ?? {})) {
@@ -203,15 +238,19 @@ export function rootBudgetSpent(state: Pick<TurnsState, 'budgets'>, root: string
   return {
     durationMs: row.spentDurationMs + activeDurationMs,
     cost: row.spentCost + activeCost,
+    tokens: row.spentTokens,
     settledDurationMs: row.spentDurationMs,
     settledCost: row.spentCost,
+    settledTokens: row.spentTokens,
   };
 }
-/** Whether `root` has reached its configured `maxDurationMs` or `maxCost` limit at `now` (ADR-041 §6.2). */
+/** Whether `root` has reached its effective `maxDurationMs`, `maxCost`, or `maxTokens` limit at `now` (ADR-041 §6.2, ADR-0085). */
 export function rootBudgetExhausted(state: Pick<TurnsState, 'budgets'>, root: string, policy: RootBudgetPolicy = DEFAULT_ROOT_BUDGET, now = 0): boolean {
+  const effective = effectiveRootBudget(state, root, policy);
   const spent = rootBudgetSpent(state, root, now);
-  return (policy.maxDurationMs !== undefined && spent.durationMs >= policy.maxDurationMs)
-    || (policy.maxCost !== undefined && spent.cost >= policy.maxCost);
+  return (effective.maxDurationMs !== undefined && spent.durationMs >= effective.maxDurationMs)
+    || (effective.maxCost !== undefined && spent.cost >= effective.maxCost)
+    || (effective.maxTokens !== undefined && spent.tokens >= effective.maxTokens);
 }
 
 function publish(d: Delegation, emit: Publish): void {
@@ -322,6 +361,7 @@ export function applyDelegate(state: DelegationState, turn: Turn, taskId: string
         const threadCont = limits.threadContinuations?.[threadId] ?? 0;
         if (threadCont >= THREAD_CONTINUATION_LIMIT) throw new Error(`Continuation budget is ${THREAD_CONTINUATION_LIMIT}`);
         if (limits.continuation >= ROOT_CONTINUATION_LIMIT) throw new Error(`Root continuation budget is ${ROOT_CONTINUATION_LIMIT}`);
+        if (rootBudgetExhausted(state, turn.root, rootBudget, now)) throw new Error('budget_exhausted');
         limits.continuation++;
         (limits.threadContinuations ??= {})[threadId] = threadCont + 1;
         // A continuation keeps the thread, hop, authority and the open delegation of its parent.

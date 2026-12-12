@@ -493,7 +493,7 @@ describe('Settings › MCP external-effect refusal (ADR-058 D6)', () => {
 
   it('reads serverInfo.name, and identifies nothing for a server that does not start, exits, or stays silent', async () => {
     await expect(Promise.all([...EXTERNAL_EFFECT_SERVER_NAMES, 'docs'].map(name => identifyMcpServer(server(name)))))
-      .resolves.toEqual(['agent-browser', 'agent-desktop', 'cua-driver', 'docs']);
+      .resolves.toEqual(['agent-browser', 'agent-desktop', 'cua-driver', 'byok-desktop-browser', 'byok-desktop-computer', 'docs']);
     const missing = path.join(tmpdir(), 'no-such-mcp-server');
     await expect(identifyMcpServer({ command: missing })).resolves.toBeUndefined();
     await expect(identifyMcpServer(server('--exit'))).resolves.toBeUndefined();

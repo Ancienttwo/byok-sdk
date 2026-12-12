@@ -656,8 +656,8 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.shows("id:inspector-toggle")).toBe(false);
     expect(app.layout("id:inspector-header")?.y).toBe(0);
     // Threads and Library are pinned, as a browser's pinned tabs: an icon, the name in the label and a tooltip.
-    expect(app.shows("id:inspector-tab-threads >> text:Threads")).toBe(false);
-    expect(app.accessibility("id:inspector-tab-threads")?.label).toBe("Threads (⌥⌘1)");
+    expect(app.shows("id:inspector-tab-threads >> text:Tasks")).toBe(false);
+    expect(app.accessibility("id:inspector-tab-threads")?.label).toBe("Tasks (⌥⌘1)");
     expect(app.layout("id:inspector-tab-threads")!.width).toBeLessThanOrEqual(40);
     expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
     await app.press("id:inspector-tab-library");
@@ -1903,18 +1903,18 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       ...(platform.os === "macos" ? [] : [`Quit ${brand.productName} mod+q`]),
     ]);
     expect(submenu(items, brand.productName).some((entry) => entry.label === "Check for Updates…")).toBe(true);
-    expect(shortcuts(submenu(items, "File"))).toEqual(["New Bot… mod+n", "New Thread… mod+t", "Find Bot mod+f"]);
+    expect(shortcuts(submenu(items, "File"))).toEqual(["New Bot… mod+n", "New Task… mod+t", "Find Bot mod+f"]);
     expect(shortcuts(submenu(items, "Bot"))).toEqual(["Edit Bot… mod+e", "Clear Context mod+shift+k", "Stop escape"]);
     expect(submenu(items, "Bot").find((entry) => entry.label === "Archive Bot…")?.shortcut).toBeUndefined();
     const view = submenu(items, "View");
     expect(shortcuts(view)).toEqual([
       "Hide Side Panel mod+alt+i",
-      "Threads Tab mod+alt+1",
+      "Tasks Tab mod+alt+1",
       "Library Tab mod+alt+2",
       "Preview Tab mod+alt+3",
       "Show All mod+0",
-      "Previous Thread mod+shift+[",
-      "Next Thread mod+shift+]",
+      "Previous Task mod+shift+[",
+      "Next Task mod+shift+]",
       ...Array.from({ length: 9 }, (_, index) => `Bot ${index + 1} mod+${index + 1}`),
     ]);
     expect(view.find((entry) => entry.label === "Library Tab")?.checked).toBe(true);
@@ -1929,17 +1929,17 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
 
   test("each Bot item disables with its predicate, so its shortcut chooses nothing", () => {
     const idle = buildApplicationMenuItems(menuOptions({ botEditable: false, botActionable: false, canStopTurn: false }));
-    expect(submenu(idle, "File").find((entry) => entry.label === "New Thread…")?.disabled).toBe(true);
+    expect(submenu(idle, "File").find((entry) => entry.label === "New Task…")?.disabled).toBe(true);
     // Thread navigation follows what shows: Previous / Next while the Threads tab has a row there. The centre is always
     // the Bot's `main`, so there is no Back to Main (owner 2026-12-08).
     expect(
       submenu(idle, "View")
-        .filter((entry) => ["Back to Main", "Previous Thread", "Next Thread"].includes(entry.label ?? ""))
+        .filter((entry) => ["Back to Main", "Previous Task", "Next Task"].includes(entry.label ?? ""))
         .map((entry) => entry.disabled),
     ).toEqual([true, true]);
     const threaded = submenu(buildApplicationMenuItems(menuOptions({ canNextThread: true, boardShown: true })), "View");
-    expect(threaded.find((entry) => entry.label === "Previous Thread")?.disabled).toBe(true);
-    expect(threaded.find((entry) => entry.label === "Next Thread")?.disabled).toBe(false);
+    expect(threaded.find((entry) => entry.label === "Previous Task")?.disabled).toBe(true);
+    expect(threaded.find((entry) => entry.label === "Next Task")?.disabled).toBe(false);
     expect(threaded.find((entry) => entry.label === "Show All")?.checked).toBe(true);
     const bot = submenu(idle, "Bot");
     expect(bot.filter((entry) => entry.label).map((entry) => [entry.label, entry.disabled])).toEqual([

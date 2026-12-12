@@ -26,7 +26,7 @@ export function collaborationDue(
   },
   timers?: DelegationTimers,
   statusOf?: (thread: Thread) => ThreadStatus,
-  canDispatch?: (botId: string) => boolean,
+  canDispatch?: (botId: string, root: string) => boolean,
 ): number[] {
   return [
     ...Object.values(state.inputBatches ?? {}).filter(batch => batch.state === 'open').map(batch => batch.sealAt),

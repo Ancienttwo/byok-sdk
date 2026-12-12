@@ -11,7 +11,7 @@ const BOTS = [bot("writer", "Writer"), bot("reader", "Reader")];
 const GROUP: GroupSummary = { id: "group-1", name: "Desk", announcement: "Ship on Friday", topics: 2, at: Date.now(), unread: true };
 const topic = (id: string, overrides: Partial<TopicSummary> = {}): TopicSummary => ({
   id, title: `Topic ${id}`, tags: [], pinned: false, archived: false, created: Date.now() - 120_000, at: Date.now() - 60_000,
-  latest: { from: "writer", text: "Markets were calm. More below." }, bots: ["writer"], status: "ready_for_review", replies: 1,
+  latest: { from: "writer", text: "Markets were calm. More below." }, bots: ["writer"], status: "ready_for_review", budget: null, replies: 1,
   unread: false, toMain: true, ...overrides,
 });
 const TOPICS = [

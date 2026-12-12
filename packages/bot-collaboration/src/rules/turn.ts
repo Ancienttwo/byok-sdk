@@ -30,6 +30,12 @@ export interface TurnFailure {
   readonly resetsAt?: string;
   readonly scope?: 'account' | 'model' | 'unknown';
 }
+/** User-adjustable per-root duration, cost, and token caps (ADR-041 §6.2, ADR-0085). Absent fields mean no cap on that axis. */
+export interface RootBudgetPolicy {
+  readonly maxDurationMs?: number;
+  readonly maxCost?: number;
+  readonly maxTokens?: number;
+}
 /** An active execution generation reserved against a root's duration/cost budget (ADR-041 §6.2). */
 export interface ActiveBudgetRun {
   readonly startedAt: number;
@@ -166,11 +172,12 @@ export interface Question {
  */
 export interface Rejection { botId: string; threadId: string; taskId: string; action: string; reason: string; consumedBy?: string }
 /**
- * Per root (ADR-057 D5, ADR-041 §6.2).
+ * Per root (ADR-057 D5, ADR-041 §6.2, ADR-0085).
  * - `continuation`: root total self-continuations (<= 16); `threadContinuations`: per-thread self-continuations (<= 4).
  * - `thread`: accepted `open_thread` items (<= 4).
  * - `threadMessage`: accepted `message_thread` items (<= 8).
- * - `spentDurationMs` / `spentCost`: settled execution duration and cost; `active` holds in-flight runs; `settled` deduplicates settlement.
+ * - `spentDurationMs` / `spentCost` / `spentTokens`: settled execution duration, cost, and tokens; `active` holds in-flight runs; `settled` deduplicates settlement.
+ * - `policy`: optional per-root budget override merged over the Host's default `RootBudgetPolicy`.
  */
 export interface Budget {
   continuation: number;
@@ -178,11 +185,13 @@ export interface Budget {
   threadMessage: number;
   spentDurationMs: number;
   spentCost: number;
+  spentTokens: number;
+  policy?: RootBudgetPolicy;
   threadContinuations?: Record<string, number>;
   active?: Record<string, ActiveBudgetRun>;
   settled?: Record<string, true>;
 }
-export function newBudget(): Budget { return { continuation: 0, thread: 0, threadMessage: 0, spentDurationMs: 0, spentCost: 0 }; }
+export function newBudget(): Budget { return { continuation: 0, thread: 0, threadMessage: 0, spentDurationMs: 0, spentCost: 0, spentTokens: 0 }; }
 /** The rows that adding a Turn changes. */
 export interface TurnsState extends CoalesceState, Pick<ThreadsState, 'threads'> { turns: Record<string, Turn>; budgets: Record<string, Budget> }
 export interface TurnFields {

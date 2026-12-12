@@ -70,7 +70,7 @@ function view(params: { botId: string | null; threadId: string | null }): BoardV
   const base = {
     bots: [WRITER, RESEARCHER], roles: [], models: MODELS,
     groups: groups([...THREADS.w!, ...THREADS.r!].filter((thread) => thread.status !== "idle")),
-    needsYou: 1, busy: false, deviceName: "Studio Mac",
+    needsYou: 1, topicNeedsYou: [], busy: false, deviceName: "Studio Mac",
   };
   if (params.botId === null) return base;
   const threads = THREADS[params.botId] ?? [];
@@ -243,7 +243,7 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     expect(app.shows("id:conversation-thread")).toBe(true);
     expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
     expect(app.shows("id:inspector-threads")).toBe(false);
-    expect(app.accessibility("id:inspector-thread-back")?.label).toBe("Back to threads");
+    expect(app.accessibility("id:inspector-thread-back")?.label).toBe("Back to tasks");
     expect(app.accessibility("id:conv-bot-r")?.selected).toBe(true);
     expect(app.accessibility("id:shell-all")?.selected).toBe(false);
     expect(app.shows("id:conv-thread-row >> text:Find sources")).toBe(true);
@@ -479,7 +479,7 @@ function threadHost(
     const all = [...threads.values()];
     const base = {
       bots: [bot("w", "Writer", seed.skills === undefined ? {} : { skills: seed.skills.own })], roles: [], models: MODELS, groups: groups(all.filter((thread) => thread.status !== "idle")),
-      needsYou: 0, busy: true, deviceName: "Studio Mac",
+      needsYou: 0, topicNeedsYou: [], busy: true, deviceName: "Studio Mac",
     };
     if (params.botId === null) return base;
     const thread = threads.get(params.threadId ?? mainId("w"));
@@ -702,7 +702,7 @@ describe("Owner threads (#2712, ADR-057 D4a, D7)", () => {
     await app.waitUntil(() => threadRead(calls)?.threadId === target);
   });
 
-  test("what threads say to each other starts folded to one line and opens on a press (DESIGN.md §24)", async () => {
+  test("a task report is one label over the answer, other messages between threads one folded line, each opens on a press (DESIGN.md §24, §42)", async () => {
     const calls: Call[] = [];
     const report: ConversationItem = {
       kind: "prompt", key: "pr1", origin: "thread_report", text: "Three makers compared.\n\nBYD leads on price.",
@@ -712,9 +712,10 @@ describe("Owner threads (#2712, ADR-057 D4a, D7)", () => {
     const message: ConversationItem = { kind: "prompt", key: "pm1", origin: "thread_message", text: "Also add Tesla.", folded: false };
     const app = await openWriter(calls, { items: { [mainId("w")]: [report, message] } });
     await app.waitFor("id:conv-row-pr1-toggle");
-    expect(app.shows("id:conv-row-pr1 >> text:“EV market” reported · Ready for review")).toBe(true);
-    expect(app.shows("id:conv-row-pr1 >> text:Three makers compared.")).toBe(true);
-    expect(app.shows("id:conv-row-pr1 >> text:BYD leads on price.")).toBe(false);
+    // One report: the task's title alone; what it said waits behind the press.
+    expect(app.shows("id:conv-row-pr1-toggle >> text:EV market")).toBe(true);
+    expect(app.accessibility("id:conv-row-pr1-toggle")?.label).toBe("EV market, Ready for review");
+    expect(app.shows("id:conv-row-pr1 >> text:Three makers compared.")).toBe(false);
     expect(app.accessibility("id:conv-row-pr1-toggle")?.expanded).toBe(false);
     expect(app.shows("id:conv-row-pm1 >> text:Message from the Bot")).toBe(true);
     expect(app.texts().some((text) => text.includes("conversation.prompt") || text.includes("--- thread report"))).toBe(false);
@@ -946,7 +947,7 @@ describe("Composer @thread completion (#2716, DESIGN.md §25)", () => {
     const app = await openWriter(calls, { threads: [RELEASE, BUDGET] });
     await app.type("id:conv-composer-input", "@zzz");
     await app.waitFor("id:conv-mention-empty");
-    expect(app.shows("text:No thread by that name.")).toBe(true);
+    expect(app.shows("text:No task by that name.")).toBe(true);
   });
 });
 
@@ -1190,7 +1191,7 @@ describe("A thread's AI, fresh start and rename (#2856, ADR-057 D4, D9, ADR-064)
             return null;
           }
           if (method === "board.view") {
-            const base = { bots: [WRITER], roles: [], models: MODELS, groups: groups([summary()]), needsYou: 0, busy: false, deviceName: "Studio Mac" };
+            const base = { bots: [WRITER], roles: [], models: MODELS, groups: groups([summary()]), needsYou: 0, topicNeedsYou: [], busy: false, deviceName: "Studio Mac" };
             if (params.botId === null) return base;
             const thread = params.threadId === SHOP.id ? summary() : WRITER_MAIN;
             return {
