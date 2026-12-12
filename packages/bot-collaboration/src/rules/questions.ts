@@ -1,0 +1,102 @@
+import { hash } from '@byok-sdk/server/execution-core/canonical';
+import { addTurn, json, type Question, type QuestionAnsweredBy, type TurnsState } from './turn.js';
+import type { Publish } from './delegation.js';
+import { inactive } from './team.js';
+
+/** Pure K8 state slice read and updated by question answering and expiry (ADR-0082). */
+export type QuestionState = TurnsState & {
+  readonly questions: Readonly<Record<string, Question>>;
+  readonly team: {
+    readonly bots: Readonly<Record<string, { readonly archived: boolean; readonly participation?: 'suspended' }>>;
+  };
+};
+
+function expirableQuestion(
+  state: Pick<QuestionState, 'threads' | 'turns' | 'team'>,
+  question: Question,
+): { botId: string; threadId: string; defaultOption: string; expiresAt: number } | undefined {
+  if (question.answer !== undefined || question.closed) return undefined;
+  if (question.expiresAt === undefined || question.value.answerKind !== 'single_choice' || question.value.expires === undefined) {
+    return undefined;
+  }
+  const origin = Object.hasOwn(state.turns, question.turnId) ? state.turns[question.turnId] : undefined;
+  if (!origin) return undefined;
+  const thread = Object.hasOwn(state.threads, origin.threadId) ? state.threads[origin.threadId] : undefined;
+  if (!thread || thread.state !== 'open') return undefined;
+  if (inactive(state.team.bots[origin.botId])) return undefined;
+  return {
+    botId: origin.botId,
+    threadId: origin.threadId,
+    defaultOption: question.value.expires.default,
+    expiresAt: question.expiresAt,
+  };
+}
+
+/**
+ * Records an answer on `question` (owner or expiry) and inserts its `answer` Turn in the question's thread.
+ * Idempotent once answered: a later expiry or retry leaves the first answer intact.
+ */
+export function recordQuestionAnswer(
+  state: TurnsState,
+  question: Question,
+  answer: string,
+  answeredBy: QuestionAnsweredBy,
+  now: number,
+  publish?: Publish,
+): boolean {
+  if (question.answer !== undefined) return false;
+  const { botId, threadId } = state.turns[question.turnId]!;
+  question.answer = answer;
+  question.answeredBy = answeredBy;
+  question.answeredAt = now;
+  const turnId = hash(['answer', question.id]);
+  addTurn(state, {
+    id: turnId,
+    root: turnId,
+    source: 'answer',
+    request: JSON.stringify({ question: question.value, answer, answeredBy }),
+    botId,
+    threadId,
+    hop: 0,
+    authority: 'owner',
+  });
+  publish?.(`question:${question.id}:answered`, json(question));
+  return true;
+}
+
+/**
+ * Answers every overdue expiring `single_choice` question with its `expires.default`, recording `answeredBy: 'expiry'`.
+ * Runs in `syncHead` (including recovery after Host restart) before Turn freezing so the answer Turn freezes in the same pass.
+ */
+export function expireQuestions(state: QuestionState, now: number, publish?: Publish): string[] {
+  const answered: string[] = [];
+  for (const question of Object.values(state.questions)) {
+    const expirable = expirableQuestion(state, question);
+    if (!expirable || now < expirable.expiresAt) continue;
+    if (recordQuestionAnswer(state, question, expirable.defaultOption, 'expiry', now, publish)) {
+      answered.push(question.id);
+    }
+  }
+  return answered;
+}
+
+/** Due times (epoch ms) of unanswered, unclosed expiring questions whose Bot and thread can take the answer Turn. */
+export function questionDue(state: {
+  readonly questions?: Readonly<Record<string, Question>>;
+  readonly turns?: QuestionState['turns'];
+  readonly threads?: QuestionState['threads'];
+  readonly team?: QuestionState['team'];
+}): number[] {
+  if (!state.questions) return [];
+  const times: number[] = [];
+  for (const question of Object.values(state.questions)) {
+    if (question.answer !== undefined || question.closed || question.expiresAt === undefined) continue;
+    if (question.value.answerKind !== 'single_choice' || question.value.expires === undefined) continue;
+    if (state.turns && state.threads && state.team
+      && !expirableQuestion({ turns: state.turns, threads: state.threads, team: state.team }, question)) {
+      continue;
+    }
+    times.push(question.expiresAt);
+  }
+  return times;
+}

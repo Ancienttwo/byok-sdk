@@ -679,7 +679,7 @@ export class BotCollaboration {
   }
   /** A Host-controlled tool can ask in its authenticated, still-active thread Turn. */
   askFromTask(task: { taskId: string; turnId: string; botId: string; threadId: string }, reason: string): Promise<boolean> {
-    return this.exclusive(async () => askFromTaskInHost(task, reason, apply => this.write(apply), (state, id) => this.deliverPort(state, id), () => this.schedulePass()));
+    return this.exclusive(async () => askFromTaskInHost(task, reason, this.now, apply => this.write(apply), (state, id) => this.deliverPort(state, id), () => this.schedulePass()));
   }
   async answer(id: string, answer: string, ...by: PrincipalArg): Promise<void> {
     await this.exclusive(async () => { this.ownerOnly(by, 'answer', id); this.commitOwner(hash(['answer', id]), { kind: 'answer', questionId: id, answer }); await this.process(); });

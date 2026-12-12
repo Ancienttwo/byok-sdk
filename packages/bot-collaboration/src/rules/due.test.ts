@@ -20,3 +20,25 @@ it('lists the open batches\' seals, the pending cards\' expiries and the delegat
   // A running delegation with no claim has no uncertain timer yet.
   expect(collaborationDue({ cards: {}, delegations: { d1: { status: 'running', chainTurnIds: [] } } } as unknown as DueState)).toEqual([]);
 });
+
+it('lists unanswered expiring single_choice questions and omits answered, closed, and non-expiring ones (ADR-0082)', () => {
+  const expiring = {
+    question: 'Proceed?',
+    answerKind: 'single_choice' as const,
+    options: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }],
+    recommended: 'yes',
+    undoable: false,
+    expires: { minutes: 5, default: 'no' },
+  };
+  const state = {
+    cards: {},
+    delegations: {},
+    questions: {
+      open: { id: 'open', turnId: 't1', value: expiring, expiresAt: 30 },
+      answered: { id: 'answered', turnId: 't1', value: expiring, expiresAt: 15, answer: 'yes', answeredBy: 'owner' },
+      closed: { id: 'closed', turnId: 't1', value: expiring, expiresAt: 25, closed: true },
+      noExpiry: { id: 'noExpiry', turnId: 't1', value: { ...expiring, expires: undefined } },
+    },
+  } as unknown as DueState;
+  expect(collaborationDue(state)).toEqual([30]);
+});

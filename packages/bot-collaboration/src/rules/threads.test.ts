@@ -8,7 +8,7 @@ import { outcomeSchema, type ContextState } from './schema';
 import { applyBotForward, applyBotReact, applyMessageThread, applyOpenThread, applyResolveThread, applyRetargetThread, applyRetitleThread,
   closeThread, markThreadViewed, openOwnerThread, ownerForward, reopenThread, type ThreadActionState } from './thread-actions';
 import { addMainThread, addThread, BOT_ACTIVE_THREADS_MAX, cutTitle, forwardRefs, mainThreadId, REACT_TARGETS_MAX, REACTION_MAX_PER_MESSAGE, reactRefs,
-  reactionMessageKey, routineThreadId, THREAD_OPEN_LIMIT, THREAD_OVERVIEW_MAX, ThreadError, threadMessageTurnId, threadOverview, threadStatus,
+  reactionMessageKey, routineThreadId, stateThreadFacts, THREAD_OPEN_LIMIT, THREAD_OVERVIEW_MAX, ThreadError, threadMessageTurnId, threadOverview, threadStatus,
   type ThreadFacts, type ThreadStatus } from './threads';
 import { watchThreadId } from './watches';
 import { isAutonomous } from './priority';
@@ -188,7 +188,7 @@ it('D5: retitle_thread and retarget_thread accept on main, keep the previous ses
   ]);
 });
 
-it('D5 / D7: resolve_thread closes eligible threads from main or self on executor, preserves running self Turn, and refuses routine/watch/main/other', () => {
+it('D5 / D7 / ADR-0082: resolve_thread requires evidence, stores it until reopen, preserves running self Turn, and refuses routine/watch/main/other', () => {
   const { state, owner, refused, accept } = setup();
   const tA = openOwnerThread(state, 'main', { requestId: 'a', title: 'A' }, 1);
   const tB = openOwnerThread(state, 'main', { requestId: 'b', title: 'B' }, 1);
@@ -197,33 +197,99 @@ it('D5 / D7: resolve_thread closes eligible threads from main or self on executo
   const turnA = addTurn(state, { id: 'ta', root: 'ta', source: 'user', request: 'Do A', botId: 'main', threadId: tA, hop: 0, authority: 'owner' });
   const queuedInB = addTurn(state, { id: 'tb', root: 'tb', source: 'user', request: 'Do B', botId: 'main', threadId: tB, hop: 0, authority: 'owner' });
   const closeFacts = { intent: (id: string) => id === queuedInB.id ? { taskId: 'task-b' } : undefined, submitted: () => false };
+  const evidence = [{ kind: 'test' as const, ref: 'vitest: 12 passed', note: 'all green' }];
 
-  // Executor cannot resolve another thread
-  applyResolveThread(state, turnA, { resolve_thread: [{ threadId: tB }] }, 10, closeFacts, () => {}, accept);
+  // Executor cannot resolve another thread or resolve without evidence
+  applyResolveThread(state, turnA, { resolve_thread: [{ threadId: tB, evidence }] }, 10, closeFacts, () => {}, accept);
+  applyResolveThread(state, turnA, { resolve_thread: [{ threadId: tA, evidence: [] }] }, 10, closeFacts, () => {}, accept);
   expect(state.threads[tB]!.state).toBe('open');
-  // Executor resolves itself without cancelling its own running Turn
-  applyResolveThread(state, turnA, { resolve_thread: [{ threadId: tA }] }, 10, closeFacts, () => {}, accept);
-  expect(state.threads[tA]).toMatchObject({ state: 'closed', closedAt: 10 });
+  expect(state.threads[tA]!.state).toBe('open');
+  // Executor resolves itself with evidence without cancelling its own running Turn
+  applyResolveThread(state, turnA, { resolve_thread: [{ threadId: tA, evidence }] }, 10, closeFacts, () => {}, accept);
+  expect(state.threads[tA]).toMatchObject({ state: 'closed', closedAt: 10, evidence });
+  expect(stateThreadFacts(state, tA).evidence).toEqual(evidence);
   expect(turnA.conclusion).toBeUndefined();
-  // Reopen clears any session
+  // Reopen clears both session and prior resolution evidence
   state.threads[tA]!.session = { provider: 'fast', runtimeId: 'claude', profileRevision: '1', sessionRef: 's1' };
   reopenThread(state, tA);
   expect(state.threads[tA]).not.toHaveProperty('session');
+  expect(state.threads[tA]).not.toHaveProperty('evidence');
 
   // Main resolves tB (returning queued K4 cancel), refuses main, routine, watch, already closed
-  const disposed = applyResolveThread(state, owner, { resolve_thread: [{ threadId: tB }] }, 11, closeFacts, () => {}, accept);
+  const disposed = applyResolveThread(state, owner, { resolve_thread: [{ threadId: tB, evidence }] }, 11, closeFacts, () => {}, accept);
   expect(disposed).toEqual({ cancel: [queuedInB.id], deliver: false });
-  expect(state.threads[tB]).toMatchObject({ state: 'closed', closedAt: 11 });
-  applyResolveThread(state, owner, { resolve_thread: [{ threadId: tB }] }, 12, closeFacts, () => {}, accept);
-  applyResolveThread(state, owner, { resolve_thread: [{ threadId: MAIN }] }, 12, closeFacts, () => {}, accept);
-  applyResolveThread(state, owner, { resolve_thread: [{ threadId: rT }] }, 12, closeFacts, () => {}, accept);
-  applyResolveThread(state, owner, { resolve_thread: [{ threadId: wT }] }, 12, closeFacts, () => {}, accept);
+  expect(state.threads[tB]).toMatchObject({ state: 'closed', closedAt: 11, evidence });
+  applyResolveThread(state, owner, { resolve_thread: [{ threadId: tB, evidence }] }, 12, closeFacts, () => {}, accept);
+  applyResolveThread(state, owner, { resolve_thread: [{ threadId: MAIN, evidence }] }, 12, closeFacts, () => {}, accept);
+  applyResolveThread(state, owner, { resolve_thread: [{ threadId: rT, evidence }] }, 12, closeFacts, () => {}, accept);
+  applyResolveThread(state, owner, { resolve_thread: [{ threadId: wT, evidence }] }, 12, closeFacts, () => {}, accept);
   expect(refused).toEqual([
     ['resolve_thread', 'not_own_thread'],
+    ['resolve_thread', 'invalid_evidence'],
     ['resolve_thread', 'thread_closed'],
     ['resolve_thread', 'main_thread'],
     ['resolve_thread', 'routine_open'],
     ['resolve_thread', 'watch_open'],
+  ]);
+});
+
+it('ADR-0082: stateThreadFacts exposes questionFacts (with answeredAt) and cardFacts (with decidedAt)', () => {
+  const { state, owner } = setup();
+  state.questions.q1 = {
+    id: 'q1',
+    turnId: owner.id,
+    value: {
+      question: 'Ship now?',
+      answerKind: 'single_choice',
+      options: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }],
+      recommended: 'yes',
+      undoable: false,
+      expires: { minutes: 10, default: 'no' },
+    },
+    expiresAt: 600_000,
+  };
+  state.questions.q2 = {
+    id: 'q2',
+    turnId: owner.id,
+    value: {
+      question: 'Style?',
+      answerKind: 'single_choice',
+      options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
+      recommended: 'a',
+      undoable: true,
+      expires: { minutes: 5, default: 'a' },
+    },
+    expiresAt: 300_000,
+    answer: 'a',
+    answeredBy: 'expiry',
+    answeredAt: 300_000,
+  };
+  state.cards.c1 = {
+    id: 'c1',
+    turnId: owner.id,
+    action: { action: 'send_message', summary: 'Send note', draft: { text: 'hi' } },
+    state: 'pending',
+    expiresAt: 900_000,
+  };
+  state.cards.c2 = {
+    id: 'c2',
+    turnId: owner.id,
+    action: { action: 'send_message', summary: 'Send alert', draft: { text: 'go' } },
+    state: 'confirmed',
+    expiresAt: 900_000,
+    decidedAt: 420_000,
+    conclusion: 'succeeded',
+  };
+  const facts = stateThreadFacts(state, MAIN);
+  expect(facts.questions).toEqual(['q1']);
+  expect(facts.questionFacts).toEqual([
+    { id: 'q1', turnId: owner.id, answerKind: 'single_choice', undoable: false, expiresAt: 600_000, default: 'no' },
+    { id: 'q2', turnId: owner.id, answerKind: 'single_choice', undoable: true, expiresAt: 300_000, default: 'a', answer: 'a', answeredBy: 'expiry', answeredAt: 300_000 },
+  ]);
+  expect(facts.cards).toEqual(['c1']);
+  expect(facts.cardFacts).toEqual([
+    { id: 'c1', turnId: owner.id, action: 'send_message', summary: 'Send note', state: 'pending', expiresAt: 900_000 },
+    { id: 'c2', turnId: owner.id, action: 'send_message', summary: 'Send alert', state: 'confirmed', expiresAt: 900_000, decidedAt: 420_000, conclusion: 'succeeded' },
   ]);
 });
 
