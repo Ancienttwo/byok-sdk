@@ -8,7 +8,7 @@ import { GOLDEN } from '../../widgets/fixtures.ts';
 import { convertStoreRows, migrateHostStore, migrateReport, migrateWidget, StoreMigrationRefused } from './migrate-18.ts';
 
 const finance = GOLDEN.find(fixture => fixture.item.snapshot !== null && Object.hasOwn(fixture.item.snapshot as object, 'subject'))!.item;
-const { subject: _subject, ...withoutSubject } = finance.snapshot as Record<string, unknown>;
+const { subject: _subject, ...withoutSubject } = finance.snapshot as unknown as Record<string, unknown>;
 const go = { actionId: 'go', label: 'Go' };
 
 const oldWidget = (component: string, props: Record<string, unknown>) =>
