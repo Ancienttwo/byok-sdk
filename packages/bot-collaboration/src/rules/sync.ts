@@ -1,8 +1,8 @@
 import { BOT_TURN_OUTCOME_CONTRACT, BotTurnOutcomeSchemaError, type AgentMemorySelection, type AgentRef, type HostOfferPlainPayload, type ResultSchema, type SessionSelection,
   type TaskOfferSealedPayload, type TaskSealing } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
-import { json, stampTurnEnded, turnIntentKey, type Budget, type SealedRoutineRef, type Turn, type TurnFailure } from './turn.js';
-import { BOT_REPLY_MAX_BYTES, releaseRootBudget, reserveRootBudget, settleRootBudget, type IntentFacts, type Publish } from './delegation.js';
+import { json, stampTurnEnded, turnIntentKey, type Budget, type IntentRows, type Publish, type SealedRoutineRef, type Turn, type TurnFailure } from './turn.js';
+import { releaseRootBudget, reserveRootBudget, settleRootBudget } from './budget.js';
 import { CurrentRequestTooLargeError } from './history.js';
 import { outcomeSchema, promptActions, type ContextBot, type ContextRoutine, type ContextState, type CheckedOffer, type DraftChoices, type ProviderSummary } from './schema.js';
 import { botTurnInstruction, type BotHistoryState, type ContextTurn, type InstructionLimits } from './context.js';
@@ -60,12 +60,12 @@ export interface SyncState<E extends FreezeExecution> extends ContextState, BotH
       readonly request: { readonly payload: { readonly agentRef: { readonly profileRevision: string } } } }>;
   };
   schemas: Record<string, ResultSchema>; audit: string[];
-  /** Per-root budgets (ADR-041 §6.2), updated on execution reserve/settle when present. */
+  /** Per-root budgets (ADR-0083), updated on execution reserve/settle when present. */
   budgets?: Record<string, Budget>;
   /** The K8 `sequence` counter. Every terminal path stamps `endSeq` from it (ADR-057 D9). */
   sequence: number;
 }
-/** Observed execution timing/cost of one generation of a Turn's K4 intent (ADR-041 §6.2). */
+/** Observed execution timing/cost of one generation of a Turn's K4 intent (ADR-0083). */
 export interface ExecutionUsageFact {
   readonly taskId: string;
   readonly durationMs?: number;
@@ -88,14 +88,14 @@ export type SyncRefusal = DeviceRefusal | 'switching';
 /** The hold code of each refusal, and the projection id prefix of each hold code. */
 const HOLD_CODE = { unbound: DEVICE_NOT_BOUND, revoked: DEVICE_NOT_BOUND, mode: DEVICE_NOT_BOUND, switching: DEVICE_SWITCHING } as const;
 const HOLD_PROJECTION = { [DEVICE_NOT_BOUND]: 'held', [DEVICE_SWITCHING]: 'held-switching' } as const;
-export interface SyncFacts extends Pick<IntentFacts, 'intent'> {
+export interface SyncFacts extends IntentRows {
   /**
-   * The current execution of the Turn's intent started. This is not `IntentFacts.started`, which counts every generation.
+   * The current execution of the Turn's intent started.
    * The store writes the execution row with the intent, so an intent always has one.
    */
   executionStarted(turnId: string): boolean;
   /** Typed decline code of the current execution, when it ended before claim. */
-  declineCode?: IntentFacts['declineCode'];
+  declineCode?(turnId: string): string | undefined;
   /** Preparation error from the K4 intent, when the store exposes it. */
   preparationError?(turnId: string): string | undefined;
   /**
@@ -116,7 +116,7 @@ export interface SyncFacts extends Pick<IntentFacts, 'intent'> {
   dreamHold?(botId: string): number | undefined;
   /** Host clock timestamp when the current execution generation started, for live root-budget duration reserve. */
   executionStartedAt?(turnId: string): number | undefined;
-  /** Observed duration/cost across all started execution generations of this Turn's intent (ADR-041 §6.2). */
+  /** Observed duration/cost across all started execution generations of this Turn's intent (ADR-0083). */
   executionUsages?(turnId: string): readonly ExecutionUsageFact[];
   /** Structured failure fact from a terminal `task.fail` envelope (ADR-057 D9). */
   failure?(turnId: string): TurnFailure | undefined;
@@ -348,13 +348,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   if (!routineThread && selected?.sessionReset !== undefined) turn.sessionReset = selected.sessionReset;
   const base = executionBot.execution;
   const { coordinator: _templateCoordinator, ...payload } = base.payload;
-  const egress = payload.messageEgress;
-  // A delegated reply is capped at BOT_REPLY_MAX_BYTES, and its cursor is B's Turn.
-  const chain = turn.delegationId && egress ? {
-    agentMessageContext: { ...base.agentMessageContext!, freshnessCursor: turn.id },
-    payload: { ...payload, messageEgress: { ...egress, maxBytes: Math.min(egress.maxBytes, BOT_REPLY_MAX_BYTES) } },
-  } : undefined;
-  const execution = { ...base, payload, ...chain };
+  const execution = { ...base, payload };
   // SAFETY: The offer preserves the full template E and adds only protocol payload fields for this Turn.
   const offer = { ...execution, payload: { ...execution.payload, instruction: frozen.instruction,
     ...(isMainThread(state, turn.botId, turn.threadId) && payload.preparation === undefined ? { coordinator: true as const } : {}),

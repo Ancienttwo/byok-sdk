@@ -11,8 +11,8 @@ import { mainThreadId, threadOf, threadStatus, type ThreadRuntimeFacts, type Thr
 import { completeThreadCleanup, readyThreadCleanups } from './rules/thread-actions.js';
 import { threadFacts } from './thread-status.js';
 import { type CheckedOffer, type ContextTurn, type DraftChoices, type OutcomeOffer } from './schema.js';
-import { rootBudgetPolicy, type DelegationTimers, type RootBudgetPolicy } from './delegation.js';
-import { delegationCancelAnswer, type DelegationCancelResult, type IntentCancelResult, type TurnCancelResult } from './rules/delegation.js';
+import { rootBudgetPolicy, type RootBudgetPolicy } from './rules/budget.js';
+import type { IntentCancelResult, TurnCancelResult } from './rules/cancel.js';
 import type { Command, CommandPorts, KeylessCommand } from './rules/commands.js';
 import type { OutcomePorts } from './rules/outcome.js';
 import { type MessageDisposition } from './rules/message.js';
@@ -67,7 +67,6 @@ import {
   cancelOneTurnInHost,
   commitBotOutcomeInHost,
   commitOwnerCommand,
-  deliverDelegationCancels,
   deliverPendingTurnCancels,
   deliverPortForHost,
   enqueueHostIntentInHost,
@@ -89,14 +88,12 @@ import {
   type InjectedHistory,
 } from './host-sync.js';
 import {
-  flushDelegationReplies,
   flushHostCards,
   flushHostDeliveries,
   flushHostWatchChecks,
   reapCardRuns,
   receiveInboundMessage,
   refreshAccountQuota,
-  refreshDelegationDevices,
   refreshToolApprovals,
   runHostPass,
   settleHostCard,
@@ -148,12 +145,8 @@ export interface BotOptions {
    * pack only, so a `totalBytes` that cannot hold the digits of the turn count throws `RangeError` at sync.
    */
   handoff?: HandoffPackBudgets;
-  /** UTF-8 bound of a whole bot_request or bot_reply instruction. Construction refuses a value below the proven minimum. */
+  /** UTF-8 bound of a whole Bot Turn instruction. Construction refuses a value below the proven minimum. */
   instructionMaxBytes?: number;
-  /** A cancel with no terminal after this time shows `uncertain` (§8.3). */
-  cancelGraceMs?: number;
-  /** A claimed chain Turn, or a reply check, with no verdict after this time shows `uncertain` (§8.3). */
-  uncertainAfterMs?: number;
   /**
    * Merge consecutive user inputs to a busy Bot into one Turn before K4 enqueue (#551). Absent means off.
    * Defaults: windowMs 10_000, maxItems 8, maxBytes 8192. Construction refuses a value outside
@@ -243,7 +236,7 @@ export interface BotOptions {
    */
   deviceConcurrency?: number;
   /**
-   * User-adjustable per-root execution duration and cost budget (ADR-041 §6.2).
+   * User-adjustable per-root execution duration and cost budget.
    * Defaults to `maxDurationMs = 2 * 60 * 60 * 1000` (2 hours) and no `maxCost` cap.
    */
   rootBudget?: RootBudgetPolicy;
@@ -290,8 +283,7 @@ export class BotCollaboration {
   private readonly instructionMaxBytes: number;
   private readonly promptBound: string;
   private readonly deviceConcurrency: number;
-  private readonly timers: DelegationTimers;
-  /** User-adjustable per-root duration/cost budget (ADR-041 §6.2). */
+  /** User-adjustable per-root duration/cost budget. */
   private rootBudget: RootBudgetPolicy;
   private readonly coalesce?: CoalescePolicy;
   /** The current outcome offer. Turns frozen before keep their schema; card claims read the current one. */
@@ -330,7 +322,6 @@ export class BotCollaboration {
     this.instructionMaxBytes = config.instructionMaxBytes;
     this.promptBound = config.promptBound;
     this.dreaming = config.dreaming;
-    this.timers = config.timers;
     this.rootBudget = config.rootBudget;
     this.deviceConcurrency = config.deviceConcurrency;
     this.core = createHostExecutionCore(server, ledger, options, {
@@ -344,7 +335,6 @@ export class BotCollaboration {
     });
     const models = () => this.models();
     const offer = () => this.offer;
-    const rootBudget = () => this.rootBudget;
     const snapshot = () => this.snapshot();
     const write = <T,>(apply: (state: LedgerState, rows: ApplicationRows) => T) => this.write(apply);
     const process = () => this.process();
@@ -357,7 +347,7 @@ export class BotCollaboration {
         ledger, core: this.core, options: this.options, now: this.now, models, offer, snapshot, write,
         checkHostInstructions: next => this.checkHostInstructions(next), providersFor, commitOwner,
         watchOrThrow: () => this.watchOrThrow(), refreshQuota: () => this.refreshQuota(), pinThreadSessions,
-        settleChain: result => this.settleChain(result), schedulePass: () => this.schedulePass(),
+        schedulePass: () => this.schedulePass(),
         sync: (s, rows) => this.sync(s, rows), process,
       },
       sync: {
@@ -365,7 +355,7 @@ export class BotCollaboration {
         watchContext: watchContextFn, offer, coalesce: this.coalesce, dreaming: this.dreaming,
         historyTimeoutMs: this.historyTimeoutMs, contextMaxBytes: this.contextMaxBytes, contextTurnLimit: this.contextTurnLimit,
         instructionMaxBytes: this.instructionMaxBytes, handoff: this.handoff, deviceConcurrency: this.deviceConcurrency,
-        timers: this.timers, rootBudget, approvals: () => this.approvals, unread: this.unread,
+        approvals: () => this.approvals, unread: this.unread,
         pendingTurnCancels: this.pendingTurnCancels, sessionPins: this.sessionPins,
       },
       flush: {
@@ -373,9 +363,9 @@ export class BotCollaboration {
         exclusive: work => this.exclusive(work), isClosed: () => this.closed, owner: this.owner,
         ownerOnly: (by, action, target) => this.ownerOnly(by, action, target), commitOwner,
         deliverPort: (st, taskId) => this.deliverPort(st, taskId), watch: this.watch, watchContext: watchContextFn,
-        offer, timers: this.timers, rootBudget, connectorStartTimeoutMs: this.connectorStartTimeoutMs,
+        offer, connectorStartTimeoutMs: this.connectorStartTimeoutMs,
         deliveryTimeoutMs: this.deliveryTimeoutMs, runs: this.runs, unread: this.unread, intentFailures: this.intentFailures,
-        setApprovals: next => { this.approvals = next; }, deliverCancels: () => this.deliverCancels(),
+        setApprovals: next => { this.approvals = next; },
         deliverTurnCancels: () => this.deliverTurnCancels(), syncWithHistory: () => this.syncWithHistory(),
         pinThreadSessions, reportIntentFailures: () => this.reportIntentFailures(),
         mayFreeze: (s, st, turn) => this.mayFreeze(s, st, turn), process,
@@ -426,7 +416,7 @@ export class BotCollaboration {
   setOffer(offer: OutcomeOffer): Promise<void> {
     return this.exclusive(async () => { this.offer = this.checkedOffer(offer); await this.process(); });
   }
-  /** ADR-041 §6.2: replaces the user-adjustable per-root duration/cost budget policy at run time. */
+  /** Replaces the user-adjustable per-root duration/cost budget policy at run time. */
   setRootBudget(policy: RootBudgetPolicy): Promise<void> {
     return this.exclusive(async () => { this.rootBudget = rootBudgetPolicy(policy); await this.process(); });
   }
@@ -596,7 +586,7 @@ export class BotCollaboration {
     return deliverPortForHost(this.ledger, this.options.channel, this.now, state, taskId);
   }
   private commitOwner(commandId: string, command: Command, extra?: (s: LedgerState, state: CollaborationState) => Partial<CommandPorts>): CommitResult {
-    return commitOwnerCommand(this.ledger, this.now, this.rootBudget, this.coalesce, () => this.models(), commandId, command, extra);
+    return commitOwnerCommand(this.ledger, this.now, this.coalesce, () => this.models(), commandId, command, extra);
   }
   private commitKeyless(command: KeylessCommand): CommitResult { return this.commitOwner(randomUUID(), command); }
   private commitCallback(state: CollaborationState, rows: ApplicationRows, commandId: string, command: Command, ports: Omit<CommandPorts, 'now'>): CommitResult {
@@ -619,29 +609,8 @@ export class BotCollaboration {
     return applyHostMessage(input, tx, this.hostIntentMessageHandlers,
       (st, rows, id, cmd, ports) => this.commitCallback(st, rows, id, cmd, ports), (st, id) => this.deliverPort(st, id));
   }
-  /** Owner API ("Cancel", §8.8): idempotently cancels a delegation. */
-  cancelDelegation(id: string, ...by: PrincipalArg): Promise<DelegationCancelResult> {
-    return this.exclusive(async () => {
-      this.ownerOnly(by, 'cancelDelegation', id);
-      const settled = delegationCancelAnswer(this.snapshot(), id);
-      if (settled) return { delegationId: id, ...settled };
-      await this.settleChain(this.commitKeyless({ kind: 'cancel_delegation', delegationId: id }));
-      return { delegationId: id, result: 'cancelled' };
-    });
-  }
-  /** Owner API ("End", §8.3): close a held reply or an uncertain delegation with `abandoned`. */
-  abandonDelegation(id: string, ...by: PrincipalArg): Promise<void> {
-    return this.exclusive(() => { this.ownerOnly(by, 'abandonDelegation', id); return this.settleChain(this.commitKeyless({ kind: 'abandon_delegation', delegationId: id })); });
-  }
-  private async settleChain(result: CommitResult): Promise<void> {
-    if (valueOf<{ deliver: boolean }>(result).deliver) await this.deliverCancels();
-    await this.process();
-  }
   private admitsThreadSubmit(intent: Intent, ledger: LedgerState): boolean { return admitsThreadSubmit(intent, ledger); }
   private admitsDeviceSlot(intent: Intent, state: LedgerState): boolean { return admitsDeviceSlot(intent, state, this.deviceConcurrency); }
-  private async deliverCancels(): Promise<void> {
-    await deliverDelegationCancels(this.ledger, this.core, () => this.snapshot(), apply => this.write(apply));
-  }
   private async deliverTurnCancels(): Promise<void> { await deliverPendingTurnCancels(this.ledger, this.core, this.pendingTurnCancels); }
   /** Host persona mode (#879): records an applied persona revision. */
   async personaReady(botId: string, revision: string): Promise<void> {
@@ -712,12 +681,12 @@ export class BotCollaboration {
     try { await this.core.consume(wake, signal); } finally { await this.process(); }
   });
   drain(): Promise<void> { return this.exclusive(() => this.process()); }
-  /** Owner API. Cancels a Turn, an input batch, or B's chain Turn through its delegation. */
+  /** Owner API. Cancels a Turn or an input batch. */
   cancelTurn(id: string, ...by: PrincipalArg): Promise<TurnCancelResult & { wakePending?: true; drainError?: unknown }> {
     return this.exclusive(async () => { this.ownerOnly(by, 'cancelTurn', id); return this.cancelOneTurn(id); });
   }
   private async cancelOneTurn(id: string): Promise<TurnCancelResult & { wakePending?: true; drainError?: unknown }> {
-    return cancelOneTurnInHost(id, this.ledger, this.core, cmd => this.commitKeyless(cmd), result => this.settleChain(result), () => this.process());
+    return cancelOneTurnInHost(id, this.ledger, this.core, cmd => this.commitKeyless(cmd), () => this.process());
   }
   /** The L owner record of a device (#957, §4.1). A device with no record is L at revision 0. */
   topology(deviceId: string): DeviceTopology { return deviceTopology(this.snapshot(), deviceId); }
@@ -753,7 +722,6 @@ export class BotCollaboration {
   private async refreshQuota(): Promise<void> { await refreshAccountQuota(hostContexts.get(this)!.flush); }
   private pinThreadSessions(): void { pinBotThreadSessions(hostContexts.get(this)!.sync); }
   private sync(s: LedgerState, rows: ApplicationRows, injected?: InjectedHistory): boolean { return syncCollaborationLedger(hostContexts.get(this)!.sync, s, rows, injected); }
-  private async flushReplies(): Promise<void> { await flushDelegationReplies(hostContexts.get(this)!.flush); }
   private flushCards(): void { flushHostCards(hostContexts.get(this)!.flush); }
   private reapRuns(): void { reapCardRuns(this.runs, () => this.snapshot()); }
   private startCard(card: CardStart): void { startHostCard(hostContexts.get(this)!.flush, card); }
@@ -781,7 +749,6 @@ export class BotCollaboration {
       }
     }
   }
-  private async refreshDevices(): Promise<void> { await refreshDelegationDevices(hostContexts.get(this)!.flush); }
   /** A running card stays running in the ledger; the next Host ends it as `restart`. Its start signal aborts here. */
   async close(): Promise<void> {
     this.closed = true; clearTimeout(this.timer); await this.chain; clearTimeout(this.timer);
