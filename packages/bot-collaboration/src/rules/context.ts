@@ -1,6 +1,5 @@
 import { buildHandoffPack, type HandoffPackBudgets, type HandoffTurn } from '@byok-sdk/protocol';
-import { readFrames } from './frame.js';
-import { TURN_SOURCES, type Card, type Question, type Rejection, type Turn } from './turn.js';
+import { TURN_SOURCES, type Card, type MessageRef, type Question, type Rejection, type Turn } from './turn.js';
 import { HISTORY_MAX_ITEMS, HISTORY_MAX_BYTES, HISTORY_OMITTED_NOTICE, historyWindow, fitHistory } from './history.js';
 import { crossBotRequest, delegationBlock, instructionOverhead, isCrossBot, openDelegationsContext } from './delegation.js';
 import { ownerMainTurn, systemPrompt, turnRole, type ContextRoutine, type ContextState, type ProviderSummary } from './schema.js';
@@ -36,7 +35,7 @@ export interface ContextHistory {
   readonly threadDigest?: {
     readonly conclusions: { turnId: string; conclusion: string; summary?: string }[];
     readonly openItems: { kind: 'question' | 'card'; id: string; summary: string }[];
-    readonly forwards?: { turnId: string; author: 'owner' | 'bot'; from: string; fromBotId?: string; text: string; note?: string }[];
+    readonly forwards?: { turnId: string; request: string }[];
   };
 }
 /**
@@ -49,6 +48,7 @@ export interface ContextTurn {
   threadId: string;
   source: Turn['source']; request: string; hop: number; status: Turn['status'];
   conclusion?: string; outcomeSummary: string[]; reply?: string;
+  forwardedFrom?: MessageRef;
 }
 const SOURCES = new Set<string>(TURN_SOURCES);
 const STATUSES = new Set<string>(['queued', 'processing', 'succeeded', 'failed', 'blocked', 'delivered']);
@@ -65,10 +65,18 @@ export function contextTurns(value: unknown, threadId: string | null): ContextTu
     if (!SOURCES.has(text('source')) || !STATUSES.has(text('status')) || !Number.isSafeInteger(r.hop) || (r.hop as number) < 0
       || r.conclusion !== undefined && typeof r.conclusion !== 'string' || r.reply !== undefined && typeof r.reply !== 'string'
       || !Array.isArray(r.outcomeSummary) || r.outcomeSummary.some(key => typeof key !== 'string')) fail();
+    let forwardedFrom: MessageRef | undefined;
+    if (r.forwardedFrom !== undefined) {
+      if (r.forwardedFrom === null || typeof r.forwardedFrom !== 'object' || Array.isArray(r.forwardedFrom)) fail();
+      const ref = r.forwardedFrom as Record<string, unknown>;
+      if (typeof ref.turnId !== 'string' || (ref.inputId !== undefined && typeof ref.inputId !== 'string')) fail();
+      forwardedFrom = { turnId: ref.turnId, ...(ref.inputId === undefined ? {} : { inputId: ref.inputId }) };
+    }
     if (threadId !== null && text('threadId') !== threadId) fail();
     return { id: text('id'), root: text('root'), threadId: text('threadId'), source: r.source as Turn['source'], request: text('request'), hop: r.hop as number,
       status: r.status as Turn['status'], ...(r.conclusion === undefined ? {} : { conclusion: r.conclusion as string }),
-      outcomeSummary: [...r.outcomeSummary as string[]], ...(r.reply === undefined ? {} : { reply: r.reply as string }) };
+      outcomeSummary: [...r.outcomeSummary as string[]], ...(r.reply === undefined ? {} : { reply: r.reply as string }),
+      ...(forwardedFrom === undefined ? {} : { forwardedFrom }) };
   });
 }
 /**
@@ -83,7 +91,10 @@ function contextTurn(turn: Turn | ContextTurn): ContextTurn & { conclusion: stri
   return { id: turn.id, root: turn.root, threadId: turn.threadId, source: turn.source, request: turn.request, hop: turn.hop, status: turn.status, conclusion: turn.conclusion,
     outcomeSummary: 'outcomeSummary' in turn ? [...turn.outcomeSummary]
       : turn.outcome && typeof turn.outcome === 'object' && !Array.isArray(turn.outcome) ? Object.keys(turn.outcome) : [],
-    ...('reply' in turn && turn.reply !== undefined ? { reply: turn.reply } : {}) };
+    ...('reply' in turn && turn.reply !== undefined ? { reply: turn.reply } : {}),
+    ...(turn.forwardedFrom === undefined ? {} : {
+      forwardedFrom: { turnId: turn.forwardedFrom.turnId, ...(turn.forwardedFrom.inputId === undefined ? {} : { inputId: turn.forwardedFrom.inputId }) },
+    }) };
 }
 /** Brief inline suffix of the Bot's own past reactions on a human input Turn, or undefined when none exist (#2751). */
 export function turnReactionNote(
@@ -327,40 +338,6 @@ function cutUtf8(text: string, maxBytes: number): string {
   }
   return out + suffix;
 }
-
-type ForwardDigestEntry = NonNullable<NonNullable<ContextHistory['threadDigest']>['forwards']>[number];
-
-function forwardDigestEntry(row: Turn | ContextTurn, state: ContextState & BotHistoryState): ForwardDigestEntry | undefined {
-  const blocks = readFrames(row.request);
-  if (!blocks || blocks.length > 2) return undefined;
-  const message = blocks[0];
-  if (!message) return undefined;
-  const note = blocks[1];
-  const author = message.meta.author;
-  if (message.label !== 'forwarded message' || (author !== 'owner' && author !== 'bot')) return undefined;
-  if (note !== undefined && (note.label !== 'forward note' || typeof note.meta.author !== 'string')) return undefined;
-  const stored = Object.hasOwn(state.turns, row.id) ? state.turns[row.id] : undefined;
-  const sourceTurn = stored?.forwardedFrom && Object.hasOwn(state.turns, stored.forwardedFrom.turnId)
-    ? state.turns[stored.forwardedFrom.turnId] : undefined;
-  const fromBotId = author === 'bot'
-    ? (typeof message.meta.fromBotId === 'string' ? message.meta.fromBotId : sourceTurn?.botId)
-    : undefined;
-  const from = author === 'owner'
-    ? 'owner'
-    : typeof message.meta.from === 'string'
-      ? message.meta.from
-      : fromBotId !== undefined
-        ? ((Object.hasOwn(state.team.bots, fromBotId) ? state.team.bots[fromBotId]?.name : undefined) ?? fromBotId)
-        : 'bot';
-  return {
-    turnId: row.id,
-    author,
-    from,
-    ...(fromBotId === undefined ? {} : { fromBotId }),
-    text: cutUtf8(message.body, FORWARD_DIGEST_MAX_BYTES),
-    ...(note === undefined ? {} : { note: cutUtf8(note.body, FORWARD_DIGEST_MAX_BYTES) }),
-  };
-}
 /**
  * The frozen instruction of a Bot Turn, from its own history. A Cross-Bot Turn fits `instructionMaxBytes` as a whole.
  * `injected` is the Bot's earlier history from an external authority. Cards, questions and rejected actions stay Host state.
@@ -391,10 +368,9 @@ export function botTurnInstruction<R extends ContextRoutine>(state: ContextState
         const summary = ('reply' in row ? row.reply : undefined) ?? reports.get(row.id);
         return { turnId: row.id, conclusion: row.conclusion!, ...(summary ? { summary } : {}) };
       });
-      const forwards = bounded.flatMap(row => {
-        const digestRow = forwardDigestEntry(row, state);
-        return digestRow ? [digestRow] : [];
-      });
+      const forwards = bounded
+        .filter(row => row.forwardedFrom !== undefined)
+        .map(row => ({ turnId: row.id, request: cutUtf8(row.request, FORWARD_DIGEST_MAX_BYTES) }));
       const openItems: NonNullable<ContextHistory['threadDigest']>['openItems'] = [];
       for (const row of history.questions) if (row.answer === undefined && !row.closed) {
         openItems.push({ kind: 'question', id: row.id, summary: row.value.question });

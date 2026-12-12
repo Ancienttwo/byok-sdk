@@ -27,10 +27,8 @@ export interface ConflictCheckerOptions {
   readonly store: HostStore;
   readonly conversation: () => Conversation;
   readonly server: Pick<ByokServer, 'tasks'>;
-  readonly runtime?: Pick<BotRuntimeAccess, 'accounts'>;
+  readonly runtime: Pick<BotRuntimeAccess, 'accounts'>;
   readonly changed: () => void;
-  readonly now?: () => number;
-  readonly intervalMs?: number;
 }
 
 export interface ConflictCheckResult {
@@ -84,7 +82,7 @@ export function filesFromTimeline(timeline: TaskTimelineSnapshot | undefined): s
 function providerQuotaIssues(
   state: CollaborationState,
   conversation: Conversation,
-  runtime: Pick<BotRuntimeAccess, 'accounts'> | undefined,
+  runtime: Pick<BotRuntimeAccess, 'accounts'>,
   now: number,
 ): Map<string, ProviderQuotaIssue> {
   const issues = new Map<string, ProviderQuotaIssue>();
@@ -98,7 +96,7 @@ function providerQuotaIssues(
     const modelId = 'modelId' in target.selection ? target.selection.modelId : undefined;
     const accounts: (string | null)[] = [
       null,
-      ...(runtime?.accounts?.(template.deviceId, runtimeId).filter(row => !row.paused).map(row => row.id) ?? []),
+      ...(runtime.accounts?.(template.deviceId, runtimeId).filter(row => !row.paused).map(row => row.id) ?? []),
     ];
     let exhaustedCount = 0;
     let earliestReset: number | undefined;
@@ -111,7 +109,7 @@ function providerQuotaIssues(
         continue;
       }
       const read = usage[hash([template.deviceId, runtimeId, account])];
-      if (read?.kind !== 'available') continue;
+      if (!read || read.kind !== 'available') continue;
       let worstRatio = 0;
       for (const window of read.windows) {
         if (window.scope !== undefined && window.scope.kind !== 'account' && window.scope.name !== modelId) continue;
@@ -149,9 +147,9 @@ function providerQuotaIssues(
   return issues;
 }
 
-function coordinatorProvider(state: CollaborationState, botId: string, fallbackModel: string): string {
+function coordinatorProvider(state: CollaborationState, botId: string): string | undefined {
   const cfg = state.providers?.configuration;
-  return cfg?.bots?.[botId]?.coordinator ?? cfg?.coordinator ?? fallbackModel;
+  return cfg?.bots?.[botId]?.coordinator ?? cfg?.coordinator;
 }
 
 /** Formats the conflict-check input given to the Main Bot's `main` on its hidden root. */
@@ -181,7 +179,7 @@ export function conflictCheckPrompt(
       const issue = quotaIssues.get(provider);
       return issue ? `${provider} (${issue.detail})` : provider;
     });
-    lines.push(`  Providers in use: ${providers.length ? providers.join(', ') : 'none'}`);
+    if (providers.length) lines.push(`  Providers in use: ${providers.join(', ')}`);
   }
   const flagged = [...quotaIssues.values()].sort((a, b) => a.provider.localeCompare(b.provider));
   if (flagged.length) {
@@ -195,10 +193,8 @@ export class ConflictChecker {
   readonly #store: HostStore;
   readonly #conversation: () => Conversation;
   readonly #server: Pick<ByokServer, 'tasks'>;
-  readonly #runtime?: Pick<BotRuntimeAccess, 'accounts'>;
+  readonly #runtime: Pick<BotRuntimeAccess, 'accounts'>;
   readonly #changed: () => void;
-  readonly #now: () => number;
-  readonly #intervalMs: number;
   #timer: ReturnType<typeof setInterval> | undefined;
   #running: Promise<ConflictCheckResult> | undefined;
   #stopped = false;
@@ -209,8 +205,6 @@ export class ConflictChecker {
     this.#server = options.server;
     this.#runtime = options.runtime;
     this.#changed = options.changed;
-    this.#now = options.now ?? Date.now;
-    this.#intervalMs = options.intervalMs ?? CONFLICT_CHECK_MS;
   }
 
   start(): void {
@@ -219,7 +213,7 @@ export class ConflictChecker {
       void this.checkNow().catch(error => {
         console.error('Cross-topic conflict check failed:', error);
       });
-    }, this.#intervalMs);
+    }, CONFLICT_CHECK_MS);
     this.#timer.unref();
   }
 
@@ -233,7 +227,7 @@ export class ConflictChecker {
   }
 
   async settled(): Promise<void> {
-    while (this.#running) await this.#running.catch(() => {});
+    while (this.#running) await this.#running;
   }
 
   /** Runs one conflict check pass immediately (used by the 2-hour timer and tests). */
@@ -262,7 +256,7 @@ export class ConflictChecker {
     }
 
     const lastCheckAt = this.#store.conflictCheckAt();
-    const now = this.#now();
+    const now = Date.now();
     const groupsById = new Map(this.#store.groups().map(group => [group.id, group.name] as const));
     const botsById = new Map(this.#store.bots().map(bot => [bot.id, bot] as const));
     const botName = (id: string) => botsById.get(id)?.name ?? id;
@@ -301,7 +295,7 @@ export class ConflictChecker {
 
       for (const row of topicBots) {
         const roots = rootsByBot.get(row.botId);
-        if (!roots?.size) continue;
+        if (!roots || !roots.size) continue;
         const main = conversation.mainThreadId(row.botId);
         const storedTurns = this.#store.turns(row.botId).filter(turn => roots.has(turn.root));
         const liveTurns = Object.values(state.turns).filter(turn => turn.botId === row.botId && roots.has(turn.root));
@@ -341,11 +335,21 @@ export class ConflictChecker {
           if (seenThreads.has(threadId)) continue;
           seenThreads.add(threadId);
           const thread = state.threads[threadId];
-          const threadAt = Math.max(threadTimes.get(threadId) ?? 0, thread?.createdAt ?? 0);
+          const threadAt = Math.max(threadTimes.get(threadId) ?? 0, thread ? thread.createdAt : 0);
           if (threadAt > activityAt) activityAt = threadAt;
-          if (thread?.provider !== undefined) {
-            providers.add(thread.provider);
-            sawThreadOrTurnProvider = true;
+          if (thread) {
+            if (thread.provider !== undefined) {
+              providers.add(thread.provider);
+              sawThreadOrTurnProvider = true;
+            }
+            if (thread.state === 'open') {
+              openThreads.push({
+                title: thread.title,
+                bot: botName(row.botId),
+                status: conversation.bot.threadStatus(threadId, OWNER_PRINCIPAL).status,
+                ...(thread.provider === undefined ? {} : { provider: thread.provider }),
+              });
+            }
           }
           for (const entry of this.#store.transcript(threadId)) {
             if (entry.kind === 'reply') {
@@ -353,18 +357,10 @@ export class ConflictChecker {
               taskIds.add(entry.taskId);
             }
           }
-          if (thread?.state === 'open') {
-            openThreads.push({
-              title: thread.title,
-              bot: botName(row.botId),
-              status: conversation.bot.threadStatus(threadId, OWNER_PRINCIPAL).status,
-              ...(thread.provider === undefined ? {} : { provider: thread.provider }),
-            });
-          }
         }
         if (!sawThreadOrTurnProvider) {
-          const bot = botsById.get(row.botId);
-          if (bot) providers.add(coordinatorProvider(state, row.botId, bot.model));
+          const configured = coordinatorProvider(state, row.botId);
+          if (configured !== undefined) providers.add(configured);
         }
       }
 

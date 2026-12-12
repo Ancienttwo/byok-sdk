@@ -187,7 +187,7 @@ export function quotedMessage(state: Pick<ThreadActionState, 'turns' | 'inputs' 
 function forwardAttribution(state: Pick<ThreadActionState, 'team'>, message: Pick<QuotedMessage, 'author' | 'turn'>): { from?: string; fromBotId?: string } {
   if (message.author !== 'bot') return {};
   const fromBotId = message.turn.botId;
-  return { from: state.team.bots[fromBotId]?.name ?? fromBotId, fromBotId };
+  return { from: state.team.bots[fromBotId]!.name, fromBotId };
 }
 /**
  * The Request of a forward Turn: the quoted message and the optional note, each in its own frame with its author, so the

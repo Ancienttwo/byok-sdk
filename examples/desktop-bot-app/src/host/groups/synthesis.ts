@@ -3,8 +3,7 @@
  * Both ride on the existing owner-forward path (`conversation.forward`, bot authority) and record
  * `author: 'host'` rows in `topic_posts` so they stay idempotent and never spend `BOT_CALLS_PER_POST`.
  */
-import { stateOf, type CollaborationState, type Thread } from '@byok-sdk/bot-collaboration/host-kit';
-import { latestThreadReport } from '@byok-sdk/bot-collaboration/rules';
+import { stateOf, type CollaborationState } from '@byok-sdk/bot-collaboration/host-kit';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import type { Conversation } from '../k8/conversation.ts';
 import type { HostStore } from '../store/store.ts';
@@ -74,34 +73,20 @@ export function topicForwardOriginMap(
     if (row.actionId !== undefined) actionByRoot.set(row.turnId, row.actionId);
   }
   const state = stateOf(conversation.bot.ledger.snapshot().application);
-  const storedByBot = new Map<string, Map<string, string>>();
-  const rootOfTurn = (botId: string, turnId: string): string | undefined => {
-    const live = state.turns[turnId];
-    if (live) return live.root;
-    let index = storedByBot.get(botId);
-    if (!index) {
-      index = new Map(store.turns(botId).map(row => [row.turnId, row.root]));
-      storedByBot.set(botId, index);
-    }
-    return index.get(turnId);
-  };
   let grew = true;
   while (grew) {
     grew = false;
     for (const question of Object.values(state.questions)) {
       if (question.answer === undefined) continue;
       const originTurn = state.turns[question.turnId];
-      const botId = originTurn?.botId ?? store.bots().find(bot => rootOfTurn(bot.id, question.turnId) !== undefined)?.id;
-      if (botId === undefined) continue;
-      const originRoot = rootOfTurn(botId, question.turnId);
-      if (originRoot === undefined) continue;
+      if (!originTurn) continue;
       const answerRoot = hash(['answer', question.id]);
-      if (!kindByRoot.has(answerRoot) && kindByRoot.has(originRoot)) {
-        kindByRoot.set(answerRoot, kindByRoot.get(originRoot)!);
+      if (!kindByRoot.has(answerRoot) && kindByRoot.has(originTurn.root)) {
+        kindByRoot.set(answerRoot, kindByRoot.get(originTurn.root)!);
         grew = true;
       }
-      if (!actionByRoot.has(answerRoot) && actionByRoot.has(originRoot)) {
-        actionByRoot.set(answerRoot, actionByRoot.get(originRoot)!);
+      if (!actionByRoot.has(answerRoot) && actionByRoot.has(originTurn.root)) {
+        actionByRoot.set(answerRoot, actionByRoot.get(originTurn.root)!);
         grew = true;
       }
     }
@@ -161,8 +146,7 @@ function repliesUnderOwnerPost(
     for (const question of Object.values(state.questions)) {
       if (question.answer === undefined) continue;
       const originTurn = state.turns[question.turnId];
-      const originRoot = originTurn?.root ?? [...rootsByBot.values()].map(map => map.get(question.turnId)).find(root => root !== undefined);
-      if (originRoot === undefined || !priorRoots.has(originRoot)) continue;
+      if (!originTurn || !priorRoots.has(originTurn.root)) continue;
       const answerRoot = hash(['answer', question.id]);
       if (!priorRoots.has(answerRoot)) {
         priorRoots.add(answerRoot);
@@ -227,6 +211,7 @@ async function maybeSynthesize(ctx: TopicSynthesisContext): Promise<boolean> {
   const otherReplies = windowReplies.filter(reply => reply.botId !== leadBotId);
   if (!otherReplies.length) return false;
 
+  // K8 keys owner-forwards by (quoted turn, target thread), so pick an unforwarded reply to avoid Forward identity conflict.
   const pickQuote = (candidates: readonly ReplyEntry[]) => [...candidates].reverse()
     .find(reply => Object.hasOwn(state.turns, reply.turnId) && !alreadyForwardedTo(store, conversation, state, reply, leadBotId));
   const quoteReply = pickQuote(otherReplies) ?? pickQuote(windowReplies);
@@ -257,19 +242,6 @@ async function maybeSynthesize(ctx: TopicSynthesisContext): Promise<boolean> {
   });
   await deliver(record);
   return true;
-}
-
-/** Reads optional Job A `evidence` on a resolved thread if present on main. */
-function readThreadEvidence(thread: Thread): string | undefined {
-  if (!('evidence' in thread)) return undefined;
-  const raw = (thread as Thread & { readonly evidence?: unknown }).evidence;
-  if (typeof raw === 'string') return raw.trim() || undefined;
-  if (Array.isArray(raw)) {
-    const parts = raw.map(item => (typeof item === 'string' ? item.trim() : JSON.stringify(item))).filter(Boolean);
-    return parts.length ? parts.join('; ') : undefined;
-  }
-  if (raw !== null && typeof raw === 'object') return JSON.stringify(raw);
-  return undefined;
 }
 
 async function maybeVerify(ctx: TopicSynthesisContext): Promise<boolean> {
@@ -361,20 +333,10 @@ async function maybeVerify(ctx: TopicSynthesisContext): Promise<boolean> {
     for (const thread of worker.threads) {
       const k8Thread = state.threads[thread.threadId];
       if (k8Thread?.state !== 'closed') continue;
-      const evidence = readThreadEvidence(k8Thread);
-      if (evidence !== undefined) {
-        evidenceLines.push(`- Resolved thread "${k8Thread.title}" (${name(worker.botId)}) evidence: ${evidence}`);
-        continue;
-      }
-      const threadReplies = store.transcript(k8Thread.id).filter((entry): entry is ReplyEntry => entry.kind === 'reply');
-      if (threadReplies.length) {
-        for (const reply of threadReplies) {
+      // TODO(Job A): include typed `k8Thread.evidence` items here once Job A lands on main.
+      for (const reply of store.transcript(k8Thread.id)) {
+        if (reply.kind === 'reply') {
           evidenceLines.push(`- Resolved thread "${k8Thread.title}" (${name(worker.botId)}): ${reply.text}`);
-        }
-      } else {
-        const report = latestThreadReport(state, k8Thread.id);
-        if (report?.summary) {
-          evidenceLines.push(`- Resolved thread "${k8Thread.title}" (${name(worker.botId)}): ${report.summary}`);
         }
       }
     }
