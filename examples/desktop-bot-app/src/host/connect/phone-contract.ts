@@ -4,7 +4,9 @@
  * without pulling Node Host code into hardened QuickJS bundles.
  */
 import type { BridgeMethods } from '../../bridge/protocol.ts';
-import type { PhoneRemoteMethod } from './remote-bridge.ts';
+import type { BoardView } from '../conversation/types.ts';
+import type { ConversationItem, ThreadView } from '../conversation/view.ts';
+import type { PhoneRemoteMethod, RemoteCallResult } from './remote-bridge.ts';
 
 export { BRIDGE_VERSION, type BridgeErrorCode, type HostState } from '../../bridge/protocol.ts';
 export type { Draft, DraftUpdate } from '../conversation/view.ts';
@@ -14,10 +16,36 @@ export {
   type PhoneRemoteMethod,
   type RemoteBridgeEvent,
   type RemoteCallOptions,
-  type RemoteCallResult,
   type RemoteSetupHint,
 } from './remote-bridge.ts';
 
-export type PhoneBridgeMethods = { readonly [M in PhoneRemoteMethod]: BridgeMethods[M] };
-export type PhoneMethodParams<M extends PhoneRemoteMethod> = BridgeMethods[M]['params'];
-export type PhoneMethodResult<M extends PhoneRemoteMethod> = BridgeMethods[M]['result'];
+// A report's title, subjects and summary envelope are on its board.view item.
+// Phones render no gen-ui report surface, so thread.report returns only the rev.
+export interface PhoneReportRead {
+  readonly rev: number;
+}
+
+type Widget = Extract<ConversationItem, { kind: 'widget' }>;
+type PhoneWidget = Pick<Widget, 'kind' | 'key' | 'rev' | 'folded' | 'acceptedActions'>;
+export type PhoneConversationItem = Exclude<ConversationItem, { kind: 'page' | 'widget' }> | PhoneWidget;
+export type PhoneThreadView = Omit<ThreadView, 'items' | 'artifacts'> & {
+  readonly items: readonly PhoneConversationItem[];
+  readonly artifacts: readonly Extract<PhoneConversationItem, { kind: 'widget' | 'report' }>['key'][];
+};
+export type PhoneBoardView = Omit<BoardView, 'thread'> & { readonly thread?: PhoneThreadView };
+
+type PhoneResults = {
+  'thread.report': PhoneReportRead;
+  'board.view': PhoneBoardView;
+};
+export type PhoneBridgeMethods = {
+  readonly [M in PhoneRemoteMethod]: {
+    readonly params: BridgeMethods[M]['params'];
+    readonly result: M extends keyof PhoneResults ? PhoneResults[M] : BridgeMethods[M]['result'];
+  };
+};
+export type PhoneMethodParams<M extends PhoneRemoteMethod> = PhoneBridgeMethods[M]['params'];
+export type PhoneMethodResult<M extends PhoneRemoteMethod> = PhoneBridgeMethods[M]['result'];
+export type PhoneCallResult<M extends PhoneRemoteMethod = PhoneRemoteMethod> =
+  | { readonly ok: true; readonly result: PhoneMethodResult<M> }
+  | Extract<RemoteCallResult, { ok: false }>;

@@ -14,6 +14,7 @@ import type {
   ToolTimelineState,
 } from '@byok-sdk/server';
 import type { BridgeErrorCode, BridgeMethods, HostState } from '../../bridge/protocol.ts';
+import type { WidgetItemId } from '../../widgets/spec.ts';
 import type { ActivityCard } from '../activity/cards.ts';
 import type { CardLabelledId, CardSubject } from '../conversation/card-types.ts';
 import type { ModelChoice, RolePreset } from '../conversation/catalog.ts';
@@ -27,10 +28,10 @@ import type {
   InlineApproval,
   PromptItem,
   Question,
-  ThreadView,
 } from '../conversation/view.ts';
 import type { ReportSurfaceRead } from '../genui/wire.ts';
 import type { BotActivity, ThreadApproval, ThreadGroup, ThreadReason, ThreadSummary } from '../threads/project.ts';
+import type { PhoneBoardView, PhoneCallResult, PhoneConversationItem, PhoneMethodResult, PhoneReportRead, PhoneThreadView } from './phone-contract.ts';
 import type { PhoneRemoteMethod, RemoteBridgeEvent, RemoteCallResult } from './remote-bridge.ts';
 
 const BLOCKED = Symbol('blocked');
@@ -168,7 +169,7 @@ function projectThreadCancel(raw: TurnCancelResult): TurnCancelResult | typeof B
 }
 
 /** Drops the report's surface: phones render no report surface, and its components carry the bound data. */
-function projectReportRead(raw: ReportSurfaceRead): unknown {
+function projectReportRead(raw: ReportSurfaceRead): PhoneReportRead | typeof BLOCKED {
   if (!isPlainRecord(raw) || !isFiniteNumber(raw.rev)) return BLOCKED;
   return { rev: raw.rev };
 }
@@ -885,7 +886,7 @@ function projectCardSubject(raw: unknown): CardSubject | undefined {
   }
 }
 
-function projectConversationItem(raw: unknown): ConversationItem | undefined {
+function projectConversationItem(raw: unknown): PhoneConversationItem | undefined {
   if (!isPlainRecord(raw) || typeof raw.kind !== 'string' || typeof raw.key !== 'string') return undefined;
   switch (raw.kind) {
     case 'input': {
@@ -1027,15 +1028,17 @@ function projectConversationItem(raw: unknown): ConversationItem | undefined {
     }
     case 'widget': {
       // Drop the surface and the action table: phones render no widget surfaces or actions.
-      if (!isFiniteNumber(raw.rev) || typeof raw.folded !== 'boolean') return undefined;
+      if (!/^w(?:0|[1-9]\d*)$/.test(raw.key) || !isFiniteNumber(raw.rev) || typeof raw.folded !== 'boolean') {
+        return undefined;
+      }
       const acceptedActions = copyStringArray(raw.acceptedActions);
       return {
         kind: 'widget',
-        key: raw.key,
+        key: raw.key as WidgetItemId,
         rev: raw.rev,
         folded: raw.folded,
         ...(acceptedActions !== undefined ? { acceptedActions } : {}),
-      } as unknown as ConversationItem;
+      };
     }
     case 'threads': {
       if (typeof raw.folded !== 'boolean' || !Array.isArray(raw.threads)) return undefined;
@@ -1093,7 +1096,7 @@ function projectConversationItem(raw: unknown): ConversationItem | undefined {
   }
 }
 
-function projectThreadView(raw: unknown): ThreadView | undefined {
+function projectThreadView(raw: unknown): PhoneThreadView | undefined {
   if (!isPlainRecord(raw) || typeof raw.botId !== 'string' || typeof raw.threadId !== 'string') return undefined;
   const thread = projectThreadSummary(raw.thread);
   if (thread === undefined || !Array.isArray(raw.items)) return undefined;
@@ -1101,10 +1104,13 @@ function projectThreadView(raw: unknown): ThreadView | undefined {
   const cancellable = copyStringArray(raw.cancellable);
   if (artifacts === undefined || cancellable === undefined || !Array.isArray(raw.forwardTargets)) return undefined;
 
-  const items: ConversationItem[] = [];
+  const items: PhoneConversationItem[] = [];
+  const visible = new Set<string>();
   for (const item of raw.items) {
     const projected = projectConversationItem(item);
-    if (projected !== undefined) items.push(projected);
+    if (projected === undefined) continue;
+    items.push(projected);
+    if (projected.kind === 'widget' || projected.kind === 'report') visible.add(projected.key);
   }
   const forwardTargets: ForwardTarget[] = [];
   for (const target of raw.forwardTargets) {
@@ -1117,13 +1123,13 @@ function projectThreadView(raw: unknown): ThreadView | undefined {
     threadId: raw.threadId,
     thread,
     items,
-    artifacts: artifacts as ThreadView['artifacts'],
+    artifacts: artifacts.filter((key): key is PhoneThreadView['artifacts'][number] => visible.has(key)),
     cancellable,
     forwardTargets,
   };
 }
 
-function projectBoardView(raw: BoardView): BoardView | typeof BLOCKED {
+function projectBoardView(raw: BoardView): PhoneBoardView | typeof BLOCKED {
   if (!isPlainRecord(raw) || !Array.isArray(raw.bots) || !Array.isArray(raw.roles)
     || !Array.isArray(raw.models) || !Array.isArray(raw.groups)
     || !isFiniteNumber(raw.needsYou) || typeof raw.busy !== 'boolean' || typeof raw.deviceName !== 'string') {
@@ -1159,7 +1165,7 @@ function projectBoardView(raw: BoardView): BoardView | typeof BLOCKED {
     }
     bot = { botId: raw.bot.botId, groups: botGroups };
   }
-  let thread: ThreadView | undefined;
+  let thread: PhoneThreadView | undefined;
   if (raw.thread !== undefined) {
     thread = projectThreadView(raw.thread);
     if (thread === undefined) return BLOCKED;
@@ -1177,13 +1183,15 @@ function projectBoardView(raw: BoardView): BoardView | typeof BLOCKED {
   };
 }
 
-type Projector = (result: never) => unknown;
+type PhoneProjectors = {
+  readonly [M in PhoneRemoteMethod]: (raw: BridgeMethods[M]['result']) => PhoneMethodResult<M> | typeof BLOCKED;
+};
 
 /**
  * Exhaustive per-method allowlist projection table, typed against `PHONE_REMOTE_METHODS`
  * (`PhoneRemoteMethod`) so adding a phone method without an explicit projector fails to compile.
  */
-export const PHONE_RESULT_PROJECTORS = {
+export const PHONE_RESULT_PROJECTORS: PhoneProjectors = {
   status: projectHostState,
   'board.view': projectBoardView,
   'thread.report': projectReportRead,
@@ -1197,7 +1205,7 @@ export const PHONE_RESULT_PROJECTORS = {
   'activity.approve': projectNull,
   'activity.reject': projectNull,
   'thread.act': projectThreadAct,
-} as const satisfies Record<PhoneRemoteMethod, Projector>;
+};
 
 /**
  * Closed outbound sanitizer for pushed `RemoteBridgeEvent`s: accepts only the closed
@@ -1236,7 +1244,7 @@ export function sanitizePhoneBridgeEvent(event: unknown): RemoteBridgeEvent | nu
 export function sanitizePhoneCallResult<M extends PhoneRemoteMethod>(
   method: M,
   result: RemoteCallResult<M>,
-): RemoteCallResult<M> {
+): PhoneCallResult<M> {
   if (!result.ok) {
     if (result.code === 'remote_method_forbidden') {
       return {
@@ -1254,9 +1262,9 @@ export function sanitizePhoneCallResult<M extends PhoneRemoteMethod>(
   if (!Object.hasOwn(PHONE_RESULT_PROJECTORS, method)) {
     return { ok: false, code: 'method_failed', message: ERROR_LABELS.method_failed };
   }
-  const projected = PHONE_RESULT_PROJECTORS[method](result.result as never);
+  const projected = PHONE_RESULT_PROJECTORS[method](result.result);
   if (projected === BLOCKED) {
     return { ok: false, code: 'method_failed', message: ERROR_LABELS.method_failed };
   }
-  return { ok: true, result: projected as BridgeMethods[M]['result'] };
+  return { ok: true, result: projected };
 }

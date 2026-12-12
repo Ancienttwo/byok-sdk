@@ -22,7 +22,7 @@ pub mod update;
 /// Product name read at build time from `nsh-app/nsh.json` (`name`).
 pub const PRODUCT_NAME: &str = env!("BYOK_PRODUCT_NAME");
 
-/// SDK product id read at build time from the trailing segment of `nsh-app/nsh.json` (`id`).
+/// SDK product id read at build time from `brand.config.ts` (`productId`).
 pub const PRODUCT_ID: &str = env!("BYOK_PRODUCT_ID");
 
 pub use bridge::{

@@ -964,6 +964,24 @@ test('root CI composition admits only the exact helper and prefix, retaining the
   }
 });
 
+test('only the exact private desktop phone contract can be added', t => {
+  const f = fixture(t), dir = 'examples/desktop-bot-app', path = dir + '/package.json';
+  const { exports: entry, ...before } = JSON.parse(readFileSync(new URL('../../' + path, import.meta.url), 'utf8'));
+  f.write(path, before);
+  rebase(f, 'desktop without phone entry');
+  const write = value => f.write(path, { ...before, exports: value });
+  write(entry);
+  assert.ok(selectImpact([path], f).families.includes('desktop'));
+  for (const value of [{ './phone-contract': './src/host/launch.ts' }, { ...entry, '.': './src/host/launch.ts' }]) {
+    write(value);
+    assert.throws(() => selectImpact([path], f), /changes more than the reviewed fields/);
+  }
+  write(entry);
+  rebase(f, 'desktop with phone entry');
+  f.write(path, before);
+  assert.throws(() => selectImpact([path], f), /changes more than the reviewed fields/);
+});
+
 test('the desktop package command is admitted exactly and an altered command is refused', t => {
   const f = fixture(t), dir = 'examples/desktop-bot-app', path = `${dir}/package.json`;
   const app = JSON.parse(readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8'));
