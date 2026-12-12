@@ -171,8 +171,8 @@ describe('schema-17 report rows', () => {
 /** The save receipts that name a report by `r<id>`; a page's (`g<id>`) are another artifact's. */
 const RECEIPTS = `
 CREATE TABLE artifact_saves (service TEXT NOT NULL, bot_id TEXT NOT NULL, artifact_key TEXT NOT NULL, kind TEXT NOT NULL, item_id TEXT NOT NULL, PRIMARY KEY (service, bot_id, artifact_key, kind)) STRICT;
-CREATE TABLE notion_saves (bot_id TEXT NOT NULL, artifact_key TEXT NOT NULL, kind TEXT NOT NULL, page_id TEXT NOT NULL, PRIMARY KEY (bot_id, artifact_key, kind)) STRICT;
-CREATE TABLE cli_artifact_saves (connector TEXT NOT NULL, account TEXT NOT NULL, artifact_id TEXT NOT NULL, format TEXT NOT NULL, remote_id TEXT NOT NULL, PRIMARY KEY (connector, account, artifact_id, format)) STRICT;`;
+CREATE TABLE notion_saves (bot_id TEXT NOT NULL, artifact_key TEXT NOT NULL, kind TEXT NOT NULL, page_id TEXT NOT NULL, rev INTEGER NOT NULL, PRIMARY KEY (bot_id, artifact_key, kind)) STRICT;
+CREATE TABLE cli_artifact_saves (connector TEXT NOT NULL, account TEXT NOT NULL, artifact_id TEXT NOT NULL, format TEXT NOT NULL, remote_id TEXT NOT NULL, rev INTEGER NOT NULL, PRIMARY KEY (connector, account, artifact_id, format)) STRICT;`;
 const OLD_SCHEMA = `CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT; INSERT INTO meta VALUES ('schema', 17), ('widget_seq', 1);
 CREATE TABLE entries (seq INTEGER PRIMARY KEY AUTOINCREMENT, action_id TEXT UNIQUE) STRICT;
 CREATE TABLE topics (id TEXT PRIMARY KEY, viewed INTEGER NOT NULL) STRICT; INSERT INTO topics VALUES ('t1', 3);
@@ -212,9 +212,23 @@ describe('migrateHostStore', () => {
   const digest = (file: string) => (existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex') : null);
 
   it('folds the WAL, copies every other table by column name and its sequence, and replaces the file', () => {
-    const file = store17([[1, JSON.stringify({ ...finance, id: 'w1' })]]);
+    // Written before its Notion and CLI receipts had a rev: no saved rev can be known, so none of them is kept.
+    const file = store17([[1, JSON.stringify({ ...finance, id: 'w1' })]], [], `DROP TABLE notion_saves; DROP TABLE cli_artifact_saves;
+      CREATE TABLE notion_saves (bot_id TEXT NOT NULL, artifact_key TEXT NOT NULL, kind TEXT NOT NULL, page_id TEXT NOT NULL, PRIMARY KEY (bot_id, artifact_key, kind)) STRICT;
+      CREATE TABLE cli_artifact_saves (connector TEXT NOT NULL, account TEXT NOT NULL, artifact_id TEXT NOT NULL, format TEXT NOT NULL, remote_id TEXT NOT NULL, PRIMARY KEY (connector, account, artifact_id, format)) STRICT;
+      INSERT INTO notion_saves VALUES ('b', 'r9', 'report', 'n9');
+      INSERT INTO cli_artifact_saves VALUES ('feishu', 'me', 'b/r9', 'markdown', 'x9'), ('dingtalk', 'me', 'b/g1', 'markdown', 'x1');`);
     expect(existsSync(`${file}-wal`)).toBe(true);
-    migrateHostStore(file, NEW_SCHEMA, convertStoreRows);
+    const logged: unknown[][] = [];
+    const log = console.error;
+    console.error = (...line: unknown[]) => { logged.push(line); };
+    try {
+      migrateHostStore(file, NEW_SCHEMA, convertStoreRows);
+    } finally {
+      console.error = log;
+    }
+    expect(logged).toHaveLength(1);
+    expect(String(logged[0]![0]).includes('dropped 3 Notion, 飞书 and 钉钉 save receipts')).toBe(true);
     const migrated = new DatabaseSync(file, { readOnly: true });
     try {
       expect(migrated.prepare(`SELECT key, value FROM meta ORDER BY key`).all()).toEqual([{ key: 'schema', value: 18 }, { key: 'widget_seq', value: 1 }]);
@@ -223,6 +237,7 @@ describe('migrateHostStore', () => {
       expect(migrated.prepare(`SELECT count(*) AS n FROM widget_actions`).get()).toEqual({ n: 1 });
       expect(migrated.prepare(`SELECT id, viewed, budget FROM topics`).all()).toEqual([{ id: 't1', viewed: 3, budget: null }]);
       expect(migrated.prepare(`SELECT count(*) AS n FROM standing_rules`).get()).toEqual({ n: 0 });
+      expect(migrated.prepare(`SELECT (SELECT count(*) FROM notion_saves) + (SELECT count(*) FROM cli_artifact_saves) AS n`).get()).toEqual({ n: 0 });
     } finally {
       migrated.close();
     }
@@ -286,8 +301,8 @@ describe('migrateHostStore', () => {
     const file = store17([[1, JSON.stringify(w01)]], [[2, 1, ...kept], [3, 1, ...dropped]], `
       INSERT INTO artifact_saves VALUES ('drive', 'b', 'r2', 'report_pdf', 'f2'), ('drive', 'b', 'r3', 'report_pdf', 'f3'),
         ('onedrive', 'b', 'r3', 'report_table', 'o3'), ('onedrive', 'b', 'g3', 'page_html', 'p3');
-      INSERT INTO notion_saves VALUES ('b', 'r2', 'report', 'n2'), ('b', 'r3', 'report', 'n3');
-      INSERT INTO cli_artifact_saves VALUES ('feishu', 'me', 'b/r2', 'markdown', 'x2'), ('feishu', 'me', 'b/r3', 'markdown', 'x3');`);
+      INSERT INTO notion_saves VALUES ('b', 'r2', 'report', 'n2', 1), ('b', 'r3', 'report', 'n3', 1);
+      INSERT INTO cli_artifact_saves VALUES ('feishu', 'me', 'b/r2', 'markdown', 'x2', 1), ('feishu', 'me', 'b/r3', 'markdown', 'x3', 1);`);
     const logged: unknown[][] = [];
     const log = console.error;
     console.error = (...line: unknown[]) => { logged.push(line); };
