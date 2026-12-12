@@ -7,11 +7,11 @@ test("a thread command's refusal reads K8's leading code; any other failure read
   expect(threadErrorText({ code: "invalid_params", message: "provider_unavailable: The selected provider is not available" }))
     .toBe("That AI can't take work right now. Pick another one, or try again later.");
   expect(threadErrorText({ code: "invalid_params", message: "thread_closed: the thread is closed" }))
-    .toBe("This thread is closed. Reopen it first.");
+    .toBe("This task is closed. Reopen it first.");
   // A refusal K8 did not word, or another bridge failure, keeps the bridge's own copy.
   expect(threadErrorText({ code: "invalid_params", message: "thread.open needs a title" })).toBe("The request wasn't accepted.");
   expect(threadErrorText({ code: "host_exited", message: "thread_closed: stale" })).toBe("The app has stopped running.");
-  expect(refusalText("thread_closed")).toBe("This thread is closed. Reopen it first.");
+  expect(refusalText("thread_closed")).toBe("This task is closed. Reopen it first.");
   expect(refusalText("unheard_of")).toBe("The operation failed.");
 });
 
