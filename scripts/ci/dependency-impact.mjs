@@ -95,7 +95,7 @@ export function dependencyLockImpact(before, after, { cwd, admitted = [] }) {
     for (const field of fields) {
       if (!isDeepStrictEqual(record[field] ?? {}, manifest[field] ?? {})) fail(`lock ${dir || 'root'} ${field} differs from manifest`);
     }
-    if (!isDeepStrictEqual(specs(before.workspaces[dir]), specs(record))) roots.add(dir);
+    if (fields.some(field => !isDeepStrictEqual(before.workspaces[dir]?.[field] ?? {}, record[field] ?? {}))) roots.add(dir);
     const old = structuredClone(before.workspaces[dir]), next = structuredClone(record);
     // #2396: admit only the new client MCP hub bin declared by its manifest.
     if (dir === 'packages/client' && plain(next.bin) && !Object.hasOwn(old.bin ?? {}, 'byok-mcp-hub')

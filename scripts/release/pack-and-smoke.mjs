@@ -447,8 +447,13 @@ try {
     assertNpmCoreClosure(JSON.parse(run(npmInvocation.command, [...npmInvocation.prefix, 'ls', '@byok-sdk/core', '--all', '--json'], smokeDir)), releaseVersion, 'release-pack');
     const clientManifest = JSON.parse(readFileSync(path.join(smokeDir, 'node_modules', '@byok-sdk', 'client', 'package.json'), 'utf8'));
     if (clientManifest.dependencies['@juicesharp/rpiv-todo'] !== undefined) throw new Error('packed client retained a second npm todo authority');
+    for (const bundledTodoInput of ['@juicesharp/rpiv-i18n', '@juicesharp/rpiv-config']) {
+      if (clientManifest.dependencies[bundledTodoInput] !== undefined) {
+        throw new Error(`packed client retained bundled todo build input ${bundledTodoInput} in runtime dependencies`);
+      }
+    }
     console.log('[release-pack] client dependencies=' + Object.keys(clientManifest.dependencies).length +
-      '; delta from M1a: -rpiv-todo +rpiv-i18n +rpiv-config +typebox +official Pi closure (pi-ai, pi-agent-core, chord, pi-codemode, pi-mcp, pi-schema, pi-telemetry, pi-tui)');
+      '; delta from M1a: -rpiv-todo +typebox +official Pi closure (pi-ai, pi-agent-core, chord, pi-codemode, pi-mcp, pi-schema, pi-telemetry, pi-tui)');
 
     const installedAgentBin = path.join(smokeDir, 'node_modules', '@byok-sdk', 'client', 'dist', 'bin', 'byok-agent.js');
     const emptyAgentHome = path.join(smokeDir, 'empty-agent-home');
