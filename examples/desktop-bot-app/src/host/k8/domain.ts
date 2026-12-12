@@ -354,6 +354,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     },
   });
   const widgets = new WidgetService({
+    snapshotSources: context.snapshotSources,
     server: context.server, serverUrl: context.daemonConfig.serverUrl, conversation, store, changed: () => service.changed(),
     composeReport: (args, caller) => {
       const result = composeReport(args, caller, reportExtensions);

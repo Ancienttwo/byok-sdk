@@ -7,7 +7,7 @@ import { productToolsetPolicy } from '../permissions/product-toolsets.ts';
 import { HostStore, USER_BOT_TOOLSETS_MAX } from '../store/store.ts';
 import { WidgetService } from '../widgets/service.ts';
 import { MARKET_DATA_TOOLSET_ID } from './identity.ts';
-import { handleMarketDataCall, marketDataToolset } from './mcp-server.ts';
+import { handleMarketDataCall, marketDataToolset, marketSnapshotSources } from './mcp-server.ts';
 
 const bot = { id: 'bot', name: 'Bot', role: 'Research', persona: '', model: 'pi' };
 const agentRef = { agentId: bot.id, profileRevision: '1' };
@@ -27,6 +27,7 @@ test('commits each validated market snapshot through render_widget using its ori
   store.saveBot(bot, () => {});
   const observations: Extract<DaemonTaskMcpObservations, { status: 'active' }>['entries'][number][] = [];
   const service = new WidgetService({
+    snapshotSources: marketSnapshotSources,
     server: { tasks: { attempt: async () => ({ status: 'running' }) } } as unknown as ByokServer,
     serverUrl: 'http://127.0.0.1:1',
     daemon: {
@@ -74,11 +75,11 @@ test('commits each validated market snapshot through render_widget using its ori
       }));
       expect(await response.json()).toMatchObject({ ok: true });
     }
-    expect(store.widgets(bot.id).map(({ item }) => item)).toMatchObject([
-      { component: 'price_trend', snapshot: { asOf: '2025-10-13' } },
-      { component: 'kpi_strip', snapshot: { asOf: '2026-12-11' } },
-      { component: 'price_chart', snapshot: { asOf: '2025-10-13' } },
-      { component: 'relative_trend', snapshot: { asOf: '2025-10-13' } },
+    expect(store.widgets(bot.id).map(({ component, record }) => ({ component, bindings: Object.values(record.bindings) }))).toMatchObject([
+      { component: 'price_trend', bindings: [{ snapshotRoot: { asOf: '2025-10-13' } }] },
+      { component: 'kpi_strip', bindings: [{ snapshotRoot: { asOf: '2026-12-11' } }] },
+      { component: 'price_chart', bindings: [{ snapshotRoot: { asOf: '2025-10-13' } }] },
+      { component: 'relative_trend', bindings: [{ snapshotRoot: { asOf: '2025-10-13' } }] },
     ]);
   } finally {
     await service.close();

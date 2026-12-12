@@ -67,6 +67,7 @@ import {
 } from './widgets/protocol.ts';
 import { filePortStore } from './loopback-port.ts';
 import { lateWidgetRoute } from './widgets/service.ts';
+import type { SnapshotSource } from './widgets/snapshot.ts';
 import { localTool, ToolConnections } from './tools/connections.ts';
 import { catalogRuntimePath, catalogToolsRoot } from './tools/dependency-plan.ts';
 
@@ -75,6 +76,8 @@ export interface HostCompositionOptions {
   readonly productName: string;
   readonly connect?: ConnectOptions;
   readonly usage?: UsageOptions;
+  /** Only these data producers can back verified finance cards. */
+  readonly snapshotSources?: readonly SnapshotSource[];
   readonly productToolsets?: readonly ProductReservedToolsetSpec[];
   /** The app's release version, reported as the daemon's Local Agent release. */
   readonly releaseVersion: string;
@@ -684,6 +687,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       consumers: { bind: late.bind },
       connect: options.connect, usage: options.usage, productToolsets, permissions: permissionsStore(permissions), toolDecisions, sdkHelperHost: options.sdkHosting?.helperHost,
       ...(widgets ? { widgets } : {}),
+      snapshotSources: options.snapshotSources ?? [],
       ...(pages ? { pages } : {}),
       ...(outlookTools ? { outlookTools } : {}),
       reportExtensions: options.reportExtensions ?? defaultReportExtensions,

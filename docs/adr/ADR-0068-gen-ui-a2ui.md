@@ -126,10 +126,10 @@ Host 绑定组件有四组要求。
 - **resolver 由应用提供。** 签名是：输入绑定表里的一条，输出 `{snapshotRoot, sourceId}`，或者拒绝。profile 只检查 resolver 的输出，不知道 MCP、task 或观测索引。
 - **profile 的检查。** 一个绑定名，要满足下面三点才写入 `/bindings/<name>`：
   1. `snapshotRoot` 通过使用它的那个组件类型的封闭快照校验器（D5）。绑定项记下准入它的组件类型，之后换组件类型就要重新准入。
-  2. `sourceId` 在应用的可信来源策略里。byok-sdk 桌面版以冻结 toolset 的绑定为键（`snapshot.ts:17-28`）。一次回显输入的调用只证明发生过回显，可信策略不收这类工具。
+  2. `sourceId` 在应用的可信来源策略里。桌面 Host 在 [#2975](https://github.com/aimpact-inc/byok-sdk/issues/2975) 按 task 冻结的 `toolsetId`、服务器和工具名逐项匹配应用声明的 `snapshotSources`。通过后才交给 gen-ui 作为 `task-observation`。允许调用工具本身不能证明数据来源，单纯回显输入的工具不得登记。定制版在 Host 扩展里声明自己的受信数据生产者，和权限规则分开维护。
   3. `/bindings/<name>` 只存 `snapshotRoot`，不存原始工具结果。
 - **byok-sdk 桌面版的 resolver。** ADR-053 D5 的规则全部移到这里，不进 profile：
-  - `snapshotRef` 解析到恰好一个成功、在本 task 范围内的观测；
+  - `snapshotRef` 解析到恰好一个成功、在本 task 范围内的观测，重复调用时按 [ADR-053 D5](./ADR-0053-chat-dynamic-widgets.md) 用临时编号选择；
   - 单次 task 断言、`isError === false`、`exposure: "direct"`；
   - 提交前不让出执行；
   - 按 pointer 选值（今天由 `examples/desktop-bot-app/src/host/widgets/snapshot.ts:87-100` 与 `examples/desktop-bot-app/src/widgets/validate.ts:137-162` 完成）。
@@ -233,7 +233,7 @@ Host 绑定组件有四组要求。
   - **astrozi-ai 的命理目录**：在 `mingli-ui` 与 `fengshui-ui`。
   - **外部使用者的目录**：用同一套注册 API。
 - **版本。** `catalogId` 是不透明字符串，带主版本号，例如 `aimpact-inc/gen-ui/standard/v1`。未知目录与组件按 D4 处理。
-- **宿主绑定由声明判定。** D3.1 的声明取代 `ReportBlockRegistry.kindClass` 的手写分类（`examples/desktop-bot-app/src/host/reports/defaults.ts:38`）。`resolve` 与 `rerun` 仍由应用提供：前者就是 D3.3 的 resolver，后者负责重跑单块。
+- **宿主绑定由声明判定。** D3.1 的声明取代 `ReportBlockRegistry.kindClass` 的手写分类（`examples/desktop-bot-app/src/host/reports/defaults.ts:38`）。`resolve` 与 `rerun` 仍由应用提供：前者就是 D3.3 的 resolver，后者负责重跑单块。gen-ui 只存 `snapshotRoot`，`RerunBlockContext` 也只带绑定名，所以 `resolve` 在固定快照时一并给出重跑所需的数据请求（桌面版是被引用 widget 那一版的 `snapshotRef`），Host 把它按 `blockId` 存在研报记录旁，重试时交给 `rerun`；它不进模型读取、`thread.report` 与渲染数据。公版 `rerun` 仍回 `unavailable`（Host 不自己调用数据工具），能自己取数的定制版用这份请求重跑；17 迁移来的研报没有请求，重试同样得到 `unavailable`。
 
 ### D6. 筛选、可见性与导出
 
@@ -256,7 +256,7 @@ Host 绑定组件有四组要求。
 ### D7. Host store
 
 - **schema 升版。** `SCHEMA_VERSION` 从 14（`examples/desktop-bot-app/src/host/store/store.ts:36`）升一版，存 surface：组件表、绑定、呈现、`rev` 与块尝试。
-- **不写迁移器。** 按 ADR-057 D11 不写迁移器：旧 store 打开即拒绝，并提示新建 store 与 K8 账本（`store.ts:156-166`）。旧文件原样留着，新建时不删除也不覆盖。用户的旧对话与其中的 widget、研报不会带过来。
+- **一次性迁移器（[#2975 的迁移决定](https://github.com/aimpact-inc/byok-sdk/issues/2975#issuecomment-7642435307)取代原来的“不写迁移器”）。** schema 17 的 store 打开时迁到 18，迁移前的文件留作 `<store>.schema17`。没法如实迁移的 widget 变成 `UpgradeRequired` 占位，迁移后仍无法收下的研报连同它的保存回执一起丢掉，并记一行日志（研报 id 和原因代码）。低于 17 的 store 仍按 ADR-057 D11 打开即拒绝，提示新建 store 与 K8 账本，旧文件原样留着。
 - **GA 前提。** 这一代价只在桌面版 GA 之前可以接受。如果 GA 早于 S4，要重新评估。
 - **范围。** 本条只管桌面版的本地 store。AiphaBee 云端已存的研报怎么处置见 O4。
 
@@ -345,7 +345,7 @@ S4 的内容：
 | D9 AI 解读语义 token | 保留：标准目录的叙述组件读取 `ai-narrative*` token |
 | D10 兼容 | `upgrade_required` 仍是唯一回退；三种情况按 D4 处理，单块由 Host 原位替换 |
 | D11 安全（含 `redactSecrets`） | 保留为应用的 Host 规则 |
-| D12 四个扩展点 | 证据来源、禁词表、存储出口保留；块注册表由 profile 声明取代；`resolve` 即 D3.3 的 resolver，`rerun` 保留 |
+| D12 四个扩展点 | 按 [#2975](https://github.com/Ancienttwo/byok-sdk/issues/2975) 修订为两个：块注册表（`resolve` 即 D3.3 的 resolver，`rerun` 保留）与存储出口；证据来源与禁词表移入 item 配置（fin-ui adapter 与 `checkText`），见 ADR-056 D12 |
 | D13 上游未定项 | 并入 O4 |
 | D14 分期与验收 | 由本 ADR 的 D8、D9 取代；真实模型检查的做法与基线沿用到 S3 |
 | D15 关键指标条与估值敏感性 | 移入 fin-ui 目录 |
