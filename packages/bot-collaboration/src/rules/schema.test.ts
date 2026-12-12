@@ -2,7 +2,8 @@ import { expect, it } from 'vitest';
 import { addTurn, type Turn } from './turn';
 import { BotTurnOutcomeSchemaError, BOT_TURN_OUTCOME_CONTRACT, PROVIDER_ENUM_MAX, validateResultOutcome, type ResultSchema } from '@byok-sdk/protocol';
 import { applyDraftChoices, COORDINATOR_SYSTEM_PROMPT, DEFAULT_CONFIRMABLE, DRAFT_CHOICE_MAX_LENGTH, DRAFT_CHOICE_VALUES_MAX, EXECUTOR_SYSTEM_PROMPT,
-  outcomeOffer, outcomeSchema, SYSTEM_PROMPT, SYSTEM_PROMPT_MAX, systemPrompt, type ContextState, type DraftChoices } from './schema';
+  outcomeOffer, outcomeSchema, runDeadlineOf, SYSTEM_PROMPT, SYSTEM_PROMPT_MAX, systemPrompt, type ContextState, type DraftChoices } from './schema';
+import { PROPOSE_RULE_ACTION, PROPOSE_RULE_RUN_DEADLINE_MS } from './standing-rules';
 import { addMainThread, addThread, mainThreadId, ownerThreadId, routineThreadId, THREAD_OVERVIEW_MAX, type ThreadOverviewMeta } from './threads';
 import { watchThreadId } from './watches';
 
@@ -217,6 +218,8 @@ it('ADR-057 D2 / D5: composes role-specific v4 schemas for main, executor thread
   const execProps = execSchema.properties!;
   expect(execProps.delegate!.items!.properties!.to!.enum).toEqual(['main']);
   expect(execProps).toHaveProperty('confirmable_action');
+  expect(execProps.propose_rule!.properties!.action!.enum).toEqual(['send_message']);
+  expect(mainProps).not.toHaveProperty('propose_rule');
   expect(execProps.resolve_thread!.items!.properties!.threadId!.enum).toEqual([work.id]);
   for (const forbidden of ['open_thread', 'message_thread', 'forward_to_thread', 'retitle_thread', 'retarget_thread',
     'create_routine', 'update_routine', 'cancel_routine', 'create_bot', 'team_note']) {
@@ -262,4 +265,13 @@ it('ADR-057 D7 R5: shared thread-overview enum caps at 16 with needs_you threads
   for (const kind of ['forward_to_thread', 'resolve_thread', 'retitle_thread', 'retarget_thread'] as const) {
     expect(schema.properties![kind]!.items!.properties!.threadId!.enum).toEqual(targets);
   }
+});
+
+it('ADR-0084: reserves propose_rule in outcomeOffer, gives it a run deadline, and includes prompt guidance on executor only', () => {
+  expect(() => outcomeOffer({ confirmable: [{ action: PROPOSE_RULE_ACTION, draft: DEFAULT_CONFIRMABLE[0].draft, runDeadlineMs: 15_000 }] }))
+    .toThrow(`The confirmable action ${PROPOSE_RULE_ACTION} is K8's own standing-rule proposal branch`);
+  expect(runDeadlineOf(undefined, PROPOSE_RULE_ACTION)).toBe(PROPOSE_RULE_RUN_DEADLINE_MS);
+  expect(EXECUTOR_SYSTEM_PROMPT).toContain('propose_rule');
+  expect(COORDINATOR_SYSTEM_PROMPT).not.toContain('propose_rule');
+  expect(systemPrompt(['confirmable_action'], undefined, 'executor')).not.toContain('propose_rule');
 });

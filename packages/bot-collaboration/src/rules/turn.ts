@@ -2,6 +2,8 @@ import type { AskUserAction, ConfirmableAction, InputImageBlobRef } from '@byok-
 import { sealAtBoundary, validateInputImages, type Authority, type BatchTurn, type CoalesceState } from './coalesce.js';
 import { ThreadError, type SessionResetReason, type ThreadsState } from './threads.js';
 import type { WatchCard } from './watches.js';
+import type { CardConfirmer } from './standing-rules.js';
+export type { CardConfirmer };
 
 /**
  * Turn rows and the rows that a Turn makes, as pure rules (#739 D1). The functions change only the rows
@@ -142,6 +144,10 @@ export interface Card {
   runEnd?: CardRunEnd;
   /** ADR-059 D9: a `watch_*` card. The connector writes this Worker copy; its success writes the ledger's watch row. */
   watch?: WatchCard;
+  /** Who confirmed this card when `state === 'confirmed'` (ADR-0084). */
+  confirmedBy?: CardConfirmer;
+  /** Standing rule id that auto-confirmed this card when `confirmedBy === 'rule'`. */
+  confirmedRuleId?: string;
 }
 /** `closed`: the owner closed the question's thread before an answer (D4a). A later answer refuses with `thread_closed`. */
 export interface Question { id: string; turnId: string; value: AskUserAction; answer?: string; closed?: true }

@@ -10,7 +10,7 @@ import {
 } from '../bot-turn-outcome';
 import {
   isReactionEmoji, REACTION_EMOJI_MAX_BYTES,
-  type BotTurnOutcome, type MessageThreadAction, type OpenThreadAction, type ReactAction,
+  type BotTurnOutcome, type MessageThreadAction, type OpenThreadAction, type ProposeRuleAction, type ReactAction,
   type ResolveThreadAction, type RetargetThreadAction, type RetitleThreadAction,
 } from '../index';
 import type { BotTurnOutcomeKind, CancelDelegationAction } from '../bot-turn-outcome';
@@ -121,6 +121,7 @@ const worker = () => composeBotTurnOutcomeSchema({
   delegate: F.delegate({ to: [self] }),
   ask_user: F.askUser(),
   confirmable_action: F.confirmableAction({ actions: confirmables }),
+  propose_rule: F.proposeRule({ actions: ['send_email', 'send_message'] }),
   resolve_thread: F.resolveThread({ threadIds: [threadIds[0]] }),
   cancel_delegation: F.cancelDelegation({ delegationIds: [maxDelegationIds[0], maxDelegationIds[1]!] }),
   react: F.react({ messageRefs: inputIds }),
@@ -526,5 +527,22 @@ describe('bot-turn-outcome.v4 threads and decision cards', () => {
       expect(isReactionEmoji(bad), JSON.stringify(bad)).toBe(false);
       expect(validateResultOutcome(contract(), react([{ messageRef: inputIds[0], emoji: bad }])).ok, JSON.stringify(bad)).toBe(false);
     }
+  });
+
+  it('bounds propose_rule action enum, reason length and blank-text rejection', () => {
+    const workerContract = { contract: BOT_TURN_OUTCOME_CONTRACT, schema: worker() };
+    const proposal: ProposeRuleAction = { action: 'send_email', reason: 'x'.repeat(200) };
+    const outcome: BotTurnOutcome = { propose_rule: proposal };
+    expect(BOT_TURN_OUTCOME_LIMITS.proposeRuleReasonMaxLength).toBe(200);
+    expect(validateResultOutcome(workerContract, outcome).ok).toBe(true);
+    expect(validateResultOutcome(workerContract, { propose_rule: { action: 'unknown', reason: 'Confirmed twice' } }).ok).toBe(false);
+    expect(validateResultOutcome(workerContract, { propose_rule: { action: 'send_email', reason: '' } }).ok).toBe(false);
+    expect(validateResultOutcome(workerContract, { propose_rule: { action: 'send_email', reason: 'x'.repeat(201) } }).ok).toBe(false);
+    expect(validateResultOutcome(workerContract, { propose_rule: { action: 'send_email', reason: '   ' } })).toMatchObject({
+      ok: false, reason: 'contract-mismatch',
+      issues: [{ pointer: '/propose_rule/reason', keyword: 'blank-text', message: 'Blank text' }],
+    });
+    expect(validateResultOutcome(workerContract, { propose_rule: { action: 'send_email', reason: 'ok', extra: true } }).ok).toBe(false);
+    expect(validateResultOutcome(contract(), outcome).ok).toBe(false);
   });
 });

@@ -353,6 +353,7 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
         }
       }
       card.state = command.decision;
+      if (command.decision === 'confirmed') card.confirmedBy = 'owner';
       return accepted();
     }
     case 'cancel_card': {

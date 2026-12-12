@@ -4,6 +4,7 @@ import { crossBot } from './__tests__/cross-bot.test-support';
 import type { CardStart } from './commit';
 import type { Card } from './model';
 import { DEFAULT_CONFIRMABLE } from './schema';
+import { PROPOSE_RULE_ACTION, PROPOSE_RULE_RUN_DEADLINE_MS } from './rules/standing-rules';
 
 // ADR-058 D4 acceptance: a long external effect does not hold the Host pass.
 let fixture: TestTeam;
@@ -71,4 +72,45 @@ it('a confirmed card whose action the Host offer no longer has fails with no sta
   await t.host().setOffer({ confirmable: [{ ...BROWSER_RUN, runDeadlineMs: 60_000 }] });
   await t.host().decide(second.id, 'confirmed');
   expect(started).toEqual([{ id: second.id, action: 'browser_run', draft: { url: 'https://example.com/2' }, deadlineAt: now + 60_000 }]);
+});
+
+it('ADR-0084: standing rule auto-confirms and starts a matching card immediately, while removing the rule leaves confirmed cards intact', async () => {
+  const now = Date.now(), started: CardStart[] = [];
+  let activeRuleId: string | undefined = 'rule-browser';
+  fixture = await openTeam({ routeMessages: true, now: () => now, bot: {
+    outcome: { confirmable: [BROWSER_RUN] },
+    matchStandingRule: (botId, action) => (botId === 'main' && action === 'browser_run' ? activeRuleId : undefined),
+    connector: { start: card => { started.push(card); } },
+  } });
+  const work = await t.host().openThread('main', { requestId: 'standing', title: 'Standing' });
+  const first = await t.host().input('auto-1', 'Open page', { threadId: work });
+  await t.finish(first, { confirmable_action: [{ action: 'browser_run', summary: 'Open page', draft: { url: 'https://example.com/1' } }] });
+  const autoCard = Object.values(t.host().snapshot().cards)[0]!;
+  expect(autoCard).toMatchObject({ state: 'confirmed', confirmedBy: 'rule', confirmedRuleId: 'rule-browser' });
+  expect(started).toEqual([{ id: autoCard.id, action: 'browser_run', draft: { url: 'https://example.com/1' }, deadlineAt: now + 15 * 60_000 }]);
+  expect(await t.host().settleCard(autoCard.id, { result: { ok: true } })).toEqual({ outcome: 'settled' });
+  const resultTurn = Object.values(t.host().snapshot().turns).find(row => row.source === 'action_result')!;
+  await t.finish(resultTurn.id);
+
+  // Removing the rule stops future auto-confirmations without altering the already-confirmed card.
+  activeRuleId = undefined;
+  const second = await t.host().input('auto-2', 'Open another page', { threadId: work });
+  await t.finish(second, {
+    confirmable_action: [{ action: 'browser_run', summary: 'Open page 2', draft: { url: 'https://example.com/2' } }],
+    propose_rule: { action: 'browser_run', reason: 'Owner confirmed browser_run twice' },
+  });
+  const cards = Object.values(t.host().snapshot().cards);
+  const manualCard = cards.find(c => c.id !== autoCard.id && c.action.action === 'browser_run')!;
+  const proposeCard = cards.find(c => c.action.action === PROPOSE_RULE_ACTION)!;
+  expect(t.host().snapshot().cards[autoCard.id]).toMatchObject({ state: 'confirmed', confirmedBy: 'rule', confirmedRuleId: 'rule-browser', conclusion: 'succeeded' });
+  expect(manualCard.state).toBe('pending');
+  expect(proposeCard.state).toBe('pending');
+  await t.host().decide(proposeCard.id, 'confirmed');
+  expect(t.host().snapshot().cards[proposeCard.id]).toMatchObject({ state: 'confirmed', confirmedBy: 'owner' });
+  expect(started.at(-1)).toEqual({
+    id: proposeCard.id,
+    action: PROPOSE_RULE_ACTION,
+    draft: { botId: 'main', action: 'browser_run', reason: 'Owner confirmed browser_run twice' },
+    deadlineAt: now + PROPOSE_RULE_RUN_DEADLINE_MS,
+  });
 });
