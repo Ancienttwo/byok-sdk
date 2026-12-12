@@ -288,7 +288,8 @@ export function migrateHostStore(file: string, schemaSql: string, convert: (db: 
   rmSync(target, { force: true });
   readSqliteSnapshot(file, (old, copyPath) => {
     const rows = convert(old);
-    const db = new DatabaseSync(target);
+    // Tables copy in name order, children before parents; `foreign_key_check` checks the whole store once at the end.
+    const db = new DatabaseSync(target, { enableForeignKeyConstraints: false });
     let built = false;
     try {
       db.prepare('ATTACH DATABASE ? AS old').run(copyPath);
