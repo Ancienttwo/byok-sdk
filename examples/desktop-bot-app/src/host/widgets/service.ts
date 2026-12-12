@@ -39,6 +39,18 @@ export function admitWidget(args: ModelArgs, snapshot: unknown) {
   };
 }
 
+/**
+ * Writes one validated `render_widget` call. A finance call binds the snapshot that its pointer selects in `result`,
+ * the data tool result that the service resolved for it; any other call has no result.
+ */
+export function writeRenderedWidget(store: Pick<HostStore, 'writeWidget'>, caller: WidgetCaller, args: ModelArgs, result?: unknown):
+  WidgetOutcome<RenderWidgetResult> {
+  const target = { component: args.component, replaces: args.replaces };
+  if (!('snapshotRef' in args)) return store.writeWidget(caller, target, admitWidget(args, undefined));
+  const selected = validateSnapshot(args, result);
+  return selected.ok ? store.writeWidget(caller, target, admitWidget(args, selected.value)) : selected;
+}
+
 export type WidgetHandler = (request: Request) => Promise<Response>;
 
 /** A refusal outside the tool result. The child maps 401 to one JSON-RPC error and every other status to another. */
@@ -179,8 +191,7 @@ export class WidgetService {
       for (;;) {
         const attempt = await server.tasks.attempt(taskId);
         if (!attempt || attempt.cancellation !== undefined || (attempt.status !== 'claimed' && attempt.status !== 'running')) return widgetTaskInactive();
-        const target = { component: args.value.component, replaces: args.value.replaces };
-        if (!('snapshotRef' in args.value)) return store.writeWidget(caller, target, admitWidget(args.value, undefined));
+        if (!('snapshotRef' in args.value)) return writeRenderedWidget(store, caller, args.value);
         if (!caller.activeTurn()) return widgetTaskInactive();
         if (shutdownSignal?.aborted) return snapshotRefUnavailable();
         if (waitSignal?.aborted) return snapshotRefUnresolved();
@@ -188,9 +199,7 @@ export class WidgetService {
         // Keep the final index read and the store's transactional K8 check and write in one synchronous step.
         const snapshot = resolveSnapshot(daemon.readTaskMcpObservations(taskId), args.value.snapshotRef);
         if (!('afterRevision' in snapshot)) {
-          if (!snapshot.ok) return snapshot;
-          const selected = validateSnapshot(args.value, snapshot.value);
-          return selected.ok ? store.writeWidget(caller, target, admitWidget(args.value, selected.value)) : selected;
+          return snapshot.ok ? writeRenderedWidget(store, caller, args.value, snapshot.value) : snapshot;
         }
 
         if (waitSignal === undefined) {

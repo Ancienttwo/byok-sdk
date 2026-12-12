@@ -6,12 +6,13 @@ import { WIDGET_LIMITS } from './limits.ts';
 import {
   BASE_CATALOG, FINANCE_PROPS, FULL_CATALOG, type FinanceComponent, type FinanceModelArgs, type ModelArgs,
 } from './spec.ts';
+import type { HostItemRecord } from '@aimpact-inc/gen-ui-host';
+import { admitWidget } from '../host/widgets/service.ts';
 import type { WidgetFailure, WidgetOutcome } from './types.ts';
-import { buildWidgetItem, validateWidgetArgs as validateArgs } from './validate.ts';
+import { validateSnapshot as selectSnapshot, validateWidgetArgs as validateArgs } from './validate.ts';
 
 const { argsSchemas: ARGS_SCHEMAS, inputSchema: renderWidgetInputSchema } = FULL_CATALOG;
 const validateWidgetArgs = (args: unknown) => validateArgs(args, FULL_CATALOG);
-const first = { id: 'w1', rev: 1 } as const;
 const ref = { server: 'findata', tool: 'get', input: {} };
 const nested = (depth: number): unknown => JSON.parse('['.repeat(depth) + ']'.repeat(depth));
 /** Read back from the emitted JSON Schema, not from the zod schema that it came from. */
@@ -19,11 +20,23 @@ const advertised = z.fromJSONSchema(JSON.parse(JSON.stringify(renderWidgetInputS
 const submit = { actionId: 'go', label: 'Go' };
 const option = { id: 'a', label: 'A' };
 
-/** Both steps, as the Host runs them. */
+/** The snapshot step and gen-ui's admission of a validated call, as the Host's write step runs them. */
+function admit(args: ModelArgs, payload: unknown, id: `w${number}` = 'w1', current?: HostItemRecord) {
+  if (!('snapshotRef' in args)) return admitWidget(args, undefined)(id, current);
+  const selected = selectSnapshot(args, payload);
+  return selected.ok ? admitWidget(args, selected.value)(id, current) : selected;
+}
+
+/** Every step, as the Host runs them. */
 function render(args: Record<string, unknown>, payload?: unknown): WidgetOutcome<unknown> {
   const parsed = validateWidgetArgs(args);
-  return parsed.ok ? buildWidgetItem(parsed.value, first, payload) : parsed;
+  return parsed.ok ? admit(parsed.value, payload) : parsed;
 }
+
+const recordOf = (outcome: WidgetOutcome<{ record: HostItemRecord }>): HostItemRecord => {
+  if (!outcome.ok) throw new Error(`Expected an admitted widget, got ${JSON.stringify(outcome.failure)}`);
+  return outcome.value.record;
+};
 
 function failure(outcome: WidgetOutcome<unknown>): WidgetFailure {
   if (outcome.ok) throw new Error('Expected a refusal');
@@ -39,11 +52,21 @@ const snapshotIssues = (component: FinanceComponent, snapshot: unknown, props: R
   summary(render({ component, props, snapshotRef: ref }, snapshot));
 
 describe('golden fixtures', () => {
-  it.each([...GOLDEN, ...LIVE_UPDATES, ...ADDED])('$name builds its item', ({ args, payload, item }) => {
+  // The drift check between the widget fixtures and gen-ui's admission under the desktop item config.
+  it.each([...GOLDEN, ...ADDED])('$name admits under the card item config', ({ args, payload, item }) => {
     const parsed = validateWidgetArgs({ ...args });
     expect(parsed).toEqual({ ok: true, value: args });
-    expect(buildWidgetItem(args, { id: item.id, rev: item.rev }, payload)).toEqual({ ok: true, value: item });
     expect(advertised.safeParse(args).success).toBe(true);
+    const record = recordOf(admit(args, payload, item.id));
+    expect(record).toMatchObject({ itemId: item.id, rev: 1, presentation: 'card' });
+    // A finance widget binds its one snapshot, whose status is the state the mock shows.
+    expect(Object.values(record.bindings).map(({ status }) => status)).toEqual('snapshotRef' in args ? [item.state] : []);
+  });
+
+  it.each(LIVE_UPDATES)('$name admits as the next rev of its target', ({ args, payload, item }) => {
+    const target = [...GOLDEN, ...ADDED].find(({ item: { id } }) => id === item.id)!;
+    const current = recordOf(admit(target.args, target.payload, item.id));
+    expect(recordOf(admit(args, payload, item.id, current))).toMatchObject({ itemId: item.id, rev: item.rev });
   });
 
   it('cover every component, so each one is checked against the advertised schema', () => {
@@ -282,14 +305,13 @@ describe('snapshots', () => {
     expect(snapshotIssues('change_list', { asOf, items })).toEqual(['WIDGET_TOO_LARGE', ' over-cap']);
   });
 
-  it('copies the tool result and the props into the item', () => {
+  it('copies the tool result and the props into the record', () => {
     const payload = structuredClone(peers);
     const args: FinanceModelArgs = { component: 'peer_comparison', props: { title: 'Peers' }, snapshotRef: ref };
-    const finance = buildWidgetItem(args, first, payload);
+    const finance = recordOf(admit(args, payload));
     const table: ModelArgs = { component: 'table', props: { columns: [{ key: 'a', label: '', type: 'text' }], rows: [{ a: 'x' }] } };
-    const base = buildWidgetItem(table, first);
+    const base = recordOf(admit(table, undefined));
     const before = JSON.stringify([finance, base]);
-    expect(finance.ok && base.ok).toBe(true);
     payload.values.roe.HBLH = 999;
     payload.metrics[0]!.label = 'changed';
     payload.metrics.push({ ...payload.metrics[0]! });
@@ -301,11 +323,11 @@ describe('snapshots', () => {
 
   it('copies an own __proto__ company key as a key, not as a prototype', () => {
     const roe = JSON.parse('{"__proto__":{"value":1,"asOf":"2026-11-27"}}');
-    const built = render({ component: 'metric_table', props: {}, snapshotRef: ref }, {
+    const record = recordOf(admit({ component: 'metric_table', props: {}, snapshotRef: ref }, {
       asOf, metrics: [roeMetric], companies: [{ code: '__proto__', name: '' }], cells: { roe },
-    });
-    if (!built.ok) throw new Error('Expected an item');
-    const copied = (built.value as { snapshot: { cells: { roe: object } } }).snapshot.cells.roe;
+    }));
+    const [binding] = Object.values(record.bindings);
+    const copied = (binding!.snapshotRoot as { cells: { roe: object } }).cells.roe;
     expect(JSON.stringify(copied)).toBe('{"__proto__":{"value":1,"asOf":"2026-11-27"}}');
     expect(copied).not.toBe(roe);
     expect(Object.getPrototypeOf(copied)).toBe(Object.prototype);
@@ -351,7 +373,7 @@ describe('snapshots', () => {
   it('follows RFC 6901 escapes and array indexes, and refuses a malformed pointer', () => {
     const snapshot = { asOf, subject, holders: [], totalHolders: 0 };
     const at = (pointer: string) =>
-      buildWidgetItem({ component: 'shareholding', props: {}, snapshotRef: { ...ref, pointer } } as FinanceModelArgs, first, { 'a/b~c': [snapshot] }).ok;
+      selectSnapshot({ component: 'shareholding', props: {}, snapshotRef: { ...ref, pointer } } as FinanceModelArgs, { 'a/b~c': [snapshot] }).ok;
     expect(['/a~1b~0c/0', '/a~1b~0c/00', '/a~1b~0c/length', 'a~1b~0c/0', '/a~1b~2c/0'].map(at)).toEqual([true, false, false, false, false]);
   });
 });

@@ -179,14 +179,15 @@ function frame(tree: Tree, props: { title?: string | undefined; code?: string | 
 function translateBase(args: BaseModelArgs): WidgetSubmission {
   const tree = new Tree();
   const uiInitial: Record<string, unknown> = {};
-  const actions: Record<string, WidgetActionFacts> = {};
+  // Model-chosen ids such as `__proto__` become keys: collect them, then let fromEntries create own properties.
+  const actions = new Map<string, WidgetActionFacts>();
   const intake = (action: ActionSpec, required: readonly string[] = []) => {
-    actions[action.actionId] = {
+    actions.set(action.actionId, {
       label: action.label,
       ...(action.destructive === undefined ? {} : { destructive: action.destructive }),
       ...(action.confirm === undefined ? {} : { confirm: action.confirm }),
       ...(required.length === 0 ? {} : { required }),
-    };
+    });
   };
   let body: string;
   switch (args.component) {
@@ -205,18 +206,18 @@ function translateBase(args: BaseModelArgs): WidgetSubmission {
     }
     case 'form': {
       const { fields, submit } = args.props;
-      const context: Record<string, unknown> = {};
+      const context = new Map<string, unknown>();
       const children = fields.map((field, index) => {
         const path = `/ui/f${index}`;
         uiInitial[`f${index}`] = field.default ?? '';
-        context[field.id] = { '@path': path };
+        context.set(field.id, { '@path': path });
         return tree.within(`/props/fields/${index}`, () => tree.add({
           component: 'ChoicePicker', label: field.label, selectionMode: 'single',
           options: field.options.map(option => ({ label: option.label, value: option.value })), value: { '@path': path },
         }));
       });
       intake(submit, fields.filter(field => field.required === true).map(field => field.id));
-      body = tree.add({ component: 'Form', children, submitLabel: submit.label, action: eventOf(submit, context) });
+      body = tree.add({ component: 'Form', children, submitLabel: submit.label, action: eventOf(submit, Object.fromEntries(context)) });
       break;
     }
     case 'confirm_action': {
@@ -243,7 +244,7 @@ function translateBase(args: BaseModelArgs): WidgetSubmission {
       body = addBlock(tree, args as Block, '/props');
   }
   frame(tree, args.props, body);
-  return { components: tree.components, uiInitial, actions, pointers: tree.pointers };
+  return { components: tree.components, uiInitial, actions: Object.fromEntries(actions), pointers: tree.pointers };
 }
 
 function translateFinance(args: FinanceModelArgs, rev: number): WidgetSubmission {
