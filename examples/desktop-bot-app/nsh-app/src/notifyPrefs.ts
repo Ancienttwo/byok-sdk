@@ -1,21 +1,33 @@
 import { signal, Storage } from "nsh";
+import { CLI_CONNECTORS, type CliConnectorId } from "../../src/bridge/domains/cli-connectors.ts";
 
 /**
  * When and how the app may show a system notification (DESIGN.md §32, ADR-0069): on by default, with the system's sound
  * unless `sound` is off; `insist` also keeps the Dock icon (Windows: the taskbar button) asking until the owner comes
  * back. Quiet hours, when set, hold every notification from `quietFrom` to `quietTo` (local hours, 0–23; the span may
- * cross midnight). Kept on the device.
+ * cross midnight). `phone` also sends each one, as one line, to the owner's own chat in 飞书 or 钉钉 (`channel`, through
+ * `<id>.sendToSelf`); `phone.done` adds a line when a thread finishes. Kept on the device.
  */
 export interface NotifyPrefs {
   readonly enabled: boolean;
   readonly sound: boolean;
   readonly insist: boolean;
   readonly quiet: { readonly from: number; readonly to: number } | null;
+  readonly phone: PhonePush;
+}
+
+/** Phone push (#3062): on or off, where it goes (null until a connected service is picked), and whether finished threads go too. */
+export interface PhonePush {
+  readonly on: boolean;
+  readonly channel: CliConnectorId | null;
+  readonly done: boolean;
 }
 
 const STORAGE_KEY = "notify-prefs";
 export const DEFAULT_QUIET = { from: 22, to: 8 } as const;
-const prefsSignal = signal<NotifyPrefs>({ enabled: true, sound: true, insist: false, quiet: null });
+const prefsSignal = signal<NotifyPrefs>({
+  enabled: true, sound: true, insist: false, quiet: null, phone: { on: false, channel: null, done: false },
+});
 
 export const notifyPrefs = (): NotifyPrefs => prefsSignal();
 
@@ -31,12 +43,21 @@ export async function loadNotifyPrefs(): Promise<void> {
   const saved = await Storage.getItem(STORAGE_KEY);
   if (saved === null) return;
   try {
-    const parsed = JSON.parse(saved) as { enabled?: unknown; sound?: unknown; insist?: unknown; quiet?: { from?: unknown; to?: unknown } | null };
+    const parsed = JSON.parse(saved) as {
+      enabled?: unknown; sound?: unknown; insist?: unknown; quiet?: { from?: unknown; to?: unknown } | null;
+      phone?: { on?: unknown; channel?: unknown; done?: unknown };
+    };
+    const channel = parsed.phone?.channel;
     prefsSignal.set({
       enabled: parsed.enabled !== false,
       sound: parsed.sound !== false,
       insist: parsed.insist === true,
       quiet: parsed.quiet && hour(parsed.quiet.from) && hour(parsed.quiet.to) ? { from: parsed.quiet.from, to: parsed.quiet.to } : null,
+      phone: {
+        on: parsed.phone?.on === true,
+        channel: (CLI_CONNECTORS as readonly unknown[]).includes(channel) ? channel as CliConnectorId : null,
+        done: parsed.phone?.done === true,
+      },
     });
   } catch {
     // An unreadable entry: the defaults stand.
@@ -44,7 +65,7 @@ export async function loadNotifyPrefs(): Promise<void> {
 }
 
 /** Whether `at` falls in the quiet hours (from inclusive, to exclusive; equal hours mean all day). */
-export function inQuietHours(prefs: NotifyPrefs, at: Date): boolean {
+export function inQuietHours(prefs: Pick<NotifyPrefs, "quiet">, at: Date): boolean {
   if (prefs.quiet === null) return false;
   const { from, to } = prefs.quiet;
   const now = at.getHours();

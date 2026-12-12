@@ -42,6 +42,8 @@ export interface RadioGroupItemProps {
   disabled?: boolean;
   accessibilityLabel?: string;
   testID?: string;
+  /** A picture between the ring and the label (a service's mark). */
+  leading?: JSX.Element;
   /** Trailing content read with the item (a status badge). */
   children?: JSX.Element;
 }
@@ -71,6 +73,7 @@ export function RadioGroupItem(props: RadioGroupItemProps) {
           <View testID={props.testID ? `${props.testID}-dot` : undefined} class="size-1.5 rounded-full bg-primary-foreground" />
         </If>
       </View>
+      {props.leading}
       <View class="min-w-0 flex-1 gap-1">
         <Text class="text-sm font-medium leading-snug text-foreground">{props.label}</Text>
         <If when={Boolean(props.description)}>

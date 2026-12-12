@@ -1550,6 +1550,10 @@ tile, its name, and once connected a success badge and `⋯`. No description lin
   Outlook), the same row as Google Drive's (§39). On: every report the Bot makes is saved there by itself, again when
   it changes; Outlook lets the Bot write drafts and read the calendar. Off: the owner saves from the report view.
   Notion's root page is named in the app's language at sign-in ("作品" or "Artifacts").
+- **Phone push** (ADR-0069 D7). Settings › General › Notifications, under quiet hours: "Also send to my phone" (a
+  switch), then one radio row per service (its mark in a 32 pt tile and its name; a service not connected is dimmed with
+  an outline `Connect` that opens Settings › Connections), then "Also when a task is done" (a switch). The switch is off
+  and disabled while no service is connected. No description lines.
 
 ## 42. The conversation in the Claude Projects style (owner 2026-12-12)
 

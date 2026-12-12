@@ -1,8 +1,11 @@
 import { Text, View } from "nsh";
 import { asksWithDock } from "../../desktop.ts";
 import { formattingLocale, t } from "../../i18n.ts";
-import { DEFAULT_QUIET, notifyPrefs, saveNotifyPrefs } from "../../notifyPrefs.ts";
-import { Select, Switch } from "../../ui/index.ts";
+import { DEFAULT_QUIET, notifyPrefs, saveNotifyPrefs, type PhonePush } from "../../notifyPrefs.ts";
+import { CLI_CONNECTORS } from "../../../../src/bridge/domains/cli-connectors.ts";
+import { cliConnectorConnected, openSettings } from "../../store.ts";
+import { Button, RadioGroup, RadioGroupItem, Select, Switch } from "../../ui/index.ts";
+import { ConnectorMark } from "./ConnectorMark.tsx";
 import { Row } from "./SettingsLayout.tsx";
 
 /** Each hour of the day as a clock time ("22:00", "10 PM") in the app's locale. */
@@ -15,11 +18,20 @@ const hours = () => Array.from({ length: 24 }, (_, hour) => ({
  * Settings › General › Notifications (DESIGN.md §32, §36): one switch for system notifications when something needs the
  * owner, its sound, one that keeps the Dock icon (taskbar button) asking until the owner comes back, and quiet hours
  * that hold them all. A notification names the Bot, the thread and what kind of thing it needs,
- * never what the Bot wrote (ADR-0069).
+ * never what the Bot wrote (ADR-0069). Phone push (#3062, §41) sends the same line to the owner's own chat in 飞书 or 钉钉:
+ * a switch, one row per service (its mark and name; `Connect` while it is not connected), and "also when a task is done".
  */
 export function NotificationSetting() {
   const prefs = () => notifyPrefs();
   const quiet = () => prefs().quiet;
+  const phone = () => prefs().phone;
+  const savePhone = (next: Partial<PhonePush>) => saveNotifyPrefs({ ...prefs(), phone: { ...phone(), ...next } });
+  const connected = () => CLI_CONNECTORS.filter((id) => cliConnectorConnected(id));
+  /** The service that phone push uses: the one picked while connected, else the first connected one. */
+  const channel = () => {
+    const picked = phone().channel;
+    return picked !== null && cliConnectorConnected(picked) ? picked : connected()[0] ?? null;
+  };
   return (
     <View>
       <Row label={t("notify.label")}>
@@ -80,6 +92,59 @@ export function NotificationSetting() {
           </Row>
         )}
       </If>
+      <Row label={t("notify.phone")}>
+        <Switch
+          testID="settings-notify-phone"
+          accessibilityLabel={t("notify.phone")}
+          checked={phone().on && channel() !== null}
+          disabled={!prefs().enabled || channel() === null}
+          onChange={(on) => savePhone({ on, channel: channel() })}
+        />
+      </Row>
+      <If when={prefs().enabled}>
+        <RadioGroup
+          testID="settings-notify-phone-channel"
+          accessibilityLabel={t("notify.phoneChannels")}
+          value={phone().on ? channel() : null}
+          onValueChange={(id) => savePhone({ on: true, channel: id as PhonePush["channel"] })}
+          class="pb-2 pl-2"
+        >
+          <Each of={[...CLI_CONNECTORS]} key={(id) => id}>
+            {(id) => (
+              <View class="flex-row items-center gap-2">
+                <View class="min-w-0 flex-1">
+                  <RadioGroupItem
+                    testID={`settings-notify-phone-${id()}`}
+                    value={id()}
+                    label={t(`connectors.${id()}Title`)}
+                    disabled={!cliConnectorConnected(id())}
+                    leading={<ConnectorMark connector={id()} size="sm" />}
+                  />
+                </View>
+                <If when={!cliConnectorConnected(id())}>
+                  <Button
+                    testID={`settings-notify-phone-${id()}-connect`}
+                    variant="outline"
+                    size="sm"
+                    onPress={() => openSettings("connectors")}
+                  >
+                    {t("notify.phoneConnect")}
+                  </Button>
+                </If>
+              </View>
+            )}
+          </Each>
+        </RadioGroup>
+      </If>
+      <Row label={t("notify.phoneDone")}>
+        <Switch
+          testID="settings-notify-phone-done"
+          accessibilityLabel={t("notify.phoneDone")}
+          checked={phone().done}
+          disabled={!prefs().enabled || !phone().on || channel() === null}
+          onChange={(done) => savePhone({ done })}
+        />
+      </Row>
     </View>
   );
 }

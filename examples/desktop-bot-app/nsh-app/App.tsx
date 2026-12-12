@@ -10,6 +10,7 @@ import {
   fitFirstWindow,
   installDesktopShell,
   syncAskNotifications,
+  syncDoneNotices,
   syncDesktopChrome,
   type ApplicationMenuBuildOptions,
 } from "./src/desktop.ts";
@@ -23,7 +24,7 @@ import { HostStateScreen } from "./src/features/shell/HostStateScreen.tsx";
 import { LIVE_RECOVERY } from "./src/features/shell/RecoveryPanel.tsx";
 import { loadPaneWidths, PANE_LIMITS, paneWidths, setPaneWidths } from "./src/features/shell/paneWidths.ts";
 import { loadSnoozes } from "./src/features/threads/snooze.ts";
-import { askNotices } from "./src/features/threads/notices.ts";
+import { askNotices, threadMarks } from "./src/features/threads/notices.ts";
 import { loadNotifyPrefs } from "./src/notifyPrefs.ts";
 import { ColumnHeader } from "./src/features/shell/ColumnHeader.tsx";
 import { ShellSidebar } from "./src/features/shell/ShellSidebar.tsx";
@@ -250,6 +251,10 @@ export function App() {
   };
   effect(() => {
     syncAskNotifications(inboxAsks());
+  });
+  effect(() => {
+    const view = boardView();
+    syncDoneNotices(view === undefined ? null : threadMarks(view.groups.flatMap((group) => group.threads)));
   });
 
   /** The one source of the application menu, the tray and the in-window `…` menu (Shortcuts board, D15). */

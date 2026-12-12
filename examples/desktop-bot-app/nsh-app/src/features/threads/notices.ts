@@ -1,6 +1,6 @@
 import { t } from "../../i18n.ts";
 import type { ThreadSummary } from "../../../../src/host/threads/project.ts";
-import type { AskNotice } from "../../desktop.ts";
+import type { AskNotice, ThreadMark } from "../../desktop.ts";
 import { threadBotName, threadName } from "./copy.ts";
 import { inboxEntries } from "./Inbox.tsx";
 import { snoozedUntil } from "./snooze.ts";
@@ -27,4 +27,13 @@ export function askNotices(threads: readonly ThreadSummary[], now: number = Date
       body: t(`notify.body.${entry.kind}`),
       urgent: (entry.kind === "question" && entry.expiresAt !== undefined) || blockedBy(entry.thread, threads) >= 2,
     }));
+}
+
+/** Each thread as a phone line names it when it finishes (#3062): Bot · thread, and whether it is ready for review or resolved. */
+export function threadMarks(threads: readonly ThreadSummary[]): ThreadMark[] {
+  return threads.map((thread) => ({
+    id: thread.id,
+    title: `${threadBotName(thread.botId)} · ${threadName(thread)}`,
+    finished: thread.status === "ready_for_review" || thread.status === "resolved",
+  }));
 }
