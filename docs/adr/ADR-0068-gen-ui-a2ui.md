@@ -345,7 +345,7 @@ S4 的内容：
 | D9 AI 解读语义 token | 保留：标准目录的叙述组件读取 `ai-narrative*` token |
 | D10 兼容 | `upgrade_required` 仍是唯一回退；三种情况按 D4 处理，单块由 Host 原位替换 |
 | D11 安全（含 `redactSecrets`） | 保留为应用的 Host 规则 |
-| D12 四个扩展点 | 证据来源、禁词表、存储出口保留；块注册表由 profile 声明取代；`resolve` 即 D3.3 的 resolver，`rerun` 保留 |
+| D12 四个扩展点 | 按 [#2975](https://github.com/Ancienttwo/byok-sdk/issues/2975) 修订为两个：块注册表（`resolve` 即 D3.3 的 resolver，`rerun` 保留）与存储出口；证据来源与禁词表移入 item 配置（fin-ui adapter 与 `checkText`），见 ADR-056 D12 |
 | D13 上游未定项 | 并入 O4 |
 | D14 分期与验收 | 由本 ADR 的 D8、D9 取代；真实模型检查的做法与基线沿用到 S3 |
 | D15 关键指标条与估值敏感性 | 移入 fin-ui 目录 |

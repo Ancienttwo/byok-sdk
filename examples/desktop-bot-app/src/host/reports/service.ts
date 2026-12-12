@@ -331,13 +331,17 @@ function retryRefusal(code: string): Error {
 
 /**
  * `thread.report` and `thread.retryReportBlock`. A retry is the Host's own action: no model call, no K8 input, and no widget of
- * the Turn's quota. One retry of a block runs at a time; a second request for it waits for the same result.
+ * the Turn's quota. One retry of a block runs at a time; a second request for it waits for the same result. Retries of
+ * one report run one after the other: each restores the rev the one before wrote, so a retry of another block is not
+ * refused as a concurrent change.
  */
 export class ReportService {
   readonly #store: Pick<HostStore, 'report'>;
   readonly #extensions: ReportExtensions;
   readonly #changed: () => void;
   readonly #retries = new Map<string, Promise<{ rev: number }>>();
+  /** The last queued retry of each report, settled either way. */
+  readonly #reports = new Map<string, Promise<unknown>>();
 
   constructor(options: { store: Pick<HostStore, 'report'>; extensions: ReportExtensions; changed: () => void }) {
     this.#store = options.store;
@@ -363,8 +367,13 @@ export class ReportService {
     const key = JSON.stringify([botId, itemKey, componentId]);
     const running = this.#retries.get(key);
     if (running) return running;
-    const retry = this.#retry(botId, itemKey, componentId).finally(() => this.#retries.delete(key));
+    const report = JSON.stringify([botId, itemKey]);
+    const run = () => this.#retry(botId, itemKey, componentId);
+    const retry = (this.#reports.get(report) ?? Promise.resolve()).then(run, run).finally(() => this.#retries.delete(key));
     this.#retries.set(key, retry);
+    const settled = retry.catch(() => {});
+    this.#reports.set(report, settled);
+    void settled.then(() => { if (this.#reports.get(report) === settled) this.#reports.delete(report); });
     return retry;
   }
 

@@ -18,8 +18,7 @@ export const VALID_SPEC: ReportLayoutSpec = {
   root: "root",
   elements: [
     { id: "root", type: "report_root", props: { title: "腾讯控股 FY25 盈利概览", layout: "report" }, children: ["profit"] },
-    // A count of periods in text that cites no block is exempt.
-    { id: "profit", type: "section", props: { heading: "盈利", description: "近 60 个交易日与 FY25 年报" }, children: ["blocks", "reading"] },
+    { id: "profit", type: "section", props: { heading: "盈利", description: "FY25 年报" }, children: ["blocks", "reading"] },
     { id: "blocks", type: "grid", props: { columns: 2 }, children: ["revenue", "margin"] },
     { id: "revenue", type: "data_block", props: { blockId: "b_revenue", emphasis: "primary" } },
     { id: "margin", type: "data_block", props: { blockId: "b_margin", emphasis: "compact" } },
