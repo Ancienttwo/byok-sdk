@@ -1542,8 +1542,13 @@ tile, its name, and once connected a success badge and `⋯`. No description lin
   its name. The Report tab offers Google Drive and OneDrive (a PDF), Notion (a page), 飞书 and 钉钉 (a document from the
   report's Markdown); the Data tab offers Google Drive (a Google Sheet) and OneDrive (a spreadsheet). A service that
   holds this rev shows a `check` at the row's end, and a press opens the copy there; otherwise a press saves, into the
-  same file, page or document when an older rev is there. Notion, 飞书 and 钉钉 keep no rev on the Host, so their check
-  lasts for this run of the app. A failure shows under the header row's end, naming the service.
+  same file, page or document when an older rev is there. Every service's check comes from the rev the Host keeps, so
+  a copy a Bot's switch saved by itself shows its check too. A failure shows under the header row's end, naming the
+  service.
+- **Per Bot** (ADR-0087). Bot settings › Tools holds a switch per connected service (OneDrive, Notion, 飞书, 钉钉,
+  Outlook), the same row as Google Drive's (§39). On: every report the Bot makes is saved there by itself, again when
+  it changes; Outlook lets the Bot write drafts and read the calendar. Off: the owner saves from the report view.
+  Notion's root page is named in the app's language at sign-in ("作品" or "Artifacts").
 
 ## 42. The conversation in the Claude Projects style (owner 2026-12-12)
 

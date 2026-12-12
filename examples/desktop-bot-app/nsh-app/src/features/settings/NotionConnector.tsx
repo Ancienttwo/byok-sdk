@@ -1,5 +1,5 @@
 import { signal, Text, View } from "nsh";
-import { t } from "../../i18n.ts";
+import { appLocale, t } from "../../i18n.ts";
 import { bridge, toBridgeCallError } from "../../bridge.ts";
 import { openAllowedExternalUrl } from "../../links.ts";
 import { clearNotionAuth, hostReady, notionAuth, reloadNotionView } from "../../store.ts";
@@ -27,7 +27,7 @@ async function run(work: () => Promise<unknown>): Promise<void> {
 
 const connect = () => {
   clearNotionAuth();
-  void run(() => bridge.call("notion.connect", undefined));
+  void run(() => bridge.call("notion.connect", { locale: appLocale() === "en" ? "en" : "zh" }));
 };
 
 /**

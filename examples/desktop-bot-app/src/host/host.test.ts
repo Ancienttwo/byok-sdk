@@ -45,6 +45,7 @@ import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-s
 import { HostStore, inspectHostStore } from './store/store.ts';
 import { EFFECTS_TOOLSET_AUDIENCE } from '../effects/protocol.ts';
 import { effectsMcpToolRules } from './effects/mcp-endpoint.ts';
+import { OUTLOOK_TOOLSET_AUDIENCE } from './outlook/protocol.ts';
 import { PAGE_TOOLSET_AUDIENCE } from './pages/protocol.ts';
 import { WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID } from './widgets/protocol.ts';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
@@ -519,7 +520,10 @@ describe('desktop Host composition', () => {
     const daemonConfig = await stoppedDaemonConfig(config);
     expect(WIDGET_TOOLSET_AUDIENCE).toBe('byok-desktop-widgets');
     expect(PAGE_TOOLSET_AUDIENCE).toBe('byok-desktop-pages');
-    expect(daemonConfig.deviceAssertion).toEqual({ audiences: [WIDGET_TOOLSET_AUDIENCE, PAGE_TOOLSET_AUDIENCE, EFFECTS_TOOLSET_AUDIENCE] });
+    expect(OUTLOOK_TOOLSET_AUDIENCE).toBe('byok-desktop-outlook');
+    expect(daemonConfig.deviceAssertion).toEqual({
+      audiences: [WIDGET_TOOLSET_AUDIENCE, PAGE_TOOLSET_AUDIENCE, OUTLOOK_TOOLSET_AUDIENCE, EFFECTS_TOOLSET_AUDIENCE],
+    });
     const capabilitiesRes = await fetch(`${daemonConfig.serverUrl}/byok/capabilities`);
     expect(capabilitiesRes.status).toBe(200);
     expect((await capabilitiesRes.json() as { capabilities: string[] }).capabilities).toContain('host-mcp-task-context');
