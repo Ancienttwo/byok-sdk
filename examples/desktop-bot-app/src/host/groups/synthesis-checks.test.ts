@@ -401,6 +401,8 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
     expect(multiVerify).toHaveLength(1);
     expect(multiVerify[0]!.targets).toEqual([READER.id]);
     expect(forwardsOf(fx, READER.id).at(-1)!.request).toContain('Summary: checks green and docs ready.');
+    // A Bot never closes its thread (ADR-057 D7): the other replies under the owner post are the verifier's evidence.
+    expect(forwardsOf(fx, READER.id).at(-1)!.request).toContain(`- ${WRITER.name}: Docs ready.`);
   }, 90_000);
 
   it('Item 8: runs conflict check only with >= 2 active unarchived topics, hides its root from view, and still surfaces ask_user', async () => {

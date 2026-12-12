@@ -210,6 +210,10 @@ it('D7 / #3144: a resolve_thread item from a model Turn is refused, and a reopen
   expect(state.threads[tA]).toMatchObject({ state: 'open', idleFrom: 20, reopened: true });
   reopenThread(state, tA, 30);
   expect(state.threads[tA]!.idleFrom).toBe(20);
+  // A second close at the time of the first gets a cleanup of its own and drops the reopen mark.
+  closeThread(state, tA, 10, { intent: () => undefined, submitted: () => false }, () => {}, false);
+  expect(state.threads[tA]).not.toHaveProperty('reopened');
+  expect(Object.keys(state.threadCleanups!)).toHaveLength(2);
 });
 
 it('ADR-0082: stateThreadFacts exposes questionFacts (with answeredAt) and cardFacts (with decidedAt)', () => {
