@@ -1,4 +1,4 @@
-import { randomBytes, sign as signEd25519 } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import {
   DEVICE_ASSERTION_MAX_TTL_MS,
   DEVICE_ASSERTION_SCHEMA_ID,
@@ -13,6 +13,7 @@ import {
   type TaskAssertionClaims,
   type TaskAssertionEnvelopeV1,
 } from '@byok-sdk/core';
+import { signEd25519 } from '@byok-sdk/core/crypto';
 import { importPrivateKeyPem } from './device-keys.js';
 import type { DeviceRecord } from './store.js';
 
@@ -26,12 +27,13 @@ import type { DeviceRecord } from './store.js';
  * 2000-line one. Two rules it enforces structurally:
  *
  * 1. **No module-level key state.** There is no cache, no memo, no
- *    module-scope variable of any kind here. The `KeyObject` is created inside
- *    {@link signWithDeviceKey} from the record the caller just read off disk
- *    and becomes unreachable when the function returns — the same
- *    read-the-store-every-time discipline `StoredDeviceProofSigner` documents,
- *    for the same reason: clearing `device.json` must remove local signing
- *    authority immediately, not at the next process restart.
+ *    module-scope variable of any kind here. The non-extractable WebCrypto
+ *    signing key is imported inside {@link signWithDeviceKey} from the record
+ *    the caller just read from OS credential custody and becomes unreachable
+ *    when the function returns — the same read-the-store-every-time discipline
+ *    `StoredDeviceProofSigner` documents, for the same reason: clearing the
+ *    enrollment must remove local signing authority immediately, not at the
+ *    next process restart.
  * 2. **The caller supplies the record.** These functions do not load the
  *    store, check revocation, consult an allowlist, or decide whether a task
  *    context is still live. All of that is the daemon's fail-closed gate
@@ -79,16 +81,16 @@ function freshJti(): string {
 /**
  * The ONLY place the device private key is imported, in either lane.
  *
- * Imported here, used once, and dropped: the `KeyObject` is a local binding in
- * a function that returns a base64url string, so nothing outside this call can
- * ever reach it. Never assign it to module scope.
+ * Imported here, used once, and dropped: the WebCrypto key is a local binding
+ * in a function that returns a base64url string, so nothing outside this call
+ * can ever reach it. Never assign it to module scope.
  */
-function signWithDeviceKey(record: DeviceRecord, signingInput: Uint8Array): string {
-  const privateKey = importPrivateKeyPem(record.devicePrivateKeyPem);
-  return signEd25519(null, signingInput, privateKey).toString('base64url');
+async function signWithDeviceKey(record: DeviceRecord, signingInput: Uint8Array): Promise<string> {
+  const privateKey = await importPrivateKeyPem(record.devicePrivateKeyPem);
+  return Buffer.from(await signEd25519(privateKey, signingInput)).toString('base64url');
 }
 
-export function mintDeviceAssertion(input: MintDeviceAssertionInput): MintedDeviceAssertion {
+export async function mintDeviceAssertion(input: MintDeviceAssertionInput): Promise<MintedDeviceAssertion> {
   const issuedAtMs = input.now.getTime();
   const expiresAt = new Date(issuedAtMs + input.ttlMs).toISOString();
   const claims = DeviceAssertionClaimsSchema.parse({
@@ -101,7 +103,7 @@ export function mintDeviceAssertion(input: MintDeviceAssertionInput): MintedDevi
     issuedAt: new Date(issuedAtMs).toISOString(),
     expiresAt,
   });
-  const signature = signWithDeviceKey(input.record, deviceAssertionSigningInput(claims));
+  const signature = await signWithDeviceKey(input.record, deviceAssertionSigningInput(claims));
   return {
     envelope: {
       schema: DEVICE_ASSERTION_SCHEMA_ID,
@@ -160,7 +162,7 @@ export interface MintedTaskAssertion {
  * does at construction time. A silently shortened (or lengthened) credential
  * lifetime is worse than a refusal.
  */
-export function mintTaskAssertion(input: MintTaskAssertionInput): MintedTaskAssertion {
+export async function mintTaskAssertion(input: MintTaskAssertionInput): Promise<MintedTaskAssertion> {
   if (!Number.isSafeInteger(input.ttlMs) || input.ttlMs <= 0 || input.ttlMs > DEVICE_ASSERTION_MAX_TTL_MS) {
     throw new Error(
       `task assertion ttlMs must be a positive integer no greater than ${DEVICE_ASSERTION_MAX_TTL_MS} ms — got ${JSON.stringify(input.ttlMs)}`,
@@ -181,7 +183,7 @@ export function mintTaskAssertion(input: MintTaskAssertionInput): MintedTaskAsse
     agentRef: { agentId: input.agentRef.agentId, profileRevision: input.agentRef.profileRevision },
     toolsetId: input.toolsetId,
   });
-  const signature = signWithDeviceKey(input.record, taskAssertionSigningInput(claims));
+  const signature = await signWithDeviceKey(input.record, taskAssertionSigningInput(claims));
   return {
     envelope: {
       schema: TASK_ASSERTION_SCHEMA_ID,

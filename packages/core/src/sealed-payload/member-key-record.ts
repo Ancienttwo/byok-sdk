@@ -27,8 +27,14 @@ import { z } from 'zod';
 
 import { canonicalizeJson } from '../attestation.js';
 import { safeParseTotal } from '../total-parse.js';
-import { webCryptoSubtle, type WebCryptoKey } from '../webcrypto.js';
-import { P256PublicJwkSchema, base64UrlBytes, invalidInput, randomBytes, type P256PublicJwk } from './primitives.js';
+import {
+  generateEcdhP256PrivateJwk,
+  generateEcdsaP256PrivateJwk,
+  importEcdhP256PrivateKeyJwk,
+  importEcdsaP256PrivateKeyJwk,
+  type WebCryptoKey,
+} from '../webcrypto.js';
+import { P256PublicJwkSchema, base64UrlBytes, invalidInput, type P256PublicJwk } from './primitives.js';
 
 export const MEMBER_KEY_RECORD_VERSION = 1;
 
@@ -91,30 +97,6 @@ type MemberKeyRecordV1 = z.infer<typeof MemberKeyRecordV1Schema>;
 
 const BindingSchema = z.object({ tenantId: z.string().min(1), deviceId: z.string().min(1).optional() });
 
-/** JWK export and ECDSA verify, which core's public `WebCryptoSubtle` does not declare; the same runtime object. */
-interface KeySubtle {
-  generateKey(algorithm: object, extractable: boolean, usages: string[]): Promise<{ publicKey: WebCryptoKey; privateKey: WebCryptoKey }>;
-  exportKey(format: 'jwk', key: WebCryptoKey): Promise<{ readonly [field: string]: unknown }>;
-  importKey(format: 'jwk', keyData: object, algorithm: object, extractable: boolean, usages: string[]): Promise<WebCryptoKey>;
-  sign(algorithm: object, key: WebCryptoKey, data: Uint8Array): Promise<ArrayBuffer>;
-  verify(algorithm: object, key: WebCryptoKey, signature: ArrayBuffer, data: Uint8Array): Promise<boolean>;
-  deriveBits(algorithm: object, baseKey: WebCryptoKey, length: number): Promise<ArrayBuffer>;
-}
-
-function keySubtle(): KeySubtle {
-  return webCryptoSubtle() as unknown as KeySubtle;
-}
-
-const ECDSA_P256 = { name: 'ECDSA', namedCurve: 'P-256' } as const;
-const ECDSA_SHA256 = { name: 'ECDSA', hash: 'SHA-256' } as const;
-const ECDH_P256 = { name: 'ECDH', namedCurve: 'P-256' } as const;
-
-async function generatePrivateJwk(algorithm: object, usages: string[]): Promise<PrivateJwk> {
-  const pair = await keySubtle().generateKey(algorithm, true, usages);
-  const { kty, crv, x, y, d } = await keySubtle().exportKey('jwk', pair.privateKey);
-  return PrivateJwkSchema.parse({ kty, crv, x, y, d });
-}
-
 /**
  * A new member's record for `binding`: a fresh signing key and a fresh KEM
  * key at epoch 1, as one canonical JSON text. The text holds both private
@@ -128,9 +110,9 @@ export async function generateMemberKeyRecord(binding: MemberKeyBinding): Promis
     v: MEMBER_KEY_RECORD_VERSION,
     tenantId,
     ...(deviceId === undefined ? {} : { deviceId }),
-    signingJwk: await generatePrivateJwk(ECDSA_P256, ['sign', 'verify']),
+    signingJwk: PrivateJwkSchema.parse(await generateEcdsaP256PrivateJwk()),
     kemEpoch: 1,
-    kemJwk: await generatePrivateJwk(ECDH_P256, ['deriveBits']),
+    kemJwk: PrivateJwkSchema.parse(await generateEcdhP256PrivateJwk()),
   });
 }
 
@@ -138,33 +120,15 @@ function publicJwkOf(jwk: PrivateJwk): P256PublicJwk {
   return P256PublicJwkSchema.parse({ kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y });
 }
 
-function bytesEqual(left: ArrayBuffer, right: ArrayBuffer): boolean {
-  const a = new Uint8Array(left);
-  const b = new Uint8Array(right);
-  return a.length === b.length && a.every((byte, index) => byte === b[index]);
-}
-
 async function importSigningKey(jwk: PrivateJwk): Promise<MemberKeys['signing']> {
-  const subtle = keySubtle();
   const publicJwk = publicJwkOf(jwk);
-  const privateKey = await subtle.importKey('jwk', { ...jwk, ext: false }, ECDSA_P256, false, ['sign']);
-  const publicKey = await subtle.importKey('jwk', publicJwk, ECDSA_P256, true, ['verify']);
-  const probe = randomBytes(32);
-  if (!(await subtle.verify(ECDSA_SHA256, publicKey, await subtle.sign(ECDSA_SHA256, privateKey, probe), probe))) {
-    throw new TypeError('signing scalar does not match its public point');
-  }
+  const { privateKey } = await importEcdsaP256PrivateKeyJwk(jwk);
   return { publicJwk, privateKey };
 }
 
 async function importKemKey(jwk: PrivateJwk): Promise<Omit<MemberKemKey, 'epoch'>> {
-  const subtle = keySubtle();
   const publicJwk = publicJwkOf(jwk);
-  const privateKey = await subtle.importKey('jwk', { ...jwk, ext: false }, ECDH_P256, false, ['deriveBits']);
-  const publicKey = await subtle.importKey('jwk', publicJwk, ECDH_P256, true, []);
-  const probe = await subtle.generateKey(ECDH_P256, false, ['deriveBits']);
-  const viaMember = await subtle.deriveBits({ name: 'ECDH', public: probe.publicKey }, privateKey, 256);
-  const viaProbe = await subtle.deriveBits({ name: 'ECDH', public: publicKey }, probe.privateKey, 256);
-  if (!bytesEqual(viaMember, viaProbe)) throw new TypeError('KEM scalar does not match its public point');
+  const { privateKey } = await importEcdhP256PrivateKeyJwk(jwk);
   return { publicJwk, privateKey };
 }
 
@@ -197,7 +161,7 @@ export async function beginMemberKemRotation(text: string): Promise<string> {
   const record = parseRecord(text);
   if (record === undefined) throw invalidInput('Member key record is invalid');
   if (record.nextKem !== undefined) return text;
-  return canonicalizeJson({ ...record, nextKem: { epoch: record.kemEpoch + 1, jwk: await generatePrivateJwk(ECDH_P256, ['deriveBits']) } });
+  return canonicalizeJson({ ...record, nextKem: { epoch: record.kemEpoch + 1, jwk: PrivateJwkSchema.parse(await generateEcdhP256PrivateJwk()) } });
 }
 
 /**

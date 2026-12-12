@@ -25,7 +25,7 @@ import {
   WIRE_ADDITIONS,
   requiredReceiverCapabilities,
 } from '../index';
-import { AgentMemorySelectionSchema } from '../messages';
+import { AgentMemorySelectionSchema } from '../messages-task-offer';
 import { type WireAddition } from '../wire-additions';
 
 type Json = { [key: string]: unknown };

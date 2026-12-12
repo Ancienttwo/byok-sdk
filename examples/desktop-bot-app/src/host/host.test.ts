@@ -300,6 +300,62 @@ describe('desktop Host composition', () => {
     expect(storeClose.mock.calls.length).toBeGreaterThan(closesAfterOpen);
   });
 
+  it('exposes RemoteBridgeHost independently of ProductAccountAdapter and keeps sibling consumers healthy when the adapter fails', async () => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    let rejectAdapter!: (error: Error) => void;
+    let adapterHost!: RemoteBridgeHost;
+    let adapterSignal!: AbortSignal;
+    const adapterEvents: RemoteBridgeEvent[] = [];
+    const adapter = pairedAccount(async (bridge, signal) => {
+      adapterHost = bridge;
+      adapterSignal = signal;
+      bridge.subscribe(event => adapterEvents.push(event));
+      await new Promise<void>((_resolve, reject) => { rejectAdapter = reject; });
+    });
+
+    const host = await composeHost({ ...options(), connect: { productAccount: adapter } });
+    const siblingEvents: RemoteBridgeEvent[] = [];
+    try {
+      host.remoteBridge.subscribe(event => siblingEvents.push(event));
+      expect(siblingEvents[0]).toMatchObject({ kind: 'state', state: { state: 'running' } });
+
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        rejectAdapter(new Error('adapter crashed'));
+        await vi.waitFor(() => expect(adapterSignal.aborted).toBe(true));
+      } finally {
+        consoleError.mockRestore();
+      }
+
+      await expect(adapterHost.call('status', undefined)).resolves.toMatchObject({ ok: false, code: 'method_failed' });
+      await expect(host.remoteBridge.call('board.view', { botId: null, threadId: null })).resolves.toMatchObject({ ok: true });
+      await host.domains.handlers['bot.save']({ id: 'writer', name: 'Writer', role: 'Writes', persona: 'Short.', model: 'pi', autonomy: 'auto' });
+      expect(adapterEvents).toHaveLength(1);
+      expect(siblingEvents).toContainEqual({ kind: 'changed', seq: expect.any(Number) });
+    } finally {
+      await host.close();
+    }
+    await expect(host.remoteBridge.call('status', undefined)).resolves.toMatchObject({ ok: false, code: 'method_failed' });
+    expect(siblingEvents.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('exposes RemoteBridgeHost on ComposedHost even without ProductAccountAdapter', async () => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    const host = await composeHost(options());
+    const events: RemoteBridgeEvent[] = [];
+    try {
+      const unsubscribe = host.remoteBridge.subscribe(event => events.push(event));
+      expect(events[0]).toMatchObject({ kind: 'state', state: { state: 'running' } });
+      await expect(host.remoteBridge.call('board.view', { botId: null, threadId: null })).resolves.toMatchObject({ ok: true });
+      unsubscribe();
+    } finally {
+      await host.close();
+    }
+    await expect(host.remoteBridge.call('status', undefined)).resolves.toMatchObject({ ok: false, code: 'method_failed' });
+  });
+
   it('forwards report extensions and MCP tool rules unchanged from launch to composition', async () => {
     await makeRoot();
     const exit = vi.fn<(code: number) => void>();

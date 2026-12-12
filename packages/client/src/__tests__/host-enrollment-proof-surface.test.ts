@@ -35,7 +35,6 @@ import {
   type DeviceProofRequest,
 } from '../index';
 import { AuthManager } from '../daemon/auth-manager';
-import { exportPrivateKeyPem } from '../daemon/device-keys';
 import {
   DEVICE_ENROLLMENT_PROOF_KEY_EPOCH,
   DEVICE_ENROLLMENT_PROOF_KEY_ID,
@@ -107,7 +106,7 @@ async function seedLocal(storeDir: string, overrides: Partial<DeviceRecord> = {}
   const record: DeviceRecord = {
     deviceId: 'device-local',
     tenantId: TENANT,
-    devicePrivateKeyPem: exportPrivateKeyPem(keys.privateKey),
+    devicePrivateKeyPem: keys.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string,
     devicePublicKey: x,
     ...overrides,
   };

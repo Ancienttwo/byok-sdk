@@ -4,12 +4,12 @@ import { exportPrivateKeyPem, generateDeviceKeyPair } from '../daemon/device-key
 import { readDeviceEnrollmentStatus } from '../daemon/store';
 import { DeviceStore } from '../daemon/store';
 
-const keys = generateDeviceKeyPair();
+const keys = await generateDeviceKeyPair();
 const record = {
   deviceId: 'isolated-device', tenantId: 'isolated-tenant',
-  devicePublicKey: keys.publicKeyBase64Url, devicePrivateKeyPem: exportPrivateKeyPem(keys.privateKey),
+  devicePublicKey: keys.publicKeyBase64Url, devicePrivateKeyPem: await exportPrivateKeyPem(keys.privateKey),
 };
-const encoded = encodeEnrollmentEntry(record);
+const encoded = await encodeEnrollmentEntry(record);
 const keychain = '/tmp/keychain with "quotes"\\and spaces.keychain-db';
 
 describe('explicit macOS device credential custody', () => {

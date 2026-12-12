@@ -2,9 +2,11 @@ import {
   SealingPublicJwkSchema,
   canonicalizeJson,
   deriveSealingKeyId,
+  isCoreError,
   type SealingPublicJwk,
   type WebCryptoKey,
 } from '@byok-sdk/core';
+import { generateEcdhP256PrivateJwk, importEcdhP256PrivateKeyJwk } from '@byok-sdk/core/crypto';
 import { z } from 'zod';
 
 import { CanonicalBase64Url32 } from './canonical-base64url.js';
@@ -56,23 +58,6 @@ const StoredSealingKeySchema = z.strictObject({
 });
 type StoredSealingKey = z.infer<typeof StoredSealingKeySchema>;
 
-interface Subtle {
-  generateKey(algorithm: object, extractable: boolean, usages: string[]): Promise<{ publicKey: WebCryptoKey; privateKey: WebCryptoKey }>;
-  exportKey(format: 'jwk', key: WebCryptoKey): Promise<{ kty?: string; crv?: string; x?: string; y?: string; d?: string }>;
-  importKey(format: 'jwk', keyData: object, algorithm: object, extractable: boolean, usages: string[]): Promise<WebCryptoKey>;
-  deriveBits(algorithm: object, baseKey: WebCryptoKey, length: number): Promise<ArrayBuffer>;
-}
-
-function subtle(): Subtle {
-  const value = (globalThis as { crypto?: { subtle?: Subtle } }).crypto?.subtle;
-  if (value === undefined) {
-    throw new ByokKeysError('DEVICE_SEALING_KEY_INVALID', 'WebCrypto is unavailable; the device sealing key cannot be used');
-  }
-  return value;
-}
-
-const ECDH_P256 = { name: 'ECDH', namedCurve: 'P-256' } as const;
-
 function invalidStoredKey(): ByokKeysError {
   return new ByokKeysError(
     'DEVICE_SEALING_KEY_INVALID',
@@ -80,10 +65,8 @@ function invalidStoredKey(): ByokKeysError {
   );
 }
 
-function bytesEqual(left: ArrayBuffer, right: ArrayBuffer): boolean {
-  const a = new Uint8Array(left);
-  const b = new Uint8Array(right);
-  return a.length === b.length && a.every((byte, index) => byte === b[index]);
+function webCryptoUnavailable(): ByokKeysError {
+  return new ByokKeysError('DEVICE_SEALING_KEY_INVALID', 'WebCrypto is unavailable; the device sealing key cannot be used');
 }
 
 /**
@@ -139,8 +122,13 @@ export class DeviceSealingKeyStore {
   }
 
   async #generate(enrollment: DeviceSealingEnrollment, epoch: number): Promise<DeviceSealingKey> {
-    const pair = await subtle().generateKey(ECDH_P256, true, ['deriveBits']);
-    const jwk = await subtle().exportKey('jwk', pair.privateKey);
+    let jwk: Awaited<ReturnType<typeof generateEcdhP256PrivateJwk>>;
+    try {
+      jwk = await generateEcdhP256PrivateJwk();
+    } catch (error) {
+      if (isCoreError(error, 'webcrypto_unavailable')) throw webCryptoUnavailable();
+      throw invalidStoredKey();
+    }
     const record = StoredSealingKeySchema.safeParse({
       v: 1,
       tenantId: enrollment.tenantId,
@@ -168,15 +156,10 @@ async function materialize(stored: StoredSealingKey): Promise<DeviceSealingKey> 
   if (!parsedPublic.success) throw invalidStoredKey();
   const publicJwk = parsedPublic.data;
   let privateKey: WebCryptoKey;
-  let publicKey: WebCryptoKey;
   try {
-    privateKey = await subtle().importKey('jwk', { ...stored.jwk, ext: false }, ECDH_P256, false, ['deriveBits']);
-    publicKey = await subtle().importKey('jwk', publicJwk, ECDH_P256, true, []);
-    const probe = await subtle().generateKey(ECDH_P256, false, ['deriveBits']);
-    const viaDevice = await subtle().deriveBits({ name: 'ECDH', public: probe.publicKey }, privateKey, 256);
-    const viaProbe = await subtle().deriveBits({ name: 'ECDH', public: publicKey }, probe.privateKey, 256);
-    if (!bytesEqual(viaDevice, viaProbe)) throw invalidStoredKey();
-  } catch {
+    ({ privateKey } = await importEcdhP256PrivateKeyJwk(stored.jwk));
+  } catch (error) {
+    if (isCoreError(error, 'webcrypto_unavailable')) throw webCryptoUnavailable();
     throw invalidStoredKey();
   }
   return {

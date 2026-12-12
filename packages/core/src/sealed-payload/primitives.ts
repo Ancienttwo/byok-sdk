@@ -20,7 +20,16 @@ import {
   sealingPublicKeyBytes,
   type SealingPublicJwk,
 } from '../sealed-provider-secret.js';
-import { webCryptoSubtle, type WebCryptoKey } from '../webcrypto.js';
+import {
+  hkdfSha256 as hkdfSha256Raw,
+  hmacSha256Sign,
+  importEcdsaP256PublicKey,
+  randomBytes,
+  sha256,
+  signEcdsaP256,
+  verifyEcdsaP256,
+  type WebCryptoKey,
+} from '../webcrypto.js';
 
 export type Bytes = Uint8Array<ArrayBuffer>;
 
@@ -62,33 +71,15 @@ export function hex(bytes: Uint8Array): string {
   return out;
 }
 
-export { decodeBase64Url, encodeBase64Url };
-
-/** Fresh CSPRNG bytes from `globalThis.crypto`, the same source WebCrypto keys come from. */
-export function randomBytes(length: number): Bytes {
-  const source = (globalThis as { crypto?: { getRandomValues?: <T extends Uint8Array>(array: T) => T } }).crypto;
-  if (source?.getRandomValues === undefined) {
-    throw new ByokCoreError('webcrypto_unavailable', 'WebCrypto getRandomValues is unavailable in this runtime');
-  }
-  return source.getRandomValues(new Uint8Array(length)) as Bytes;
-}
-
-export async function sha256(bytes: Uint8Array): Promise<Bytes> {
-  return new Uint8Array(await webCryptoSubtle().digest('SHA-256', copy(bytes))) as Bytes;
-}
+export { decodeBase64Url, encodeBase64Url, randomBytes, sha256 };
 
 export async function hmacSha256(key: Uint8Array, data: Uint8Array): Promise<Bytes> {
-  const subtle = webCryptoSubtle();
-  const hmacKey = await subtle.importKey('raw', copy(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return new Uint8Array(await subtle.sign('HMAC', hmacKey, copy(data))) as Bytes;
+  return hmacSha256Sign(key, data);
 }
 
 /** RFC 5869 HKDF-SHA-256 through WebCrypto's own HKDF. */
 export async function hkdfSha256(ikm: Uint8Array, salt: Uint8Array, info: string, length: number): Promise<Bytes> {
-  const subtle = webCryptoSubtle();
-  const key = await subtle.importKey('raw', copy(ikm), { name: 'HKDF' }, false, ['deriveBits']);
-  const bits = await subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: copy(salt), info: utf8(info) }, key, length * 8);
-  return new Uint8Array(bits) as Bytes;
+  return hkdfSha256Raw(ikm, salt, utf8(info), length);
 }
 
 /** A zod string that must be canonical unpadded base64url of exactly `bytes` bytes. */
@@ -102,38 +93,11 @@ export function base64UrlBytes(bytes: number) {
   }, `must be canonical unpadded base64url of ${bytes} bytes`);
 }
 
-/**
- * ECDSA `sign` with an algorithm object, and `verify`. Core's public
- * `WebCryptoSubtle` interface declares neither, and widening it would change
- * the published API, so this module types the same runtime object locally.
- */
-interface EcdsaSubtle {
-  importKey(format: 'jwk', keyData: object, algorithm: object, extractable: boolean, usages: string[]): Promise<WebCryptoKey>;
-  sign(algorithm: object, key: WebCryptoKey, data: Bytes): Promise<ArrayBuffer>;
-  verify(algorithm: object, key: WebCryptoKey, signature: Bytes, data: Bytes): Promise<boolean>;
-}
-
-const ECDSA_P256 = { name: 'ECDSA', namedCurve: 'P-256' } as const;
-const ECDSA_SHA256 = { name: 'ECDSA', hash: 'SHA-256' } as const;
-
-function ecdsaSubtle(): EcdsaSubtle {
-  return webCryptoSubtle() as unknown as EcdsaSubtle;
-}
-
 /** Uncompressed SEC1 bytes of a strict P-256 public JWK, checked to be a point on the curve. */
 export async function p256PublicKeyBytes(publicJwk: P256PublicJwk): Promise<Bytes> {
   const raw = sealingPublicKeyBytes(publicJwk);
-  await importEcdsaPublicKey(publicJwk);
+  await importEcdsaP256PublicKey(P256PublicJwkSchema.parse(publicJwk));
   return raw;
-}
-
-async function importEcdsaPublicKey(publicJwk: P256PublicJwk): Promise<WebCryptoKey> {
-  const jwk = P256PublicJwkSchema.parse(publicJwk);
-  try {
-    return await ecdsaSubtle().importKey('jwk', { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y }, ECDSA_P256, true, ['verify']);
-  } catch (cause) {
-    throw new ByokCoreError('sealed_secret_invalid', 'P-256 public key is not a valid curve point', { cause });
-  }
 }
 
 /**
@@ -145,7 +109,7 @@ async function importEcdsaPublicKey(publicJwk: P256PublicJwk): Promise<WebCrypto
 export async function ecdsaSign(publicJwk: P256PublicJwk, privateKey: WebCryptoKey, data: Uint8Array): Promise<string> {
   let signature: string;
   try {
-    signature = encodeBase64Url(new Uint8Array(await ecdsaSubtle().sign(ECDSA_SHA256, privateKey, copy(data))));
+    signature = encodeBase64Url(await signEcdsaP256(privateKey, data));
   } catch (cause) {
     throw new ByokCoreError('sealed_secret_invalid', 'Signing key is not an ECDSA P-256 private key', { cause });
   }
@@ -164,6 +128,5 @@ export async function ecdsaVerify(publicJwk: P256PublicJwk, signature: string, d
     return false;
   }
   if (signatureBytes.byteLength !== ECDSA_P256_SIGNATURE_BYTES) return false;
-  const key = await importEcdsaPublicKey(publicJwk);
-  return ecdsaSubtle().verify(ECDSA_SHA256, key, signatureBytes, copy(data));
+  return verifyEcdsaP256(P256PublicJwkSchema.parse(publicJwk), signatureBytes, data);
 }

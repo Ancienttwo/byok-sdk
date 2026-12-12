@@ -699,6 +699,37 @@ test('ADR-059 D12: protocol admits only the exact watch entry', t => {
   }
 });
 
+test('#3081: core admits only the exact crypto entry', t => {
+  const f = fixture(t), path = 'packages/core/package.json';
+  const manifest = { name: '@byok-sdk/core', version: '0.52.0', exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } } };
+  f.write(path, manifest); rebase(f, 'core before crypto');
+  const entry = { types: './dist/crypto.d.ts', import: './dist/crypto.js' };
+  const write = (value, extra = {}) => f.write(path, { ...manifest, exports: { ...manifest.exports, './crypto': value, ...extra } });
+  write(entry);
+  assert.ok(selectImpact([path], f).dirs.includes('packages/core'));
+  for (const invalid of [{ ...entry, types: './dist/other.d.ts' }, { ...entry, import: './dist/other.js' }, { ...entry, default: entry.import }]) {
+    write(invalid);
+    assert.throws(() => selectImpact([path], f), /changes more than the reviewed fields/);
+  }
+  write(entry, { './other': './dist/other.js' });
+  assert.throws(() => selectImpact([path], f), /changes more than the reviewed fields/);
+});
+
+test('#3081: watch-worker admits only adding the workspace core dependency', t => {
+  const f = fixture(t), path = 'packages/watch-worker/package.json';
+  const manifest = { name: '@byok-sdk/watch-worker', version: '0.52.0', dependencies: { '@byok-sdk/protocol': 'workspace:*' } };
+  f.write(path, manifest); rebase(f, 'watch-worker before core');
+  f.write(path, { ...manifest, dependencies: { '@byok-sdk/core': 'workspace:*', '@byok-sdk/protocol': 'workspace:*' } });
+  assert.ok(selectImpact([path], f).dirs.includes('packages/watch-worker'));
+  for (const deps of [
+    { '@byok-sdk/core': '0.52.0', '@byok-sdk/protocol': 'workspace:*' },
+    { '@byok-sdk/core': 'workspace:*', '@byok-sdk/protocol': 'workspace:*', zod: '^4.6.6' },
+  ]) {
+    f.write(path, { ...manifest, dependencies: deps });
+    assert.throws(() => selectImpact([path], f), /changes more than the reviewed fields/);
+  }
+});
+
 function watchWorkerManifest() {
   const dir = 'packages/watch-worker';
   return { name: '@byok-sdk/watch-worker', version: '0.48.0', description: 'watch Worker template', type: 'module', license: 'Apache-2.0',
@@ -710,12 +741,14 @@ function watchWorkerManifest() {
     files: ['dist', 'README.md', 'LICENSE'], publishConfig: { access: 'public' },
     scripts: { build: 'rm -rf dist && tsup && tsc -p tsconfig.build.json', dev: 'rm -rf dist && tsup --watch',
       test: 'vitest run', 'test:watch': 'vitest', typecheck: 'tsc --noEmit', clean: 'rm -rf dist' },
-    dependencies: { '@byok-sdk/protocol': 'workspace:*' }, devDependencies: { miniflare: '5.20261104.0-beta', wrangler: '4.158.0' } };
+    dependencies: { '@byok-sdk/core': 'workspace:*', '@byok-sdk/protocol': 'workspace:*' }, devDependencies: { miniflare: '5.20261104.0-beta', wrangler: '4.158.0' } };
 }
 
 test('ADR-059 D12: the new public watch-worker manifest and lock rows are admitted only with the reviewed shape', t => {
   const f = fixture(t);
+  const core = { name: '@byok-sdk/core', version: '0.48.0' };
   const protocol = { name: '@byok-sdk/protocol', version: '0.48.0' };
+  f.write('packages/core/package.json', core); f.lock.workspaces['packages/core'] = core;
   f.write('packages/protocol/package.json', protocol); f.lock.workspaces['packages/protocol'] = protocol;
   f.write('bun.lock', f.lock); rebase(f, 'base before watch-worker');
   const dir = 'packages/watch-worker', path = `${dir}/package.json`, manifest = watchWorkerManifest();
@@ -727,8 +760,8 @@ test('ADR-059 D12: the new public watch-worker manifest and lock rows are admitt
   assert.ok(selectImpact(['bun.lock'], f).dirs.includes(dir));
   for (const [candidate, reason] of [
     [{ ...manifest, private: true }, 'a private manifest'],
-    [{ ...manifest, dependencies: { ...manifest.dependencies, zod: '^4.6.6' } }, 'a second runtime dependency'],
-    [{ ...manifest, dependencies: { '@byok-sdk/protocol': '0.48.0' } }, 'a registry spec for the workspace edge'],
+    [{ ...manifest, dependencies: { ...manifest.dependencies, zod: '^4.6.6' } }, 'an unreviewed runtime dependency'],
+    [{ ...manifest, dependencies: { '@byok-sdk/core': 'workspace:*', '@byok-sdk/protocol': '0.48.0' } }, 'a registry spec for the workspace edge'],
     [{ ...manifest, devDependencies: { ...manifest.devDependencies, wrangler: '4.159.0' } }, 'a different wrangler'],
     [{ ...manifest, exports: { ...manifest.exports, './testing': './dist/testing.js' } }, 'an unreviewed entry'],
     [{ ...manifest, scripts: { ...manifest.scripts, postinstall: 'x' } }, 'an install script'],

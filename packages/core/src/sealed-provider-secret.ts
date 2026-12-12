@@ -32,7 +32,7 @@ import {
 } from './hpke.js';
 import { isCanonicalTimestamp } from './time.js';
 import { safeParseTotal } from './total-parse.js';
-import { webCryptoSubtle, type WebCryptoKey } from './webcrypto.js';
+import { sha256, type WebCryptoKey } from './webcrypto.js';
 
 export type { WebCryptoKey } from './webcrypto.js';
 
@@ -134,10 +134,6 @@ function base64UrlField(bytes: { exact?: number; max?: number }) {
 // ---------------------------------------------------------------------------
 // Hashing
 // ---------------------------------------------------------------------------
-
-async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
-  return new Uint8Array(await webCryptoSubtle().digest('SHA-256', new Uint8Array(bytes)));
-}
 
 function hex(bytes: Uint8Array): string {
   let out = '';

@@ -29,9 +29,9 @@ describe('device credential identity', () => {
     const first = store('/unused/first', productId);
     const second = store('/unused/second', productId);
     const other = store('/unused/first', randomUUID());
-    const keys = generateDeviceKeyPair();
+    const keys = await generateDeviceKeyPair();
     const record = { deviceId: 'device', tenantId: 'tenant',
-      devicePublicKey: keys.publicKeyBase64Url, devicePrivateKeyPem: exportPrivateKeyPem(keys.privateKey) };
+      devicePublicKey: keys.publicKeyBase64Url, devicePrivateKeyPem: await exportPrivateKeyPem(keys.privateKey) };
     try {
       await first.credentials.replace(record);
       expect(await second.credentials.read()).toEqual(record);

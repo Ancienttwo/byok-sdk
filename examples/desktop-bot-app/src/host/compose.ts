@@ -21,7 +21,7 @@ import { productToolsetPolicy } from './permissions/product-toolsets.ts';
 import { productToolRules, toolDecisionStore } from './permissions/tool-rules.ts';
 import type { ProductReservedToolsetSpec } from './permissions/types.ts';
 import type { ConnectOptions } from './connect/domain.ts';
-import { createRemoteBridge } from './connect/remote-bridge.ts';
+import { createRemoteBridge, scopeRemoteBridgeHost, type RemoteBridgeHost } from './connect/remote-bridge.ts';
 import { composeDomains, type ComposedDomains, type ServerConsumers } from './domains.ts';
 import { EFFECTS_READER_TOOLSET_IDS, EFFECTS_TOOLSET_AUDIENCE } from '../effects/protocol.ts';
 import { effectsMcpToolRules, effectsReservedToolsets } from './effects/mcp-endpoint.ts';
@@ -136,6 +136,7 @@ export interface HostCompositionOptions {
 export interface ComposedHost {
   readonly daemon: Daemon;
   readonly domains: ComposedDomains;
+  readonly remoteBridge: RemoteBridgeHost;
   /** Closes the domains, then stops the daemon, the loopback listener and the server. */
   close(): Promise<void>;
 }
@@ -695,32 +696,34 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       });
       return { google, drive, microsoft, onedrive };
     });
+    const status = () => runningHostState(started);
+    const bridge = createRemoteBridge({ ...domains.handlers, status }, status, shutdown.signal);
+    remote = bridge;
+    let previous = status();
+    const unobserve = started.subscribe(() => {
+      const state = status();
+      if (JSON.stringify(state) === JSON.stringify(previous)) return;
+      previous = state;
+      bridge.emit({ kind: 'state', state });
+    });
+    if (shutdown.signal.aborted) unobserve();
+    else shutdown.signal.addEventListener('abort', unobserve, { once: true });
     const account = options.connect?.productAccount;
     const attach = account?.attachRemoteBridge;
     if (attach && !shutdown.signal.aborted) {
       const detach = new AbortController();
-      const signal = AbortSignal.any([shutdown.signal, detach.signal]);
-      const status = () => runningHostState(started);
-      const bridge = createRemoteBridge({ ...domains.handlers, status }, status, signal);
-      remote = bridge;
-      let previous = status();
-      const unobserve = started.subscribe(() => {
-        const state = status();
-        if (JSON.stringify(state) === JSON.stringify(previous)) return;
-        previous = state;
-        bridge.emit({ kind: 'state', state });
-      });
-      signal.addEventListener('abort', unobserve, { once: true });
+      const adapterSignal = AbortSignal.any([shutdown.signal, detach.signal]);
+      const adapterHost = scopeRemoteBridgeHost(bridge.host, adapterSignal);
       relay = (async () => {
         try {
-          await attach.call(account, bridge.host, signal);
+          await attach.call(account, adapterHost, adapterSignal);
         } catch (error) {
-          if (!signal.aborted) console.error('Remote bridge attachment failed', error);
+          if (!adapterSignal.aborted) console.error('Remote bridge attachment failed', error);
           detach.abort();
         }
       })();
     }
-    return { daemon: started, domains, close };
+    return { daemon: started, domains, remoteBridge: bridge.host, close };
   } catch (error) {
     await close();
     if (error instanceof DaemonHaltError) throw new HostStoppedError(`Daemon halted at start: ${error.reason}`, { cause: error });

@@ -6,7 +6,6 @@ import path from 'node:path';
 import { deviceProofSigningInput, parseDeviceProofEnvelope } from '@byok-sdk/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { StoredDeviceProofSigner } from '../daemon/device-proof-signer';
-import { exportPrivateKeyPem } from '../daemon/device-keys';
 import { AuthManager } from '../daemon/auth-manager';
 import { type DeviceRecord } from '../daemon/store';
 import { clearDeviceEnrollment, seedDeviceEnrollment } from './fixtures/device-enrollment';
@@ -27,7 +26,7 @@ describe('stored device proof signer', () => {
     await seedDeviceEnrollment(store, {
       deviceId: 'device-a',
       tenantId: 'tenant-a',
-      devicePrivateKeyPem: exportPrivateKeyPem(keys.privateKey),
+      devicePrivateKeyPem: keys.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string,
       devicePublicKey: publicJwk.x,
     });
     const auth = new AuthManager({ serverUrl: 'http://example.invalid', store });
@@ -86,7 +85,7 @@ describe('stored device proof signer', () => {
     await seedDeviceEnrollment(store, {
       deviceId: 'device-a',
       tenantId: 'tenant-a',
-      devicePrivateKeyPem: exportPrivateKeyPem(keys.privateKey),
+      devicePrivateKeyPem: keys.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string,
       devicePublicKey: publicJwk.x,
     });
     const auth = new AuthManager({ serverUrl: 'http://example.invalid', store });

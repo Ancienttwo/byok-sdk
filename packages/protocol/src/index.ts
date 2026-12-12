@@ -222,40 +222,50 @@ export {
   MESSAGE_PAYLOAD_SCHEMAS,
   SERVER_TO_DAEMON_TYPES,
   DAEMON_TO_SERVER_TYPES,
+} from './messages.js';
+export {
   RuntimeIdSchema,
   ProtocolVersionNumberSchema,
   HarnessIdSchema,
-  HarnessInventorySchema,
-  HarnessSelectionSchema,
-  SelectionModeSchema,
-  harnessSupportsTarget,
-  harnessSelectionNeedsModel,
-  type DefaultModelSelectionMode,
   RuntimeCapabilitiesSchema,
-  RuntimeVersionPolicyProjectionSchema,
   AgentRefSchema,
   AgentHomeProjectionAgentRefSchema,
   AGENT_REF_MAX_BYTES,
-  ExecutionTargetSchema,
-  RuntimeAccountIdSchema,
-  ReasoningEffortSchema,
   INPUT_IMAGE_MAX_BYTES,
   InputImageBlobRefSchema,
   InputImagesSchema,
   ClaimedExecutorSchema,
   ToolsetIdSchema,
-  ConfiguredToolsetsSchema,
-  RequiredToolsetsSchema,
   CONFIGURED_TOOLSETS_MAX_ITEMS,
   SkillIdSchema,
-  RequiredSkillsSchema,
   CONFIGURED_SKILLS_MAX_ITEMS,
+} from './messages-common.js';
+export {
+  HarnessInventorySchema,
+  SelectionModeSchema,
+  type DefaultModelSelectionMode,
+  RuntimeVersionPolicyProjectionSchema,
+  ConfiguredToolsetsSchema,
   CONN_HELLO_CAPABILITIES_MAX_ITEMS,
+} from './messages-conn.js';
+export {
+  HarnessSelectionSchema,
+  harnessSupportsTarget,
+  harnessSelectionNeedsModel,
+  ExecutionTargetSchema,
+  RuntimeAccountIdSchema,
+  ReasoningEffortSchema,
+  RequiredToolsetsSchema,
+  RequiredSkillsSchema,
   AgentMemoryCommitSchema,
   SessionSelectionSchema,
   TaskOfferPayloadSchema,
   TaskOfferPlainPayloadSchema,
   TaskOfferSealedPayloadSchema,
+  targetsPi,
+  offerSelectionViolation,
+} from './messages-task-offer.js';
+export {
   AgentEgressReliablePayloadSchema,
   AgentEgressAckPayloadSchema,
   AgentMessagePublishPayloadSchema,
@@ -266,6 +276,8 @@ export {
   AgentHomeProjectionPayloadSchema,
   AgentMemoryIntentAvailablePayloadSchema,
   AgentInputPreparationPayloadSchema,
+} from './messages-agent.js';
+export {
   TaskApprovePayloadSchema,
   TaskSteerSealedPayloadSchema,
   TASK_STEER_TEXT_MAX_BYTES,
@@ -277,16 +289,17 @@ export {
   TaskProgressPayloadSchema,
   TaskArtifactPayloadSchema,
   TaskAwaitApprovalPayloadSchema,
+  readDeclineCode,
+  DECLINE_CODES,
+  TaskApprovalResolvedPayloadSchema,
+} from './messages-task-lifecycle.js';
+export {
   TaskCompletePayloadSchema,
   TaskFailPayloadSchema,
   TaskFailureSchema,
   readTaskFailure,
-  readDeclineCode,
-  DECLINE_CODES,
-  TaskApprovalResolvedPayloadSchema,
   RESULT_DOCUMENT_MAX_BYTES,
   checkResultDocument,
-  targetsPi,
   TerminalAgentHomeProjectionSchema,
   TerminalAgentHomeMemoryChangeSchema,
   TerminalResidentMemoryOverLimitSchema,
@@ -296,8 +309,7 @@ export {
   TERMINAL_INFERENCE_USAGE_MAX_TOKENS,
   TERMINAL_INFERENCE_USAGE_MAX_STEPS,
   TERMINAL_INFERENCE_USAGE_MAX_DURATION_MS,
-  offerSelectionViolation,
-} from './messages.js';
+} from './messages-task-terminal.js';
 export { steerRefusalEnvelopeId, uuidFromSha256 } from './steer-refusal.js';
 export {
   PAIR_DEVICE_DIGEST_NAMESPACE,
@@ -307,26 +319,36 @@ export {
 } from './pair-device-digest.js';
 export type {
   MessageType,
+} from './messages.js';
+export type {
   RuntimeId,
-  HarnessSelection,
-  SelectionMode,
   RuntimeCapabilities,
-  RuntimeVersionPolicyProjection,
-  RuntimeUnavailableEntry,
   AgentRef,
-  ExecutionTarget,
-  RuntimeAccountId,
-  ReasoningEffort,
   InputImageBlobRef,
   ClaimedExecutor,
   ToolsetId,
   SkillId,
+} from './messages-common.js';
+export type {
+  SelectionMode,
+  RuntimeVersionPolicyProjection,
+  RuntimeUnavailableEntry,
   ConnHelloPayload,
+} from './messages-conn.js';
+export type {
+  HarnessSelection,
+  ExecutionTarget,
+  RuntimeAccountId,
+  ReasoningEffort,
   SessionSelection,
   TaskOfferPayload,
   TaskOfferPlainPayload,
   TaskOfferSealedPayload,
-  TaskSteerSealedPayload,
+  AgentHomeAccess,
+  AgentMemorySelection,
+  AgentMemoryCommit,
+} from './messages-task-offer.js';
+export type {
   AgentEgressReliablePayload,
   AgentEgressAckPayload,
   AgentMessagePublishPayload,
@@ -338,6 +360,9 @@ export type {
   AgentHomeProjectionPayload,
   AgentMemoryIntentAvailablePayload,
   AgentInputPreparationPayload,
+} from './messages-agent.js';
+export type {
+  TaskSteerSealedPayload,
   TaskSteerRefusedPayload,
   SteerRefusalReason,
   SteerRefusalReasonReading,
@@ -347,22 +372,21 @@ export type {
   TaskDeclineCode,
   TaskDeclineCodeReading,
   TaskArtifactPayload,
+  TaskApprovalResolvedPayload,
+} from './messages-task-lifecycle.js';
+export type {
   TaskFailPayload,
   RuntimeFailureClass,
   RuntimeQuotaScope,
   TaskFailure,
   TaskFailureReading,
-  TaskApprovalResolvedPayload,
   TerminalInferenceUsage,
   TerminalInferenceUsageStep,
   TerminalPreparedObservation,
   TerminalAgentHomeProjection,
   TerminalAgentHomeMemoryChange,
   TerminalResidentMemoryOverLimit,
-  AgentHomeAccess,
-  AgentMemorySelection,
-  AgentMemoryCommit,
-} from './messages.js';
+} from './messages-task-terminal.js';
 
 export { EnvelopeSchema, isServerToDaemonType } from './envelope.js';
 export type { Envelope } from './envelope.js';
@@ -472,7 +496,7 @@ export type {
 
 export type {
   HarnessInfo,
-} from './messages.js';
+} from './messages-conn.js';
 
 export { PreparedAgentMemoryModeSchema, type PreparedAgentMemoryMode } from './input-preparation.js';
 

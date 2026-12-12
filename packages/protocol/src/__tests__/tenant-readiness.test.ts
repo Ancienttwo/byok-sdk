@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConnHelloPayloadSchema } from '../messages';
+import { ConnHelloPayloadSchema } from '../messages-conn';
 import { PresencePublishRequestSchema } from '../http-api';
 
 describe('U3 frozen readiness identity projection', () => {

@@ -15,7 +15,7 @@
  * Node-only subpath is isolated from every portable core source module.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as publicApi from '../index';
 import { CORE_PORT_METHODS } from '../ports-contract';
@@ -176,6 +176,53 @@ describe('public API surface', () => {
     expect(Object.keys(subpath).sort()).toEqual([
       'PI_PROVIDER_MODEL_UNAVAILABLE_EXIT', 'classifyModelProviderHttpError', 'isProviderProfileModelId',
     ]);
+  });
+
+  it('keeps crypto primitives on @byok-sdk/core/crypto with a frozen runtime export list and private low-level internals', async () => {
+    const subpath = await import('../crypto');
+    expect(Object.keys(subpath).sort()).toEqual([
+      'HPKE_AEAD_TAG_BYTES',
+      'HPKE_P256_PUBLIC_KEY_BYTES',
+      'deriveEd25519PublicKeyFromPkcs8',
+      'exportEd25519PrivateKeyPkcs8',
+      'generateEcdhP256KeyPair',
+      'generateEcdhP256PrivateJwk',
+      'generateEcdsaP256KeyPair',
+      'generateEcdsaP256PrivateJwk',
+      'generateEd25519KeyPair',
+      'hmacSha256Sign',
+      'hmacSha256Verify',
+      'hpkeOpenBase',
+      'hpkeSealBase',
+      'importEcdhP256PrivateKeyJwk',
+      'importEcdsaP256PrivateKeyJwk',
+      'importEd25519PrivateKeyPkcs8',
+      'randomBytes',
+      'sha256',
+      'signEcdsaP256',
+      'signEd25519',
+      'verifyEcdsaP256',
+      'verifyEd25519',
+    ]);
+    for (const internal of [
+      'setupBaseSender',
+      'setupBaseRecipient',
+      'hpkeAeadSeal',
+      'hpkeAeadOpen',
+      'hpkeNonce',
+      'importP256PublicKey',
+      'webCryptoSubtle',
+      'importEcdsaP256PublicKey',
+      'importEcdhP256PublicKeyRaw',
+      'generateEcdhP256EphemeralRaw',
+      'deriveEcdhP256Bits',
+      'aesGcmEncrypt',
+      'aesGcmDecrypt',
+      'hkdfSha256',
+    ]) {
+      expect(Object.keys(subpath)).not.toContain(internal);
+      expect(Object.keys(publicApi)).not.toContain(internal);
+    }
   });
 
   it('keeps sealed payload v1 on its own subpath, with a frozen runtime export list', async () => {
@@ -597,7 +644,7 @@ describe('sealed provider secret', () => {
   });
 
   it('uses WebCrypto only: no node crypto, no Buffer, no third-party crypto', () => {
-    for (const path of ['hpke.ts', 'sealed-provider-secret.ts', 'webcrypto.ts']) {
+    for (const path of ['crypto.ts', 'hpke.ts', 'sealed-provider-secret.ts', 'webcrypto.ts']) {
       const code = stripComments(read(path));
       expect(code).not.toMatch(/\bBuffer\b/);
       expect(code).not.toMatch(/from '(?!\.|zod')/);
@@ -610,5 +657,133 @@ describe('sealed provider secret', () => {
       expect(exported).not.toContain(internal);
     }
     expect(stripComments(read('index.ts'))).not.toContain("'./hpke.js'");
+  });
+});
+
+describe('single crypto entry (@byok-sdk/core/crypto)', () => {
+  const REPO_ROOT_URL = new URL('../../../', SRC_URL);
+  const CRYPTO_AUTHORITY = 'packages/core/src/webcrypto.ts';
+  // Exactly two synchronous local callers remain outside WebCrypto: the local
+  // daemon IPC HMAC handshake and Chromium cookie decryption in the desktop example.
+  const SYNC_CRYPTO_ALLOWLIST = new Set([
+    'packages/client/src/daemon/control-protocol.ts',
+    'examples/desktop-bot-app/src/effects/runner/import-cookies.ts',
+  ]);
+  const ALLOWED_NODE_CRYPTO_EXPORTS = new Set([
+    'createHash',
+    'randomBytes',
+    'randomUUID',
+    'randomInt',
+    'getRandomValues',
+    'timingSafeEqual',
+  ]);
+
+  function listWorkspaceProductionSources(rootDir: 'packages' | 'examples'): SourceFile[] {
+    const base = new URL(`${rootDir}/`, REPO_ROOT_URL);
+    if (!existsSync(base)) return [];
+    const results: SourceFile[] = [];
+    const walk = (directory: URL, prefix: string): void => {
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+          if (['__tests__', 'node_modules', 'dist', 'vendor'].includes(entry.name)) continue;
+          walk(new URL(`${entry.name}/`, directory), `${prefix}${entry.name}/`);
+          continue;
+        }
+        if (!/\.(?:[cm]?[jt]s|tsx)$/.test(entry.name)) continue;
+        if (entry.name.endsWith('.d.ts') || entry.name.includes('.test.') || entry.name.includes('.test-support.')) continue;
+        results.push({
+          path: `${prefix}${entry.name}`,
+          text: readFileSync(new URL(entry.name, directory), 'utf8'),
+        });
+      }
+    };
+    for (const workspace of readdirSync(base, { withFileTypes: true })) {
+      if (!workspace.isDirectory()) continue;
+      const srcDir = new URL(`${workspace.name}/src/`, base);
+      if (!existsSync(srcDir)) continue;
+      walk(srcDir, `${rootDir}/${workspace.name}/src/`);
+    }
+    return results;
+  }
+
+  function blankSingleLineStrings(code: string): string {
+    return code.replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g, "''");
+  }
+
+  function cryptoViolations(file: SourceFile): string[] {
+    const code = stripComments(file.text);
+    const reasons: string[] = [];
+    if (/\.subtle\b(?!\s*\.\s*digest\s*\()/.test(blankSingleLineStrings(code))) {
+      reasons.push('WebCrypto subtle call outside digest()');
+    }
+    if (/(?:require|import)\s*\(\s*['"](?:node:)?crypto['"]\s*\)/.test(code)) {
+      reasons.push('dynamic node:crypto load');
+    }
+    if (/['"](?:node:)?crypto['"]/.test(code)) {
+      for (const match of code.matchAll(
+        /\b(?:import|export)(?=\s|\{|\*)\s*((?:(?!;|\b(?:import|export)\b|\bfrom\s*['"])[\s\S])+?)\bfrom\s*['"](?:node:)?crypto['"]/g,
+      )) {
+        const clause = match[1]!.trim();
+        if (/^type(?=\s|\{)/.test(clause)) continue;
+        const named = /^\{([\s\S]*)\}$/.exec(clause);
+        if (named === null) {
+          reasons.push(`non-named node:crypto import (${clause})`);
+          continue;
+        }
+        for (const item of named[1]!.split(',')) {
+          const trimmed = item.trim();
+          if (trimmed.length === 0 || /^type\s+/.test(trimmed)) continue;
+          const imported = trimmed.split(/\s+as\s+/)[0]!.trim();
+          if (!ALLOWED_NODE_CRYPTO_EXPORTS.has(imported)) {
+            reasons.push(`node:crypto ${imported}`);
+          }
+        }
+      }
+    }
+    return reasons;
+  }
+
+  it('parses node:crypto imports per statement without crossing prior imports', () => {
+    expect(cryptoViolations({
+      path: 'synthetic/allowed.ts',
+      text: [
+        "import { execFileSync } from 'node:child_process';",
+        "import { createHash } from 'node:crypto';",
+      ].join('\n'),
+    })).toEqual([]);
+    expect(cryptoViolations({
+      path: 'synthetic/type-then-hmac.ts',
+      text: [
+        "import type { Foo } from './foo.js';",
+        "import { createHmac } from 'node:crypto';",
+      ].join('\n'),
+    })).toEqual(['node:crypto createHmac']);
+    expect(cryptoViolations({
+      path: 'synthetic/reexport.ts',
+      text: "export { createHmac } from 'node:crypto';",
+    })).toEqual(['node:crypto createHmac']);
+  });
+
+  it('refuses encrypt, decrypt, sign, verify, and derive calls outside @byok-sdk/core/crypto', () => {
+    const files = [
+      ...listWorkspaceProductionSources('packages'),
+      ...listWorkspaceProductionSources('examples'),
+    ];
+    expect(files.length).toBeGreaterThan(20);
+    const offenders: string[] = [];
+    const matchedAllowlist = new Set<string>();
+    for (const file of files) {
+      if (file.path === CRYPTO_AUTHORITY) continue;
+      const violations = cryptoViolations(file);
+      if (violations.length === 0) continue;
+      if (SYNC_CRYPTO_ALLOWLIST.has(file.path)) {
+        matchedAllowlist.add(file.path);
+        continue;
+      }
+      offenders.push(`${file.path}: ${violations.join(', ')}`);
+    }
+    expect(offenders).toEqual([]);
+    // Every allowlist entry must still match so retired exceptions cannot linger.
+    expect([...matchedAllowlist].sort()).toEqual([...SYNC_CRYPTO_ALLOWLIST].sort());
   });
 });

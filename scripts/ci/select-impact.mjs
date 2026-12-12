@@ -219,6 +219,7 @@ export const workspaceGraph = {
   "packages/watch-worker": {
     "name": "@byok-sdk/watch-worker",
     "dependencies": [
+      "@byok-sdk/core",
       "@byok-sdk/protocol"
     ]
   }

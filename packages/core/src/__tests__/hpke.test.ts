@@ -1,4 +1,6 @@
-import type { WebCryptoKey } from '../webcrypto';
+import { isCoreError } from '../index';
+import * as coreCrypto from '../crypto';
+import { aesGcmDecrypt, aesGcmEncrypt, hkdfSha256, type WebCryptoKey } from '../webcrypto';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -115,5 +117,76 @@ describe('sealing public JWK strictness', () => {
     ['standard base64 characters', { ...good, y: good.y.replace(/[-_]/gu, '+').replace(/^./u, '+') }],
   ])('rejects %s', (_label, jwk) => {
     expect(SealingPublicJwkSchema.safeParse(jwk).success).toBe(false);
+  });
+});
+
+describe('@byok-sdk/core/crypto primitives', () => {
+  const message = new TextEncoder().encode('byok-core-crypto-vector');
+
+  it('round-trips Ed25519 sign/verify and PKCS8 custody export/import/derivation', async () => {
+    const nonExtractable = await coreCrypto.generateEd25519KeyPair();
+    expect(nonExtractable.privateKey.extractable).toBe(false);
+    expect(nonExtractable.publicKeyBase64Url).toHaveLength(43);
+    const sig = await coreCrypto.signEd25519(nonExtractable.privateKey, message);
+    expect(sig).toHaveLength(64);
+    await expect(coreCrypto.verifyEd25519(nonExtractable.publicKeyBase64Url, sig, message)).resolves.toBe(true);
+    await expect(coreCrypto.verifyEd25519(nonExtractable.publicKeyBase64Url, sig, new TextEncoder().encode('other'))).resolves.toBe(false);
+    await expect(coreCrypto.verifyEd25519('not-a-key', sig, message)).resolves.toBe(false);
+
+    const extractable = await coreCrypto.generateEd25519KeyPair({ extractable: true });
+    const pkcs8 = await coreCrypto.exportEd25519PrivateKeyPkcs8(extractable.privateKey);
+    expect(pkcs8).toHaveLength(48);
+    await expect(coreCrypto.deriveEd25519PublicKeyFromPkcs8(pkcs8)).resolves.toBe(extractable.publicKeyBase64Url);
+    const imported = await coreCrypto.importEd25519PrivateKeyPkcs8(pkcs8);
+    expect(imported.extractable).toBe(false);
+    const importedSig = await coreCrypto.signEd25519(imported, message);
+    await expect(coreCrypto.verifyEd25519(extractable.publicKeyBase64Url, importedSig, message)).resolves.toBe(true);
+  });
+
+  it('validates P-256 ECDSA and ECDH JWK scalar consistency and rejects swapped scalars', async () => {
+    const ecdsaA = await coreCrypto.generateEcdsaP256PrivateJwk();
+    const ecdsaB = await coreCrypto.generateEcdsaP256PrivateJwk();
+    const loadedEcdsa = await coreCrypto.importEcdsaP256PrivateKeyJwk(ecdsaA);
+    expect(loadedEcdsa.privateKey.extractable).toBe(false);
+    const sig = await coreCrypto.signEcdsaP256(loadedEcdsa.privateKey, message);
+    expect(sig).toHaveLength(64);
+    await expect(coreCrypto.verifyEcdsaP256(loadedEcdsa.publicJwk, sig, message)).resolves.toBe(true);
+    await expect(coreCrypto.verifyEcdsaP256(loadedEcdsa.publicJwk, sig.subarray(0, 63), message)).resolves.toBe(false);
+    await expect(coreCrypto.importEcdsaP256PrivateKeyJwk({ ...ecdsaA, d: ecdsaB.d }))
+      .rejects.toSatisfy((error: unknown) => isCoreError(error, 'sealed_secret_invalid'));
+
+    const ecdhA = await coreCrypto.generateEcdhP256PrivateJwk();
+    const ecdhB = await coreCrypto.generateEcdhP256PrivateJwk();
+    const loadedEcdh = await coreCrypto.importEcdhP256PrivateKeyJwk(ecdhA);
+    expect(loadedEcdh.privateKey.extractable).toBe(false);
+    await expect(coreCrypto.importEcdhP256PrivateKeyJwk({ ...ecdhA, d: ecdhB.d }))
+      .rejects.toSatisfy((error: unknown) => isCoreError(error, 'sealed_secret_invalid'));
+  });
+
+  it('round-trips HMAC-SHA-256, HKDF-SHA-256, AES-GCM, and one-shot HPKE with shared ByokCoreError identity', async () => {
+    const key = coreCrypto.randomBytes(32);
+    const tag = await coreCrypto.hmacSha256Sign(key, message);
+    expect(tag).toHaveLength(32);
+    await expect(coreCrypto.hmacSha256Verify(key, tag, message)).resolves.toBe(true);
+    await expect(coreCrypto.hmacSha256Verify(key, tag, new TextEncoder().encode('tampered'))).resolves.toBe(false);
+
+    const derived = await hkdfSha256(key, new Uint8Array(16), info, 32);
+    expect(derived).toHaveLength(32);
+    await expect(hkdfSha256(key, new Uint8Array(0), info, 255 * 32 + 1))
+      .rejects.toSatisfy((error: unknown) => isCoreError(error, 'sealed_secret_invalid'));
+
+    const nonce = coreCrypto.randomBytes(12);
+    const ct = await aesGcmEncrypt({ key: derived, nonce, aad, plaintext: message });
+    await expect(aesGcmDecrypt({ key: derived, nonce, aad, ciphertext: ct })).resolves.toEqual(message);
+    await expect(aesGcmDecrypt({ key: derived, nonce, aad: new TextEncoder().encode('bad'), ciphertext: ct })).rejects.toThrow();
+
+    const r = await recipient();
+    const sealed = await coreCrypto.hpkeSealBase({ recipientPublicKey: r.publicKey, info, aad, plaintext: message });
+    await expect(coreCrypto.hpkeOpenBase({
+      recipientPrivateKey: r.privateKey, recipientPublicKey: r.publicKey, enc: sealed.enc, info, aad, ciphertext: sealed.ciphertext,
+    })).resolves.toEqual(message);
+    await expect(coreCrypto.hpkeOpenBase({
+      recipientPrivateKey: r.privateKey, recipientPublicKey: r.publicKey, enc: sealed.enc, info, aad: new TextEncoder().encode('bad'), ciphertext: sealed.ciphertext,
+    })).rejects.toSatisfy((error: unknown) => isCoreError(error, 'sealed_secret_open_failed'));
   });
 });

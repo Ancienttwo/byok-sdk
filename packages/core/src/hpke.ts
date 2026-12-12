@@ -4,25 +4,37 @@
  * (KEM `0x0010`, KDF `0x0001`, AEAD `0x0001`).
  *
  * Why this module exists instead of a dependency: the same bytes must be
- * produced in a browser (the Web seals a provider key), in Node, and in a
- * Bun-compiled device daemon (which opens it). Every primitive used here —
+ * produced in a browser (the Web seals a provider key), in Workers, and in
+ * the Node device daemon (which opens it). Every primitive used here —
  * P-256 ECDH, HMAC-SHA-256, AES-GCM, SHA-256, random key generation — is a
- * WebCrypto primitive all three runtimes ship, so the suite needs no
+ * WebCrypto primitive every target runtime ships, so the suite needs no
  * third-party code and no `node:` import (core must stay Workers/browser
  * safe). There is no algorithm negotiation: one suite, one mode, and anything
  * else is rejected by the envelope schema before this module is reached.
  *
- * Only one-shot seal/open is reachable from the package root. The key
- * schedule and sequence-numbered nonces are exported from this module for the
- * RFC 9180 Appendix A.3 conformance tests only; `index.ts` never re-exports a
- * reusable encryption context.
+ * Only one-shot seal/open is reachable from `@byok-sdk/core/crypto` and the
+ * sealed-provider-secret / sealed-payload entries. The key schedule and
+ * sequence-numbered nonces stay internal to this module for the RFC 9180
+ * Appendix A.3 conformance tests only; no public entry exports a reusable
+ * encryption context.
  *
- * Self-implemented HPKE: RFC vectors and an independent implementation
- * interoperate in the test suite, but passing vectors is not an audit. A
- * dedicated security review is required before a release is published.
+ * Self-implemented HPKE: RFC 9180 vectors and an independent `@hpke/core`
+ * implementation interoperate in the test suite, which is not an audit. A
+ * dedicated internal review ran during acceptance on 2026-09-28 (Codex
+ * acceptance report sdk-1, PASS for RFC 9180 §4/§5/§7 and A.3.1); that is
+ * an internal code review, not an external audit (see docs/spec.md;
+ * TODO(#3082) tracks the external audit decision).
  */
 import { ByokCoreError } from './errors.js';
-import { webCryptoSubtle, type WebCryptoKey } from './webcrypto.js';
+import {
+  aesGcmDecrypt,
+  aesGcmEncrypt,
+  deriveEcdhP256Bits,
+  generateEcdhP256EphemeralRaw,
+  hmacSha256Sign,
+  importEcdhP256PublicKeyRaw,
+  type WebCryptoKey,
+} from './webcrypto.js';
 
 const KEM_ID = 0x0010;
 const KDF_ID = 0x0001;
@@ -83,9 +95,7 @@ function copy(bytes: Uint8Array): Bytes {
 }
 
 async function hmacSha256(key: Uint8Array, data: Uint8Array): Promise<Bytes> {
-  const subtle = webCryptoSubtle();
-  const hmacKey = await subtle.importKey('raw', copy(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return new Uint8Array(await subtle.sign('HMAC', hmacKey, copy(data))) as Bytes;
+  return hmacSha256Sign(key, data);
 }
 
 async function hkdfExpand(prk: Uint8Array, info: Uint8Array, length: number): Promise<Bytes> {
@@ -129,15 +139,14 @@ export async function importP256PublicKey(raw: Uint8Array): Promise<WebCryptoKey
     throw new ByokCoreError('sealed_secret_invalid', 'P-256 public key must be a 65-byte uncompressed point');
   }
   try {
-    return await webCryptoSubtle().importKey('raw', copy(raw), { name: 'ECDH', namedCurve: 'P-256' }, true, []);
+    return await importEcdhP256PublicKeyRaw(raw);
   } catch (cause) {
     throw new ByokCoreError('sealed_secret_invalid', 'P-256 public key is not a valid curve point', { cause });
   }
 }
 
 async function ecdhP256(privateKey: WebCryptoKey, publicKey: WebCryptoKey): Promise<Bytes> {
-  const bits = await webCryptoSubtle().deriveBits({ name: 'ECDH', public: publicKey }, privateKey, N_SECRET * 8);
-  return new Uint8Array(bits) as Bytes;
+  return deriveEcdhP256Bits(privateKey, publicKey);
 }
 
 async function extractAndExpand(dh: Uint8Array, kemContext: Uint8Array): Promise<Bytes> {
@@ -181,12 +190,7 @@ export async function setupBaseSender(
   const pkR = await importP256PublicKey(recipientPublicKey);
   let pair = ephemeral;
   if (pair === undefined) {
-    const subtle = webCryptoSubtle();
-    const generated = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
-    pair = {
-      privateKey: generated.privateKey,
-      publicKey: new Uint8Array(await subtle.exportKey('raw', generated.publicKey)),
-    };
+    pair = await generateEcdhP256EphemeralRaw();
   }
   const enc = copy(pair.publicKey);
   const dh = await ecdhP256(pair.privateKey, pkR);
@@ -223,10 +227,6 @@ export function hpkeNonce(baseNonce: Uint8Array, sequence: number): Bytes {
   return out as Bytes;
 }
 
-async function aesGcmKey(key: Uint8Array, usage: 'encrypt' | 'decrypt'): Promise<WebCryptoKey> {
-  return webCryptoSubtle().importKey('raw', copy(key), { name: 'AES-GCM' }, false, [usage]);
-}
-
 /** AEAD seal at an explicit sequence number. Exported for the RFC 9180 conformance tests only. */
 export async function hpkeAeadSeal(
   schedule: HpkeBaseKeySchedule,
@@ -234,12 +234,12 @@ export async function hpkeAeadSeal(
   aad: Uint8Array,
   plaintext: Uint8Array,
 ): Promise<Bytes> {
-  const ciphertext = await webCryptoSubtle().encrypt(
-    { name: 'AES-GCM', iv: hpkeNonce(schedule.baseNonce, sequence), additionalData: copy(aad), tagLength: 128 },
-    await aesGcmKey(schedule.key, 'encrypt'),
-    copy(plaintext),
-  );
-  return new Uint8Array(ciphertext) as Bytes;
+  return aesGcmEncrypt({
+    key: schedule.key,
+    nonce: hpkeNonce(schedule.baseNonce, sequence),
+    aad,
+    plaintext,
+  });
 }
 
 /** AEAD open at an explicit sequence number. Exported for the RFC 9180 conformance tests only. */
@@ -253,12 +253,12 @@ export async function hpkeAeadOpen(
     throw new ByokCoreError('sealed_secret_invalid', 'HPKE ciphertext is shorter than its authentication tag');
   }
   try {
-    const plaintext = await webCryptoSubtle().decrypt(
-      { name: 'AES-GCM', iv: hpkeNonce(schedule.baseNonce, sequence), additionalData: copy(aad), tagLength: 128 },
-      await aesGcmKey(schedule.key, 'decrypt'),
-      copy(ciphertext),
-    );
-    return new Uint8Array(plaintext) as Bytes;
+    return await aesGcmDecrypt({
+      key: schedule.key,
+      nonce: hpkeNonce(schedule.baseNonce, sequence),
+      aad,
+      ciphertext,
+    });
   } catch (cause) {
     throw new ByokCoreError('sealed_secret_open_failed', 'HPKE ciphertext failed authentication', { cause });
   }

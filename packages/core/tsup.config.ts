@@ -18,25 +18,26 @@ const shared: Options = {
 const ERRORS_MODULE = path.resolve('src/errors.ts');
 
 /**
- * The subpath bundle takes `ByokCoreError` from the package root, so the root
- * and the subpath throw one class and `isCoreError` works on both. The other
- * shared modules are stateless, so the subpath keeps its own copy and the root
- * bundle does not change.
+ * Root, `crypto`, and `sealed-payload` share `ByokCoreError` through the
+ * private `#byok-core-errors` entry so `isCoreError` works across every
+ * subpath without pulling root's `zod` dependency into `@byok-sdk/core/crypto`.
  */
 type EsbuildPlugin = NonNullable<Options['esbuildPlugins']>[number];
 
-const errorsFromRoot: EsbuildPlugin = {
-  name: 'core-errors-from-root',
+const errorsFromShared: EsbuildPlugin = {
+  name: 'core-errors-from-shared',
   setup(build) {
     build.onResolve({ filter: /(^|\/)errors\.js$/ }, (args) =>
-      path.resolve(args.resolveDir, args.path.replace(/\.js$/, '.ts')) === ERRORS_MODULE ? { path: '@byok-sdk/core', external: true } : undefined);
+      path.resolve(args.resolveDir, args.path.replace(/\.js$/, '.ts')) === ERRORS_MODULE ? { path: '#byok-core-errors', external: true } : undefined);
   },
 };
 
 export default defineConfig([
   // The configs build in parallel, so the root clean keeps the subpath output.
-  { ...shared, entry: ['src/index.ts'], clean: ['!sealed-payload/**', '!provider-model.*', '!sqlite-node.*', '!system-tool.*'] },
-  { ...shared, entry: { 'sealed-payload/index': 'src/sealed-payload/index.ts' }, clean: false, esbuildPlugins: [errorsFromRoot] },
+  { ...shared, entry: ['src/index.ts'], clean: ['!crypto.*', '!errors.*', '!sealed-payload/**', '!provider-model.*', '!sqlite-node.*', '!system-tool.*'], esbuildPlugins: [errorsFromShared] },
+  { ...shared, entry: ['src/errors.ts'], clean: false },
+  { ...shared, entry: ['src/crypto.ts'], clean: false, esbuildPlugins: [errorsFromShared] },
+  { ...shared, entry: { 'sealed-payload/index': 'src/sealed-payload/index.ts' }, clean: false, esbuildPlugins: [errorsFromShared] },
   { ...shared, entry: ['src/provider-model.ts'], clean: false },
   { ...shared, entry: ['src/sqlite-node.ts'], platform: 'node', clean: false },
   { ...shared, entry: ['src/system-tool.ts'], platform: 'node', clean: false },

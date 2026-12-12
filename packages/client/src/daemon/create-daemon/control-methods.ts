@@ -349,6 +349,33 @@ function operationControlMethods(daemonScope: DaemonScope): ControlMethods['unar
   };
 }
 
+function assertDaemonMayIssueAssertion(
+  daemonState: DaemonScope['daemonState'],
+  observer: DaemonScope['observer'],
+  context: { readonly lane?: 'task'; readonly audience: string; readonly taskId?: string },
+): void {
+  if (daemonState.shuttingDown) {
+    observer.noteDeviceAssertion({
+      result: 'denied',
+      ...(context.lane === undefined ? {} : { lane: context.lane }),
+      reason: 'shutting_down',
+      audience: context.audience,
+      ...(context.taskId === undefined ? {} : { taskId: context.taskId }),
+    });
+    throw new ControlError('shutting_down', 'this daemon is shutting down and will not issue new assertions');
+  }
+  if (daemonState.auth.isRevoked()) {
+    observer.noteDeviceAssertion({
+      result: 'denied',
+      ...(context.lane === undefined ? {} : { lane: context.lane }),
+      reason: 'revoked',
+      audience: context.audience,
+      ...(context.taskId === undefined ? {} : { taskId: context.taskId }),
+    });
+    throw new ControlError('revoked', 'this device has been revoked by the server; re-pair required');
+  }
+}
+
 /** `assertion.issue`: a device assertion for a local caller. */
 function deviceAssertionControlMethods(daemonScope: DaemonScope): ControlMethods['unary'] {
   const {
@@ -422,16 +449,8 @@ function deviceAssertionControlMethods(daemonScope: DaemonScope): ControlMethods
         observer.noteDeviceAssertion({ result: 'denied', reason: 'audience_denied', audience: parsed.audience });
         throw new ControlError('audience_denied', 'the requested audience is not allowed by this daemon');
       }
-      // Gate 4.
-      if (daemonState.shuttingDown) {
-        observer.noteDeviceAssertion({ result: 'denied', reason: 'shutting_down', audience: parsed.audience });
-        throw new ControlError('shutting_down', 'this daemon is shutting down and will not issue new assertions');
-      }
-      // Gate 5.
-      if (daemonState.auth.isRevoked()) {
-        observer.noteDeviceAssertion({ result: 'denied', reason: 'revoked', audience: parsed.audience });
-        throw new ControlError('revoked', 'this device has been revoked by the server; re-pair required');
-      }
+      // Gates 4 and 5.
+      assertDaemonMayIssueAssertion(daemonState, observer, { audience: parsed.audience });
       // Gate 6. Read from disk every time — never a cached record.
       let record: DeviceRecord | undefined;
       try {
@@ -444,30 +463,14 @@ function deviceAssertionControlMethods(daemonScope: DaemonScope): ControlMethods
         throw new ControlError('not_paired', 'this device is not paired; nothing can be asserted about it');
       }
 
-      // Plan `device-assertion-broker` (codex F2): re-check the mutable
-      // conditions IMMEDIATELY before signing, at the signing point itself.
-      // `auth.readCurrent()` above is async, and a shutdown request or a
-      // revocation can land during that `await` — after gates 4/5 already
-      // passed but before the key is ever touched. The same
-      // check-then-await-then-sign shape that made the result-document
-      // capability re-check necessary applies here: the only checks that
-      // count are the ones that still hold at the moment of signing.
-      //
-      // `auth.readCurrent()` returning a record is itself the fresh
-      // not-paired re-check: it composes current metadata with the sole OS
-      // credential authority, so unpair cannot leave a stale signer cache.
-      // Shutdown and revocation are in-memory flags, so they are re-read
-      // here explicitly.
-      if (daemonState.shuttingDown) {
-        observer.noteDeviceAssertion({ result: 'denied', reason: 'shutting_down', audience: parsed.audience });
-        throw new ControlError('shutting_down', 'this daemon is shutting down and will not issue new assertions');
-      }
-      if (daemonState.auth.isRevoked()) {
-        observer.noteDeviceAssertion({ result: 'denied', reason: 'revoked', audience: parsed.audience });
-        throw new ControlError('revoked', 'this device has been revoked by the server; re-pair required');
-      }
+      // Re-check shutdown and revocation after the async `auth.readCurrent()`
+      // read so a concurrent shutdown or revocation prevents touching the key;
+      // `auth.readCurrent()` returning a record is itself the fresh not-paired
+      // re-check. Because WebCrypto signing below is async, the same check
+      // runs again after `mintDeviceAssertion` completes.
+      assertDaemonMayIssueAssertion(daemonState, observer, { audience: parsed.audience });
 
-      const minted = mintDeviceAssertion({
+      const minted = await mintDeviceAssertion({
         record,
         // `toHttpBase` is the one place a configured serverUrl is normalized
         // (path stripped), so the issuer ignores an operator-provided path
@@ -478,6 +481,10 @@ function deviceAssertionControlMethods(daemonScope: DaemonScope): ControlMethods
         ttlMs: deviceAssertionTtlMs,
         now: new Date(),
       });
+      // Re-check after the async WebCrypto sign: discard the envelope rather
+      // than recording or returning it if shutdown or revocation landed while
+      // signing was awaiting completion.
+      assertDaemonMayIssueAssertion(daemonState, observer, { audience: parsed.audience });
       observer.noteDeviceAssertion({
         result: 'issued',
         audience: minted.claims.audience,
@@ -575,16 +582,8 @@ function taskAssertionControlMethods(daemonScope: DaemonScope): ControlMethods['
         observer.noteDeviceAssertion({ result: 'denied', lane: 'task', reason: 'audience_denied', audience: parsed.audience });
         throw new ControlError('audience_denied', 'the requested audience is not allowed by this daemon');
       }
-      // Gate 5.
-      if (daemonState.shuttingDown) {
-        observer.noteDeviceAssertion({ result: 'denied', lane: 'task', reason: 'shutting_down', audience: parsed.audience });
-        throw new ControlError('shutting_down', 'this daemon is shutting down and will not issue new assertions');
-      }
-      // Gate 6.
-      if (daemonState.auth.isRevoked()) {
-        observer.noteDeviceAssertion({ result: 'denied', lane: 'task', reason: 'revoked', audience: parsed.audience });
-        throw new ControlError('revoked', 'this device has been revoked by the server; re-pair required');
-      }
+      // Gates 5 and 6.
+      assertDaemonMayIssueAssertion(daemonState, observer, { lane: 'task', audience: parsed.audience });
       // Gate 7. Read from disk every time — never a cached record.
       let record: DeviceRecord | undefined;
       try {
@@ -613,20 +612,13 @@ function taskAssertionControlMethods(daemonScope: DaemonScope): ControlMethods['
         throw new ControlError('context_revoked', 'this task context has been revoked; no further assertions will be issued for it');
       }
 
-      // Same check-then-await-then-sign discipline as the device lane above:
-      // shutdown and revocation are in-memory flags re-read at the signing
-      // point itself, and `auth.readCurrent()` returning a record is itself
-      // the fresh not-paired re-check.
-      if (daemonState.shuttingDown) {
-        observer.noteDeviceAssertion({ result: 'denied', lane: 'task', reason: 'shutting_down', audience: parsed.audience, taskId: context.taskId });
-        throw new ControlError('shutting_down', 'this daemon is shutting down and will not issue new assertions');
-      }
-      if (daemonState.auth.isRevoked()) {
-        observer.noteDeviceAssertion({ result: 'denied', lane: 'task', reason: 'revoked', audience: parsed.audience, taskId: context.taskId });
-        throw new ControlError('revoked', 'this device has been revoked by the server; re-pair required');
-      }
+      // Re-check shutdown and revocation after `auth.readCurrent()` so a
+      // concurrent shutdown or revocation prevents touching the key; because
+      // WebCrypto signing below is async, the same check runs again after
+      // `mintTaskAssertion` completes.
+      assertDaemonMayIssueAssertion(daemonState, observer, { lane: 'task', audience: parsed.audience, taskId: context.taskId });
 
-      const minted = mintTaskAssertion({
+      const minted = await mintTaskAssertion({
         record,
         issuer: new URL(toHttpBase(config.serverUrl)).origin,
         productId: config.productId,
@@ -641,13 +633,15 @@ function taskAssertionControlMethods(daemonScope: DaemonScope): ControlMethods['
         toolsetId: context.toolsetId,
       });
 
+      // Re-check shutdown and revocation after the async WebCrypto sign ahead
+      // of the second registry read, so a shutdown or revocation that landed
+      // during signing discards the envelope with the same refusal code the
+      // pre-sign gates use.
+      assertDaemonMayIssueAssertion(daemonState, observer, { lane: 'task', audience: parsed.audience, taskId: context.taskId });
+
       // Second registry read, after signing: the envelope is discarded, not
-      // returned, if the task's authority ended while it was being produced.
-      // Signing is synchronous today, so this cannot currently observe a
-      // change — it is the gate that keeps that true, because a signed
-      // envelope leaving this handler after a cancel would be exactly the
-      // failure AC11 names, and the cost of proving it cannot happen is one
-      // map lookup.
+      // returned, if the task's authority ended while WebCrypto Ed25519
+      // signing was awaiting completion (AC11).
       //
       // Read through the SAME `?? {status:'unknown'}` shape gate 8 uses. A
       // missing runner is an unknown token, not a revoked context: the two
