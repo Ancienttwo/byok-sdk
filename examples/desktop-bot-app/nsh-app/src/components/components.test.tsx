@@ -2,20 +2,17 @@ import { describe, expect, open, test, type App } from "nsh/test";
 import nshConfig from "../../nsh.json";
 import trayIcon from "../../assets/tray/tray.png";
 import brand from "../../../brand.config.ts";
-import brandUi from "../../brand/ui.ts";
 import type { BoardView } from "../../../src/host/conversation/types.ts";
 import type { BotView, ConversationItem } from "../../../src/host/conversation/view.ts";
 import type { GroupSummary, GroupView, TopicSummary, TopicView } from "../../../src/host/groups/view.ts";
 import type { ThreadSummary } from "../../../src/host/threads/project.ts";
 import { artifactsOf, mainId, mainSummary } from "../features/threads/testkit.ts";
 import { botAvatar, validateBrandAvatars } from "./bot-avatar.tsx";
-import { serifClasses } from "../ui/fonts.ts";
+import { serifClass } from "../ui/fonts.ts";
 
 const tailwindFonts = nshConfig.tailwind.fontFamily as Record<string, string | undefined>;
 const CONFIGURED_UI_HANS = tailwindFonts["ui-hans"]!;
 const CONFIGURED_UI_HANT = tailwindFonts["ui-hant"]!;
-const CONFIGURED_SERIF = tailwindFonts.serif;
-const HAS_SERIF = brandUi.fonts.serif !== null && brandUi.fonts.serif.length > 0;
 
 describe("app components on the kit", () => {
   test("the Host status pairs a glyph in the state's tone with muted words", async () => {
@@ -40,11 +37,12 @@ describe("app components on the kit", () => {
     expect(app.spanStyle("id:host-running >> text:Running (2 active)").color).toBe(app.spanStyle("id:host-failed >> text:Failed").color);
   });
 
-  test("the user bubble is the secondary surface with its foreground, and LinkText uses the link token", async () => {
+  test("the user bubble is the clay-tinted bubble-user surface, the Bot's the muted one, and LinkText uses the link token", async () => {
     const app = await open("./components.fixture.tsx", { platform: "macos", width: 1000, height: 600, colorScheme: "dark" });
-    const tokens = JSON.parse(app.texts().find((text) => text.startsWith('{"secondary"'))!) as Record<string, string>;
-    expect(app.viewStyle("id:user-bubble")?.backgroundColor).toBe(tokens.secondary);
-    expect(app.spanStyle("id:user-bubble >> text:User message").color).toBe(tokens.secondaryForeground);
+    const tokens = JSON.parse(app.texts().find((text) => text.startsWith('{"bubbleUser"'))!) as Record<string, string>;
+    expect(app.viewStyle("id:user-bubble")?.backgroundColor).toBe(tokens.bubbleUser);
+    expect(app.spanStyle("id:user-bubble >> text:User message").color).toBe(tokens.bubbleUserForeground);
+    expect(app.viewStyle("id:bot-bubble")?.backgroundColor).toBe(tokens.muted);
     expect(app.spanStyle("id:link-text >> text:Docs").color).toBe(tokens.link);
   });
 
@@ -61,29 +59,19 @@ describe("app components on the kit", () => {
     }
   });
 
-  test("sets the Bot's replies in the configured face, and renders sans-only replies in the UI type when brand/ui.ts sets serif to null (#2982)", async () => {
+  test("sets the Bot's replies in the UI sans at the reading size, never the serif (owner 2026-12-12)", async () => {
     for (const platform of ["windows", "macos"] as const) {
       const app = await open("./components.fixture.tsx", { platform, width: 1000, height: 600, colorScheme: "light" });
-      const style = app.spanStyle("id:serif-markdown >> text:回复正文");
-      expect(style.fontFamily).toBe(HAS_SERIF ? CONFIGURED_SERIF : CONFIGURED_UI_HANS);
-      expect(style.fontSize).toBe(15);
-    }
-
-    for (const platform of ["windows", "macos"] as const) {
-      const app = await open("./sansOnly.fixture.tsx", { platform, width: 1000, height: 600, colorScheme: "light" });
-      const style = app.spanStyle("id:serif-markdown >> text:回复正文");
+      const style = app.spanStyle("id:reading-markdown >> text:回复正文");
       expect(style.fontFamily).toBe(CONFIGURED_UI_HANS);
       expect(style.fontSize).toBe(15);
 
       await app.setLocaleSettings({ languages: ["zh-HK"] });
-      expect(app.spanStyle("id:serif-markdown >> text:回复正文").fontFamily).toBe(CONFIGURED_UI_HANT);
+      expect(app.spanStyle("id:reading-markdown >> text:回复正文").fontFamily).toBe(CONFIGURED_UI_HANT);
     }
 
-    expect(serifClasses(null)).toEqual({ serif: "", reading: "text-[15px] leading-relaxed" });
-    expect(serifClasses(["Source Serif 4"])).toEqual({
-      serif: "font-serif",
-      reading: "font-serif text-[15px] leading-relaxed",
-    });
+    expect(serifClass(null)).toBe("");
+    expect(serifClass(["Source Serif 4"] as never)).toBe("font-serif");
   });
 
   test("botAvatar resolves brand avatars by preset, falls back to initials, and startup rejects unknown preset keys (#2983)", async () => {
@@ -290,11 +278,11 @@ describe("app components on the kit", () => {
       await expectAvatar("id:topic-run-m-c-avatar", "CH", false);
       await expectAvatar("id:topic-run-m-r-avatar", "RL", false);
 
-      // 4. Delegation ThreadCard rows in transcript
+      // 4. Task references in the transcript: another Bot's task leads with its avatar, the Bot's own task has none.
       await app.press("id:conv-bot-c");
       await app.waitFor("id:conv-row-sc-0");
       await expectAvatar("id:conv-row-sc-0-avatar", options.writerInitials, options.writerHasImage);
-      await expectAvatar("id:conv-row-sc-1-avatar", "CH", false);
+      expect(app.shows("id:conv-row-sc-1-avatar")).toBe(false);
 
       // 5. Inspector Library tab
       await app.keyboard.press("mod+alt+2");
