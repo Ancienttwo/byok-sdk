@@ -19,8 +19,14 @@ interface Connected {
   dingtalk?: boolean;
 }
 
+/** Copies the Host already holds when the report opens (for example saved by the Bot's switch), by service. */
+type Held = { notion?: boolean; feishu?: boolean };
+
 /** A started shell whose Host runs, with one report in the Bot's main thread and the given services connected. */
-function saveShell(calls: Call[], connected: Connected) {
+function saveShell(calls: Call[], connected: Connected, held: Held) {
+  const rev = READY.read!.rev;
+  const notionPage = { artifactKey: READY.item.key, kind: "report", pageId: "p1", url: "https://www.notion.so/p1", rev, savedAt: NOW };
+  const feishuDoc = { url: "https://acme.feishu.cn/docx/d1", rev };
   const oauth = (on: boolean | undefined, services: Record<string, boolean>) =>
     on ? { state: "connected", email: "ann@example.com", services, login: null } : { state: "none", email: null, services, login: null };
   return {
@@ -33,7 +39,7 @@ function saveShell(calls: Call[], connected: Connected) {
           const base = { bots: [BOT], roles: [], models: [], groups: [], needsYou: 0, busy: false };
           return params?.botId ? { ...base, ...mainThread(params.botId, ITEMS as never) } : base;
         }
-        if (method === "activity.cards" || method === "routine.list" || method === "drive.pending") return [];
+        if (method === "activity.cards" || method === "routine.list" || method === "drive.pending" || method === "onedrive.pending") return [];
         if (method === "bot.library") return { botId: params?.botId, threads: [] };
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         if (method === "thread.report") return READY.read;
@@ -43,10 +49,16 @@ function saveShell(calls: Call[], connected: Connected) {
         if (method === "notion.view") return { state: connected.notion ? "connected" : "none" };
         if (method === "feishu.view") return { state: connected.feishu ? "connected" : "none" };
         if (method === "dingtalk.view") return { state: connected.dingtalk ? "connected" : "none" };
+        if (method === "notion.saved") return held.notion ? [notionPage] : [];
+        if (method === "feishu.saved") return held.feishu ? feishuDoc : null;
         if (method === "notion.save") {
-          return { artifactKey: params.artifactKey, kind: "report", pageId: "p1", url: "https://www.notion.so/p1", savedAt: NOW };
+          held.notion = true;
+          return notionPage;
         }
-        if (method === "feishu.save") return { url: "https://acme.feishu.cn/docx/d1" };
+        if (method === "feishu.save") {
+          held.feishu = true;
+          return feishuDoc;
+        }
         if (method === "onedrive.save") {
           return { key: params.target.key, kind: params.target.kind, rev: params.target.rev, url: "https://onedrive.live.com/?id=f1", savedAt: NOW };
         }
@@ -56,8 +68,8 @@ function saveShell(calls: Call[], connected: Connected) {
   };
 }
 
-async function openReport(connected: Connected, calls: Call[]): Promise<App> {
-  const app = await open("../../../../App.tsx", { platform: "macos", width: 1440, height: 900, modules: saveShell(calls, connected) });
+async function openReport(connected: Connected, calls: Call[], held: Held = {}): Promise<App> {
+  const app = await open("../../../../App.tsx", { platform: "macos", width: 1440, height: 900, modules: saveShell(calls, connected, held) });
   await app.waitFor(`id:conv-bot-${BOT.id}`);
   await app.press(`id:conv-bot-${BOT.id}`);
   await app.press(`id:report-${READY.item.key}-open`);
@@ -79,7 +91,7 @@ describe("a report's 存到… menu (#3062)", () => {
     expect(app.shows("id:report-save-dingtalk")).toBe(false);
     await app.press("id:report-save-notion");
     await app.waitUntil(() => saves(calls).length === 1);
-    expect(saves(calls)[0]).toEqual({ method: "notion.save", params: { botId: BOT.id, artifactKey: READY.item.key, kind: "report", locale: "en" } });
+    expect(saves(calls)[0]).toEqual({ method: "notion.save", params: { botId: BOT.id, artifactKey: READY.item.key, kind: "report" } });
     await app.press("id:report-save");
     await app.waitFor("id:report-save-notion-open");
   });
@@ -94,6 +106,17 @@ describe("a report's 存到… menu (#3062)", () => {
     expect(save.method).toBe("feishu.save");
     expect(save.params).toMatchObject({ artifactId: `${BOT.id}/${READY.item.key}`, format: "markdown", title: "Harbourline results review" });
     expect(save.params.content.length).toBeGreaterThan(0);
+    await app.press("id:report-save");
+    await app.waitFor("id:report-save-feishu-open");
+  });
+
+  test("a copy the Host saved by itself shows its check when the report opens", async () => {
+    const calls: Call[] = [];
+    const app = await openReport({ notion: true, feishu: true }, calls, { notion: true, feishu: true });
+    await app.press("id:report-save");
+    await app.waitFor("id:report-save-notion-open");
+    await app.waitFor("id:report-save-feishu-open");
+    expect(saves(calls)).toEqual([]);
   });
 
   test("the Data tab offers the tables to Google Drive and OneDrive only", async () => {

@@ -32,10 +32,14 @@ export interface CliSaveParams {
   readonly format: (typeof CLI_ARTIFACT_FORMATS)[number];
   readonly title: string;
   readonly content: string;
+  /** The artifact revision that this save holds. */
+  readonly rev: number;
 }
 
 export interface CliSavedArtifact {
   readonly url: string | null;
+  /** The artifact revision that the saved remote copy holds. */
+  readonly rev: number;
 }
 
 interface CliConnectorCalls {

@@ -9,6 +9,7 @@ import { BrowserDataRows } from "./BrowserDataRows.tsx";
 import { KindRow, Sessions } from "./EffectsRows.tsx";
 import { PageIntro, Section } from "./SettingsLayout.tsx";
 import { ProductTools, RulesError, ToolGroups } from "./ToolRules.tsx";
+import { StandingRules } from "./StandingRules.tsx";
 
 /**
  * Settings › What Bots can do (settings review 2026-12-10: Browser and computer and Permissions as one page). The rules
@@ -64,6 +65,7 @@ export function AbilitiesPage() {
         )}
       </If>
       <If when={permissionsView()}>{(rules) => <ProductTools view={rules()} />}</If>
+      <StandingRules />
       <RulesError />
     </View>
   );

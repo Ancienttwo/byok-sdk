@@ -14,3 +14,5 @@ The owner approved native public-client OAuth for Notion in [#3062](https://gith
 Public clients use protected-resource and authorization-server metadata, dynamic registration, and authorization code with PKCE S256. A one-shot listener binds to a random IPv4 loopback port and checks the OAuth state before accepting the response. The browser opener belongs to the Host. The SDK makes interactive authorization a separate operation so a tool call cannot start a browser sign-in.
 
 Product-scoped OS credential entries hold the refresh grant and registered client identity for each server URL. The SDK keeps access tokens in memory, serializes refresh for a grant, and persists a rotated refresh token before using the new access token; a server that keeps the same refresh token is also accepted (RFC 6749 §6). An invalid grant transitions to expired and requires new authorization. Disconnect clears the credential and calls a revocation endpoint when the authorization server advertises one.
+
+Host-side report revision tracking and autonomous Notion report saving under per-Bot switches are defined in [ADR-0087](./ADR-0087-connector-switches-act-by-themselves.md).
