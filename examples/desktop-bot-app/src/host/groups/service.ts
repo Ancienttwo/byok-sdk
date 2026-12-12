@@ -653,9 +653,11 @@ export class TopicService {
     return { botId, calledBy, own, status: topStatus([own, ...threads.map(thread => thread.status)]), lastAt, threads, roots };
   }
 
+  /** Every root the topic's work runs under, including answer roots of questions asked in its child threads. */
   #allTopicRoots(topicId: string): Set<string> {
+    const state = stateOf(this.#conversation().bot.ledger.snapshot().application);
     const all = new Set<string>();
-    for (const botRoots of this.#topicRoots(topicId).values()) {
+    for (const botRoots of expandTopicRoots(state, this.#topicRoots(topicId)).values()) {
       for (const root of botRoots) all.add(root);
     }
     return all;
