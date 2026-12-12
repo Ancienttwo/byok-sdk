@@ -70,7 +70,7 @@ export function contextTurns(value: unknown, threadId: string | null): ContextTu
       if (r.forwardedFrom === null || typeof r.forwardedFrom !== 'object' || Array.isArray(r.forwardedFrom)) fail();
       const ref = r.forwardedFrom as Record<string, unknown>;
       if (typeof ref.turnId !== 'string' || (ref.inputId !== undefined && typeof ref.inputId !== 'string')) fail();
-      forwardedFrom = { turnId: ref.turnId, ...(ref.inputId === undefined ? {} : { inputId: ref.inputId }) };
+      forwardedFrom = { turnId: ref.turnId as string, ...(ref.inputId === undefined ? {} : { inputId: ref.inputId as string }) };
     }
     if (threadId !== null && text('threadId') !== threadId) fail();
     return { id: text('id'), root: text('root'), threadId: text('threadId'), source: r.source as Turn['source'], request: text('request'), hop: r.hop as number,
