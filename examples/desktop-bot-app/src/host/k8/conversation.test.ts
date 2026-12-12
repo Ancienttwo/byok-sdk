@@ -1723,6 +1723,409 @@ it('works a group topic from the called Bots\' main, and a Bot calls another by 
   expect(topics.list()).toEqual([]);
 }, 90_000);
 
+describe('group topic P2 follow-ups (#3048)', () => {
+  it('closes all open child threads across archive retries without touching other topics', async () => {
+    const fx = await open();
+    await fx.conversation.saveBot(WRITER);
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
+    topics.saveGroup(groupProfile({ id: 'other', name: 'Other board', announcement: '' }));
+
+    const topic1 = await topics.post({ actionId: 'arch-1', groupId: 'desk', text: 'Topic one', mentions: [] });
+    const t1Turn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, t1Turn)).finish({ open_thread: [
+      { localId: 'new_thread_1', title: 'T1 part A', request: 'Work A', provider: 'default', reason: 'Split' },
+      { localId: 'new_thread_2', title: 'T1 part B', request: 'Work B', provider: 'default', reason: 'Split' },
+    ] }, true, 'Opened two threads for topic 1.');
+    await ended(fx, t1Turn);
+
+    const topic2 = await topics.post({ actionId: 'arch-2', groupId: 'desk', text: 'Topic two', mentions: [] });
+    const t2Turn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, t2Turn)).finish({ open_thread: [
+      { localId: 'new_thread_1', title: 'T2 part A', request: 'Work T2', provider: 'default', reason: 'Split' },
+    ] }, true, 'Opened one thread for topic 2.');
+    await ended(fx, t2Turn);
+
+    const otherTopic = await topics.post({ actionId: 'arch-3', groupId: 'other', text: 'Other topic', mentions: [] });
+    const otherTurn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, otherTurn)).finish({ open_thread: [
+      { localId: 'new_thread_1', title: 'Other part', request: 'Work other', provider: 'default', reason: 'Split' },
+    ] }, true, 'Opened thread in other group.');
+    await ended(fx, otherTurn);
+
+    const t1Threads = topics.topic(topic1).workers[0]!.threads.map(thread => thread.threadId);
+    const t2Thread = topics.topic(topic2).workers[0]!.threads[0]!.threadId;
+    const otherThread = topics.topic(otherTopic).workers[0]!.threads[0]!.threadId;
+    expect(t1Threads).toHaveLength(2);
+
+    // Inject a failure closing the second child thread of topic1; retry must finish closing both without touching topic2.
+    const realClose = fx.conversation.closeThread.bind(fx.conversation);
+    let closeCalls = 0;
+    const closeSpy = vi.spyOn(fx.conversation, 'closeThread').mockImplementation(async threadId => {
+      closeCalls++;
+      if (closeCalls === 2) throw new Error('Transient close failure');
+      return realClose(threadId);
+    });
+    await expect(topics.archiveTopic(topic1)).rejects.toThrow('Transient close failure');
+    expect(fx.conversation.bot.snapshot().threads[t1Threads[0]!]?.state).toBe('closed');
+    expect(fx.conversation.bot.snapshot().threads[t1Threads[1]!]?.state).toBe('open');
+    expect(fx.store.topic(topic1).archived).toBe(false);
+    expect(fx.conversation.bot.snapshot().threads[t2Thread]?.state).toBe('open');
+
+    await topics.archiveTopic(topic1);
+    expect(t1Threads.map(id => fx.conversation.bot.snapshot().threads[id]?.state)).toEqual(['closed', 'closed']);
+    expect(fx.store.topic(topic1).archived).toBe(true);
+    expect(fx.conversation.bot.snapshot().threads[t2Thread]?.state).toBe('open');
+    expect(fx.conversation.bot.snapshot().threads[otherThread]?.state).toBe('open');
+
+    // Inject a failure during archiveGroup as well; retrying archiveGroup closes topic2's thread without touching `other`.
+    closeSpy.mockRejectedValueOnce(new Error('Group close failure'));
+    await expect(topics.archiveGroup('desk')).rejects.toThrow('Group close failure');
+    expect(fx.conversation.bot.snapshot().threads[t2Thread]?.state).toBe('open');
+    await topics.archiveGroup('desk');
+    expect(fx.conversation.bot.snapshot().threads[t2Thread]?.state).toBe('closed');
+    expect(fx.conversation.bot.snapshot().threads[otherThread]?.state).toBe('open');
+    closeSpy.mockRestore();
+  }, 90_000);
+
+  it('rejects concurrent posts and mutations while a group or topic is archiving, and releases the guard on close failure', async () => {
+    const fx = await open();
+    await fx.conversation.saveBot(WRITER);
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
+    topics.saveGroup(groupProfile({ id: 'other', name: 'Other board', announcement: '' }));
+
+    const topicA = await topics.post({ actionId: 'race-a', groupId: 'desk', text: 'Topic A', mentions: [] });
+    const turnA = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, turnA)).finish({ open_thread: [
+      { localId: 'new_thread_1', title: 'A work', request: 'Do A', provider: 'default', reason: 'Split' },
+    ] }, true, 'Opened thread for A.');
+    await ended(fx, turnA);
+    const threadA = topics.topic(topicA).workers[0]!.threads[0]!.threadId;
+
+    const otherTopic = await topics.post({ actionId: 'race-other', groupId: 'other', text: 'Other topic', mentions: [] });
+    const otherTurn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, otherTurn)).finish({ open_thread: [
+      { localId: 'new_thread_1', title: 'Other work', request: 'Do other', provider: 'default', reason: 'Split' },
+    ] }, true, 'Opened thread in other group.');
+    await ended(fx, otherTurn);
+    const otherThread = topics.topic(otherTopic).workers[0]!.threads[0]!.threadId;
+
+    const realClose = fx.conversation.closeThread.bind(fx.conversation);
+    let enteredGroupClose!: () => void;
+    const groupCloseEntered = new Promise<void>(resolve => { enteredGroupClose = resolve; });
+    let releaseGroupClose!: (err?: Error) => void;
+    const groupCloseBarrier = new Promise<void>((resolve, reject) => {
+      releaseGroupClose = err => (err ? reject(err) : resolve());
+    });
+    const closeSpy = vi.spyOn(fx.conversation, 'closeThread').mockImplementation(async threadId => {
+      if (threadId === threadA) {
+        enteredGroupClose();
+        await groupCloseBarrier;
+      }
+      return realClose(threadId);
+    });
+
+    const archivingGroup = topics.archiveGroup('desk');
+    const duplicateArchive = topics.archiveGroup('desk');
+    await groupCloseEntered;
+
+    // Concurrent writes to the archiving group and its topic are explicitly rejected; another group stays writable.
+    await expect(topics.post({ actionId: 'race-b', groupId: 'desk', text: 'Sneak topic B', mentions: [] })).rejects.toBeInstanceOf(StoreConflictError);
+    await expect(topics.post({ actionId: 'race-a-fu', topicId: topicA, text: 'Sneak follow-up', mentions: [] })).rejects.toBeInstanceOf(StoreConflictError);
+    expect(() => topics.saveGroup(groupProfile({ id: 'desk', name: 'Renamed mid-archive', announcement: '' }))).toThrow(StoreConflictError);
+    expect(() => topics.pin(topicA, true)).toThrow(StoreConflictError);
+    expect(fx.store.topics('desk').map(topic => topic.id)).toEqual([topicA]);
+    expect(fx.store.topicPosts(topicA).map(post => post.actionId)).toEqual(['race-a']);
+
+    const otherTopic2 = await topics.post({ actionId: 'race-other-2', groupId: 'other', text: 'Still writable', mentions: [] });
+    expect(fx.store.topics('other').map(topic => topic.id)).toEqual([otherTopic, otherTopic2]);
+
+    // Failing the barriered close releases the guard so retrying archiveGroup closes threadA cleanly.
+    releaseGroupClose(new Error('Close barrier failed'));
+    await expect(archivingGroup).rejects.toThrow('Close barrier failed');
+    await expect(duplicateArchive).rejects.toThrow('Close barrier failed');
+    expect(fx.conversation.bot.snapshot().threads[threadA]?.state).toBe('open');
+
+    closeSpy.mockImplementation(realClose);
+    await topics.archiveGroup('desk');
+    expect(fx.conversation.bot.snapshot().threads[threadA]?.state).toBe('closed');
+    expect(fx.store.topics('desk').map(topic => [topic.id, topic.archived])).toEqual([[topicA, true]]);
+
+    // Hold archiveTopic on a barrier as well: follow-up and pin are rejected while archiving, then archive completes cleanly.
+    let enteredTopicClose!: () => void;
+    const topicCloseEntered = new Promise<void>(resolve => { enteredTopicClose = resolve; });
+    let releaseTopicClose!: () => void;
+    const topicCloseBarrier = new Promise<void>(resolve => { releaseTopicClose = resolve; });
+    closeSpy.mockImplementation(async threadId => {
+      if (threadId === otherThread) {
+        enteredTopicClose();
+        await topicCloseBarrier;
+      }
+      return realClose(threadId);
+    });
+
+    const archivingTopic = topics.archiveTopic(otherTopic);
+    await topicCloseEntered;
+    await expect(topics.post({ actionId: 'race-other-fu', topicId: otherTopic, text: 'Blocked follow-up', mentions: [] })).rejects.toBeInstanceOf(StoreConflictError);
+    expect(() => topics.pin(otherTopic, true)).toThrow(StoreConflictError);
+    expect(fx.store.topicPosts(otherTopic).map(post => post.actionId)).toEqual(['race-other']);
+
+    releaseTopicClose();
+    await archivingTopic;
+    expect(fx.conversation.bot.snapshot().threads[otherThread]?.state).toBe('closed');
+    expect(fx.store.topic(otherTopic).archived).toBe(true);
+    closeSpy.mockRestore();
+  }, 90_000);
+
+  it('reuses persisted targets when retrying a mention-less topic post after workers or Main Bot change', async () => {
+    const fx = await open();
+    await fx.conversation.saveBot(WRITER);
+    await fx.conversation.saveBot(READER);
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
+
+    const topicId = await topics.post({ actionId: 'retry-p1', groupId: 'desk', text: 'Start topic', mentions: [] });
+    await (await running(fx, lastInput(fx, WRITER.id).turnId)).finish({}, true, 'Working on it.');
+    await ended(fx, lastInput(fx, WRITER.id).turnId);
+
+    // Branch 1: follow-up commits while only WRITER is working, delivery fails once, READER joins before retry.
+    const sendSpy = vi.spyOn(fx.conversation, 'send').mockRejectedValueOnce(new Error('Bridge lost'));
+    await expect(topics.post({ actionId: 'retry-p2', topicId, text: 'Follow up one', mentions: [] })).rejects.toThrow('Bridge lost');
+    sendSpy.mockRestore();
+    fx.store.joinTopic(topicId, READER.id, WRITER.id);
+
+    expect(await topics.post({ actionId: 'retry-p2', topicId, text: 'Follow up one', mentions: [] })).toBe(topicId);
+    expect(lastInput(fx, WRITER.id).text).toContain('Follow up one');
+    expect(fx.store.transcript(mainThreadId(READER.id))).toEqual([]);
+
+    // Branch 2: already-delivered follow-up retried after response loss still succeeds with persisted targets, while altered text conflicts.
+    expect(await topics.post({ actionId: 'retry-p2', topicId, text: 'Follow up one', mentions: [] })).toBe(topicId);
+    await expect(topics.post({ actionId: 'retry-p2', topicId, text: 'Different text', mentions: [] })).rejects.toBeInstanceOf(StoreConflictError);
+
+    // Branch 3: new-topic retry still succeeds even after the original Main Bot is archived.
+    await fx.conversation.archiveBot(WRITER.id);
+    expect(topics.mainBotId()).toBe(READER.id);
+    expect(await topics.post({ actionId: 'retry-p1', groupId: 'desk', text: 'Start topic', mentions: [] })).toBe(topicId);
+  }, 60_000);
+
+  it('caps Bot-to-Bot calls by called Bot targets per owner post and does not double-count on retry', async () => {
+    const ALPHA = { id: 'alpha', name: 'Al', role: 'Checks A', persona: 'Brief.', model: 'default' };
+    const BETA = { id: 'beta', name: 'Bob', role: 'Checks B', persona: 'Brief.', model: 'default' };
+    const GAMMA = { id: 'gamma', name: 'Charlotte', role: 'Checks C', persona: 'Brief.', model: 'default' };
+    const fx = await open();
+    for (const bot of [WRITER, ALPHA, BETA, GAMMA]) await fx.conversation.saveBot(bot);
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
+
+    const topicId = await topics.post({ actionId: 'cap-1', groupId: 'desk', text: 'Check everything', mentions: [] });
+    const firstTurn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, firstTurn)).finish({}, true, 'Looping in @Al, @Bob, and @Charlotte.');
+    await ended(fx, firstTurn);
+
+    // Fail forwarding to the second approved target on the first scan; retry delivers only the first 2 targets in appearance order.
+    const realForward = fx.conversation.forward.bind(fx.conversation);
+    const forwardSpy = vi.spyOn(fx.conversation, 'forward').mockImplementation(async (ref, target) => {
+      if (target.botId === BETA.id) {
+        forwardSpy.mockImplementation(realForward);
+        throw new Error('Forward failed');
+      }
+      return realForward(ref, target);
+    });
+    await expect(topics.recover()).rejects.toThrow('Forward failed');
+    await topics.recover();
+    forwardSpy.mockRestore();
+
+    expect(lastCall(fx, ALPHA.id).text).toContain('Looping in @Al, @Bob, and @Charlotte.');
+    expect(lastCall(fx, BETA.id).text).toContain('Looping in @Al, @Bob, and @Charlotte.');
+    expect(Object.values(fx.conversation.bot.snapshot().turns).filter(turn => turn.botId === GAMMA.id)).toEqual([]);
+    expect(topics.topic(topicId).items.filter(item => item.kind === 'call')).toEqual([
+      expect.objectContaining({ kind: 'call', botId: WRITER.id, targets: [ALPHA.id, BETA.id] }),
+    ]);
+
+    // Exhausted quota blocks a subsequent Bot call until the next owner post.
+    const alphaTurn = lastCall(fx, ALPHA.id).turnId;
+    await (await running(fx, alphaTurn)).finish({}, true, 'Over to @Charlotte.');
+    await ended(fx, alphaTurn, ALPHA.id);
+    await topics.recover();
+    expect(Object.values(fx.conversation.bot.snapshot().turns).filter(turn => turn.botId === GAMMA.id)).toEqual([]);
+
+    // Next owner post resets quota to 2: a single-target call whose delivery fails once consumes only 1 slot on retry, leaving 1 slot.
+    await topics.post({ actionId: 'cap-2', topicId, text: 'Second round', mentions: [WRITER.id] });
+    const secondTurn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, secondTurn)).finish({}, true, 'Check with @Al.');
+    await ended(fx, secondTurn);
+    const failOnce = vi.spyOn(fx.conversation, 'forward').mockRejectedValueOnce(new Error('Transient forward error'));
+    await expect(topics.recover()).rejects.toThrow('Transient forward error');
+    failOnce.mockRestore();
+    await topics.recover();
+
+    const alphaTurn2 = lastCall(fx, ALPHA.id).turnId;
+    await (await running(fx, alphaTurn2)).finish({}, true, 'Ask @Bob and @Charlotte.');
+    await ended(fx, alphaTurn2, ALPHA.id);
+    await topics.recover();
+    expect(lastCall(fx, BETA.id).text).toContain('Ask @Bob and @Charlotte.');
+    expect(Object.values(fx.conversation.bot.snapshot().turns).filter(turn => turn.botId === GAMMA.id)).toEqual([]);
+  }, 90_000);
+
+  it('surfaces main-thread question, confirmation card, and blocked needs_you states only on their own topic', async () => {
+    const fx = await open(false, {
+      models: base => ({ default: base, spare: base }),
+    });
+    await fx.conversation.saveBot(WRITER);
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
+
+    const topicB = await topics.post({ actionId: 'att-b', groupId: 'desk', text: 'Quiet topic', mentions: [] });
+    const bTurn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, bTurn)).finish({}, true, 'Quiet reply.');
+    await ended(fx, bTurn);
+
+    // 1. Open ask_user question on main puts topicA in needs_you and sorts it first, without affecting topicB.
+    const topicA = await topics.post({ actionId: 'att-a', groupId: 'desk', text: 'Needs owner input', mentions: [] });
+    const aTurn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, aTurn)).finish({ ask_user: { question: 'Which region?', answerKind: 'text' } }, true, 'Need region.');
+    await ended(fx, aTurn);
+
+    expect(topics.topic(topicA).workers[0]).toMatchObject({ botId: WRITER.id, status: 'needs_you' });
+    expect(topics.topic(topicB).workers[0]).toMatchObject({ botId: WRITER.id, status: 'ready_for_review' });
+    expect(topics.view('desk').topics.map(row => [row.id, row.status])).toEqual([[topicA, 'needs_you'], [topicB, 'ready_for_review']]);
+    expect(topics.view('desk').bots).toEqual([{ botId: WRITER.id, topics: 2, needsYou: 1 }]);
+
+    // Answer the question and finish its continuation so topicA leaves needs_you.
+    const questionId = Object.keys(fx.conversation.bot.snapshot().questions)[0]!;
+    await fx.conversation.bot.answer(questionId, 'APAC');
+    const answerTurn = Object.values(fx.conversation.bot.snapshot().turns).find(turn => turn.source === 'answer')!.id;
+    await (await running(fx, answerTurn)).finish({}, true, 'APAC covered.');
+    await ended(fx, answerTurn);
+    expect(topics.topic(topicA).workers[0]!.status).toBe('ready_for_review');
+
+    // 2. Pending confirmation card on a main Turn of topicA reports needs_you only on topicA.
+    fx.conversation.bot.ledger.transaction(s => {
+      const state = stateOf(s.application);
+      state.cards['card-topic-a'] = {
+        id: 'card-topic-a', turnId: aTurn, action: { action: 'create_bot', summary: 'Confirm', draft: {} },
+        state: 'pending', expiresAt: Date.now() + 60_000,
+      };
+    });
+    expect(topics.topic(topicA).workers[0]!.status).toBe('needs_you');
+    expect(topics.topic(topicB).workers[0]!.status).toBe('ready_for_review');
+    fx.conversation.bot.ledger.transaction(s => { delete stateOf(s.application).cards['card-topic-a']; });
+
+    // 3. Blocked main Turn on topicA reports needs_you (never working) while topicB stays ready_for_review.
+    await fx.conversation.setProviderConfiguration({
+      coordinator: 'default',
+      overlays: { default: { classification: { tier: 'fast', capabilities: ['coding'] } }, spare: { classification: { tier: 'fast', capabilities: ['coding'] } } },
+      bots: { [WRITER.id]: { coordinator: 'spare' } },
+    });
+    await fx.conversation.setModels({ default: fx.execution });
+    await topics.post({ actionId: 'att-a-blocked', topicId: topicA, text: 'Run while blocked', mentions: [] });
+    const blockedTurn = lastInput(fx, WRITER.id).turnId;
+    expect(fx.conversation.bot.snapshot().turns[blockedTurn]).toMatchObject({ status: 'blocked' });
+    expect(topics.topic(topicA).workers[0]!.status).toBe('needs_you');
+    expect(topics.topic(topicB).workers[0]!.status).toBe('ready_for_review');
+  }, 90_000);
+
+  it('keeps bot.answer continuations inside their topic history, replies, and Bot calls', async () => {
+    const fx = await open();
+    await fx.conversation.saveBot(WRITER);
+    await fx.conversation.saveBot(READER);
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
+
+    const plainBefore = await fx.conversation.send('ans-plain-1', WRITER.id, mainThreadId(WRITER.id), 'Plain secret');
+    await (await running(fx, plainBefore)).finish({}, true, 'Plain reply before');
+    await ended(fx, plainBefore);
+
+    const topicId = await topics.post({ actionId: 'ans-p1', groupId: 'desk', text: 'Draft Q3 memo', mentions: [] });
+    const firstTurn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, firstTurn)).finish({ ask_user: { question: 'Include forecast?', answerKind: 'text' } }, true, 'Need forecast decision.');
+    await ended(fx, firstTurn);
+
+    const questionId = Object.keys(fx.conversation.bot.snapshot().questions)[0]!;
+    await fx.conversation.bot.answer(questionId, 'Yes, include forecast');
+    const answerTurn = Object.values(fx.conversation.bot.snapshot().turns).find(turn => turn.source === 'answer')!.id;
+    const answerSession = await running(fx, answerTurn);
+    const answerHistory = JSON.stringify(historyOf(fx, answerTurn));
+    expect(answerHistory).toContain('Need forecast decision.');
+    expect(answerHistory).not.toContain('Plain reply before');
+
+    await answerSession.finish({}, true, 'Included forecast. @Reader please verify.');
+    await ended(fx, answerTurn);
+
+    // Answer reply appears in the topic and can call another Bot.
+    expect(topics.topic(topicId).items.filter(item => item.kind === 'reply').map(item => item.text))
+      .toEqual(['Need forecast decision.', 'Included forecast. @Reader please verify.']);
+    await topics.recover();
+    expect(lastCall(fx, READER.id).text).toContain('Included forecast. @Reader please verify.');
+
+    // Plain chat afterwards sees none of the topic or answer Turns; a topic follow-up sees both.
+    const plainAfter = await fx.conversation.send('ans-plain-2', WRITER.id, mainThreadId(WRITER.id), 'Plain chat after');
+    await running(fx, plainAfter);
+    const plainHistory = JSON.stringify(historyOf(fx, plainAfter));
+    expect(plainHistory).toContain('Plain reply before');
+    expect(plainHistory).not.toContain('Need forecast decision.');
+    expect(plainHistory).not.toContain('Included forecast.');
+    await (await running(fx, plainAfter)).finish({}, true, 'Plain reply after');
+    await ended(fx, plainAfter);
+
+    await topics.post({ actionId: 'ans-p2', topicId, text: 'Final polish', mentions: [WRITER.id] });
+    const followUpTurn = lastInput(fx, WRITER.id).turnId;
+    await running(fx, followUpTurn);
+    const followUpHistory = JSON.stringify(historyOf(fx, followUpTurn));
+    expect(followUpHistory).toContain('Need forecast decision.');
+    expect(followUpHistory).toContain('Included forecast.');
+    expect(followUpHistory).not.toContain('Plain reply before');
+  }, 90_000);
+
+  it('preserves topic ownership in history() after 7-day K8 command replay records expire', async () => {
+    const fx = await open();
+    await fx.conversation.saveBot(WRITER);
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
+
+    const plainEarly = await fx.conversation.send('exp-plain-1', WRITER.id, mainThreadId(WRITER.id), 'Early plain');
+    await (await running(fx, plainEarly)).finish({}, true, 'Early plain reply');
+    await ended(fx, plainEarly);
+
+    const topicId = await topics.post({ actionId: 'exp-p1', groupId: 'desk', text: 'Aged topic note', mentions: [] });
+    const topicTurn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, topicTurn)).finish({}, true, 'Aged topic reply');
+    await ended(fx, topicTurn);
+
+    // One newer main Turn pushes `topicTurn` outside the compact retention window so K8 can retain it and expire its command record.
+    const newerPlain = await fx.conversation.send('exp-plain-2', WRITER.id, mainThreadId(WRITER.id), 'Newer plain');
+    await (await running(fx, newerPlain)).finish({}, true, 'Newer plain reply');
+    await ended(fx, newerPlain);
+
+    const t0 = Date.now();
+    const retentionMs = 7 * 86_400_000;
+    const limits = { contextTurnLimit: 1, handoff: { recentBytes: 0, earlyBytes: 0, totalBytes: 1024 } };
+    const retained = retainInLedger(fx.conversation.bot.ledger, { acknowledgedRoots: [topicTurn], now: t0, retentionMs }, limits);
+    expect(retained.archivedRoots).toBe(1);
+    expect(retained.archivedCommands).toBeGreaterThanOrEqual(1);
+    const expired = retainInLedger(fx.conversation.bot.ledger, { acknowledgedRoots: [], now: t0 + retentionMs + 1, retentionMs }, limits);
+    expect(expired.expiredCommands).toBeGreaterThanOrEqual(1);
+    expect(fx.conversation.bot.inputRoot(`exp-p1:${WRITER.id}`, { threadId: mainThreadId(WRITER.id) })).toBeUndefined();
+
+    // Plain chat must still exclude the expired-replay topic Turn; a topic follow-up must still include it.
+    const plainAfter = await fx.conversation.send('exp-plain-3', WRITER.id, mainThreadId(WRITER.id), 'Plain after expiry');
+    await running(fx, plainAfter);
+    const plainHistory = JSON.stringify(historyOf(fx, plainAfter));
+    expect(plainHistory).toContain('Early plain reply');
+    expect(plainHistory).not.toContain('Aged topic reply');
+    await (await running(fx, plainAfter)).finish({}, true, 'Done plain');
+    await ended(fx, plainAfter);
+
+    await topics.post({ actionId: 'exp-p2', topicId, text: 'Topic after expiry', mentions: [] });
+    const topicAfter = lastInput(fx, WRITER.id).turnId;
+    await running(fx, topicAfter);
+    const topicHistory = JSON.stringify(historyOf(fx, topicAfter));
+    expect(topicHistory).toContain('Aged topic reply');
+    expect(topicHistory).not.toContain('Early plain reply');
+  }, 90_000);
+});
+
 describe('hostOffer', () => {
   const cfSecretBranch: ConfirmableSpec = {
     action: 'cloudflare_put_secret',
