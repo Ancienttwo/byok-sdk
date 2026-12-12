@@ -56,7 +56,7 @@ Gate 1 counts a Turn as formed when it creates a report or raises an existing re
 | pi | en | 8 / 8 | 8 / 8 | 8 / 8 | 6 / 48 = 0.13 | ≤ 0.25 |
 | pi | zh-Hans | 8 / 8 | 8 / 8 | 8 / 8 | 4 / 46 = 0.09 | ≤ 0.25 |
 
-The fresh-session variant runs only `dashboard-extension`, which has more patching than the other scenarios, so its ratios are not directly comparable with the thresholds: claude formed 8 / 8 and was refused 7 / 42 = 0.17, codex 7 / 8 and 0.21, Pi 8 / 8 and 0.10. The main dataset's own `dashboard-extension` runs, resumed and fresh together, were refused at claude 0.13, codex 0.25 and Pi 0.12. The baseline's `dashboard-extension` runs (§15.2) were refused at claude 3 / 20 = 0.15, codex 5 / 23 = 0.22 and Pi 3 / 22 = 0.14.
+The fresh-session variant runs only `dashboard-extension`, which has more patching than the other scenarios, so its ratios are not directly comparable with the thresholds: claude formed 8 / 8 and was refused 7 / 42 = 0.17, codex 7 / 8 and 0.21, Pi 8 / 8 and 0.10. The main dataset's own `dashboard-extension` runs, resumed and fresh together, were refused at claude 0.13, codex 0.25 and Pi 0.12. The baseline's `dashboard-extension` runs (§15.2) were refused at claude 3 / 20 = 0.15, codex 5 / 21 = 0.24 and Pi 3 / 22 = 0.14, counting every call of the three tools as S3 does.
 
 Gates 3–6 over the same runs:
 
@@ -110,7 +110,7 @@ The second is the measure of a one-retry fix, because a Turn renders several car
 claude and codex often end a Turn with K8's `resolve_thread`, which closes their executor thread. In the main dataset the thread was closed after Turn 1 in 3 of 4 claude and 3 of 4 codex `dashboard-extension` runs. The Turn 2 send was then refused (`thread_closed`). Pi never resolved its thread.
 
 - **Not in the baseline.** `resolve_thread` and per-thread engine sessions came with #2893 (2026-12-08), after §13 (2026-12-06) and §16 (2026-12-07). The executor guidance says "Use resolve_thread with this thread's id when the task is complete and no follow-up is needed", and the models follow it.
-- **What did not change.** The prompts (scenarios revision 3), the claude model (`opus`) and the gen-ui tool descriptions are not involved.
+- **What did not change.** The prompts (scenarios revision 3) and the claude model (`opus`) are the same. The gen-ui tool descriptions changed since the baseline (`compose_report` and `patch_report` rewritten, one `render_widget` fallback sentence), but no tool text mentions resolving or closing a thread.
 - **Unrelated to gen-ui.** In the app the conversation offers Reopen, and the follow-up then runs in a fresh session. That is the fresh-session variant, which passed.
 
 ### 4.2 Resumed sessions find the report without listing it
@@ -160,7 +160,7 @@ No raw-value key; all cited texts resolved; every driven retry unchanged; the de
 
 - **Executor self-resolve, #3144.** An executor thread that resolves itself after one Turn turns a natural follow-up into a refused send until the user reopens it (§4.1). #3144's post-merge real-model check re-scores gate 1 and the in-place Turn 2 edit on the resumed path for claude and codex.
 - **Card title period counts, #3148.** Every engine wrote "last 60 sessions" into a price or relative-performance card title and was refused once (§3.1). A steer in the `render_widget` description, or an exemption for a period count that matches the bound series length, would remove the most common figure refusal.
-- **codex snapshot ambiguity, #3147.** codex fetches the same dataset twice and then cannot reference either result unambiguously (§4.3). The rate is 2 of 20 Turn 1s here and 1 of 24 codex Turns in the baseline. The `snapshotRef` schema, its description and the ambiguity rule are unchanged since §13.
+- **codex snapshot ambiguity, #3147.** codex fetches the same dataset twice and then cannot reference either result unambiguously (§4.3). The rate is 2 of 20 codex Turn 1s here and 1 of 16 in the baseline (§13–§16). The `snapshotRef` schema, its description and the ambiguity rule are unchanged since §13.
 - **`cua-driver` name collision** with a user's own codex MCP server: #3134 / PR #3136.
 
 ## 7. Reproduce
