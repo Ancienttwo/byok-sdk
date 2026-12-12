@@ -90,6 +90,7 @@ export function cardItem(card: Card, labels: CardCatalogLabels): Omit<CardItem, 
   return {
     kind: 'card', key: `k${card.id}`, id: card.id, subject, undoability: undoability(subject), summary: card.action.summary,
     phase: cardPhase(card), expiresAt: card.expiresAt,
+    ...(card.decidedAt === undefined ? {} : { decidedAt: card.decidedAt }),
     ...(card.run ? { deadlineAt: card.run.deadlineAt } : {}),
     ...(card.error === undefined ? {} : { error: card.error }),
     ...(card.runEnd === undefined ? {} : { runEnd: card.runEnd }),

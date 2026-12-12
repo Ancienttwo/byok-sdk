@@ -1,0 +1,11 @@
+[
+  {
+    "id": "cards-evidence-v4",
+    "impact": "breaking",
+    "summary": "@byok-sdk/protocol requires undoable (and adds optional expires validated by default-not-option) on ask_user single_choice, requires 1..8 evidence items on resolve_thread, and raises RESULT_OUTCOME_MAX_BYTES to 262_144; @byok-sdk/bot-collaboration auto-answers overdue expiring questions in syncHead/collaborationDue, records Question.expiresAt/answeredBy/answeredAt, Card.decidedAt, and Thread.evidence, and exposes them on ThreadFacts and desktop board.view projections.",
+    "migration": "docs/releases/next/3049-cards-evidence.md#decision-card-undoability-expiry-and-thread-resolution-evidence-3049",
+    "items": [
+      "behavior:cards-evidence-v4"
+    ]
+  }
+]
