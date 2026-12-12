@@ -789,6 +789,7 @@ function PostComposer(props: { target: { groupId: string } | { topicId: string }
 
 /** How long the draft rests before the Host is asked for look-alike topics. */
 const SIMILAR_DELAY_MS = 400;
+const SIMILAR_MIN_CHARS = 4;
 
 /**
  * Topics that read like the new topic's draft (#3049): up to three, each opening the topic. An archived one shows the
@@ -803,6 +804,10 @@ function SimilarTopics(props: { groupId: string; text: string }) {
     const groupId = props.groupId;
     clearTimeout(timer);
     const ask = ++asked;
+    if (draft.trim().length < SIMILAR_MIN_CHARS) {
+      found.set([]);
+      return;
+    }
     timer = setTimeout(() => {
       void similarTopics(groupId, draft).then((topics) => {
         if (ask === asked) found.set(topics);

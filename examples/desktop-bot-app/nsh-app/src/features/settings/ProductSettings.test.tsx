@@ -149,6 +149,31 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     expect(app.shows("id:permissions-product")).toBe(false);
   });
 
+  test("Always approved lists the owner's standing rules and removes one (ADR-0084)", async () => {
+    const calls: Call[] = [];
+    let rules = [{ id: "rule-1", botId: null, action: "github.comment", createdAt: Date.now() }];
+    const app = await openSettingsPage(
+      shell(calls, {
+        connect: () => PUBLIC_CONNECT,
+        answer: (method, params) => {
+          if (method === "rules.list") return rules;
+          if (method === "rules.remove") {
+            rules = rules.filter((rule) => rule.id !== params.id);
+            return null;
+          }
+          return method === "notion.view" ? { state: "none" } : null;
+        },
+      }),
+    );
+    await app.press("id:settings-nav-abilities");
+    await app.waitFor("id:standing-rule-rule-1");
+    expect(app.accessibility("id:standing-rule-rule-1-remove")?.label).toBe("Remove github.comment");
+    expect(app.shows("id:standing-rule-rule-1 >> text:Every Bot")).toBe(true);
+    await app.press("id:standing-rule-rule-1-remove");
+    await app.waitUntil(() => !app.shows("id:standing-rules"));
+    expect(calls.filter((call) => call.method === "rules.remove").map((call) => call.params)).toEqual([{ id: "rule-1" }]);
+  });
+
   test("a failed Connect read keeps the section with its Retry", async () => {
     const calls: Call[] = [];
     let fail = true;
