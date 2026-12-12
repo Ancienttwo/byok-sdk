@@ -3,7 +3,7 @@
  * the ids its translators assign (`root`, then `c1`, `c2`, … for a base widget; `f<rev>` bound to `/bindings/d<rev>` for
  * a finance widget; layout element ids for a report). Test use only.
  */
-import { FINANCE_CATALOG_ID } from "@aimpact-inc/fin-ui-spec/adapters";
+import { CATALOG_COMPONENTS, FINANCE_CATALOG_ID, type CatalogComponent } from "@aimpact-inc/fin-ui-spec/adapters";
 import type { SurfaceReadEnvelope } from "@aimpact-inc/gen-ui-host";
 import type { ReportSurfaceRead, ReportViewItem, WidgetViewItem } from "../../../../../src/host/genui/wire.ts";
 
@@ -38,10 +38,18 @@ export function surfaceOf(itemKey: string, rev: number, components: readonly Com
 
 export type WidgetFixture = Omit<WidgetViewItem, "folded">;
 
-const widget = (key: `w${number}`, rev: number, components: readonly Component[], extra: Partial<Pick<WidgetFixture, "actions" | "acceptedActions">> & SurfaceData = {}): WidgetFixture => ({
+/** `component` is the `render_widget` component the model asked for, as the Host stores it. */
+const widget = (
+  key: `w${number}`,
+  rev: number,
+  component: string,
+  components: readonly Component[],
+  extra: Partial<Pick<WidgetFixture, "actions" | "acceptedActions">> & SurfaceData = {},
+): WidgetFixture => ({
   kind: "widget",
   key,
   rev,
+  component,
   surface: surfaceOf(key, rev, components, extra),
   actions: extra.actions ?? {},
   ...(extra.acceptedActions === undefined ? {} : { acceptedActions: extra.acceptedActions }),
@@ -52,7 +60,7 @@ export const widgetRow = (item: WidgetFixture, folded = false): WidgetViewItem =
 
 /** w22: a progress card; rev 2 moves it on. */
 export const progress = (rev: 1 | 2): WidgetFixture =>
-  widget("w22", rev, [
+  widget("w22", rev, "progress", [
     { id: "c1", component: "Progress", label: "Backfilling five years of daily bars", fraction: rev === 1 ? 0.35 : 0.6 },
     { id: "c2", component: "Text", variant: "caption", text: rev === 1 ? "35% done" : "60% done" },
     { id: "c3", component: "Column", children: ["c1", "c2"] },
@@ -63,6 +71,7 @@ export const progress = (rev: 1 | 2): WidgetFixture =>
 export const CHOICE = widget(
   "w20",
   1,
+  "choice",
   [
     {
       id: "c1",
@@ -91,6 +100,7 @@ export const CHOICE = widget(
 export const REMOVE = widget(
   "w18",
   1,
+  "confirm_action",
   [
     {
       id: "c1",
@@ -118,6 +128,7 @@ export const REMOVE = widget(
 export const CLEAR_ALERTS = widget(
   "w19",
   1,
+  "form",
   [
     {
       id: "c1",
@@ -144,7 +155,7 @@ export const CLEAR_ALERTS = widget(
 );
 
 /** w17: a table under its card's title. */
-export const CONNECTION = widget("w17", 1, [
+export const CONNECTION = widget("w17", 1, "table", [
   {
     id: "c1",
     component: "Table",
@@ -159,7 +170,7 @@ export const CONNECTION = widget("w17", 1, [
 
 /** w30: tabs whose selected tab is reader state; rev 2 keeps both tabs, rev 3 has one. */
 export const tabbed = (rev: 1 | 2 | 3): WidgetFixture =>
-  widget("w30", rev, [
+  widget("w30", rev, "tabs", [
     { id: "c1", component: "Text", text: `Overview text, rev ${rev}` },
     { id: "c2", component: "Column", children: ["c1"] },
     { id: "c3", component: "Text", text: `Detail text, rev ${rev}` },
@@ -202,10 +213,11 @@ export const STATEMENT_SNAPSHOT = {
   ],
 };
 
-const financeWidget = (key: `w${number}`, component: string, props: Readonly<Record<string, unknown>>, snapshot: unknown): WidgetFixture =>
+const financeWidget = (key: `w${number}`, component: CatalogComponent, props: Readonly<Record<string, unknown>>, snapshot: unknown): WidgetFixture =>
   widget(
     key,
     1,
+    CATALOG_COMPONENTS[component],
     [
       { id: "root", component: "Column", children: ["f1"] },
       { id: "f1", component, "@catalogId": FINANCE_CATALOG_ID, snapshot: { "@path": "/bindings/d1" }, ...props },
@@ -298,21 +310,37 @@ const reportSurface = (key: string, rev: number, statement: BlockStatus) =>
 
 type ReportFixture = { readonly item: Omit<ReportViewItem, "folded">; readonly read: ReportSurfaceRead };
 
-const report = (key: `r${number}`, statement: BlockStatus): ReportFixture => ({
-  item: {
-    kind: "report",
-    key,
-    rev: 1,
-    title: TEXT.title,
-    layout: "report",
-    subjects: ["HBLH"],
-    envelope: {
-      itemId: key, presentation: "report", rev: 1, digest: "d".repeat(64),
-      blockCount: 3, readyBlockCount: statement === "ready" ? 3 : 2, degradedBlockCount: statement === "ready" ? 0 : 1, asOf: "2026-03-27",
+/**
+ * `thread.report`'s reference to each ready Host-bound block, `<bindingName>@<digest>` by binding name: the digest is
+ * gen-ui-host's `snapshotDigest` of the block's snapshot (FNV-1a 64 over its canonical JSON).
+ */
+const REFS = {
+  b_compare: "b_compare@fnv1a64:ecd9065cc3e94a04",
+  b_notes: "b_notes@fnv1a64:b1a3309ab77f8d4e",
+  b_statement: "b_statement@fnv1a64:c3beb3f6cced204d",
+} as const;
+
+const report = (key: `r${number}`, statement: BlockStatus): ReportFixture => {
+  const ready = statement === "ready";
+  const summary = { blockCount: 3, readyBlockCount: ready ? 3 : 2, degradedBlockCount: ready ? 0 : 1, asOf: "2026-03-27" };
+  return {
+    item: {
+      kind: "report",
+      key,
+      rev: 1,
+      title: TEXT.title,
+      layout: "report",
+      subjects: ["HBLH"],
+      envelope: { itemId: key, presentation: "report", rev: 1, digest: "d".repeat(64), ...summary },
     },
-  },
-  read: { rev: 1, surface: reportSurface(key, 1, statement) },
-});
+    read: {
+      rev: 1,
+      surface: reportSurface(key, 1, statement),
+      summary,
+      items: (ready ? [REFS.b_compare, REFS.b_notes, REFS.b_statement] : [REFS.b_compare, REFS.b_notes]).map((ref) => ({ ref })),
+    },
+  };
+};
 
 export const READY = report("r1", "ready");
 /** r2: the statement block failed, so it offers Retry. */
