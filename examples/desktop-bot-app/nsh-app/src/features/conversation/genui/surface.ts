@@ -1,5 +1,4 @@
 import { CATALOG_COMPONENTS, FINANCE_CATALOG_ID, type CatalogComponent } from "@aimpact-inc/fin-ui-spec/adapters";
-import { FINANCE_CATALOG } from "@aimpact-inc/fin-ui-spec/catalog";
 import type { FinanceItem } from "fin-ui";
 import type { AcceptedAction, BlockStatus } from "gen-ui";
 import type { SelectComponent } from "gen-ui/select";
@@ -78,18 +77,13 @@ export function boundSnapshot(component: SelectComponent, content: SurfaceConten
   return Object.hasOwn(content.dataModel.bindings, name) ? content.dataModel.bindings[name] : undefined;
 }
 
-// A2UI envelope and visibility fields declared in FINANCE_CATALOG that fin-ui's exact Rust props structs reject.
-const A2UI_ENVELOPE_PROPS = new Set(["id", "component", "snapshot", "visibleWhen"]);
-
-/** Builds fin-ui's `FinanceItem` (`{ component, props, snapshot }`) with only the display props declared by `FINANCE_CATALOG`. */
-export function financeItem(name: CatalogComponent, rawProps: Readonly<Record<string, unknown>>, snapshot: unknown): FinanceItem | null {
-  if (typeof snapshot !== "object" || snapshot === null) return null;
-  const declared = FINANCE_CATALOG.components[name]?.properties ?? {};
-  const props: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(rawProps)) {
-    if (value !== undefined && !A2UI_ENVELOPE_PROPS.has(key) && Object.hasOwn(declared, key)) props[key] = value;
-  }
-  return { component: CATALOG_COMPONENTS[name], props, snapshot } as unknown as FinanceItem;
+/**
+ * A fin-ui component's display props: its surface props without what gen-ui reads (its identity, its catalog, the
+ * `snapshot` binding and the `visibleWhen` filter rule). fin-ui's finance items refuse any field but their own.
+ */
+export function financeDisplayProps(props: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const { id: _id, component: _component, "@catalogId": _catalog, snapshot: _snapshot, visibleWhen: _visibleWhen, ...display } = props;
+  return display;
 }
 
 /**
@@ -98,7 +92,9 @@ export function financeItem(name: CatalogComponent, rawProps: Readonly<Record<st
  */
 export function financeItemOf(component: SelectComponent, content: SurfaceContent): FinanceItem | null {
   const name = financeName(component);
-  return name === null ? null : financeItem(name, component, boundSnapshot(component, content));
+  const snapshot = boundSnapshot(component, content);
+  if (name === null || typeof snapshot !== "object" || snapshot === null) return null;
+  return { component: CATALOG_COMPONENTS[name], props: financeDisplayProps(component), snapshot } as unknown as FinanceItem;
 }
 
 /**

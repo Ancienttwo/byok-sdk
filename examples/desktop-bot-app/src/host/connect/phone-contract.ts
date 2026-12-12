@@ -6,6 +6,7 @@
 import type { BridgeMethods } from '../../bridge/protocol.ts';
 import type { BoardView } from '../conversation/types.ts';
 import type { ConversationItem, ThreadView } from '../conversation/view.ts';
+import type { ReportSurfaceRead, WidgetViewItem } from '../genui/wire.ts';
 import type { PhoneRemoteMethod, RemoteCallResult } from './remote-bridge.ts';
 
 export { BRIDGE_VERSION, type BridgeErrorCode, type HostState } from '../../bridge/protocol.ts';
@@ -19,14 +20,11 @@ export {
   type RemoteSetupHint,
 } from './remote-bridge.ts';
 
-// A report's title, subjects and summary envelope are on its board.view item.
-// Phones render no gen-ui report surface, so thread.report returns only the rev.
-export interface PhoneReportRead {
-  readonly rev: number;
-}
+// A report's title and subjects are on its board item. The phone checks freshness and coverage
+// without the renderer surface, which carries the pinned block data.
+export type PhoneReportRead = Pick<ReportSurfaceRead, 'rev' | 'summary' | 'items'>;
 
-type Widget = Extract<ConversationItem, { kind: 'widget' }>;
-type PhoneWidget = Pick<Widget, 'kind' | 'key' | 'rev' | 'folded' | 'acceptedActions'>;
+type PhoneWidget = Pick<WidgetViewItem, 'kind' | 'key' | 'rev' | 'component' | 'folded' | 'acceptedActions'>;
 export type PhoneConversationItem = Exclude<ConversationItem, { kind: 'page' | 'widget' }> | PhoneWidget;
 export type PhoneThreadView = Omit<ThreadView, 'items' | 'artifacts'> & {
   readonly items: readonly PhoneConversationItem[];

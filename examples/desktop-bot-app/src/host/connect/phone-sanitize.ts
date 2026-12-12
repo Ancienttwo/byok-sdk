@@ -170,8 +170,16 @@ function projectThreadCancel(raw: TurnCancelResult): TurnCancelResult | typeof B
 
 /** Drops the report's surface: phones render no report surface, and its components carry the bound data. */
 function projectReportRead(raw: ReportSurfaceRead): PhoneReportRead | typeof BLOCKED {
-  if (!isPlainRecord(raw) || !isFiniteNumber(raw.rev)) return BLOCKED;
-  return { rev: raw.rev };
+  if (!isPlainRecord(raw) || !isFiniteNumber(raw.rev) || !isPlainRecord(raw.summary) || !Array.isArray(raw.items)) return BLOCKED;
+  const { blockCount, readyBlockCount, degradedBlockCount, asOf } = raw.summary;
+  if (!isFiniteNumber(blockCount) || !isFiniteNumber(readyBlockCount) || !isFiniteNumber(degradedBlockCount)
+    || (typeof asOf !== 'string' && asOf !== null)) return BLOCKED;
+  const items: { readonly ref: string }[] = [];
+  for (const entry of raw.items) {
+    if (!isPlainRecord(entry) || typeof entry.ref !== 'string') return BLOCKED;
+    items.push({ ref: entry.ref });
+  }
+  return { rev: raw.rev, summary: { blockCount, readyBlockCount, degradedBlockCount, asOf }, items };
 }
 
 function projectEventKey(raw: unknown): TimelineEventKey | undefined {
@@ -1028,7 +1036,8 @@ function projectConversationItem(raw: unknown): PhoneConversationItem | undefine
     }
     case 'widget': {
       // Drop the surface and the action table: phones render no widget surfaces or actions.
-      if (!/^w(?:0|[1-9]\d*)$/.test(raw.key) || !isFiniteNumber(raw.rev) || typeof raw.folded !== 'boolean') {
+      if (!/^w(?:0|[1-9]\d*)$/.test(raw.key) || !isFiniteNumber(raw.rev) || typeof raw.component !== 'string'
+        || typeof raw.folded !== 'boolean') {
         return undefined;
       }
       const acceptedActions = copyStringArray(raw.acceptedActions);
@@ -1036,6 +1045,7 @@ function projectConversationItem(raw: unknown): PhoneConversationItem | undefine
         kind: 'widget',
         key: raw.key as WidgetItemId,
         rev: raw.rev,
+        component: raw.component,
         folded: raw.folded,
         ...(acceptedActions !== undefined ? { acceptedActions } : {}),
       };

@@ -86,6 +86,7 @@ function WidgetStage(props: { item: WidgetFixture }) {
 /** Model-written links, as the widget translator draws a `tabs` widget: one under the Link component, one inside Markdown. */
 const LINKS: WidgetFixture = {
   kind: "widget",
+  component: "tabs",
   key: "w40",
   rev: 1,
   actions: {},
@@ -151,9 +152,7 @@ function ChoiceList() {
   const fillers = Array.from({ length: 30 }, (_, index) => ({ key: `filler-${index}` }));
   return (
     <View class="gap-2">
-      <View testID="choice-unmounts">
-        <Text>{`unmounted ${choiceUnmounts()}`}</Text>
-      </View>
+      <Text testID="choice-unmounts">{`unmounted ${choiceUnmounts()}`}</Text>
       <List
         testID="choice-list"
         class="h-160"

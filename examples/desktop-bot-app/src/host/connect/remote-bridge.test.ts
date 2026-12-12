@@ -401,14 +401,12 @@ describe('outbound phone sanitizer', () => {
     }
   });
 
-  it('exposes only the phone report rev on thread.report, keeping desktop RPC intact', async () => {
-    const report: { rev: unknown; surface: unknown } = {
+  it('exposes only the phone report shape: rev, block counts and ready block references', async () => {
+    const report = {
       rev: 2,
-      surface: {
-        kind: 'surface',
-        messages: [{ updateComponents: { components: [{ id: 'n1', component: 'Narrative', text: 'Private body' }] } }],
-        bindings: { b_1: { private: true } },
-      },
+      surface: { kind: 'surface', messages: [], bindings: { d1: { snapshotRoot: { private: true } } } },
+      summary: { blockCount: 3, readyBlockCount: 2, degradedBlockCount: 1, asOf: '2026-12-01' },
+      items: [{ ref: 'd1@fnv1a64:03eec74630ec1a8d' }, { ref: 'd3@fnv1a64:9a1f' }],
     };
     const handlers = new Proxy({}, { get: () => () => report }) as Parameters<typeof createRemoteBridge>[0];
     const { host } = createRemoteBridge(handlers, runningStatus, new AbortController().signal);
@@ -417,12 +415,15 @@ describe('outbound phone sanitizer', () => {
     expect(desktop).toEqual({ ok: true, result: report });
     const phone = createPhoneRemoteBridge(host);
     const reply = await phone.call('thread.report', params);
-    expect(reply).toEqual({ ok: true, result: { rev: 2 } });
+    expect(reply).toEqual({ ok: true, result: {
+      rev: 2, items: [{ ref: 'd1@fnv1a64:03eec74630ec1a8d' }, { ref: 'd3@fnv1a64:9a1f' }],
+      summary: { blockCount: 3, readyBlockCount: 2, degradedBlockCount: 1, asOf: '2026-12-01' },
+    } });
     if (reply.ok) {
       expectTypeOf(reply.result).toEqualTypeOf<phoneContract.PhoneMethodResult<'thread.report'>>();
       expectTypeOf(reply.result).not.toHaveProperty('surface');
     }
-    report.rev = Number.NaN;
+    report.summary = { ...report.summary, asOf: 7 as never };
     await expect(phone.call('thread.report', params)).resolves.toMatchObject({ ok: false, code: 'method_failed' });
   });
 
@@ -436,6 +437,8 @@ describe('outbound phone sanitizer', () => {
           messages: [{ updateComponents: { components: [{ id: 'n1', component: 'Narrative', markdown: 'Secret report body https://microsoft.com/devicelogin' }] } }],
           bindings: { b_1: { localPath: '/Users/alice/secret.sqlite', xApiKey: 'secret-binding-key' } },
         },
+        summary: { blockCount: 1, readyBlockCount: 1, degradedBlockCount: 0, asOf: null },
+        items: [{ ref: 'd1@fnv1a64:03eec74630ec1a8d' }],
       } as never,
     });
     expect(reply.ok).toBe(true);
@@ -444,8 +447,10 @@ describe('outbound phone sanitizer', () => {
     expect(serialized).not.toContain('/Users/alice/secret.sqlite');
     expect(serialized).not.toContain('microsoft.com/devicelogin');
     if (reply.ok) {
-      expect('surface' in reply.result).toBe(false);
-      expect(reply.result).toEqual({ rev: 3 });
+      expect(reply.result).toEqual({
+        rev: 3, items: [{ ref: 'd1@fnv1a64:03eec74630ec1a8d' }],
+        summary: { blockCount: 1, readyBlockCount: 1, degradedBlockCount: 0, asOf: null },
+      });
     }
   });
 
@@ -478,6 +483,7 @@ describe('outbound phone sanitizer', () => {
             kind: 'widget',
             key: 'w1',
             rev: 2,
+            component: 'table',
             surface: {
               kind: 'surface',
               messages: [{ updateComponents: { components: [{ id: 'c1', component: 'Table', rows: [{ secret: '/Users/alice/.env cfApiToken=secret-widget-data' }] }] } }],
@@ -514,19 +520,11 @@ describe('outbound phone sanitizer', () => {
     expect(serialized).not.toContain('secret-envelope-data');
     expect(serialized).not.toContain('/Users/alice/.env');
     if (reply.ok) {
-      expect(reply.result.thread!.items.map(item => item.key)).toEqual(['w1', 'r1']);
-      expect(reply.result.thread!.artifacts).toEqual(['r1', 'w1']);
-      const widget = reply.result.thread!.items[0]!;
-      if (widget.kind === 'widget') {
-        expectTypeOf(widget).not.toHaveProperty('surface');
-        expectTypeOf(widget).not.toHaveProperty('actions');
-      }
-      expect('surface' in widget).toBe(false);
-      expect('actions' in widget).toBe(false);
       expect(reply.result.thread!.items).toEqual([
-        { kind: 'widget', key: 'w1', rev: 2, folded: false, acceptedActions: ['go'] },
+        { kind: 'widget', key: 'w1', rev: 2, component: 'table', folded: false, acceptedActions: ['go'] },
         { kind: 'report', key: 'r1', rev: 4, title: 'Quarterly view', layout: 'dashboard', subjects: ['00700'], envelope, folded: true },
       ]);
+      expect(reply.result.thread!.artifacts).toEqual(['r1', 'w1']);
     }
   });
 
