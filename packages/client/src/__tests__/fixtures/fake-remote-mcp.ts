@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { createServer, type ServerResponse } from 'node:http';
+import { createServer, type IncomingHttpHeaders, type ServerResponse } from 'node:http';
 
 export interface FakeMcpRequest {
   name: string;
@@ -11,6 +11,8 @@ export async function startFakeRemoteMcp(options: {
   readonly callTool?: (request: FakeMcpRequest) => unknown;
   readonly revocation?: boolean;
   readonly resourceMetadataPath?: string;
+  readonly tools?: readonly string[];
+  readonly upload?: (body: string, headers: IncomingHttpHeaders) => unknown;
 } = {}) {
   const resourceMetadataPath = options.resourceMetadataPath ?? '/.well-known/oauth-protected-resource/mcp';
   const registrations: Record<string, unknown>[] = [];
@@ -96,6 +98,9 @@ export async function startFakeRemoteMcp(options: {
         revoked.push(form.get('token')!);
         response.writeHead(200).end();
         return;
+      case '/upload':
+        json(response, options.upload?.(body, request.headers) ?? { error: 'unsupported' });
+        return;
       case '/mcp': {
         if (request.headers.authorization !== `Bearer ${accessToken}`) {
           response.writeHead(401, { 'www-authenticate': `Bearer resource_metadata="${origin}${resourceMetadataPath}"` }).end();
@@ -114,7 +119,7 @@ export async function startFakeRemoteMcp(options: {
             capabilities: { tools: {} },
           } });
         } else if (message.method === 'tools/list') {
-          const result = { tools: [{ name: 'echo', inputSchema: { type: 'object' } }] };
+          const result = { tools: (options.tools ?? ['echo']).map(name => ({ name, inputSchema: { type: 'object' } })) };
           if (sseSize > 0) {
             response.writeHead(200, { 'content-type': 'text/event-stream' })
               .end(`data: ${' '.repeat(sseSize)}${JSON.stringify({ ...envelope, result })}\n\n`);
@@ -122,7 +127,7 @@ export async function startFakeRemoteMcp(options: {
             json(response, { ...envelope, result });
           }
         } else if (message.method === 'tools/call') {
-          json(response, { ...envelope, result: options.callTool?.(message.params) ?? {
+          json(response, { ...envelope, result: (await options.callTool?.(message.params)) ?? {
             content: [{ type: 'text', text: JSON.stringify(message.params.arguments) }],
           } });
         } else {

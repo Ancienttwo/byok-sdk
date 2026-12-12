@@ -13,6 +13,7 @@ import { actionItem, WidgetConfirmation } from "./widgets/ActionCard.tsx";
 import { isLocked, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./widgets/actions.ts";
 import { loadWidgetTranslations, type PanelTab } from "./widgets/catalog.ts";
 import { ReportCard } from "./reports/ReportCard.tsx";
+import { PageCard } from "./pages/PageCard.tsx";
 import { WidgetCard, WidgetDetailSheet } from "./widgets/WidgetCard.tsx";
 import { WorkingRow } from "./WorkCard.tsx";
 import { ThreadReceipt } from "../threads/ThreadCard.tsx";
@@ -21,8 +22,9 @@ import { refusalText, STATUS_ICONS, statusText, threadBotName, threadErrorText, 
 import { createCommand, type Command } from "./command.ts";
 import { BotReactions } from "./Reactions.tsx";
 import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
-import { Button, Card, cn, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuItem, focusRing, Icon, Input, motion, Separator, SERIF } from "../../ui/index.ts";
+import { Button, Card, cn, Dialog, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuItem, focusRing, Icon, Input, motion, Separator, SERIF } from "../../ui/index.ts";
 import { Bubble, copyText, MarkdownView } from "../../components/index.ts";
+import { openChatLink } from "../browser/state.ts";
 import { hideMessage, isHidden, loadHiddenMessages, plainText } from "./messageActions.ts";
 import { MessageMenu, type MessageMenuOwner } from "./MessageMenu.tsx";
 import { Starters } from "./Starters.tsx";
@@ -155,7 +157,7 @@ function ReplyRow(props: { item: () => Item<"reply">; forwarding: Forwarding; me
   return (
     <View class="gap-1">
       <MessageMenu itemKey={props.item().key} text={props.item().text} markdown owner={props.menu}>
-        <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable serif />
+        <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable serif onLinkPress={openChatLink} />
       </MessageMenu>
       <MessageActions itemKey={props.item().key} text={plainText(props.item().text)} forwardable={props.item().forwardable} forwarding={props.forwarding} menu={props.menu} />
     </View>
@@ -206,7 +208,7 @@ function QuotedPrompt(props: { item: () => PromptItem }) {
   return (
     <View testID={`conv-row-${props.item().key}`} class="gap-1 border-l-2 border-border pl-3">
       <Text class="text-xs text-muted-foreground">{promptLabel(props.item())}</Text>
-      <MarkdownView markdown={props.item().text} selectable />
+      <MarkdownView markdown={props.item().text} selectable onLinkPress={openChatLink} />
       <If when={props.item().forward?.note}>
         {(note) => <Text class="text-xs text-muted-foreground">{t("conversation.prompt.note", { note: note() })}</Text>}
       </If>
@@ -239,7 +241,7 @@ function BetweenThreadsPrompt(props: { item: () => PromptItem }) {
       <If when={open()}>
         {() => (
           <View testID={`conv-row-${props.item().key}-body`} class="gap-3 pb-1 pl-2">
-            <If when={props.item().reports} else={<MarkdownView markdown={props.item().text} selectable />}>
+            <If when={props.item().reports} else={<MarkdownView markdown={props.item().text} selectable onLinkPress={openChatLink} />}>
               {(reports) => <Each of={reports()} key={(report) => report.threadId}>{(report) => <ReportPart report={report()} />}</Each>}
             </If>
           </View>
@@ -271,7 +273,7 @@ function ReportPart(props: { report: ThreadReportPart }) {
           {t("conversation.prompt.openThread")}
         </Button>
       </View>
-      <MarkdownView markdown={props.report.summary} selectable />
+      <MarkdownView markdown={props.report.summary} selectable onLinkPress={openChatLink} />
     </View>
   );
 }
@@ -457,7 +459,7 @@ function WidgetRow(props: { item: () => Item<"widget">; owner: WidgetOwner }) {
 }
 
 /** One mounted row: its branch is chosen once, and it reads `item()` as the same key and kind update (a streaming draft). */
-function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner; forwarding: Forwarding; menu: MessageMenuOwner }) {
+function RowFor(props: { botId: string; item: () => ConversationItem; owner: WidgetOwner; forwarding: Forwarding; menu: MessageMenuOwner }) {
   switch (props.item().kind) {
     case "input":
       return <InputRow item={props.item as () => Item<"input">} forwarding={props.forwarding} menu={props.menu} />;
@@ -481,6 +483,8 @@ function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner; forwa
       const item = props.item as () => Item<"report">;
       return <ReportCard item={item()} onOpen={(restoreFocus) => props.owner.expand(item().key, restoreFocus, "report")} />;
     }
+    case "page":
+      return <PageCard botId={props.botId} item={(props.item as () => Item<"page">)()} />;
     case "card":
       return <ConfirmCard item={props.item as () => Item<"card">} />;
   }
@@ -656,7 +660,7 @@ export function Transcript(props: TranscriptProps) {
           // A List cell outlives its item: scrolling recycles it for another key, and the Host keeps `t<turnId>` when a
           // working Turn ends. Mounting per key and kind gives each row its own renderer and local state.
           <Each of={[item()]} key={(current) => `${current.key}:${current.kind}`}>
-            {(current) => <RowFor item={current} owner={owner} forwarding={forwarding} menu={menu} />}
+            {(current) => <RowFor botId={props.botId} item={current} owner={owner} forwarding={forwarding} menu={menu} />}
           </Each>
         )}
       </List>
@@ -687,7 +691,6 @@ export function Transcript(props: TranscriptProps) {
       >
         <DialogHeader>
           <DialogTitle>{t("message.deleteTitle")}</DialogTitle>
-          <DialogDescription>{t("message.deleteDescription")}</DialogDescription>
         </DialogHeader>
         <If when={deleteFailed()}>
           <View role="alert" testID="conv-delete-error">

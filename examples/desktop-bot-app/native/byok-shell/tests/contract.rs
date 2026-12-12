@@ -21,12 +21,14 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.openMemory"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.saveFile"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.print"));
+    assert!(!HANDLED_MAIN_METHODS.contains(&"shell.openPage"));
+    assert!(!HANDLED_MAIN_METHODS.contains(&"shell.savePage"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.computerAccess"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.requestComputerAccess"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.openVoiceSettings"));
     let mut expected_main_methods: Vec<&str> = vec!["settings.loginItem", "settings.setLoginItem"];
     expected_main_methods.extend_from_slice(HANDLED_MAIN_METHODS);
-    expected_main_methods.extend_from_slice(&["shell.pickFile", "shell.pickFolder", "shell.openMemory", "shell.saveFile", "shell.print", "shell.computerAccess", "shell.requestComputerAccess", "shell.openVoiceSettings"]);
+    expected_main_methods.extend_from_slice(&["shell.pickFile", "shell.pickFolder", "shell.openMemory", "shell.saveFile", "shell.print", "shell.openPage", "shell.savePage", "shell.computerAccess", "shell.requestComputerAccess", "shell.openVoiceSettings"]);
     assert_eq!(
         expected_main_methods.as_slice(),
         contract
@@ -46,6 +48,13 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
     assert!(contract.allows_shell_to_host_method("bot.memoryFile"));
     assert!(!contract.allows_renderer_forwarded_host_method("bot.memoryFile"));
     assert!(!contract.allows_renderer_forwarded_host_method("shell.openMemory"));
+    // ADR-0070 D5: main asks the Host for a page version's shell file; the renderer passes only PageRef.
+    assert!(contract.allows_shell_to_host_method("bot.pageFile"));
+    assert!(contract.allows_host_method("bot.pageFile"));
+    assert!(!contract.allows_renderer_method("bot.pageFile"));
+    assert!(!contract.allows_renderer_forwarded_host_method("bot.pageFile"));
+    assert!(!contract.allows_renderer_forwarded_host_method("shell.openPage"));
+    assert!(!contract.allows_renderer_forwarded_host_method("shell.savePage"));
     assert!(contract.allows_renderer_forwarded_host_method("status"));
     assert!(contract.allows_renderer_forwarded_host_method("board.view"));
     assert!(contract.allows_renderer_forwarded_host_method("bot.memory"));
@@ -105,7 +114,7 @@ fn contract_parser_fails_closed_on_version_schema_and_invariant_drift() {
     let unknown_field = format!("{{\"unexpected\":true,{}}}", &valid.trim_start()[1..]);
     assert!(matches!(BridgeContract::parse_str(&unknown_field), Err(ContractError::Parse(_))));
 
-    let missing_field = valid.replace("\"shellToHostMethods\": [\n    \"bot.memoryFile\",\n    \"keys.profilesChanged\"\n  ],\n", "");
+    let missing_field = valid.replace("\"shellToHostMethods\": [\n    \"bot.memoryFile\",\n    \"bot.pageFile\",\n    \"keys.profilesChanged\"\n  ],\n", "");
     assert_ne!(missing_field, valid);
     assert!(matches!(BridgeContract::parse_str(&missing_field), Err(ContractError::Parse(_))));
 

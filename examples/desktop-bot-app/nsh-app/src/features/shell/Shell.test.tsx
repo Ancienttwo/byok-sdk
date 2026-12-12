@@ -317,9 +317,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       ["settings-nav-agents", "settings-page-agents"],
       ["settings-nav-skills", "settings-page-skills"],
       ["settings-nav-mcp", "settings-mcp-card"],
-      ["settings-nav-abilities", "abilities-page"],
       ["settings-nav-updates", "update-card"],
-      ["settings-nav-device", "settings-recovery"],
     ];
     for (const [nav, page] of pages) {
       await app.press(`id:${nav}`);
@@ -344,6 +342,161 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     // Settings… (mod+,) and Check for Updates… reach the same pages from the keyboard.
     await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-page-general");
+  });
+
+  test("web pages are tabs of the right panel's bar after Threads and Library, with ✕ on the selected one only (ADR-0073 D5)", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const page = (id: string, title: string, control: "bot" | "user" | "idle", opener: unknown) => ({
+      id, url: `https://${id}.example/report`, title, opener, control, clean: false,
+      canGoBack: true, canGoForward: false, needsYou: null, viewerUrl: `http://127.0.0.1:9482/view?tab=${id}&t=x`,
+    });
+    let tabs = [
+      page("p1", "Quarterly results", "bot", { kind: "bot", botId: "bot-a", threadId: "t1", threadTitle: "Research" }),
+      page("p2", "Docs", "idle", { kind: "user" }),
+    ];
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1440, height: 820,
+      modules: botShell(calls, [BOT_A, BOT_B], (method, params) => {
+        if (method === "browser.view") return { state: "ready", viewerOrigin: "http://127.0.0.1:9482", tabs, importOffered: false };
+        if (method === "browser.close") {
+          tabs = tabs.filter((tab) => tab.id !== params.tabId);
+          return null;
+        }
+        return null;
+      }),
+    });
+    await app.press("id:conv-bot-bot-a");
+    await app.press("id:inspector-toggle");
+    await app.waitFor("id:inspector-page-p1");
+    await app.waitFor("id:inspector-new-page");
+    // Threads shows: no page tab is selected, so none shows its ✕.
+    expect(app.shows("id:inspector-page-p1-close")).toBe(false);
+    expect(app.shows("id:inspector-page-p2-close")).toBe(false);
+
+    await app.press("id:inspector-page-p1");
+    await app.waitFor("id:browser-pane");
+    expect(app.accessibility("id:inspector-page-p1")?.selected).toBe(true);
+    expect(app.shows("id:inspector-page-p1-close")).toBe(true);
+    expect(app.shows("id:inspector-page-p2-close")).toBe(false);
+    await app.waitFor("text:p1.example");
+    // The Bot's thread works on it: Pause and Let me do it hand the page to the person.
+    await app.waitFor("id:browser-status-working");
+    await app.press("id:browser-take-over");
+    await app.waitUntil(() => calls.some((call) => call.method === "browser.setControl" && call.params.control === "user"));
+
+    // ✕ closes the page; the tab before it, else Threads, shows.
+    await app.press("id:inspector-page-p1-close");
+    await app.waitUntil(() => calls.some((call) => call.method === "browser.close" && call.params.tabId === "p1"));
+    await app.waitFor("id:inspector-page-p1", { state: "gone" });
+    expect(app.accessibility("id:inspector-page-p2")?.selected).toBe(true);
+  });
+
+  test("closing the last page keeps it selected with its error visible on failure, and Clear browser data confirms on null reply (ADR-0073)", async () => {
+    const calls: { method: string; params: any }[] = [];
+    let failClose = true;
+    let tabs = [{
+      id: "p1", url: "", title: "", opener: { kind: "user" as const }, control: "idle" as const, clean: false,
+      canGoBack: false, canGoForward: false, needsYou: null, viewerUrl: "http://127.0.0.1:9482/view?tab=p1&t=x",
+    }];
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1440, height: 820,
+      modules: botShell(calls, [BOT_A], (method, params) => {
+        if (method === "browser.view") return { state: "ready", viewerOrigin: "http://127.0.0.1:9482", tabs, importOffered: false };
+        if (method === "browser.close") {
+          if (failClose) throw new Error("Browser tab busy");
+          tabs = tabs.filter((tab) => tab.id !== params.tabId);
+          return null;
+        }
+        if (method === "browser.clearData") return null;
+        if (method === "effects.settings") {
+          return { settings: { browser: true, desktop: false }, tools: { browser: "ready", desktop: "missing" }, browserSessions: {}, desktopSession: null, threadPreviews: {} };
+        }
+        if (method === "permissions.rules") return { revision: "p1", tools: [], products: [] };
+        return null;
+      }),
+    });
+    await app.press("id:conv-bot-bot-a");
+    await app.press("id:inspector-toggle");
+    await app.waitFor("id:inspector-page-p1");
+    await app.press("id:inspector-page-p1");
+    await app.waitFor("id:browser-pane");
+
+    // When browser.close fails on the only tab, the tab stays selected so the error remains visible and retryable.
+    await app.press("id:inspector-page-p1-close");
+    await app.waitFor("id:browser-action-error");
+    expect(app.shows("text:Browser tab busy")).toBe(true);
+    expect(app.accessibility("id:inspector-page-p1")?.selected).toBe(true);
+    expect(app.shows("id:browser-pane")).toBe(true);
+
+    failClose = false;
+    await app.press("id:inspector-page-p1-close");
+    await app.waitFor("id:inspector-page-p1", { state: "gone" });
+
+    // Settings › What Bots can do: browser.clearData returns null on success and must show Cleared.
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-abilities");
+    await app.waitFor("id:settings-browser-clear-start");
+    await app.press("id:settings-browser-clear-start");
+    await app.press("id:settings-browser-clear-confirm");
+    await app.waitUntil(() => calls.some((call) => call.method === "browser.clearData"));
+    await app.waitFor("id:settings-browser-clear >> text:Cleared. Bots start signed out everywhere.");
+  });
+
+  test("links inside Bot replies and streaming drafts open as right-panel browser tabs when the browser is ready (ADR-0073 D5)", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const items = [
+      { kind: "reply", key: "e1", text: "See [Docs](https://docs.example/guide) for details.", at: 1, folded: false, forwardable: false },
+      { kind: "working", key: "tt1", turnId: "t1", draft: { text: "Checking [Live](https://live.example/status) now.", state: "open" } },
+    ] as const;
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1440, height: 820,
+      modules: shellModules(RUNNING_HOST, (method, params: any) => {
+        calls.push({ method, params });
+        if (method === "keys.list") return [];
+        if (method === "board.view") {
+          return {
+            bots: [BOT_A],
+            roles: [brand.roles[0]!],
+            models: MODELS,
+            groups: [], needsYou: 0, busy: false,
+            ...(params?.botId ? mainThread(params.botId, items) : {}),
+          };
+        }
+        if (method === "browser.view") return { state: "ready", viewerOrigin: "http://127.0.0.1:9482", tabs: [], importOffered: false };
+        if (method === "browser.open") {
+          return {
+            id: `tab-${calls.length}`, url: params?.url ?? "", title: "", opener: { kind: "user" }, control: "idle",
+            clean: false, canGoBack: false, canGoForward: false, needsYou: null, viewerUrl: "http://127.0.0.1:9482/view?tab=1&t=x",
+          };
+        }
+        if (method === "bot.library") return { botId: params?.botId, threads: [] };
+        if (method === "routine.list") return [];
+        if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
+        if (method === "activity.cards") return [];
+        return null;
+      }),
+    });
+    await app.press("id:conv-bot-bot-a");
+    await app.waitUntil(() => calls.some((call) => call.method === "browser.view"));
+    await app.waitFor("text:Docs");
+    await app.press("text:Docs");
+    await app.waitUntil(() => calls.some((call) => call.method === "browser.open" && call.params?.url === "https://docs.example/guide"));
+    await app.press("text:Live");
+    await app.waitUntil(() => calls.some((call) => call.method === "browser.open" && call.params?.url === "https://live.example/status"));
+  });
+
+  test("with the browser off there are no page tabs and no + (ADR-0073 D5)", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1440, height: 820,
+      modules: botShell(calls, [BOT_A, BOT_B], (method) =>
+        method === "browser.view" ? { state: "off", viewerOrigin: null, tabs: [], importOffered: true } : null),
+    });
+    await app.press("id:conv-bot-bot-a");
+    await app.press("id:inspector-toggle");
+    await app.waitUntil(() => calls.some((call) => call.method === "browser.view"));
+    await app.waitFor("id:inspector-tab-threads");
+    expect(app.shows("id:inspector-new-page")).toBe(false);
   });
 
   test("the page header's sidebar button folds the whole sidebar away and brings it back; Settings and Find Bot keep it (owner 2026-12-11)", async () => {
@@ -721,10 +874,9 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       await app.waitFor("id:host-state-screen");
       expect(app.shows(`text:${title}`)).toBe(true);
       expect(app.accessibility("role:header")?.name).toBe(title);
-      expect(app.shows("text:Your Bots and conversations appear as soon as it’s ready.")).toBe(true);
       const bar = app.accessibility("id:host-state-progressbar");
       expect(bar?.role).toBe("progressbar");
-      expect(bar?.label).toBe("Your Bots and conversations appear as soon as it’s ready.");
+      expect(bar?.label).toBe("Getting ready");
       expect(bar?.value).toBe(value);
       // The whole window: no sidebar, page or recovery actions; the app needs nothing from the user.
       expect(app.shows("id:main-pane")).toBe(false);
@@ -777,10 +929,8 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
     await app.waitFor("id:recovery-actions");
     expect(app.shows("id:main-pane")).toBe(false);
-    expect(app.shows("text:Couldn’t start")).toBe(true);
     expect(app.accessibility("role:header")?.name).toBe(`${brand.productName} couldn’t open your data`);
-    expect(app.shows("text:Your data can’t be opened as it is. Nothing was changed or deleted.")).toBe(true);
-    expect(app.shows("text:Your data is safe")).toBe(true);
+    expect(app.shows("text:Your data is safe")).toBe(false);
     expect(app.shows("id:host-state-progress")).toBe(false);
 
     // One primary action, as wide as the column; the others are links on one line under it, in Tab order.
@@ -926,7 +1076,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.accessibility("role:header")?.name).toBe(`${brand.productName} couldn’t open your data`);
     expect(
       app.shows(
-        `text:${brand.productName} can’t open because another copy of its data on this computer is using the same sign-in. Start over to set this copy up like new; it then takes over the sign-in.`,
+        `text:Another copy of ${brand.productName} on this computer uses the same sign-in`,
       ),
     ).toBe(true);
     const visible = app.texts().join(" ");
@@ -937,7 +1087,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual(["Start over…", "Export problem report"]);
   });
 
-  test("Start over… after another copy held the sign-in says that copy keeps its files but signs in again; Cancel resets nothing", async () => {
+  test("Start over… after another copy held the sign-in: Cancel resets nothing", async () => {
     const calls: string[] = [];
     const stoppedHost: SupervisedHostState = {
       state: "stopped", pid: 4100, reason: "Pairing with the embedded server refused: store_not_bound", storeRefused: true, storeNotBound: true,
@@ -957,8 +1107,6 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.shows("id:recovery-restore")).toBe(false);
     await app.press("id:recovery-start-fresh");
     await app.waitFor("id:recovery-start-fresh-dialog");
-    expect(app.shows("id:recovery-start-fresh-other-copy")).toBe(true);
-    expect(app.shows("text:The other copy of the app’s data keeps its files, but it has to sign in and pair again the next time it opens.")).toBe(true);
     await app.press("id:recovery-start-fresh-cancel");
     await app.waitUntil(() => !app.shows("id:recovery-start-fresh-dialog"));
     expect(calls.includes("shell.startFresh")).toBe(false);
@@ -1128,7 +1276,6 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       await app.waitFor("id:host-state-download");
       expect(app.accessibility("id:host-state-download")?.role).toBe("link");
       expect(app.accessibility("id:host-state-download")?.name).toBe("Download the latest version");
-      expect(app.shows("text:Couldn’t start")).toBe(true);
       await app.press("id:host-state-download");
       expect(app.openedUrls()).toEqual(["https://releases.byok.test/latest"]);
     }
@@ -1267,7 +1414,6 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
     await app.waitFor("id:recovery-actions");
     expect(app.accessibility("role:header")?.name).toBe(`${brand.productName} couldn’t keep running`);
-    expect(app.shows("text:Your data is safe")).toBe(true);
     expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual(["Try again"]);
     expect(app.layout("id:recovery-restart")!.width).toBe(app.layout("id:recovery-actions")!.width);
     expect(calls.includes("shell.state")).toBe(false);

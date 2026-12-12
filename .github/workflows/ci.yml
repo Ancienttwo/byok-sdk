@@ -2472,6 +2472,11 @@ jobs:
       - name: Desktop Vitest suite
         if: matrix.lane == 'app' && runner.os == 'Linux'
         run: bun run --filter @byok-sdk/example-desktop-bot-app test
+      - name: Desktop page shell browser tests
+        if: matrix.lane == 'app' && runner.os == 'Linux'
+        run: |
+          node node_modules/playwright/cli.js install --with-deps chromium webkit firefox
+          node examples/desktop-bot-app/src/pages/shell.browser.test.mjs
       # #1803 D0 Linux row: the keys store against a real Secret Service. The
       # session also serves the live-Host byok-shell E2E, the packaged Host smoke
       # and the adapter's D5 update test, so every lane starts it.
@@ -2577,6 +2582,11 @@ jobs:
       - name: Install Linux libclang for NSH QuickJS test runner
         if: matrix.lane != 'app' && runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libclang-dev pkg-config
+      # ADR-0073 D2: nsh.json grants `webview`, so the Linux release runner links WebKitGTK 6 (soup3-sys,
+      # javascriptcore6-sys). The headless nsh-test runner does not.
+      - name: Install WebKitGTK for the Linux release runner (webview)
+        if: matrix.lane == 'package' && runner.os == 'Linux'
+        run: sudo apt-get install -y -qq libwebkitgtk-6.0-dev libsoup-3.0-dev
       - name: Configure Windows NSH build environment
         if: matrix.lane != 'app' && runner.os == 'Windows'
         shell: bash

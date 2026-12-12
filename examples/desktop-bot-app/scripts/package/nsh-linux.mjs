@@ -25,6 +25,10 @@ const SYSTEM = [
   ['libharfbuzz0b', 'MIT', ['libharfbuzz.so.0']],
   ['libfontconfig1', 'MIT', ['libfontconfig.so.1']],
   // The pinned NSH Linux runner keeps its GStreamer sound feature in release packages.
+  // ADR-0073 D2: the WebView that shows the Host's loopback viewer page (`webview` capability) links WebKitGTK 6.
+  ['libwebkitgtk-6.0-4', 'LGPL-2.1-or-later AND BSD-2-Clause', ['libwebkitgtk-6.0.so.4']],
+  ['libjavascriptcoregtk-6.0-1', 'LGPL-2.1-or-later AND BSD-2-Clause', ['libjavascriptcoregtk-6.0.so.1']],
+  ['libsoup-3.0-0', 'LGPL-2.0-or-later', ['libsoup-3.0.so.0']],
   ['libgstreamer1.0-0', 'LGPL-2.0-or-later', ['libgstreamer-1.0.so.0', 'libgstbase-1.0.so.0']],
   ['libgstreamer-plugins-base1.0-0', 'LGPL-2.0-or-later', ['libgstapp-1.0.so.0', 'libgstaudio-1.0.so.0']],
   ['libgcc-s1', 'GPL-3.0-or-later WITH GCC-exception-3.1', ['libgcc_s.so.1']],

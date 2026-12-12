@@ -7,7 +7,7 @@ import { clearComposerFill, clearReply, composerFill, quoteSnippet, replyDraft, 
 import { matchSkills, matchThreads, slashQuery, threadQuery, type MentionTarget } from "../threads/mention.ts";
 import { createCommand } from "./command.ts";
 import { ComposerModelPicker, ComposerPlusMenu, type SkillOption } from "./ComposerTools.tsx";
-import { Alert, AlertDescription, Button, Icon, InputGroupTextarea, Kbd, Tooltip, trackOverlay, type IconName } from "../../ui/index.ts";
+import { Alert, AlertDescription, Button, Icon, InputGroupTextarea, Tooltip, trackOverlay, type IconName } from "../../ui/index.ts";
 import { createVoiceInput, type VoiceProblem } from "./voice.ts";
 import { cn } from "../../ui/utils.tsx";
 
@@ -288,9 +288,9 @@ export function Composer(props: ComposerProps) {
                 >
                   <Icon name={thread() !== null ? "message-square" : "sparkles"} class="text-muted-foreground" />
                   <Text class="text-sm text-popover-foreground">{thread()?.name ?? skill()!.name}</Text>
-                  <Text class="min-w-0 flex-1 text-sm text-muted-foreground line-clamp-1">
-                    {thread() !== null ? t("composer.threads.hint") : skill()!.description}
-                  </Text>
+                  <If when={skill()}>
+                    {(picked) => <Text class="min-w-0 flex-1 text-sm text-muted-foreground line-clamp-1">{picked().description}</Text>}
+                  </If>
                 </View>
               );
             }}
@@ -305,24 +305,13 @@ export function Composer(props: ComposerProps) {
               {skills() === undefined ? t("composer.skills.loading") : t("composer.skills.none")}
             </Text>
           </If>
-          <View class="flex-row items-center gap-1.5 border-t border-border mt-1 px-2.5 pt-2 pb-1">
-            <If when={matches().length > 0}>
-              <Kbd>{shortcutLabel("up")}</Kbd>
-              <Kbd>{shortcutLabel("down")}</Kbd>
-              <Text class="text-xs text-muted-foreground">{t("composer.list.move")}</Text>
-              <Kbd>{shortcutLabel("enter")}</Kbd>
-              <Text class="text-xs text-muted-foreground">{t("composer.list.choose")}</Text>
-            </If>
-            <If when={matches().length === 0}>
-              <Kbd>{shortcutLabel("escape")}</Kbd>
-              <Text class="text-xs text-muted-foreground">{t("composer.list.close")}</Text>
-            </If>
-            <If when={completion()?.kind === "skill"}>
+          <If when={completion()?.kind === "skill"}>
+            <View class="flex-row border-t border-border mt-1 px-2.5 pt-2 pb-1">
               <Button testID="conv-skill-library" variant="link" size="xs" onPress={() => openSettings("skills")}>
                 {t("composer.skills.more")}
               </Button>
-            </If>
-          </View>
+            </View>
+          </If>
         </View>
       </If>
       <If when={reply()}>
@@ -437,11 +426,11 @@ export function Composer(props: ComposerProps) {
               setDraftSkill(picked);
               field?.focus();
             }}
-            onAdded={(kind) => notice.set({ text: t(kind === "file" ? "composer.plus.fileAdded" : "composer.plus.folderAdded"), error: false })}
+            onAdded={() => notice.set({ text: t("composer.plus.added"), error: false })}
             onError={(message) => notice.set({ text: message, error: true })}
           />
           <View class="flex-1" />
-          <ComposerModelPicker botId={props.botId} botName={props.bot.name} botModel={props.bot.model} disabled={disabled()} />
+          <ComposerModelPicker botId={props.botId} botModel={props.bot.model} disabled={disabled()} />
           <If when={voice.available()}>
             <Tooltip content={t("composer.voice.start")}>
               <Button
@@ -478,13 +467,6 @@ export function Composer(props: ComposerProps) {
         </View>
         </If>
       </View>
-      <If when={voice.listening()}>
-        <View testID="conv-voice-hint" class="flex-row items-center gap-2 px-4">
-          <Text class="min-w-0 flex-1 text-xs text-muted-foreground">{t("composer.voice.hint")}</Text>
-          <Kbd>{shortcutLabel("escape")}</Kbd>
-          <Text class="text-xs text-muted-foreground">{t("composer.voice.cancel")}</Text>
-        </View>
-      </If>
       <If when={voice.problem()}>
         {(problem) => <VoiceProblemNotice problem={problem()} onDismiss={() => voice.dismissProblem()} />}
       </If>

@@ -25,9 +25,15 @@ import type { ToolDecisionStore } from './permissions/tool-rules.ts';
 import { HostStore } from './store/store.ts';
 import { createGoogleDomain } from './google/domain.ts';
 import type { GoogleConnection } from './google/service.ts';
+import { createMicrosoftDomain } from './microsoft/domain.ts';
+import type { MicrosoftConnection } from './microsoft/service.ts';
+import { createOneDriveDomain } from './onedrive/domain.ts';
+import type { OneDriveArtifacts } from './onedrive/service.ts';
 import { createDriveDomain } from './drive/domain.ts';
 import type { DriveArtifacts } from './drive/service.ts';
 import { createCliConnectorDomain, createCliConnectors, type CliConnectors } from './cli-connectors/domain.ts';
+import { createNotionDomain } from './notion/domain.ts';
+import { NotionService } from './notion/service.ts';
 import { createWatchDomain } from './watch/domain.ts';
 import type { WatchService } from './watch/service.ts';
 import type { EffectsService } from './effects/service.ts';
@@ -39,6 +45,7 @@ import { createSettingsDomain, type McpToolsetsController } from './settings/dom
 import type { SkillsController } from './settings/skills-controller.ts';
 import type { ProvidersView } from './settings/types.ts';
 import { TaskLinks } from './task-links.ts';
+import type { PageToolsetHandlers } from './pages/service.ts';
 import type { ReportExtensionsFactory } from './reports/extensions.ts';
 import type { WidgetToolsetHandlers } from './widgets/service.ts';
 
@@ -99,6 +106,8 @@ export interface HostContext {
   readonly consumers: { bind(consumers: ServerConsumers): void };
   /** The widget toolset's routes, when this Host has the toolset. They answer 503 until the k8 domain binds them. */
   readonly widgets?: { bind(handlers: WidgetToolsetHandlers): void };
+  /** The pages toolset's routes, when this Host has the toolset. They answer 503 until the k8 domain binds them. */
+  readonly pages?: { bind(handlers: PageToolsetHandlers): void };
   /** The report extension points (ADR-056 D12), made once the k8 domain has opened the Host store. */
   readonly reportExtensions: ReportExtensionsFactory;
   /** A domain's views changed: the Host pushes its state again, so main hints the renderer to pull. */
@@ -117,6 +126,9 @@ export interface HostContext {
   readonly watches?: WatchService;
   readonly google?: GoogleConnection;
   readonly drive?: DriveArtifacts;
+  readonly microsoft?: MicrosoftConnection;
+  readonly onedrive?: OneDriveArtifacts;
+  readonly notion: NotionService;
   /** The k8 domain binds each task's Bot and Turn, the activity domain the tasks' pending approvals. */
   readonly tasks: TaskLinks;
   /** The k8 domain owns provider configuration in its ledger; the settings domain exposes it on the bridge. */
@@ -155,18 +167,23 @@ async function closeAll(domains: readonly { close?(): Promise<void> }[]): Promis
  * before it, then the failure propagates. A method two domains answer, or a
  * Host handler for a method main answers, refuses the composition.
  */
+type OAuthConnectors = Pick<HostContext, 'google' | 'drive' | 'microsoft' | 'onedrive'>;
+
 export async function composeDomains(
-  host: Omit<HostContext, 'profiles' | 'tasks' | 'providers' | 'store' | 'google' | 'drive' | 'cliConnectors'>,
-  createGoogle?: (store: HostStore) => Required<Pick<HostContext, 'google' | 'drive'>>,
+  host: Omit<HostContext, 'profiles' | 'tasks' | 'providers' | 'store' | 'cliConnectors' | 'notion' | keyof OAuthConnectors>,
+  notionOptions: Omit<ConstructorParameters<typeof NotionService>[0], 'store' | 'changed' | 'shutdownSignal'>,
+  createConnectors: (store: HostStore) => OAuthConnectors,
 ): Promise<ComposedDomains> {
   const store = HostStore.open(path.join(host.hostStorageRoot, 'host', 'store.sqlite'));
   const opened: { close?(): Promise<void> }[] = [{ close: async () => store.close() }];
   try {
     const context: HostContext = {
       ...host,
-      ...createGoogle?.(store),
+      ...createConnectors(store),
       store,
       cliConnectors: createCliConnectors(host.hostStorageRoot, store, host.onEvent, host.shutdownSignal),
+      notion: new NotionService({ ...notionOptions, store, changed: host.changed,
+        ...(host.shutdownSignal === undefined ? {} : { shutdownSignal: host.shutdownSignal }) }),
       profiles: new ProviderProfiles(keysDbPath(host.hostStorageRoot)),
       tasks: new TaskLinks(),
       providers: new LateProviders(),
@@ -186,12 +203,15 @@ export async function composeDomains(
       await open(createWatchDomain),
       await open(createGoogleDomain),
       await open(createDriveDomain),
+      await open(createMicrosoftDomain),
+      await open(createOneDriveDomain),
       await open(createConnectDomain),
       await open(createUsageDomain),
       await open(createPermissionsDomain),
       await open(createAgentsDomain),
       await open(createToolsDomain),
       await open(createBrowserDomain),
+      await open(async ({ notion }) => createNotionDomain(notion)),
     );
     const misplaced = MAIN_METHODS.find(name => Object.hasOwn(handlers, name));
     if (misplaced) throw new Error(`Bridge method ${misplaced} is answered by main, not the Host`);

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import {
-  createDaemonWithAdapters, DaemonConfigInvalidError, DaemonHaltError, EmbeddedPairingError, McpToolsetValidationError,
+  createDaemonWithAdapters, DaemonConfigInvalidError, DaemonHaltError, EmbeddedPairingError, McpRemoteOAuth, McpToolsetValidationError,
   resolveSdkHosting, SdkHostingAssetsMissingError,
   type Daemon, type DaemonConfig, type DeviceCredentialBackend, type RuntimeAdapter, type RuntimeEnvironmentPolicy,
   type SdkHosting, type SdkHostingOptions,
@@ -13,6 +13,8 @@ import { harnessSupportsTarget } from '@byok-sdk/protocol';
 import { createByokServer, listenLoopback } from '@byok-sdk/server';
 import type { HostBridgeEvent, HostState } from '../bridge/protocol.ts';
 import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
+import { openNotionUrl } from './notion/browser.ts';
+import { NOTION_MCP_URL, type ReadNotionPageArtifact } from './notion/service.ts';
 import type { UsageOptions } from './usage/types.ts';
 import { permissionsFile, PermissionsDamagedError, permissionsStore, readPermissions } from './permissions/domain.ts';
 import { productToolsetPolicy } from './permissions/product-toolsets.ts';
@@ -30,6 +32,9 @@ import { DriveArtifacts } from './drive/service.ts';
 import { renderDrivePdf } from './drive/pdf.ts';
 import { GoogleOAuth, type GoogleOAuthClients } from './google/oauth.ts';
 import { GoogleConnection } from './google/service.ts';
+import { MicrosoftOAuth } from './microsoft/oauth.ts';
+import { MicrosoftConnection } from './microsoft/service.ts';
+import { OneDriveArtifacts } from './onedrive/service.ts';
 import { ciMacosKeychainPath, platformSecretStore } from './keys/secret-store.ts';
 import { EffectsTools } from './effects/tools.ts';
 import { k8LedgerTenant } from './k8/conversation.ts';
@@ -48,6 +53,10 @@ import { WATCH_CATALOG } from '../watch/sources.ts';
 import { WatchBindingDamagedError, watchBindingFile, watchBindingStore } from './watch/binding.ts';
 import { custodyProcess, type CustodyCommand } from './watch/custody-process.ts';
 import { WatchService } from './watch/service.ts';
+import {
+  PAGE_TOOL_ROUTES, PAGE_TOOLSET_AUDIENCE, PAGE_TOOLSET_ID, pageToolset, READ_PAGE_TOOL, type PageServerCommand,
+} from './pages/protocol.ts';
+import { latePageRoute } from './pages/service.ts';
 import {
   READ_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOL_ROUTES, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand,
 } from './widgets/protocol.ts';
@@ -81,6 +90,10 @@ export interface HostCompositionOptions {
    * widget route does not exist.
    */
   readonly widgetServer?: WidgetServerCommand;
+  /**
+   * How to start the pages MCP server (ADR-0070 D3). Omitted, the Host has no pages toolset and its routes do not exist.
+   */
+  readonly pageServer?: PageServerCommand;
   /** Rules for MCP tools supplied by an embedding Host, alongside the app's built-in tool rules. */
   readonly mcpToolRules?: OfferMcpToolRules;
   /** How to start the external-operations runner (ADR-058 D5): this Host's executable under `byok-effects-runner`. */
@@ -92,10 +105,11 @@ export interface HostCompositionOptions {
   readonly effectsToolsFetch: typeof fetch;
   /**
    * The watch Worker template this Host ships (ADR-059 D5) and how to start the `byok-cloudflare-custody` role (ADR-058
-   * D5). Omitted, the Host has no watches: K8 gets no watch section or branch, and Settings › Connectors shows none.
+   * D5). Omitted, K8 gets no watch section or branch, and Settings › Connectors omits Cloudflare.
    */
   readonly watches?: { readonly template: WatchTemplate; readonly custody: CustodyCommand };
   readonly google?: { readonly clients: GoogleOAuthClients; readonly externalOrigins: readonly string[] };
+  readonly microsoft?: { readonly clientId: string; readonly externalOrigins: readonly string[] };
   /** Readiness of the Host-installed Cloudflare CLI and its usage skill (ADR-058 D1, D5). */
   readonly cloudflareCli?: CloudflareCliProvisioning;
   /**
@@ -106,6 +120,8 @@ export interface HostCompositionOptions {
   readonly reportExtensions?: ReportExtensionsFactory;
   /** Enrollment custody; omitted, the daemon uses this product's OS credential store. */
   readonly deviceCredentials?: DeviceCredentialBackend;
+  /** Resolves a Bot-owned ADR-0070 HTML artifact from the Host's Page store. */
+  readonly readNotionPageArtifact?: ReadNotionPageArtifact;
   /** CI-only macOS keychain override (defaults to `BYOK_CI_MACOS_KEYCHAIN_PATH` when `CI=true` on macOS). */
   readonly macosKeychainPath?: string;
   /** Called when a bridge domain's views changed (`HostContext.changed`). */
@@ -383,9 +399,17 @@ function hostDaemonConfig(
     },
     agentEgress: { policy: AGENT_EGRESS_POLICY },
     // Per-MCP-tool authorization is enforced through `resolveOfferOptions().mcpToolRules` across all runtimes (ADR-058 D1).
-    // The Host's own widget toolset is trusted, so it never asks.
-    toolAuthorization: { default: 'all', rules: { allowWithoutAsking: [{ id: 'desktop-widgets', match: { mcpServer: WIDGET_TOOLSET_ID } }] } },
-    deviceAssertion: { audiences: [WIDGET_TOOLSET_AUDIENCE, EFFECTS_TOOLSET_AUDIENCE] },
+    // The Host's own widget and pages toolsets are trusted, so they never ask.
+    toolAuthorization: {
+      default: 'all',
+      rules: {
+        allowWithoutAsking: [
+          { id: 'desktop-widgets', match: { mcpServer: WIDGET_TOOLSET_ID } },
+          { id: 'desktop-pages', match: { mcpServer: PAGE_TOOLSET_ID } },
+        ],
+      },
+    },
+    deviceAssertion: { audiences: [WIDGET_TOOLSET_AUDIENCE, PAGE_TOOLSET_AUDIENCE, EFFECTS_TOOLSET_AUDIENCE] },
     localAgentRelease: { version: options.releaseVersion },
     ...hosting?.daemon,
     ...deviceCredentials,
@@ -437,8 +461,8 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     if (error instanceof McpToolsetsDamagedError) throw new HostStoppedError(error.message, { cause: error });
     throw error;
   });
-  // Product toolsets may not take the id or server name of the Host's own widget and external-operations toolsets.
-  const productToolsets = productToolsetPolicy(options.productToolsets ?? [], [WIDGET_TOOLSET_ID, ...EFFECTS_READER_TOOLSET_IDS]);
+  // Product toolsets may not take the id or server name of the Host's own widget, pages, and external-operations toolsets.
+  const productToolsets = productToolsetPolicy(options.productToolsets ?? [], [WIDGET_TOOLSET_ID, PAGE_TOOLSET_ID, ...EFFECTS_READER_TOOLSET_IDS]);
   const conflict = reservedToolsetConflict(toolsets, productToolsets.names);
   if (conflict !== undefined) {
     throw new HostStoppedError(`MCP toolset ${JSON.stringify(conflict)} in ${toolsetStore.file} uses an id or a server name that this app reserves`);
@@ -486,6 +510,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
   });
 
   const widgets = options.widgetServer && lateWidgetRoute();
+  const pages = options.pageServer && latePageRoute();
   const late = lateServerConsumers();
   const server = createByokServer({
     productId: options.productId, storage: { kind: 'sqlite', path: serverDb },
@@ -496,8 +521,9 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     portStore: filePortStore(path.join(hostDir, 'loopback-port'), message => new HostStoppedError(message)),
     createHandler: () => request =>
       widgets?.matches(request) ? widgets.handle(request)
-        : effects.matchesRoute(request) ? effects.handleRoute(request)
-          : server.hono.fetch(request),
+        : pages?.matches(request) ? pages.handle(request)
+          : effects.matchesRoute(request) ? effects.handleRoute(request)
+            : server.hono.fetch(request),
   }).catch(async (error: unknown) => {
     await server.close();
     throw error;
@@ -549,10 +575,19 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
           decision: 'allow' as const,
         }))
       : [];
+    // ADR-0070 D3: read_page is a read (available on main); create_page and update_page are allowed writes in threads.
+    const pageRules = options.pageServer
+      ? Object.keys(PAGE_TOOL_ROUTES).map(tool => ({
+          server: PAGE_TOOLSET_ID,
+          tool,
+          access: tool === READ_PAGE_TOOL ? 'read' as const : 'write' as const,
+          decision: 'allow' as const,
+        }))
+      : [];
     const offerMcpToolRules = () => {
       const overrides = toolDecisions.current();
       return Object.freeze([
-        ...widgetRules, ...effectsMcpToolRules(overrides),
+        ...widgetRules, ...pageRules, ...effectsMcpToolRules(overrides),
         ...productToolRules(productToolsets.mcpToolRules, overrides), ...(options.mcpToolRules ?? []),
       ]);
     };
@@ -563,6 +598,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       hostReservedToolsets: {
         ...productToolsets.configs,
         ...(options.widgetServer ? { [WIDGET_TOOLSET_ID]: widgetToolset(options.widgetServer, listener.serverUrl) } : {}),
+        ...(options.pageServer ? { [PAGE_TOOLSET_ID]: pageToolset(options.pageServer, listener.serverUrl) } : {}),
         ...effectsReservedToolsets(options.effectsRunner, listener.serverUrl),
       },
       readerToolsetDefaults: [...EFFECTS_READER_TOOLSET_IDS],
@@ -593,13 +629,18 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     }
     const started = daemon;
     const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, changed,
-      [...(options.widgetServer ? [WIDGET_TOOLSET_ID] : []), ...EFFECTS_READER_TOOLSET_IDS, ...productToolsets.requiredIds],
+      [
+        ...(options.widgetServer ? [WIDGET_TOOLSET_ID] : []),
+        ...(options.pageServer ? [PAGE_TOOLSET_ID] : []),
+        ...EFFECTS_READER_TOOLSET_IDS,
+        ...productToolsets.requiredIds,
+      ],
       productToolsets.rows.filter(row => row.attachment === 'selectable'), productToolsets.names, productToolsets.defaults);
     const skills = new SkillsController(started, skillStore, library, changed);
     const runtime = hostRuntimeAccess(started, adapters, shutdown.signal);
     await started.pairEmbedded(server);
     await started.start();
-    const googleConfig = options.google;
+    const { google: googleConfig, microsoft: microsoftConfig } = options;
     domains = await composeDomains({
       daemon: started, daemonConfig, adapters, runtime, offerOptions: { bind: offerOptions.bind },
       shutdownSignal: shutdown.signal, server, storeDir: options.storeDir, hostStorageRoot: options.hostStorageRoot,
@@ -607,6 +648,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       consumers: { bind: late.bind },
       connect: options.connect, usage: options.usage, productToolsets, permissions: permissionsStore(permissions), toolDecisions, sdkHelperHost: options.sdkHosting?.helperHost,
       ...(widgets ? { widgets } : {}),
+      ...(pages ? { pages } : {}),
       reportExtensions: options.reportExtensions ?? defaultReportExtensions,
       mcpToolsets, skills,
       effects,
@@ -614,22 +656,46 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       changed,
       onEvent: options.onEvent,
       onDraft: draft => remote?.emit({ kind: 'draft', ...draft }),
-    }, googleConfig && (store => {
-      const google = new GoogleConnection({
-        oauth: new GoogleOAuth(googleConfig),
-        secrets: platformSecretStore<string>({
-          nativeAssetRoot: hosting?.daemon.nativeAssetRoot,
-          ...(macosKeychainPath === undefined ? {} : { macosKeychainPath }),
-        }),
-        credentialName: `google-oauth-${createHash('sha256').update(options.productId).digest('hex')}`, store, externalOrigins: googleConfig.externalOrigins,
-        shutdownSignal: shutdown.signal, changed,
+    }, {
+      oauth: new McpRemoteOAuth({
+        productId: options.productId,
+        storeDir: options.storeDir,
+        ...(daemonConfig.deviceCredentials ?? {}),
+        ...(macosKeychainPath === undefined ? {} : { macosKeychainPath }),
+        ...(daemonConfig.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: daemonConfig.nativeAssetRoot }),
+      }),
+      serverUrl: NOTION_MCP_URL,
+      productName: options.productName,
+      ...(options.readNotionPageArtifact === undefined ? {} : { readPage: options.readNotionPageArtifact }),
+      openUrl: openNotionUrl,
+      onAuth: auth => options.onEvent?.({ event: 'notion.auth', auth }),
+    }, store => {
+      if (!googleConfig && !microsoftConfig) return {};
+      const secrets = platformSecretStore<string>({
+        nativeAssetRoot: hosting?.daemon.nativeAssetRoot,
+        ...(macosKeychainPath === undefined ? {} : { macosKeychainPath }),
+      });
+      const productHash = createHash('sha256').update(options.productId).digest('hex');
+      const renderPdf = (html: string) => renderDrivePdf(effectsTools, html);
+      const common = { secrets, store, shutdownSignal: shutdown.signal, changed };
+      const google = googleConfig && new GoogleConnection({
+        ...common, oauth: new GoogleOAuth(googleConfig),
+        credentialName: `google-oauth-${productHash}`, externalOrigins: googleConfig.externalOrigins,
         onAuthEvent: auth => options.onEvent?.({ event: 'google.auth', auth }),
       });
-      return { google, drive: new DriveArtifacts({
-        google, store, productName: options.productName, externalOrigins: googleConfig.externalOrigins,
-        renderPdf: html => renderDrivePdf(effectsTools, html),
-      }) };
-    }));
+      const drive = google && googleConfig && new DriveArtifacts({
+        google, store, productName: options.productName, externalOrigins: googleConfig.externalOrigins, renderPdf,
+      });
+      const microsoft = microsoftConfig && new MicrosoftConnection({
+        ...common, oauth: new MicrosoftOAuth(microsoftConfig),
+        credentialName: `microsoft-oauth-${productHash}`, externalOrigins: microsoftConfig.externalOrigins,
+        onAuthEvent: auth => options.onEvent?.({ event: 'microsoft.auth', auth }),
+      });
+      const onedrive = microsoft && microsoftConfig && new OneDriveArtifacts({
+        microsoft, store, externalOrigins: microsoftConfig.externalOrigins, renderPdf, shutdownSignal: shutdown.signal,
+      });
+      return { google, drive, microsoft, onedrive };
+    });
     const status = () => runningHostState(started);
     const bridge = createRemoteBridge({ ...domains.handlers, status }, status, shutdown.signal);
     remote = bridge;
@@ -642,7 +708,6 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     });
     if (shutdown.signal.aborted) unobserve();
     else shutdown.signal.addEventListener('abort', unobserve, { once: true });
-
     const account = options.connect?.productAccount;
     const attach = account?.attachRemoteBridge;
     if (attach && !shutdown.signal.aborted) {

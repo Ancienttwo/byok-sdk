@@ -16,33 +16,24 @@ async function launch(shown: string, options: { width?: number; languages?: stri
 const called = (app: App, ...calls: string[]) => app.shows(`text:calls ${JSON.stringify(calls)}`);
 
 describe("SkillsPanel (#2562 S3, #2700)", () => {
-  test("a found folder says it is on this computer and keeps its path under Technical details, and a missing one says what it blocks", async () => {
+  test("a row is the skill's name, its Bots and its status: no path, version, hash or check text (owner 2026-12-11)", async () => {
     const app = await launch("folders");
-    expect(app.shows("id:skill-notes >> text:On this computer")).toBe(true);
+    expect(app.shows("id:skill-notes >> text:notes")).toBe(true);
     expect(app.shows("id:skill-notes >> text:/^\\/skills\\/notes$/")).toBe(false);
     expect(app.shows("id:skill-notes-status >> text:✓")).toBe(true);
     expect(app.shows("id:skill-notes-status >> text:Found")).toBe(true);
     expect(app.shows("id:skill-notes >> text:Used by no Bot yet")).toBe(true);
-    await app.press("id:skill-notes-details");
-    expect(app.shows("id:skill-notes >> text:/^\\/skills\\/notes$/")).toBe(true);
+    expect(app.shows("id:skill-notes-details")).toBe(false);
 
     expect(app.shows("id:skill-review-status >> text:▲")).toBe(true);
     expect(app.shows("id:skill-review-status >> text:Folder missing")).toBe(true);
     expect(app.shows("id:skill-review >> text:path_not_found: no such folder")).toBe(false);
-    await app.press("id:skill-review-details");
-    expect(app.accessibility("id:skill-review-details")?.expanded).toBe(true);
-    expect(app.shows("id:skill-review >> text:path_not_found: no such folder")).toBe(true);
-  });
 
-  test("a verified pack shows its version in its name and keeps its content hash under Technical details", async () => {
-    const app = await launch("verified pack");
-    expect(app.shows("id:skill-charts >> text:charts 1.2.0")).toBe(true);
-    expect(app.shows("id:skill-charts >> text:Skill pack")).toBe(true);
-    expect(app.shows("id:skill-charts-status >> text:Verified")).toBe(true);
-    const hash = `sha256:${"a".repeat(64)}`;
-    expect(app.shows(`id:skill-charts >> text:${hash}`)).toBe(false);
-    await app.press("id:skill-charts-details");
-    expect(app.shows(`id:skill-charts >> text:${hash}`)).toBe(true);
+    const verified = await launch("verified pack");
+    expect(verified.shows("id:skill-charts >> text:charts")).toBe(true);
+    expect(verified.shows("id:skill-charts-status >> text:Verified")).toBe(true);
+    expect(verified.texts().join(" ")).not.toContain("sha256:");
+    expect(verified.texts().join(" ")).not.toContain("1.2.0");
   });
 
   test("an empty library says so, and a saved pack shows in the library with its own status", async () => {
@@ -53,8 +44,7 @@ describe("SkillsPanel (#2562 S3, #2700)", () => {
     expect(app.shows(`text:${en["skills.empty"]}`)).toBe(false);
     expect(app.shows("id:skill-tables-status >> text:✕")).toBe(true);
     expect(app.shows("id:skill-tables-status >> text:Can’t be used")).toBe(true);
-    await app.press("id:skill-tables-details");
-    expect(app.shows("id:skill-tables >> text:pack_corrupt: wrong hash")).toBe(true);
+    expect(app.shows("id:skill-tables >> text:pack_corrupt: wrong hash")).toBe(false);
   });
 
   test("the status glyphs colour only the skills that cannot be used", async () => {
@@ -101,9 +91,9 @@ describe("SkillsPanel (#2562 S3, #2700)", () => {
     expect(app.enabled("id:skill-review-remove")).toBe(false);
   });
 
-  test("a skill's row names the Bots that use it, and a broken skill says they cannot start work", async () => {
+  test("a skill's row names the Bots that use it", async () => {
     const app = await launch("folders");
-    const usage = "Used by Writer, Editor, which can’t start work until you fix or remove this skill";
+    const usage = "Used by Writer, Editor";
     expect(app.shows(`id:skill-review >> text:${usage}`)).toBe(true);
   });
 
@@ -123,9 +113,9 @@ describe("SkillsPanel (#2562 S3, #2700)", () => {
     const app = await launch("folders");
     const cases = [
       ["error", "The operation failed."],
-      ["in use", "Writer, Editor still use this skill. Turn it off in each Bot’s settings, wait for any work in progress to finish, then try again."],
+      ["in use", "Writer, Editor still use this skill."],
       ["conflict", en["skills.refusal.skill_library_revision_conflict"]],
-      ["failed check", "The skill did not pass the check, so nothing changed. no SKILL.md"],
+      ["failed check", "The skill didn’t pass the check."],
     ] as const;
     for (const [shown, text] of cases) {
       await app.press(`id:show-${shown}`);
@@ -172,7 +162,7 @@ describe("SkillsPanel (#2562 S3, #2700)", () => {
     expect(called(app, "confirm add", "cancel add")).toBe(true);
   });
 
-  test("long ids, paths and messages stay inside the page", async () => {
+  test("long ids and messages stay inside the page", async () => {
     const app = await launch("long", { width: 560 });
     const right = (selector: string) => {
       const box = app.layout(selector);
@@ -182,10 +172,8 @@ describe("SkillsPanel (#2562 S3, #2700)", () => {
     const edge = right("id:settings-skills-card");
     expect(edge).toBeLessThanOrEqual(560);
     const row = `id:skill-${LONG}`;
-    await app.press(`${row}-details`);
     for (const selector of [
       `${row} >> text:${LONG}`,
-      `${row} >> text:path_unsafe: unsafe ${LONG}`,
       `${row}-status`,
       "id:skills-error",
     ]) {

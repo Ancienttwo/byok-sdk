@@ -1,0 +1,6 @@
+## Desktop web page artifacts, store schema 17 and bridge 31 (#3039)
+
+Manifest entry `desktop-host-store-v16` (with #3058) covers the store schema 17 that also holds web page artifacts (ADR-0070 S1).
+
+- **Host store schema 17.** `store.sqlite` adds `pages` and `page_versions` metadata tables (and `meta.page_seq`); each version's static MCP Apps shell HTML file is stored immutably under `<hostStorageRoot>/host/pages/<botId>/<pageId>/v<N>.html`. Existing schema 15 and pre-release schema 16 desktop stores are refused unchanged (`new-path-repair`, ADR-057 D9) with no in-place migration. Before upgrading, drain desktop work and take a snapshot with the previous app version if you need rollback, then use **Start fresh** (which moves the local SDK store, Host stores and snapshots, and Agent homes aside as `*.aside-<stamp>`, clears device enrollment, unpairs any configured product account, and initializes a schema 17 store).
+- **Bridge version 31 additions.** Folded into `BRIDGE_VERSION = 31` (`EXPECTED_BRIDGE_VERSION = 31`): `shell.openPage` (`{ botId, pageId, version? } → { path }`), `shell.savePage` (`{ botId, pageId, version? } → { path } | null`), and shell-only `bot.pageFile` (`{ botId, pageId, version? } → { path, name }`). Package the desktop Host and shell together. Transcript items and `bot.library` now include `kind: 'page'` entries keyed `g<pageId>`.

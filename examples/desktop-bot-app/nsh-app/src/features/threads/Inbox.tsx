@@ -176,10 +176,7 @@ function AskList(props: { entries: readonly InboxEntry[]; snoozed: readonly Inbo
               return next;
             })}
           />
-          <View class="flex-1 min-w-0 gap-0.5">
-            <Text class="text-sm text-foreground">{tCount("inbox.batch.ticked", ticked().length)}</Text>
-            <Text class="text-xs text-muted-foreground">{t("inbox.batch.hint")}</Text>
-          </View>
+          <Text class="flex-1 min-w-0 text-sm text-foreground">{tCount("inbox.batch.ticked", ticked().length)}</Text>
           <Button
             testID="inbox-batch-run"
             size="sm"

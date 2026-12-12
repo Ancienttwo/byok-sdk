@@ -3,11 +3,16 @@ import { statSync, type Stats } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { StoreCompatibilityVerdict } from '@byok-sdk/core';
+import { NOTION_ARTIFACT_KINDS, type NotionArtifactRef, type NotionSaved } from '../../bridge/domains/notion.ts';
+import { BOT_CONNECTORS } from './types.ts';
 import { readSqliteSnapshot, SQLITE_USER_OBJECT, sqliteOpenPath, SqliteSnapshotError } from '@byok-sdk/core/sqlite-node';
 import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol';
 import { reportPayload } from '@byok-sdk/protocol/report-layout';
-import { DRIVE_SAVE_KINDS, type DriveSaved, type DriveView } from '../../bridge/domains/drive.ts';
-import type { RoleLocale } from '../conversation/catalog.ts';
+import { PAGE_LIMITS } from '../../pages/limits.ts';
+import { pageTaskInactive, refusePage, type PageOutcome, type PageVersionSummary, type PageWriteResult } from '../../pages/types.ts';
+import { DRIVE_SAVE_KINDS, type DrivePending, type DriveSaved, type DriveView } from '../../bridge/domains/drive.ts';
+import { ONEDRIVE_SAVE_KINDS, type OneDriveSaved } from '../../bridge/domains/onedrive.ts';
+import type { AccountStore, OAuthAccount } from '../oauth/connection.ts';
 import { checkWidgetAction, widgetActionText } from '../../widgets/actions.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import { BASE_PROPS, FINANCE_PROPS, isPlainObject, type ModelArgs } from '../../widgets/spec.ts';
@@ -15,26 +20,20 @@ import type { BaseItem, FinanceItem, HostItem, RenderWidgetResult, ReportToolOut
 import { buildWidgetItem } from '../../widgets/validate.ts';
 import { CLI_ARTIFACT_FORMATS, CLI_CONNECTORS, type CliConnectorId, type CliSaveParams } from '../../bridge/domains/cli-connectors.ts';
 import type { SavedRemote } from '../cli-connectors/vendors.ts';
-import { BOT_CONNECTORS } from './types.ts';
 import type {
-  BotConnector, BotProfile, BotResource, BotRow, EffectShot, EffectShotOwner, InputEntry, ReportItemCopy, ReportItemId, ReportRecord, 
-  GroupProfile, GroupRow, Roster, TopicPostRecord, TopicRow, TopicBotRow, StagedReport, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission,
-  ReportWriteResult, WidgetCaller, WidgetRecord, WidgetSource,
+  BotConnector, BotProfile, BotResource, BotRow, EffectShot, EffectShotOwner, InputEntry, PageCaller, PageRecord,
+  ReportItemCopy, ReportItemId, ReportRecord, GroupProfile, GroupRow, Roster, TopicPostRecord, TopicRow, TopicBotRow,
+  StagedReport, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission, ReportWriteResult, WidgetCaller,
+  WidgetRecord, WidgetSource,
 } from './types.ts';
 
 import { INBOUND_MCP_CALL_METHODS, INBOUND_MCP_CALL_OUTCOMES, INBOUND_MCP_TRANSPORTS,
   type InboundMcpCallLogEntry, type InboundMcpKeyView, type McpCallLogParams } from '../connect/types.ts';
 
-export interface StoredGoogleAccount {
-  readonly subject: string;
-  readonly email: string;
-  readonly scopes: string;
-  readonly locale: RoleLocale;
-  readonly expired: 0 | 1;
-}
-
-export interface StoredDriveSave extends DriveSaved {
-  readonly id: string;
+type OAuthProvider = 'google' | 'microsoft';
+interface ArtifactReceipts {
+  drive: DriveSaved;
+  onedrive: OneDriveSaved;
 }
 
 export interface StoredInboundMcpKey extends InboundMcpKeyView {
@@ -45,7 +44,7 @@ export interface StoredInboundMcpKey extends InboundMcpKeyView {
 const sqlEnum = (values: readonly string[]) => values.map(value => `'${value}'`).join(', ');
 
 // Stores from other versions are refused under the start-fresh rule (ADR-057 D9).
-const SCHEMA_VERSION = 16;
+const SCHEMA_VERSION = 17;
 /**
  * `entries.thread_id`: an input or a clear names its thread, a reply has its Turn's. `entries.refused`: K8's refusal code
  * of an input it will never take (its thread closed, ADR-057 D4a). 
@@ -76,7 +75,7 @@ CREATE INDEX entries_thread ON entries (thread_id, seq);
 CREATE TABLE turns (turn_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TEXT, root TEXT NOT NULL, seq INTEGER NOT NULL, projection TEXT NOT NULL,
   concluded INTEGER NOT NULL DEFAULT 0, retained INTEGER NOT NULL DEFAULT 0) STRICT;
 CREATE INDEX turns_bot ON turns (bot_id, seq);
-INSERT INTO meta (key, value) VALUES ('schema', ${SCHEMA_VERSION}), ('team_revision', 0), ('widget_seq', 0), ('report_seq', 0), ('inbound_mcp_enabled', 0);
+INSERT INTO meta (key, value) VALUES ('schema', ${SCHEMA_VERSION}), ('team_revision', 0), ('widget_seq', 0), ('report_seq', 0), ('page_seq', 0), ('inbound_mcp_enabled', 0);
 CREATE TABLE widgets (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TEXT NOT NULL, turn_id TEXT NOT NULL,
   anchor INTEGER NOT NULL CHECK (anchor >= 0), item TEXT NOT NULL) STRICT;
 CREATE INDEX widgets_bot ON widgets (bot_id, id);
@@ -92,6 +91,15 @@ CREATE TABLE reports (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TE
 CREATE INDEX reports_bot ON reports (bot_id, id);
 CREATE INDEX reports_turn ON reports (turn_id);
 CREATE TABLE report_turn_patches (turn_id TEXT PRIMARY KEY, patches INTEGER NOT NULL CHECK (patches >= 1)) STRICT;
+CREATE TABLE pages (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TEXT NOT NULL, turn_id TEXT NOT NULL,
+  anchor INTEGER NOT NULL CHECK (anchor >= 0), title TEXT NOT NULL,
+  current_version INTEGER NOT NULL CHECK (current_version >= 1)) STRICT;
+CREATE INDEX pages_bot ON pages (bot_id, id);
+CREATE INDEX pages_turn ON pages (turn_id);
+CREATE TABLE page_versions (page_id INTEGER NOT NULL REFERENCES pages (id), version INTEGER NOT NULL CHECK (version >= 1),
+  turn_id TEXT NOT NULL, bytes INTEGER NOT NULL CHECK (bytes >= 0), note TEXT, created_at INTEGER NOT NULL,
+  PRIMARY KEY (page_id, version)) STRICT;
+CREATE INDEX page_versions_turn ON page_versions (turn_id);
 CREATE TABLE groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, announcement TEXT NOT NULL DEFAULT '',
   archived INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL) STRICT;
 CREATE TABLE topics (id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES groups (id), title TEXT NOT NULL, created INTEGER NOT NULL,
@@ -117,19 +125,31 @@ CREATE TABLE bot_resources (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL REFERENCES
 CREATE INDEX bot_resources_bot ON bot_resources (bot_id, added);
 CREATE TABLE bot_connectors (bot_id TEXT NOT NULL REFERENCES bots (id), connector TEXT NOT NULL CHECK (connector IN (${sqlEnum(BOT_CONNECTORS)})),
   PRIMARY KEY (bot_id, connector)) STRICT;
-CREATE TABLE google_account (
-  id INTEGER PRIMARY KEY CHECK (id = 1), subject TEXT NOT NULL, email TEXT NOT NULL, scopes TEXT NOT NULL,
-  locale TEXT NOT NULL, expired INTEGER NOT NULL DEFAULT 0
+CREATE TABLE oauth_accounts (
+  provider TEXT PRIMARY KEY CHECK (provider IN ('google', 'microsoft')),
+  subject TEXT NOT NULL, email TEXT NOT NULL, scopes TEXT NOT NULL, locale TEXT NOT NULL, expired INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE TABLE drive_folders (key TEXT PRIMARY KEY, drive_id TEXT NOT NULL) STRICT;
-CREATE TABLE drive_saves (
-  bot_id TEXT NOT NULL REFERENCES bots (id), artifact_key TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN (${sqlEnum(DRIVE_SAVE_KINDS)})), drive_id TEXT NOT NULL, url TEXT NOT NULL, saved_at INTEGER NOT NULL,
-  PRIMARY KEY (bot_id, artifact_key, kind)
+CREATE TABLE onedrive_root (id INTEGER PRIMARY KEY CHECK (id = 1), url TEXT NOT NULL) STRICT;
+CREATE TABLE onedrive_folders (bot_id TEXT PRIMARY KEY REFERENCES bots (id), item_id TEXT NOT NULL) STRICT;
+CREATE TABLE artifact_saves (
+  service TEXT NOT NULL, bot_id TEXT NOT NULL REFERENCES bots (id), artifact_key TEXT NOT NULL,
+  kind TEXT NOT NULL, item_id TEXT NOT NULL, url TEXT NOT NULL, saved_at INTEGER NOT NULL, rev INTEGER NOT NULL CHECK (rev >= 1),
+  CHECK ((service = 'drive' AND kind IN (${sqlEnum(DRIVE_SAVE_KINDS)}))
+    OR (service = 'onedrive' AND kind IN (${sqlEnum(ONEDRIVE_SAVE_KINDS)}))),
+  PRIMARY KEY (service, bot_id, artifact_key, kind)
 ) STRICT;
 CREATE TABLE cli_artifact_saves (connector TEXT NOT NULL CHECK (connector IN (${sqlEnum(CLI_CONNECTORS)})),
   account TEXT NOT NULL, artifact_id TEXT NOT NULL, format TEXT NOT NULL CHECK (format IN (${sqlEnum(CLI_ARTIFACT_FORMATS)})),
   remote_id TEXT NOT NULL, url TEXT, PRIMARY KEY (connector, account, artifact_id, format)) STRICT;
+CREATE TABLE notion_root (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), page_id TEXT NOT NULL) STRICT;
+CREATE TABLE notion_bot_pages (bot_id TEXT PRIMARY KEY REFERENCES bots (id), page_id TEXT NOT NULL) STRICT;
+CREATE TABLE notion_saves (
+  bot_id TEXT NOT NULL REFERENCES bots (id), artifact_key TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN (${sqlEnum(NOTION_ARTIFACT_KINDS)})),
+  page_id TEXT NOT NULL, url TEXT NOT NULL, saved_at INTEGER NOT NULL,
+  PRIMARY KEY (bot_id, artifact_key, kind)
+) STRICT;
 CREATE TABLE effect_shots (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL, card_id TEXT NOT NULL,
   step INTEGER NOT NULL CHECK (step >= 0), png BLOB NOT NULL, width INTEGER NOT NULL CHECK (width > 0),
   height INTEGER NOT NULL CHECK (height > 0), created INTEGER NOT NULL) STRICT;
@@ -417,6 +437,32 @@ function reportOf(row: ReportRow): ReportRecord {
 function reportRowId(key: string): number | undefined {
   const id = Number(key.slice(1));
   return key.startsWith('r') && Number.isSafeInteger(id) && `r${id}` === key ? id : undefined;
+}
+
+interface PageRow { id: number; bot_id: string; thread_id: string; turn_id: string; anchor: number; title: string; current_version: number }
+interface PageVersionRow { page_id: number; version: number; bytes: number; note: string | null; created_at: number }
+
+function pageVersionOf(row: PageVersionRow): PageVersionSummary {
+  return {
+    version: row.version,
+    bytes: row.bytes,
+    ...(row.note === null ? {} : { note: row.note }),
+    createdAt: row.created_at,
+  };
+}
+
+function pageOf(row: PageRow, versions: readonly PageVersionSummary[]): PageRecord {
+  return {
+    id: `g${row.id}`,
+    pageId: row.id,
+    botId: row.bot_id,
+    threadId: row.thread_id,
+    turnId: row.turn_id,
+    anchor: row.anchor,
+    title: row.title,
+    version: row.current_version,
+    versions,
+  };
 }
 
 /** A refusal that only Host state decides, in the shape of the validator's refusals. */
@@ -976,6 +1022,127 @@ export class HostStore {
   }
 
   /**
+   * Creates one web page artifact (ADR-0070 D2–D4): checks active Turn, per-Turn write cap, per-Bot page count, and
+   * per-Bot total bytes in one transaction, allocates `pageId`, writes `v1.html` once, and commits metadata only.
+   */
+  createPage(
+    caller: PageCaller,
+    input: { readonly title: string; readonly bytes: number },
+    writeVersion: (botId: string, pageId: number) => () => void,
+  ): PageOutcome<PageWriteResult> {
+    const unboundSeq = this.unboundSeq(caller);
+    return this.transaction(() => {
+      const turn = caller.activeTurn();
+      if (!turn) return pageTaskInactive();
+      const { n: turnWrites } = this.db.prepare(`SELECT count(*) AS n FROM page_versions WHERE turn_id = ?`).get(turn.id) as { n: number };
+      if (turnWrites >= PAGE_LIMITS.writesPerTurn) {
+        return refusePage('PAGE_TURN_LIMIT', 'writes-per-turn', '', `This turn already reached the limit of ${PAGE_LIMITS.writesPerTurn} page writes`);
+      }
+      const { n: botPages } = this.db.prepare(`SELECT count(*) AS n FROM pages WHERE bot_id = ?`).get(turn.botId) as { n: number };
+      if (botPages >= PAGE_LIMITS.pagesPerBot) {
+        return refusePage('PAGE_COUNT_LIMIT', 'pages-per-bot', '', `This Bot already has the maximum of ${PAGE_LIMITS.pagesPerBot} pages`);
+      }
+      const { total } = this.db.prepare(`SELECT COALESCE(SUM(v.bytes), 0) AS total FROM page_versions v JOIN pages p ON p.id = v.page_id WHERE p.bot_id = ?`)
+        .get(turn.botId) as { total: number };
+      if (total + input.bytes > PAGE_LIMITS.botTotalBytes) {
+        return refusePage('PAGE_STORAGE_LIMIT', 'bot-total-bytes', '', `This page would exceed the ${PAGE_LIMITS.botTotalBytes}-byte per-Bot page storage limit`);
+      }
+      const { value } = this.db.prepare(`SELECT value FROM meta WHERE key = 'page_seq'`).get() as { value: number };
+      const pageId = value + 1;
+      const rollback = writeVersion(turn.botId, pageId);
+      try {
+        this.db.prepare(`UPDATE meta SET value = ? WHERE key = 'page_seq'`).run(pageId);
+        this.db.prepare(`INSERT INTO pages (id, bot_id, thread_id, turn_id, anchor, title, current_version) VALUES (?, ?, ?, ?, ?, ?, 1)`)
+          .run(pageId, turn.botId, turn.threadId, turn.id, this.turnAnchor(turn, unboundSeq), input.title);
+        this.db.prepare(`INSERT INTO page_versions (page_id, version, turn_id, bytes, note, created_at) VALUES (?, 1, ?, ?, NULL, ?)`)
+          .run(pageId, turn.id, input.bytes, this.now());
+        return { ok: true, value: { pageId, version: 1 } };
+      } catch (error) {
+        rollback();
+        throw error;
+      }
+    });
+  }
+
+  /**
+   * Appends one immutable version to a page owned by the calling Bot (ADR-0070 D2–D4). Refuses stale `baseVersion`,
+   * per-Turn write cap, per-page version cap, and per-Bot storage cap without writing files or rows.
+   */
+  updatePage(
+    caller: PageCaller,
+    input: { readonly pageId: number; readonly baseVersion: number; readonly note?: string },
+    prepare: (page: PageRecord) => PageOutcome<{ readonly bytes: number; write(): () => void }>,
+  ): PageOutcome<PageWriteResult> {
+    return this.transaction(() => {
+      const turn = caller.activeTurn();
+      if (!turn) return pageTaskInactive();
+      const page = this.page(turn.botId, input.pageId);
+      if (!page) {
+        return refusePage('PAGE_NOT_FOUND', 'page-not-found', '/pageId', 'No page owned by this Bot has this pageId; call read_page without pageId to list pages');
+      }
+      if (page.version !== input.baseVersion) {
+        return refusePage(
+          'PAGE_VERSION_CONFLICT',
+          'version-conflict',
+          '/baseVersion',
+          `Page ${page.pageId} is at version ${page.version}, not ${input.baseVersion}; call read_page and retry`,
+          { currentVersion: page.version },
+        );
+      }
+      const { n: turnWrites } = this.db.prepare(`SELECT count(*) AS n FROM page_versions WHERE turn_id = ?`).get(turn.id) as { n: number };
+      if (turnWrites >= PAGE_LIMITS.writesPerTurn) {
+        return refusePage('PAGE_TURN_LIMIT', 'writes-per-turn', '', `This turn already reached the limit of ${PAGE_LIMITS.writesPerTurn} page writes`);
+      }
+      if (page.version >= PAGE_LIMITS.versionsPerPage) {
+        return refusePage('PAGE_VERSION_LIMIT', 'versions-per-page', '/pageId', `Page ${page.pageId} has reached the limit of ${PAGE_LIMITS.versionsPerPage} versions; create a new page instead`);
+      }
+      const prepared = prepare(page);
+      if (!prepared.ok) return prepared;
+      const { total } = this.db.prepare(`SELECT COALESCE(SUM(v.bytes), 0) AS total FROM page_versions v JOIN pages p ON p.id = v.page_id WHERE p.bot_id = ?`)
+        .get(turn.botId) as { total: number };
+      if (total + prepared.value.bytes > PAGE_LIMITS.botTotalBytes) {
+        return refusePage('PAGE_STORAGE_LIMIT', 'bot-total-bytes', '', `This version would exceed the ${PAGE_LIMITS.botTotalBytes}-byte per-Bot page storage limit`);
+      }
+      const nextVersion = page.version + 1;
+      const rollback = prepared.value.write();
+      try {
+        this.db.prepare(`UPDATE pages SET current_version = ? WHERE id = ?`).run(nextVersion, page.pageId);
+        this.db.prepare(`INSERT INTO page_versions (page_id, version, turn_id, bytes, note, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+          .run(page.pageId, nextVersion, turn.id, prepared.value.bytes, input.note ?? null, this.now());
+        return { ok: true, value: { pageId: page.pageId, version: nextVersion } };
+      } catch (error) {
+        rollback();
+        throw error;
+      }
+    });
+  }
+
+  /** One page of a Bot with its version metadata in ascending version order, or undefined. */
+  page(botId: string, pageId: number): PageRecord | undefined {
+    const row = this.db.prepare(`SELECT * FROM pages WHERE id = ? AND bot_id = ?`).get(pageId, botId) as PageRow | undefined;
+    if (!row) return undefined;
+    const versions = (this.db.prepare(`SELECT page_id, version, bytes, note, created_at FROM page_versions WHERE page_id = ? ORDER BY version ASC`)
+      .all(pageId) as unknown as PageVersionRow[]).map(pageVersionOf);
+    return pageOf(row, versions);
+  }
+
+  /** All pages of a Bot in ascending `pageId` order, each with its version history. */
+  pages(botId: string): PageRecord[] {
+    const rows = this.db.prepare(`SELECT * FROM pages WHERE bot_id = ? ORDER BY id ASC`).all(botId) as unknown as PageRow[];
+    if (rows.length === 0) return [];
+    const versionRows = this.db.prepare(`SELECT v.page_id, v.version, v.bytes, v.note, v.created_at
+      FROM page_versions v JOIN pages p ON p.id = v.page_id WHERE p.bot_id = ? ORDER BY v.page_id ASC, v.version ASC`)
+      .all(botId) as unknown as PageVersionRow[];
+    const byPage = new Map<number, PageVersionSummary[]>();
+    for (const version of versionRows) {
+      const list = byPage.get(version.page_id);
+      if (list) list.push(pageVersionOf(version));
+      else byPage.set(version.page_id, [pageVersionOf(version)]);
+    }
+    return rows.map(row => pageOf(row, byPage.get(row.id) ?? []));
+  }
+
+  /**
    * Replaces a report's payload and copies with what `stage` makes of the stored report, and adds one to its rev, in one
    * transaction (ADR-056 D4). `stage` may refuse; then nothing changes. Undefined when the Bot has no such report.
    */
@@ -1336,31 +1503,39 @@ export class HostStore {
     });
   }
 
-  googleAccount(): StoredGoogleAccount | undefined {
-    return this.db.prepare(`SELECT subject, email, scopes, locale, expired FROM google_account WHERE id = 1`).get() as StoredGoogleAccount | undefined;
+  googleAccount(): OAuthAccount | undefined {
+    return this.oauthAccounts('google').read();
   }
 
-  setGoogleAccount(account: Omit<StoredGoogleAccount, 'expired'>): void {
-    this.transaction(() => {
-      if (this.googleAccount()?.subject !== account.subject) this.clearDriveRows();
-      this.db.prepare(`INSERT OR REPLACE INTO google_account (id, subject, email, scopes, locale) VALUES (1, ?, ?, ?, ?)`)
-        .run(account.subject, account.email, account.scopes, account.locale);
-    });
+  setGoogleAccount(account: Omit<OAuthAccount, 'expired'>): void {
+    this.oauthAccounts('google').set(account);
   }
 
-  expireGoogleAccount(): void {
-    this.db.prepare(`UPDATE google_account SET expired = 1 WHERE id = 1`).run();
-  }
-
-  clearGoogleAccount(): void {
-    this.transaction(() => {
-      this.db.prepare(`DELETE FROM google_account`).run();
-      this.clearDriveRows();
-    });
-  }
-
-  private clearDriveRows(): void {
-    this.db.exec(`DELETE FROM drive_saves; DELETE FROM drive_folders; DELETE FROM bot_connectors WHERE connector = 'google_drive';`);
+  oauthAccounts(provider: OAuthProvider): AccountStore {
+    const read = () => this.db.prepare(`SELECT subject, email, scopes, locale, expired FROM oauth_accounts WHERE provider = ?`)
+      .get(provider) as OAuthAccount | undefined;
+    const clearServiceRows = () => {
+      if (provider === 'google') {
+        this.db.exec(`DELETE FROM artifact_saves WHERE service = 'drive'; DELETE FROM drive_folders;
+          DELETE FROM bot_connectors WHERE connector = 'google_drive';`);
+      } else {
+        this.db.exec(`DELETE FROM artifact_saves WHERE service = 'onedrive'; DELETE FROM onedrive_root; DELETE FROM onedrive_folders;
+          DELETE FROM bot_connectors WHERE connector IN ('onedrive', 'outlook');`);
+      }
+    };
+    return {
+      read,
+      set: account => this.transaction(() => {
+        if (read()?.subject !== account.subject) clearServiceRows();
+        this.db.prepare(`INSERT OR REPLACE INTO oauth_accounts (provider, subject, email, scopes, locale) VALUES (?, ?, ?, ?, ?)`)
+          .run(provider, account.subject, account.email, account.scopes, account.locale);
+      }),
+      expire: () => { this.db.prepare(`UPDATE oauth_accounts SET expired = 1 WHERE provider = ?`).run(provider); },
+      clear: () => this.transaction(() => {
+        this.db.prepare(`DELETE FROM oauth_accounts WHERE provider = ?`).run(provider);
+        clearServiceRows();
+      }),
+    };
   }
 
   driveFolder(key: string): string | undefined {
@@ -1371,23 +1546,40 @@ export class HostStore {
     this.db.prepare(`INSERT OR REPLACE INTO drive_folders (key, drive_id) VALUES (?, ?)`).run(key, id);
   }
 
-  driveSummary(): Pick<DriveView, 'saved' | 'lastSavedAt'> {
-    return this.db.prepare(`SELECT count(*) AS saved, max(saved_at) AS lastSavedAt FROM drive_saves`).get() as unknown as Pick<DriveView, 'saved' | 'lastSavedAt'>;
+  oneDriveRoot(): string | undefined {
+    return (this.db.prepare(`SELECT url FROM onedrive_root WHERE id = 1`).get() as { url: string } | undefined)?.url;
   }
 
-  driveSaved(botId: string): DriveSaved[] {
-    return this.db.prepare(`SELECT artifact_key AS key, kind, url, saved_at AS savedAt FROM drive_saves
-      WHERE bot_id = ? ORDER BY saved_at DESC, artifact_key, kind`).all(botId) as unknown as DriveSaved[];
+  setOneDriveRoot(url: string): void {
+    this.db.prepare(`INSERT OR REPLACE INTO onedrive_root (id, url) VALUES (1, ?)`).run(url);
   }
 
-  driveFile(botId: string, key: string, kind: DriveSaved['kind']): string | undefined {
-    return (this.db.prepare(`SELECT drive_id FROM drive_saves WHERE bot_id = ? AND artifact_key = ? AND kind = ?`)
-      .get(botId, key, kind) as { drive_id: string } | undefined)?.drive_id;
+  oneDriveFolder(botId: string): string | undefined {
+    return (this.db.prepare(`SELECT item_id FROM onedrive_folders WHERE bot_id = ?`).get(botId) as { item_id: string } | undefined)?.item_id;
   }
 
-  recordDriveSave(botId: string, file: StoredDriveSave): void {
-    this.db.prepare(`INSERT OR REPLACE INTO drive_saves (bot_id, artifact_key, kind, drive_id, url, saved_at)
-      VALUES (?, ?, ?, ?, ?, ?)`).run(botId, file.key, file.kind, file.id, file.url, file.savedAt);
+  setOneDriveFolder(botId: string, id: string): void {
+    this.db.prepare(`INSERT OR REPLACE INTO onedrive_folders (bot_id, item_id) VALUES (?, ?)`).run(botId, id);
+  }
+
+  artifactSummary(service: keyof ArtifactReceipts): Pick<DriveView, 'saved' | 'lastSavedAt'> {
+    return this.db.prepare(`SELECT count(*) AS saved, max(saved_at) AS lastSavedAt FROM artifact_saves WHERE service = ?`)
+      .get(service) as unknown as Pick<DriveView, 'saved' | 'lastSavedAt'>;
+  }
+
+  artifactsSaved<S extends keyof ArtifactReceipts>(service: S, botId: string): ArtifactReceipts[S][] {
+    return this.db.prepare(`SELECT artifact_key AS key, kind, rev, url, saved_at AS savedAt FROM artifact_saves
+      WHERE service = ? AND bot_id = ? ORDER BY saved_at DESC, artifact_key, kind`).all(service, botId) as unknown as ArtifactReceipts[S][];
+  }
+
+  artifactFile<S extends keyof ArtifactReceipts>(service: S, botId: string, key: string, kind: ArtifactReceipts[S]['kind']): string | undefined {
+    return (this.db.prepare(`SELECT item_id FROM artifact_saves WHERE service = ? AND bot_id = ? AND artifact_key = ? AND kind = ?`)
+      .get(service, botId, key, kind) as { item_id: string } | undefined)?.item_id;
+  }
+
+  recordArtifactSave<S extends keyof ArtifactReceipts>(service: S, botId: string, file: ArtifactReceipts[S] & { readonly id: string }): void {
+    this.db.prepare(`INSERT OR REPLACE INTO artifact_saves (service, bot_id, artifact_key, kind, item_id, url, saved_at, rev)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(service, botId, file.key, file.kind, file.id, file.url, file.savedAt, file.rev);
   }
 
   cliArtifactSave(connector: CliConnectorId, account: string, artifact: Pick<CliSaveParams, 'artifactId' | 'format'>): SavedRemote | undefined {
@@ -1399,6 +1591,51 @@ export class HostStore {
     this.db.prepare(`INSERT INTO cli_artifact_saves (connector, account, artifact_id, format, remote_id, url) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT (connector, account, artifact_id, format) DO UPDATE SET remote_id = excluded.remote_id, url = excluded.url`)
       .run(connector, account, artifact.artifactId, artifact.format, remote.id, remote.url);
+  }
+
+  notionRoot(): string | undefined {
+    return (this.db.prepare('SELECT page_id FROM notion_root WHERE singleton = 1').get() as { page_id: string } | undefined)?.page_id;
+  }
+
+  setNotionRoot(pageId: string): void {
+    this.db.prepare('INSERT INTO notion_root (singleton, page_id) VALUES (1, ?) ON CONFLICT (singleton) DO UPDATE SET page_id = excluded.page_id').run(pageId);
+  }
+
+  notionBotPage(botId: string): string | undefined {
+    return (this.db.prepare('SELECT page_id FROM notion_bot_pages WHERE bot_id = ?').get(botId) as { page_id: string } | undefined)?.page_id;
+  }
+
+  setNotionBotPage(botId: string, pageId: string): void {
+    this.db.prepare('INSERT INTO notion_bot_pages (bot_id, page_id) VALUES (?, ?) ON CONFLICT (bot_id) DO UPDATE SET page_id = excluded.page_id').run(botId, pageId);
+  }
+
+  notionSaved(botId: string): NotionSaved[] {
+    return this.db.prepare(`SELECT artifact_key AS artifactKey, kind, page_id AS pageId, url, saved_at AS savedAt
+      FROM notion_saves WHERE bot_id = ? ORDER BY saved_at DESC, artifact_key, kind`).all(botId) as unknown as NotionSaved[];
+  }
+
+  setNotionSaved(ref: NotionArtifactRef, page: Pick<NotionSaved, 'pageId' | 'url'>): NotionSaved {
+    const { botId, artifactKey, kind } = ref;
+    const savedAt = this.now();
+    this.db.prepare(`INSERT INTO notion_saves (bot_id, artifact_key, kind, page_id, url, saved_at) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (bot_id, artifact_key, kind) DO UPDATE SET page_id = excluded.page_id, url = excluded.url, saved_at = excluded.saved_at`)
+      .run(botId, artifactKey, kind, page.pageId, page.url, savedAt);
+    return { artifactKey, kind, ...page, savedAt };
+  }
+
+  clearNotion(): void {
+    this.transaction(() => {
+      this.db.exec("DELETE FROM notion_saves; DELETE FROM notion_bot_pages; DELETE FROM notion_root; DELETE FROM bot_connectors WHERE connector = 'notion'");
+    });
+  }
+
+  /** Reports of unarchived Bots with the Google Drive switch on whose newest rev is not in Drive as a PDF, oldest first. */
+  drivePending(): DrivePending[] {
+    return this.db.prepare(`SELECT r.bot_id AS botId, 'r' || r.id AS key FROM reports r
+      JOIN bots b ON b.id = r.bot_id AND b.archived = 0
+      JOIN bot_connectors c ON c.bot_id = r.bot_id AND c.connector = 'google_drive'
+      LEFT JOIN artifact_saves d ON d.service = 'drive' AND d.bot_id = r.bot_id AND d.artifact_key = 'r' || r.id AND d.kind = 'report_pdf'
+      WHERE d.rev IS NULL OR d.rev < r.rev ORDER BY r.id`).all() as unknown as DrivePending[];
   }
 
   private connectorRows(botId: string): BotConnector[] {

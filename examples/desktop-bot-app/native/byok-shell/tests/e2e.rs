@@ -1263,9 +1263,23 @@ rl.on('line', line => {{
       ? {{ id: msg.id, error: {{ code: 'method_failed', message: 'Bot nobody has no MEMORY.md' }} }}
       : {{ id: msg.id, result: {{ path }} }}) + '\n');
   }}
+  if (msg.method === 'bot.pageFile') {{
+    const responses = {{
+      b1: {{ path: {page_file}, name: 'Calculator-v2.html' }},
+      rel: {{ path: 'b1/1/v1.html', name: 'rel-v1.html' }},
+      badext: {{ path: {other}, name: 'bad-v1.html' }},
+      badname: {{ path: {page_file}, name: '../escape.html' }},
+    }};
+    const found = responses[msg.params.botId];
+    process.stdout.write(JSON.stringify(found === undefined
+      ? {{ id: msg.id, error: {{ code: 'invalid_params', message: 'Unknown page' }} }}
+      : {{ id: msg.id, result: found }}) + '\n');
+  }}
 }});
 "#,
         memory = serde_json::to_string(&tmp.path().join("b1").join("MEMORY.md").to_string_lossy().into_owned())
+            .unwrap(),
+        page_file = serde_json::to_string(&tmp.path().join("b1").join("1").join("v2.html").to_string_lossy().into_owned())
             .unwrap(),
         other = serde_json::to_string(&tmp.path().join("b1").join("AGENTS.md").to_string_lossy().into_owned())
             .unwrap(),
@@ -1337,6 +1351,45 @@ rl.on('line', line => {{
     assert_eq!(unknown.unwrap_err().code, "method_failed");
     for bot in ["rel", "other"] {
         let refused = router.memory_file(&json!({ "botId": bot })).unwrap_err();
+        assert_eq!(refused.code, "method_failed", "{bot}: {}", refused.message);
+    }
+
+    // ADR-0070 D5: shell.openPage / shell.savePage resolve the page file through shell-only bot.pageFile.
+    let page_blocked = router
+        .dispatch_renderer("bot.pageFile", json!({ "botId": "b1", "pageId": 1 }))
+        .expect_err("renderer must never call shell-only bot.pageFile");
+    assert_eq!(page_blocked.code, "unknown_method");
+    let resolved = router
+        .page_file("shell.openPage", &json!({ "botId": "b1", "pageId": 1, "version": 2 }))
+        .unwrap();
+    assert_eq!(resolved.path, tmp.path().join("b1").join("1").join("v2.html"));
+    assert_eq!(resolved.name, "Calculator-v2.html");
+    assert_eq!(
+        router
+            .page_file("shell.savePage", &json!({ "botId": "b1", "pageId": 1 }))
+            .unwrap(),
+        resolved
+    );
+    for params in [
+        json!({}),
+        json!({ "botId": "", "pageId": 1 }),
+        json!({ "botId": "b1", "pageId": 0 }),
+        json!({ "botId": "b1", "pageId": "1" }),
+        json!({ "botId": "b1", "pageId": 1, "version": 0 }),
+        json!({ "botId": "b1", "pageId": 1, "version": null }),
+        json!({ "botId": "b1", "pageId": 1, "path": "/etc/passwd" }),
+        Value::Null,
+    ] {
+        assert_eq!(
+            router.page_file("shell.openPage", &params).unwrap_err().code,
+            "invalid_params",
+            "{params}"
+        );
+    }
+    for bot in ["rel", "badext", "badname"] {
+        let refused = router
+            .page_file("shell.savePage", &json!({ "botId": bot, "pageId": 1 }))
+            .unwrap_err();
         assert_eq!(refused.code, "method_failed", "{bot}: {}", refused.message);
     }
 
@@ -1610,11 +1663,15 @@ rl.on('line', line => {
     process.stdout.write(JSON.stringify({ event: 'watch.auth', auth: { state: 'starting', mode: 'device-code' } }) + '\n');
     process.stdout.write(JSON.stringify({ event: 'watch.auth', auth: { state: 'challenge', mode: 'device-code', verificationUrl: 'https://dash.cloudflare.com/device', userCode: 'ABCD-1234' } }) + '\n');
     process.stdout.write(JSON.stringify({ event: 'google.auth', auth: { state: 'challenge', verificationUrl: 'https://www.google.com/device', userCode: 'GOOG-1234' } }) + '\n');
+    process.stdout.write(JSON.stringify({ event: 'microsoft.auth', auth: { state: 'challenge', verificationUrl: 'https://microsoft.com/devicelogin', userCode: 'MSFT-1234' } }) + '\n');
     process.stdout.write(JSON.stringify({ event: 'feishu.auth', auth: { state: 'starting', step: 'create_app', mode: 'device-code' } }) + '\n');
     process.stdout.write(JSON.stringify({ event: 'dingtalk.auth', auth: { state: 'needs_admin', step: 'authorize' } }) + '\n');
     process.stdout.write(JSON.stringify({ id: msg.id, result: null }) + '\n');
-  } else if (msg.method === 'google.cancel') {
-    process.stdout.write(JSON.stringify({ event: 'google.auth', auth: 'cancelled' }) + '\n');
+  } else if (msg.method === 'notion.connect') {
+    process.stdout.write(JSON.stringify({ event: 'notion.auth', auth: { state: 'challenge', authorizationUrl: 'https://mcp.notion.com/authorize' } }) + '\n');
+    process.stdout.write(JSON.stringify({ id: msg.id, result: { state: 'signing_in' } }) + '\n');
+  } else if (msg.method === 'microsoft.cancel') {
+    process.stdout.write(JSON.stringify({ event: 'microsoft.auth', auth: 'cancelled' }) + '\n');
   } else if (msg.method === 'shutdown') {
     process.stdout.write(JSON.stringify({ id: msg.id, result: null }) + '\n');
     process.exit(0);
@@ -1640,7 +1697,10 @@ rl.on('line', line => {
     supervisor
         .call_renderer_forwarded("watch.login", Value::Null)
         .expect("watch.login answers");
-    assert!(wait_until(Duration::from_secs(3), || events.lock().unwrap().len() == 5));
+    supervisor
+        .call_renderer_forwarded("notion.connect", Value::Null)
+        .expect("notion.connect answers");
+    assert!(wait_until(Duration::from_secs(3), || events.lock().unwrap().len() == 7));
     let seen = events.lock().unwrap().clone();
     assert_eq!(seen[0], json!({ "event": "watch.auth", "auth": { "state": "starting", "mode": "device-code" } }));
     assert_eq!(seen[1]["auth"]["userCode"], json!("ABCD-1234"));
@@ -1648,16 +1708,22 @@ rl.on('line', line => {
     assert_eq!(seen[2], json!({ "event": "google.auth", "auth": {
         "state": "challenge", "verificationUrl": "https://www.google.com/device", "userCode": "GOOG-1234"
     } }));
-    assert_eq!(seen[3], json!({ "event": "feishu.auth", "auth": { "state": "starting", "step": "create_app", "mode": "device-code" } }));
-    assert_eq!(seen[4], json!({ "event": "dingtalk.auth", "auth": { "state": "needs_admin", "step": "authorize" } }));
+    assert_eq!(seen[3], json!({ "event": "microsoft.auth", "auth": {
+        "state": "challenge", "verificationUrl": "https://microsoft.com/devicelogin", "userCode": "MSFT-1234"
+    } }));
+    assert_eq!(seen[4], json!({ "event": "feishu.auth", "auth": { "state": "starting", "step": "create_app", "mode": "device-code" } }));
+    assert_eq!(seen[5], json!({ "event": "dingtalk.auth", "auth": { "state": "needs_admin", "step": "authorize" } }));
+    assert_eq!(seen[6], json!({ "event": "notion.auth", "auth": {
+        "state": "challenge", "authorizationUrl": "https://mcp.notion.com/authorize"
+    } }));
 
     // An event whose `auth` is not an object with a string `state` is a framing failure, like any unknown event.
-    let _ = supervisor.call_renderer_forwarded("google.cancel", Value::Null);
+    let _ = supervisor.call_renderer_forwarded("microsoft.cancel", Value::Null);
     assert!(wait_until(Duration::from_secs(5), || !matches!(
         supervisor.last_state(),
         Some(SupervisedHostState::Running { .. })
     )));
-    assert_eq!(events.lock().unwrap().len(), 5);
+    assert_eq!(events.lock().unwrap().len(), 7);
     let _ = supervisor.stop();
 }
 

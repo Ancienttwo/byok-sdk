@@ -38,7 +38,7 @@ pub enum HostState {
 
 /// Bridge push events other than `state` that the Host may send (`src/bridge/protocol.ts` `HostBridgeEvent`). Each
 /// arrives whole, as the Host's NDJSON object, at the `on_event` observer; any other event name is a framing failure.
-pub const HOST_PUSH_EVENTS: &[&str] = &["watch.auth", "google.auth", "feishu.auth", "dingtalk.auth"];
+pub const HOST_PUSH_EVENTS: &[&str] = &["watch.auth", "google.auth", "microsoft.auth", "feishu.auth", "dingtalk.auth", "notion.auth"];
 
 /// One Host push decoded by the reader thread, delivered in order off the reader thread.
 enum HostPush {
@@ -596,7 +596,7 @@ fn handle_host_line(
     if let Some(event) = obj.get("event") {
         if let Some(name) = event.as_str().filter(|name| HOST_PUSH_EVENTS.contains(name)) {
             let payload_ok = match name {
-                "watch.auth" | "google.auth" => obj
+                "watch.auth" | "google.auth" | "microsoft.auth" => obj
                     .get("auth")
                     .and_then(Value::as_object)
                     .is_some_and(|auth| auth.get("state").is_some_and(Value::is_string)),
@@ -605,6 +605,16 @@ fn handle_host_line(
                     .and_then(Value::as_object)
                     .is_some_and(|auth| auth.get("state").is_some_and(Value::is_string)
                         && auth.get("step").is_some_and(Value::is_string)),
+                "notion.auth" => obj
+                    .get("auth")
+                    .and_then(Value::as_object)
+                    .is_some_and(|auth| match auth.get("state").and_then(Value::as_str) {
+                        Some("starting" | "succeeded" | "cancelled") => true,
+                        Some("challenge") => auth.get("authorizationUrl").is_some_and(Value::is_string),
+                        Some("failed") => auth.get("code").is_some_and(Value::is_string)
+                            && auth.get("message").is_some_and(Value::is_string),
+                        _ => false,
+                    }),
                 _ => false,
             };
             if !payload_ok {

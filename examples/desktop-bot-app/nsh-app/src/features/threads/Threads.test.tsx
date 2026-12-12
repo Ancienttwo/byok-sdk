@@ -250,7 +250,7 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     // Pending tool approvals are a fact beside the status, never a status of their own.
     expect(app.shows("id:conv-thread-row >> text:Working · 2 approvals pending")).toBe(true);
     expect(app.shows("id:conv-thread-from")).toBe(true);
-    expect(app.shows("text:Writer delegated this thread.")).toBe(true);
+    expect(app.shows("text:From Writer")).toBe(true);
 
     // ‹ Back shows the list again, and the centre stays on `main`.
     await app.press("id:inspector-thread-back");
@@ -636,7 +636,7 @@ describe("Owner threads (#2712, ADR-057 D4a, D7)", () => {
     expect(commands(calls, "thread.close")).toEqual([{ threadId: id }]);
     expect(app.shows(TAB_INPUT)).toBe(false);
     expect(app.shows("id:conv-thread-row >> text:Resolved")).toBe(true);
-    expect(app.shows("text:This thread is closed, and the work open in it was stopped. Reopen it to write here.")).toBe(true);
+    expect(app.shows("id:conv-thread-closed >> text:Closed")).toBe(true);
 
     await app.press("id:conv-thread-closed-reopen");
     await app.waitFor(TAB_INPUT);
@@ -772,7 +772,7 @@ describe("Message menu (owner 2026-12-08)", () => {
     // Copied. shows only when the system confirms the write; a `requested` write (the headless clipboard) shows nothing.
     await app.wait(300);
     if (app.shows("id:conv-copy-notice")) {
-      expect(["Copied.", "Couldn’t copy. Select the text and copy it yourself."].some((text) => app.shows(`id:conv-copy-notice >> text:${text}`))).toBe(true);
+      expect(["Copied.", "Couldn’t copy"].some((text) => app.shows(`id:conv-copy-notice >> text:${text}`))).toBe(true);
     }
 
     // The owner's own message is plain text: one Copy.
@@ -802,7 +802,7 @@ describe("Message menu (owner 2026-12-08)", () => {
     await app.press("id:conv-copy-e2");
     // The headless clipboard answers `requested`: nothing claims Copied, and nothing fails.
     await app.wait(300);
-    expect(app.shows("id:conv-copy-notice >> text:Couldn’t copy. Select the text and copy it yourself.")).toBe(false);
+    expect(app.shows("id:conv-copy-notice >> text:Couldn’t copy")).toBe(false);
   });
 
   test("Reply quotes the message above the field and sends it as a quote with the answer", async () => {
@@ -834,7 +834,6 @@ describe("Message menu (owner 2026-12-08)", () => {
     await app.rightClick("id:conv-row-i1");
     await app.press("id:conv-message-i1-delete");
     await app.waitFor("id:conv-delete-dialog");
-    expect(app.shows("text:It goes from this conversation. The Bot has already read it and won’t forget it.")).toBe(true);
     await app.press("id:conv-delete-cancel");
     await app.waitFor("id:conv-delete-dialog", { state: "gone" });
     expect(app.shows("id:conv-row-i1")).toBe(true);
@@ -932,7 +931,7 @@ describe("Composer @thread completion (#2716, DESIGN.md §25)", () => {
     expect(app.shows("text:Reply to Writer…")).toBe(true);
     await app.type("id:conv-composer-input", "@");
     await app.waitFor("id:conv-mention-empty");
-    expect(app.shows("text:Nothing in progress yet. Once the Bot hands a task to a thread, you can @ it here.")).toBe(true);
+    expect(app.shows("text:Nothing in progress")).toBe(true);
     await app.keyboard.press("escape");
     await app.waitUntil(() => !app.shows("id:conv-mention-list"));
     await app.type("id:conv-composer-input", " hi");
@@ -1209,7 +1208,7 @@ describe("A thread's AI, fresh start and rename (#2856, ADR-057 D4, D9, ADR-064)
     };
   }
 
-  test("the row and the thread's header name its AI and why, say it started over, link its browser steps, and Rename edits the title", async () => {
+  test("the row and the thread's header name its AI, say it started over, link its browser steps, and Rename edits the title", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: threadShell(calls) });
     await app.waitFor("id:board-section");
@@ -1220,7 +1219,7 @@ describe("A thread's AI, fresh start and rename (#2856, ADR-057 D4, D9, ADR-064)
 
     await app.press(`id:thread-row-${SHOP.id}`);
     await app.waitFor("id:conv-thread-facts");
-    expect(app.shows("text:Why: Fast enough for a price check")).toBe(true);
+    expect(app.shows("text:Why: Fast enough for a price check")).toBe(false);
     await app.press("id:conv-thread-preview");
     await app.waitFor("id:effects-preview-p1");
 

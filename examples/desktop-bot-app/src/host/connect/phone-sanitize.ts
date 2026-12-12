@@ -46,6 +46,9 @@ const ERROR_LABELS: Readonly<Record<BridgeErrorCode, string>> = {
   google_expired: 'Google connection expired',
   drive_not_connected: 'Google Drive is not connected',
   drive_failed: 'Google Drive request failed',
+  microsoft_expired: 'Microsoft connection expired',
+  onedrive_not_connected: 'OneDrive is not connected',
+  onedrive_failed: 'OneDrive request failed',
 };
 
 const DRAFT_STATES: ReadonlySet<Draft['state']> = new Set(['open', 'overflow', 'gap', 'failed']);

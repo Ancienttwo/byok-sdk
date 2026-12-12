@@ -81,16 +81,12 @@ function InstallDetails(props: { entry: CatalogEntryView; plan: CatalogInstallPl
       <Each of={props.plan.items} key={(item) => item.kind}>
         {(item) => (
           <View testID={`tools-catalog-${id()}-item-${item().kind}`} class="flex-row items-start gap-3">
-            <View class="min-w-0 flex-1 gap-0.5">
-              <Text class="text-sm text-foreground">{t(`tools.install.kind.${item().kind}`)}</Text>
-              <Text class="text-xs text-muted-foreground">{t(`tools.install.kindNote.${item().kind}`)}</Text>
-            </View>
+            <Text class="min-w-0 flex-1 text-sm text-foreground">{t(`tools.install.kind.${item().kind}`)}</Text>
             <Text class="text-xs tabular-nums text-muted-foreground">{sizeText(item().bytes)}</Text>
           </View>
         )}
       </Each>
       <Separator />
-      <Text class="text-xs text-muted-foreground">{t("tools.install.note")}</Text>
       <View class="flex-row justify-end gap-2">
         <Button variant="outline" size="sm" onPress={() => open.set(false)}>{t("common.close")}</Button>
         <Button
@@ -288,13 +284,13 @@ export function shelfColumns(width: number): number {
   return Math.min(MAX_COLUMNS, Math.max(1, Math.floor((width + CARD_GAP) / (MIN_CARD_WIDTH + CARD_GAP))));
 }
 
-function Shelf(props: { testID: string; title: string; note: string; children: JSX.Element }) {
+function Shelf(props: { testID: string; title: string; note?: string; children: JSX.Element }) {
   const width = signal(0);
   return (
     <View testID={props.testID} class="gap-3">
       <View class="flex-row items-baseline gap-2">
         <Text role="header" accessibilityLevel={2} class="text-sm font-semibold text-foreground">{props.title}</Text>
-        <Text class="text-xs text-muted-foreground">{props.note}</Text>
+        <If when={props.note}>{(note) => <Text class="text-xs text-muted-foreground">{note()}</Text>}</If>
       </View>
       <View
         testID={`${props.testID}-grid`}
@@ -494,12 +490,12 @@ export function ToolsCatalog(props: { libraryRevision?: string; onAdded?: () => 
           }
         >
           <If when={featured().length > 0}>
-            <Shelf testID="tools-catalog-featured" title={t("tools.catalog.featured")} note={t("tools.catalog.featuredNote")}>
+            <Shelf testID="tools-catalog-featured" title={t("tools.catalog.featured")}>
               <Each of={featured()} key={(entry) => entry.id}>{card}</Each>
             </Shelf>
           </If>
           <If when={fresh().length > 0}>
-            <Shelf testID="tools-catalog-new" title={t("tools.catalog.new")} note={t("tools.catalog.newNote")}>
+            <Shelf testID="tools-catalog-new" title={t("tools.catalog.new")}>
               <Each of={fresh()} key={(entry) => entry.id}>{card}</Each>
             </Shelf>
           </If>

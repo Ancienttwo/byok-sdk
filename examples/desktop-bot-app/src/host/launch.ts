@@ -23,6 +23,8 @@ import { EFFECTS_RUNNER_COMMAND } from '../effects/protocol.ts';
 import { HostStoreRefusedError } from './precheck.ts';
 import { INBOUND_MCP_STDIO } from './connect/types.ts';
 import { runInboundMcpStdio } from './connect/stdio.ts';
+import { runPageMcpServer } from './pages/mcp-server.ts';
+import { PAGE_MCP_COMMAND } from './pages/protocol.ts';
 import { runWidgetMcpServer } from './widgets/mcp-server.ts';
 import { MARKET_DATA_MCP_COMMAND, marketDataToolset, runMarketDataMcpServer } from './market-data/mcp-server.ts';
 import { WIDGET_MCP_COMMAND } from './widgets/protocol.ts';
@@ -220,13 +222,17 @@ export async function runDesktopHost(
 ): Promise<void> {
   if (await runSdkReservedHelperCommand()) return;
   const args = process.argv.slice(2);
-  // The market data and widget MCP servers and the effects runner need no Host layout: the runner's paths arrive in its `open` message.
+  // The market data, widget and pages MCP servers and the effects runner need no Host layout: the runner's paths arrive in its `open` message.
   if (args[0] === MARKET_DATA_MCP_COMMAND) {
     exit(await runMarketDataMcpServer(args.slice(1)));
     return;
   }
   if (args[0] === WIDGET_MCP_COMMAND) {
     exit(await runWidgetMcpServer(args.slice(1)));
+    return;
+  }
+  if (args[0] === PAGE_MCP_COMMAND) {
+    exit(await runPageMcpServer(args.slice(1)));
     return;
   }
   if (args[0] === EFFECTS_RUNNER_COMMAND) {
@@ -315,10 +321,12 @@ export async function runDesktopHost(
     reportsDir: path.join(homedir(), 'Downloads'),
     sdkHosting,
     widgetServer: { command: executable, args: [...(entry === undefined ? [] : [entry]), WIDGET_MCP_COMMAND] },
+    pageServer: { command: executable, args: [...(entry === undefined ? [] : [entry]), PAGE_MCP_COMMAND] },
     effectsRunner: { command: executable, args: [...(entry === undefined ? [] : [entry]), EFFECTS_RUNNER_COMMAND] },
     effectsToolsFetch: fetch,
     ...watchesOf(executable, entry),
     ...(brand.googleOAuth && { google: { clients: brand.googleOAuth, externalOrigins: brand.externalOrigins } }),
+    ...(brand.microsoftOAuth && { microsoft: { ...brand.microsoftOAuth, externalOrigins: brand.externalOrigins } }),
     installCloudflareCli: ensureCloudflareCli,
   });
   exit(0);

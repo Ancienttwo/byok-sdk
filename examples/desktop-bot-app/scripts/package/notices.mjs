@@ -35,7 +35,11 @@ export const noticeHeading = entry => `${entry.name}@${entry.version}`;
 /** The heading line of the Host SEA's Node runtime section; package-smoke.mjs looks for it. */
 export const nodeHeading = version => `Node.js ${version}`;
 
-const RUST_MIT_TEXT = new Set(['taffy', 'wuff', 'rust-i18n-macro', 'rust-i18n-support']);
+const RUST_MIT_TEXT = new Set([
+  'taffy', 'wuff', 'rust-i18n-macro', 'rust-i18n-support',
+  // The webkit6-rs crates (Linux webview, ADR-0073 D2) ship no license file; Cargo.toml declares MIT.
+  'javascriptcore6', 'javascriptcore6-sys', 'webkit6', 'webkit6-sys',
+]);
 // These Cargo archives omit the workspace license. Bind the reviewed upstream text to the
 // checkout revision recorded in each crates.io archive's .cargo_vcs_info.json.
 const WORKSPACE_NOTICES = new Map([

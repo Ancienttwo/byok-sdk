@@ -14,7 +14,7 @@ import {
   runShellStartFresh,
   stateHintCount,
 } from "../../store.ts";
-import { Button, type ButtonVariant, Card, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Spinner } from "../../ui/index.ts";
+import { Button, type ButtonVariant, Dialog, DialogFooter, DialogHeader, DialogTitle, Spinner } from "../../ui/index.ts";
 
 /**
  * What the recovery block calls: the shell's bridge methods in the app ({@link LIVE_RECOVERY}), stand-ins in the
@@ -248,27 +248,10 @@ export function RecoveryPanel(props: { host: SupervisedHostState | null; calls: 
     </Button>
   );
 
-  const dataSafeDetail = () => {
-    const first = actions()[0];
-    if (first === "restore") return t("recovery.dataSafeRestore");
-    if (first === "startFresh") return t("recovery.dataSafeFresh");
-    return t("recovery.dataSafeRetry");
-  };
-
   return (
     <If when={shownHost()}>
       {(host) => (
         <View testID="recovery-panel" class="w-full gap-4">
-          <Card size="sm" testID="recovery-data-safe" class="flex-row gap-2.5">
-            <View accessibilityElementsHidden>
-              <Text class="text-sm text-muted-foreground">✓</Text>
-            </View>
-            <View class="flex-1 min-w-0 gap-0.5">
-              <Text class="text-sm font-semibold text-foreground">{t("recovery.dataSafe")}</Text>
-              <Text class="text-sm text-muted-foreground">{dataSafeDetail()}</Text>
-            </View>
-          </Card>
-
           <If when={snapshotPending()}>
             <View class="items-center">
               <Spinner label={t("recovery.snapshotLoading")} />
@@ -327,15 +310,7 @@ export function RecoveryPanel(props: { host: SupervisedHostState | null; calls: 
           >
             <DialogHeader>
               <DialogTitle>{t("recovery.confirmRestore")}</DialogTitle>
-              <If when={snapshot()}>
-                {(shot) => (
-                  <DialogDescription>
-                    {t("recovery.confirmRestoreDetail", { date: formatDate(shot().at) })}
-                  </DialogDescription>
-                )}
-              </If>
             </DialogHeader>
-            <Text class="text-xs text-muted-foreground">{t("recovery.keepsDirectories")}</Text>
             <DialogFooter>
               <Button
                 testID="recovery-restore-cancel"
@@ -373,14 +348,7 @@ export function RecoveryPanel(props: { host: SupervisedHostState | null; calls: 
           >
             <DialogHeader>
               <DialogTitle>{t("recovery.confirmFresh")}</DialogTitle>
-              <DialogDescription>{t("recovery.confirmFreshDetail")}</DialogDescription>
             </DialogHeader>
-            <If when={props.host?.state === "stopped" && props.host.storeNotBound === true}>
-              <Text testID="recovery-start-fresh-other-copy" class="text-xs text-muted-foreground">
-                {t("recovery.otherCopyKeepsFiles")}
-              </Text>
-            </If>
-            <Text class="text-xs text-muted-foreground">{t("recovery.keepsKeys")}</Text>
             <DialogFooter>
               <Button
                 testID="recovery-start-fresh-cancel"

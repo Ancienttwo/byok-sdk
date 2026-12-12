@@ -297,7 +297,7 @@ describe("BYOK NSH Foundations Gallery", () => {
   test("real ByokShell adapter enforces bridge contract allowlist and exposes Stop listeners", async () => {
     expect(ByokShell.bridgeVersion()).toBe(bridgeContract.bridgeVersion);
 
-    for (const forbidden of ["hello", "shutdown", "keys.profilesChanged", "unknown.op"]) {
+    for (const forbidden of ["hello", "shutdown", "keys.profilesChanged", "bot.pageFile", "unknown.op"]) {
       await expect(ByokShell.call(forbidden, null)).rejects.toMatchObject({ code: "unknown_method" });
     }
     await expect(ByokShell.call("status", null)).rejects.toMatchObject({ code: "host_exited" });

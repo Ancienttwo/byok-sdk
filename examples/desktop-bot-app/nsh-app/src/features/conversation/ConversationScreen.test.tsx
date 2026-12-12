@@ -678,7 +678,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.waitFor("id:conv-header-error");
     // A Bot switch mounts a new composer; the store still holds the unconfirmed clear's action id for Bot a.
     await app.press("id:conv-bot-z");
-    await app.waitFor("text:This Bot is archived. Archiving is permanent; its conversation stays readable.");
+    await app.waitFor("id:conv-archived");
     await app.press("id:conv-bot-a");
     await clearFromMenu();
     await app.waitUntil(() => clearCalls().length === 2);
@@ -690,7 +690,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(next.actionId === failed.actionId).toBe(false);
 
     await app.press("id:conv-bot-z");
-    await app.waitFor("text:This Bot is archived. Archiving is permanent; its conversation stays readable.");
+    await app.waitFor("id:conv-archived");
     expect(app.enabled("id:conv-composer-input")).toBe(false);
     expect(app.enabled("id:conv-send-stop")).toBe(false);
     await app.press("id:conv-more");
@@ -840,7 +840,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(app.value("id:conv-profile-persona")).toBe("");
     expect(app.shows("text:How it works and talks")).toBe(true);
     expect(app.texts().join(" ")).not.toContain("[object Object]");
-    expect(app.shows("id:conv-profile-later")).toBe(true);
+    expect(app.shows("id:conv-profile-later")).toBe(false);
     expect(app.shows("id:conv-profile-archive")).toBe(false);
     await app.waitFor("text:Pi › Default model · ? not checked");
     expect(app.accessibility("id:conv-profile-save")?.disabled).toBe(true);
@@ -1439,13 +1439,13 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(app.shows(`text:${en["memory.notesUnavailable"]}`)).toBe(true);
   });
 
-  test("Memory: a new Bot's Memory tab reads nothing and says memory starts once it exists", async () => {
+  test("Memory: a new Bot's Memory tab reads nothing", async () => {
     const calls: Call[] = [];
     const app = await openConversation(conversationShell(calls, () => snapshot([])));
     await app.press("id:conv-new-bot");
     await app.press("id:conv-profile-tab-memory");
-    await app.waitFor("id:conv-memory-new");
-    expect(app.shows("id:conv-memory-dreaming")).toBe(true);
+    await app.waitFor("id:conv-memory-dreaming");
+    expect(app.shows("id:conv-memory-new")).toBe(false);
     expect(app.shows("id:conv-memory-resident")).toBe(false);
     expect(memories(calls)).toEqual([]);
   });
@@ -1555,7 +1555,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     const app = await openConversation(
       conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] }), () => null, () => over),
     );
-    const full = "Memory is full. The Bot can’t start new work until some of it is removed.";
+    const full = "Memory is full";
     // The Threads tab (View › Threads Tab) says so while it lasts.
     await app.keyboard.press("mod+alt+1");
     await app.press("id:conv-bot-a");
@@ -1659,7 +1659,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.waitFor("id:bot-settings-model-signin");
       expect(app.shows("text:Claude Code › Default model · ▲ signed out")).toBe(true);
       expect(app.accessibility("id:bot-settings-model-status-badge")?.label).toBe("signed out");
-      expect(app.shows("text:Sign in with one button under Settings › AI accounts.")).toBe(true);
+      expect(app.shows("id:bot-settings-model-signin >> text:Sign in")).toBe(true);
       expect(calls.some((call) => call.method === "bot.save")).toBe(false);
     });
 
@@ -1852,7 +1852,7 @@ describe("Conversation pane (#2697)", () => {
     return text === undefined ? null : Number(text.slice(2, -1));
   };
 
-  test("the work card counts the elapsed time, words its steps, and keeps the commands behind Show commands", async () => {
+  test("the work card counts the elapsed time and words its steps, with no commands behind a disclosure", async () => {
     const calls: Call[] = [];
     const steps = card("task-1", [
       tool("task-1", 1, "bash", "output-available", { command: "gh pr checks 2496" }),
@@ -1893,10 +1893,7 @@ describe("Conversation pane (#2697)", () => {
     await app.clock!.runFor(3000);
     const later = elapsedSeconds(app);
     expect(later !== null && later >= first! + 3).toBe(true);
-
-    await app.press("id:conv-work-t1-commands");
-    await app.waitFor("text:gh pr checks 2496");
-    expect(app.shows("text:read src/a.ts")).toBe(true);
+    expect(app.shows("id:conv-work-t1-commands")).toBe(false);
   });
 
   test("an approval card asks a question, focuses its reject button, and decides with the latest task id", async () => {
@@ -1927,11 +1924,10 @@ describe("Conversation pane (#2697)", () => {
       ),
     );
     await app.waitFor("text:Run a command?");
-    expect(app.shows("text:Bot a wants to run a command on this computer.")).toBe(true);
     expect(app.shows("text:Waiting for you to approve")).toBe(true);
-    expect(app.shows("text:gh pr merge 2496 --squash")).toBe(false);
-    // A runtime approval's undoability is unknown to the Host: the interim words stay (#2847).
-    expect(app.shows("text:Approving covers this one request only. It can’t be undone from here.")).toBe(true);
+    // The card is the question and what it approves: no explanatory sentence, scope line or technical details.
+    expect(app.shows("text:gh pr merge 2496 --squash")).toBe(true);
+    for (const word of ["Approving covers", "Device:", "Task:"]) expect(app.texts().join(" ")).not.toContain(word);
 
     // The reject button took the focus when the card appeared: Return refuses, it never approves.
     await app.keyboard.press("enter");
@@ -1939,34 +1935,11 @@ describe("Conversation pane (#2697)", () => {
     expect(calls.find((call) => call.method === "activity.reject")?.params).toEqual({ taskId: "task-1", approvalId: "ap-1" });
     expect(calls.some((call) => call.method === "activity.approve")).toBe(false);
 
-    await app.press("id:conv-approval-ap-1-details");
-    await app.waitFor("text:gh pr merge 2496 --squash");
-    expect(app.shows("text:Device: dev-1")).toBe(true);
     // The decision reloads the view, which carries the new task id: Approve answers that one.
-    await app.waitFor("text:Task: task-2");
+    await app.waitUntil(() => calls.some((call) => call.method === "activity.card" && call.params.taskId === "task-2"));
     await app.press("id:conv-approval-ap-1-approve");
     await app.waitUntil(() => calls.some((call) => call.method === "activity.approve"));
     expect(calls.find((call) => call.method === "activity.approve")?.params).toEqual({ taskId: "task-2", approvalId: "ap-1" });
-  });
-
-  test("an approval card words the Host's undoability (#2847)", async () => {
-    const app = await openAt(
-      conversationShell(
-        [],
-        (params) =>
-          params.botId === null
-            ? snapshot([bot("a", { state: "working" })])
-            : snapshot([bot("a", { state: "working" })], {
-                botId: "a",
-                cancellable: ["t1"],
-                items: [working("task-1", [{ approvalId: "ap-1", undoability: "undoable" }, { approvalId: "ap-2", undoability: "not-undoable" }], START)],
-              }),
-        (method, params) => (method === "activity.card" ? card(params.taskId, []) : null),
-      ),
-    );
-    await app.waitFor("id:conv-approval-ap-2-scope");
-    expect(app.shows("text:Approving covers this one request only. It can be undone afterwards.")).toBe(true);
-    expect(app.shows("text:Approving covers this one request only. It can’t be undone.")).toBe(true);
   });
 
   test("Send turns into Stop while a Turn runs, and Stop cancels the oldest open Turn", async () => {
@@ -2065,7 +2038,7 @@ describe("Conversation pane (#2697)", () => {
     await app.waitFor("text:Hello");
     const date = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(at));
     expect(app.shows(`text:Context cleared · ${date}`)).toBe(true);
-    expect(app.accessibility("id:conv-row-e1")?.label).toBe(`Context cleared ${date}. The Bot no longer sees the messages above.`);
+    expect(app.accessibility("id:conv-row-e1")?.label).toBe(`Context cleared ${date}`);
     expect(app.shows("text:✕ Didn’t finish")).toBe(true);
     expect(app.viewStyle("id:conv-row-e2")?.backgroundColor).not.toBe(undefined);
     expect(app.viewStyle("id:conv-row-e3")?.backgroundColor).toBe(undefined);

@@ -122,7 +122,7 @@ export function ConversationScreen() {
                   {(selected) => (
                     <View class="gap-3">
                       <If when={selected().archived}>
-                        <Text class="text-xs text-muted-foreground">{t("conversation.archivedHint")}</Text>
+                        <Text testID="conv-archived" class="text-xs text-muted-foreground">{t("conversation.archivedHint")}</Text>
                       </If>
                       <View class="flex-row items-center gap-2" accessibilityState={{ busy: true }}>
                         <Spinner />

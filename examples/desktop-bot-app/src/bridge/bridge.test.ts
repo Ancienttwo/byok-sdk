@@ -96,12 +96,29 @@ describe('desktop bridge', () => {
     expect(decodeHostMessage(encodeMessage(event).trim())).toEqual(event);
   });
 
+  it('decodes Microsoft auth pushes with the shared OAuth challenge shape', () => {
+    const event: HostBridgeEvent = {
+      event: 'microsoft.auth',
+      auth: { state: 'challenge', verificationUrl: 'https://microsoft.com/devicelogin', userCode: 'MSFT-1234' },
+    };
+    expect(decodeHostMessage(encodeMessage(event).trim())).toEqual(event);
+  });
+
   it('forwards CLI connector auth pushes with their step', () => {
     for (const event of ['feishu.auth', 'dingtalk.auth'] as const) {
       const message: HostBridgeEvent = { event, auth: { state: 'starting', step: 'authorize', mode: 'device-code' } };
       expect(decodeHostMessage(encodeMessage(message).trim())).toEqual(message);
       expect(() => decodeHostMessage(JSON.stringify({ event, auth: { state: 'starting' } }))).toThrow(BridgeError);
     }
+  });
+
+  it('decodes Notion auth progress and refuses a malformed challenge', () => {
+    const event: HostBridgeEvent = {
+      event: 'notion.auth',
+      auth: { state: 'challenge', authorizationUrl: 'https://mcp.notion.com/authorize' },
+    };
+    expect(decodeHostMessage(encodeMessage(event).trim())).toEqual(event);
+    expect(() => decodeHostMessage(JSON.stringify({ event: 'notion.auth', auth: { state: 'challenge' } }))).toThrow(BridgeError);
   });
 
   it('answers a domain method through the Host bridge; a refused param or a failing handler answers only that call', async () => {
@@ -195,7 +212,15 @@ describe('desktop bridge', () => {
       expect(contract.hostMethods).toContain(method);
       expect(contract.mainMethods).not.toContain(method);
     }
-    expect(contract.shellToHostMethods).toEqual(['bot.memoryFile', 'keys.profilesChanged']);
+    expect(contract.shellToHostMethods).toEqual(['bot.memoryFile', 'bot.pageFile', 'keys.profilesChanged']);
+    expect(contract.hostMethods).toContain('bot.pageFile');
+    expect(contract.rendererMethods).not.toContain('bot.pageFile');
+    expect(contract.mainMethods).not.toContain('bot.pageFile');
+    for (const method of ['shell.openPage', 'shell.savePage']) {
+      expect(contract.rendererMethods).toContain(method);
+      expect(contract.mainMethods).toContain(method);
+      expect(contract.hostMethods).not.toContain(method);
+    }
     expect(contract.hostMethods).toContain('keys.profilesChanged');
     expect(contract.rendererMethods).not.toContain('keys.profilesChanged');
     expect(contract.mainMethods).not.toContain('keys.profilesChanged');

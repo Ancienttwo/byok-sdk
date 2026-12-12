@@ -16,7 +16,6 @@ import {
   Checkbox,
   Dialog,
   DialogBody,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -78,9 +77,8 @@ function InboundMcpSection(props: { mcp: InboundMcpView }) {
       <Section
         testID="connect-mcp"
         title={t("connect.mcp.title")}
-        help={[t("connect.mcp.help")]}
       >
-        <Row label={t("connect.mcp.enable")} description={t("connect.mcp.enableDetail")}>
+        <Row label={t("connect.mcp.enable")}>
           <Switch
             testID="connect-mcp-enabled"
             checked={props.mcp.enabled}
@@ -92,7 +90,7 @@ function InboundMcpSection(props: { mcp: InboundMcpView }) {
         <If when={props.mcp.enabled}>
           <If when={props.mcp.endpointUrl}>
             {(url) => (
-              <Row label={t("connect.mcp.http")} description={t("connect.mcp.httpDetail")} start>
+              <Row label={t("connect.mcp.http")} start>
                 <View class="flex-row items-center gap-2 min-w-0">
                   <View selectable>
                     <Text testID="connect-mcp-endpoint" class="text-xs font-mono text-foreground">{url()}</Text>
@@ -104,7 +102,6 @@ function InboundMcpSection(props: { mcp: InboundMcpView }) {
           </If>
           <Row
             label={t("connect.mcp.stdio")}
-            description={t("connect.mcp.stdioDetail", { variable: props.mcp.stdio.envVarName })}
             start
           >
             <View class="flex-row items-center gap-2 min-w-0">
@@ -128,7 +125,6 @@ function InboundMcpSection(props: { mcp: InboundMcpView }) {
       <Section
         testID="connect-mcp-keys"
         title={t("connect.keys.title")}
-        help={[t("connect.keys.help")]}
         trailing={
           <Button testID="connect-key-new" variant="outline" size="sm" disabled={mcpCommand.busy()} onPress={() => creating.set(true)}>
             <Icon name="plus" />
@@ -177,7 +173,7 @@ function McpTestRow() {
     }
   };
   return (
-    <Row label={t("connect.mcp.test")} description={t("connect.mcp.testDetail")}>
+    <Row label={t("connect.mcp.test")}>
       <View class="flex-row flex-wrap items-center gap-2">
         <If when={result()}>
           {(shown) => (
@@ -210,7 +206,6 @@ function KeyRow(props: { mcp: InboundMcpView; keyView: InboundMcpKeyView }) {
   const revoke = async () => {
     const answer = await showAlertDialog({
       title: t("connect.keys.revokeTitle", { name: key().name }),
-      description: t("connect.keys.revokeDetail"),
       actions: [
         { label: t("common.cancel"), role: "cancel", id: "cancel" },
         { label: t("connect.keys.revoke"), role: "destructive", id: "revoke" },
@@ -298,7 +293,6 @@ function NewKeyDialog(props: { mcp: InboundMcpView; open: boolean; onClose: () =
     <Dialog testID="connect-key-dialog" open={props.open} onOpenChange={(open) => !open && close()} closeOnBackdropPress={false}>
       <DialogHeader>
         <DialogTitle>{secret() === null ? t("connect.keys.newTitle") : t("connect.keys.createdTitle")}</DialogTitle>
-        <DialogDescription>{secret() === null ? t("connect.keys.newDetail") : t("connect.keys.createdDetail")}</DialogDescription>
       </DialogHeader>
       <DialogBody class="gap-4">
         <If
@@ -327,10 +321,7 @@ function NewKeyDialog(props: { mcp: InboundMcpView; open: boolean; onClose: () =
                         accessibilityLabel={scope().label}
                         onChange={(on) => toggle(scope().id, on)}
                       />
-                      <View class="flex-1 gap-0.5">
-                        <Text class="text-sm text-foreground">{scope().label}</Text>
-                        <Text class="text-xs text-muted-foreground">{scope().description}</Text>
-                      </View>
+                      <Text class="flex-1 text-sm text-foreground">{scope().label}</Text>
                     </View>
                   )}
                 </Each>
@@ -437,7 +428,7 @@ function CallLog(props: { mcp: InboundMcpView }) {
     return error === undefined ? null : bridgeErrorText(error);
   };
   return (
-    <Section testID="connect-mcp-log" title={t("connect.log.title")} help={[t("connect.log.help")]}>
+    <Section testID="connect-mcp-log" title={t("connect.log.title")}>
       <If when={failure()}>
         {(message) => (
           <Row>

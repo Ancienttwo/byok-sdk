@@ -1,10 +1,10 @@
 import { formatListTime, formatNumber, t } from "./i18n.ts";
 import brand from "../../brand.config.ts";
-import { errorText, restartSeconds, turnConclusionText } from "./statusCopy.ts";
+import { bridgeErrorText, errorText, restartSeconds, turnConclusionText } from "./statusCopy.ts";
 import { ByokShell } from "byok-nsh-adapter";
 import { appInfo, batch, computed, effect, lifecycle, resource, setColorScheme, signal, untracked } from "nsh";
 import type { WindowRef } from "nsh/desktop";
-import type { BotConnectorsView, BotConnectorView, BotResourcesView, SaveBotParams } from "../../src/bridge/domains/bot.ts";
+import type { BotConnectorsView, BotConnectorView, BotResourcesView, PageRef, SaveBotParams } from "../../src/bridge/domains/bot.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
 import type { BotProfile, ReportRead } from "../../src/host/store/types.ts";
 import type { BotView, ConversationItem, ThreadView } from "../../src/host/conversation/view.ts";
@@ -21,6 +21,8 @@ import type { BotAutonomyView } from "../../src/host/autonomy/view.ts";
 import type { GroupSummary, GroupView, TopicView } from "../../src/host/groups/view.ts";
 import type { RoutineView } from "../../src/host/routines/view.ts";
 import type { CloudflareLoginEvent, WatchView } from "../../src/bridge/domains/watch.ts";
+import type { DriveSaved, DriveSaveTarget, DriveView } from "../../src/bridge/domains/drive.ts";
+import type { GoogleLoginEvent, GoogleView } from "../../src/bridge/domains/google.ts";
 import type { AgentAccountChange, AgentsView, SignInChange } from "../../src/bridge/domains/agents.ts";
 import type {
   CatalogInstallItem, CatalogInstallKind, ToolsAddResult, ToolsCatalogView, ToolsImportResult, ToolsScanView,
@@ -43,9 +45,9 @@ export type BotSettingsSection = "profile" | "tools" | "memory" | "files";
 /**
  * What the right panel shows (DESIGN.md §12, §23): one of its tabs, `thread`, a thread's own conversation in its
  * closable tab (owner 2026-12-08: "the right panel holds the thread's chat"), or `document`, an opened widget's or
- * report's detail panel in its own closable tab.
+ * report's detail panel in its own closable tab, or `page`, a web page of the in-app browser (ADR-0073, DESIGN.md §35).
  */
-export type InspectorPane = InspectorTab | "document";
+export type InspectorPane = InspectorTab | "document" | "page";
 export type SettingsPage =
   | "general" | "agents" | "agents/pi" | "skills" | "connectors" | "abilities" | "updates"
   | "device" | "mcp" | "apps";
@@ -88,7 +90,9 @@ const recoveryBusySignal = signal(false);
 const stateHintCountSignal = signal(0);
 const appearanceSignal = signal<AppearanceMode>("system");
 const routeSignal = signal<Route>({ mode: "bots" });
-const inspectorSignal = signal<InspectorTab | null>(null);
+const inspectorSignal = signal<InspectorTab | "page" | null>(null);
+/** The web page the right panel shows while `inspector()` is `page` (ADR-0073 D5): its Host tab id. */
+const pageIdSignal = signal<string | null>(null);
 const sidebarFoldedSignal = signal(false);
 /** Preview is a closable tab: shown once opened (`mod+alt+3`, Show in Preview) until its ✕ closes it. */
 const previewTabOpenSignal = signal(false);
@@ -100,7 +104,6 @@ const memoryTabSignal = signal<{ readonly botId: string | null; readonly view: M
 /** The toolset shown in Settings › MCP's detail pane; null shows the first one the registry lists. */
 const settingsToolsetSignal = signal<string | null>(null);
 /** The open Technical details disclosures of the settings pages, by key (`device`, `agent:<id>`, `mcp:<id>`). */
-const settingsDetailsSignal = signal<ReadonlySet<string>>(new Set());
 const windowWidthSignal = signal(0);
 const botQuerySignal = signal("");
 const botSearchRequestsSignal = signal(0);
@@ -147,6 +150,10 @@ const watchReloadSignal = signal(0);
 const providersReloadSignal = signal(0);
 /** The latest `watch.auth` push of the Host's `cf auth login` (ADR-058 D5); null before one arrived. */
 const watchAuthSignal = signal<CloudflareLoginEvent | null>(null);
+const googleReloadSignal = signal(0);
+const driveSavedReloadSignal = signal(0);
+/** The latest `google.auth` push of the Google sign-in (ADR-0075); null before one arrived. */
+const googleAuthSignal = signal<GoogleLoginEvent | null>(null);
 const effectsReloadSignal = signal(0);
 const connectReloadSignal = signal(0);
 const agentsReloadSignal = signal(0);
@@ -529,6 +536,68 @@ export const watchView = resource(
   },
   async (): Promise<WatchView | null> => await bridge.call("watch.view", undefined),
 );
+
+const onConnectorsPage = () => {
+  const route = routeSignal();
+  return route.mode === "settings" && route.page === "connectors";
+};
+
+/**
+ * The device's Google connection (ADR-0075), read once the Host runs, after each sign-in push or change, and on each
+ * Host state hint while Settings › Connections shows. Settings shows the Google rows from it; a report offers 存到
+ * Google Drive only while Drive is granted. `unavailable`: this build ships no Google client, so nothing Google shows.
+ */
+export const googleView = resource(
+  () => (hostReady() ? { tick: googleReloadSignal() + (onConnectorsPage() ? stateHintCount() : 0) } : false),
+  async (): Promise<GoogleView> => await bridge.call("google.view", undefined),
+);
+
+/** Whether 存到 Google Drive is offered now. */
+export const driveConnected = () => {
+  const view = googleView();
+  return view?.state === "connected" && view.services.drive;
+};
+
+/** Settings › Connections › Google Drive's detail: the app folder, how many files are saved and when last. */
+export const driveView = resource(
+  () => (driveConnected() && onConnectorsPage() ? { tick: googleReloadSignal() + driveSavedReloadSignal() } : false),
+  async (): Promise<DriveView> => await bridge.call("drive.view", undefined),
+);
+
+/** The selected Bot's artifacts already in Drive (`drive.saved`), for the saved marks on report cards and the Library. */
+export const driveSaved = resource(
+  () => {
+    const botId = selectedBotId();
+    return botId !== null && driveConnected() ? { botId, tick: driveSavedReloadSignal() } : false;
+  },
+  async (source) => ({ botId: source.botId, saved: await bridge.call("drive.saved", { botId: source.botId }) }),
+);
+
+/** The Drive copy of one of the selected Bot's artifacts in one form (a report's PDF or its tables), if it was saved. */
+export function driveSavedFor(botId: string, key: string, kind?: DriveSaved["kind"]): DriveSaved | undefined {
+  const value = driveSaved();
+  return value?.botId === botId ? value.saved.find((saved) => saved.key === key && (kind === undefined || saved.kind === kind)) : undefined;
+}
+
+/** Saves one artifact to the owner's Drive (the same artifact again updates its Drive file) and refreshes the marks. */
+export async function saveToDrive(botId: string, target: DriveSaveTarget): Promise<DriveSaved> {
+  const saved = await bridge.call("drive.save", { botId, target });
+  driveSavedReloadSignal.update((n) => n + 1);
+  return saved;
+}
+
+/** Reads `google.view` again (Retry, and after connect, cancel or disconnect). */
+export function reloadGoogleView(): void {
+  googleReloadSignal.update((n) => n + 1);
+}
+
+/** The latest `google.auth` push (the sign-in's device code, or why it failed). */
+export const googleAuth = () => googleAuthSignal();
+
+/** Clears the last Google sign-in push when a new sign-in starts. */
+export function clearGoogleAuth(): void {
+  googleAuthSignal.set(null);
+}
 
 /**
  * Settings › Connect apps (ADR-065 D2) and first run (#2984): the one `connect.view` load while any Settings page or
@@ -1258,7 +1327,7 @@ export type DetailItem = Extract<ConversationItem, { kind: "widget" | "report" }
 
 /**
  * The detail panel of a widget or a report (#2702 D11, ADR-056 D8): which item (its transcript key, `w<n>` or `r<n>`)
- * and tab, whether Technical details is open, the selected panel of each `tabs` node of a report by its element id,
+ * and tab, the selected panel of each `tabs` node of a report by its element id,
  * and the way back to the opener (Expand, Open report). It closes through `open`, so its `Sheet` leaves with its
  * opener still mounted; the transcript forgets it when the item leaves or the transcript unmounts.
  */
@@ -1268,7 +1337,6 @@ export interface WidgetDetail {
   readonly threadId: string;
   readonly itemKey: string;
   readonly tab: PanelTab;
-  readonly technical: boolean;
   readonly reportTabs: Readonly<Record<string, string>>;
   /** The value of each report filter, by filter id; absent: its `defaultValue` (ADR-056 D16). */
   readonly reportFilters: Readonly<Record<string, string>>;
@@ -1344,7 +1412,7 @@ export function openWidgetDetail(botId: string, threadId: string, itemKey: strin
   const docs = untracked(docTabsSignal);
   const kept = docs.find((doc) => sameDoc(doc, { botId, itemKey }));
   const doc: DocTab = kept === undefined
-    ? { botId, threadId, itemKey, tab, technical: false, reportTabs: {}, reportFilters: {}, restoreFocus }
+    ? { botId, threadId, itemKey, tab, reportTabs: {}, reportFilters: {}, restoreFocus }
     : { ...kept, tab, restoreFocus };
   batch(() => {
     docTabsSignal.set(kept === undefined ? [...docs, doc].slice(-DOC_TABS_MAX) : docs.map((each) => (each === kept ? doc : each)));
@@ -1400,9 +1468,6 @@ export function setWidgetDetailTab(tab: PanelTab): void {
   updateShownDoc((current) => ({ ...current, tab }));
 }
 
-export function setWidgetDetailTechnical(technical: boolean): void {
-  updateShownDoc((current) => ({ ...current, technical }));
-}
 
 /** Selects the panel `panelId` of the report's `tabs` node `tabsId`. */
 export function setReportTab(tabsId: string, panelId: string): void {
@@ -1753,19 +1818,6 @@ export function selectSettingsToolset(id: string | null): void {
   settingsToolsetSignal.set(id);
 }
 
-/** Whether the Technical details disclosure `key` of a settings page is open; it stays open across page switches. */
-export const settingsDetailsOpen = (key: string) => settingsDetailsSignal().has(key);
-
-/** Opens or closes the Technical details disclosure `key`. */
-export function setSettingsDetailsOpen(key: string, open: boolean): void {
-  settingsDetailsSignal.update((current) => {
-    const next = new Set(current);
-    if (open) next.add(key);
-    else next.delete(key);
-    return next;
-  });
-}
-
 /** Settings › MCP, as the Bot sheet's Manage MCP link opens it. */
 export function openMcpSettings(): void {
   openSettings("mcp");
@@ -1814,6 +1866,26 @@ export function closeBotSettings(): void {
   batch(() => {
     botSettingsTabOpenSignal.set(false);
     if (untracked(inspectorSignal) === "settings") inspectorSignal.set("threads");
+  });
+}
+
+/** Shows the web page `tabId` in the right panel (ADR-0073 D5): a page tab pressed, opened by `+`, or by a chat link. */
+export function showPagePane(tabId: string): void {
+  batch(() => {
+    if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
+    leaveWidgetDetailInInspector("hide");
+    pageIdSignal.set(tabId);
+    inspectorSignal.set("page");
+  });
+}
+
+/** The web page the right panel shows, or null while it shows something else. */
+export const shownPageId = (): string | null => (inspector() === "page" ? pageIdSignal() : null);
+
+/** A page tab closed or gone: while it showed, Threads shows. */
+export function leavePagePane(tabId: string): void {
+  batch(() => {
+    if (untracked(inspectorSignal) === "page" && untracked(pageIdSignal) === tabId) inspectorSignal.set("threads");
   });
 }
 
@@ -2603,12 +2675,19 @@ export function connectShell(): () => void {
     quittingSignal.set(true);
   });
   const stopHostEvent = ByokShell.onHostEvent((event) => {
-    const push = event as { readonly event?: unknown; readonly auth?: CloudflareLoginEvent } | null;
-    if (push?.event !== "watch.auth" || push.auth === undefined) return;
-    batch(() => {
-      watchAuthSignal.set(push.auth!);
-      watchReloadSignal.update((n) => n + 1);
-    });
+    const push = event as { readonly event?: unknown; readonly auth?: unknown } | null;
+    if (push?.auth === undefined) return;
+    if (push.event === "watch.auth") {
+      batch(() => {
+        watchAuthSignal.set(push.auth as CloudflareLoginEvent);
+        watchReloadSignal.update((n) => n + 1);
+      });
+    } else if (push.event === "google.auth") {
+      batch(() => {
+        googleAuthSignal.set(push.auth as GoogleLoginEvent);
+        googleReloadSignal.update((n) => n + 1);
+      });
+    }
   });
 
 
@@ -2789,6 +2868,32 @@ export function saveFile(name: string, text: string): Promise<{ path: string } |
  */
 export function printReport(name: string, html: string): Promise<{ path: string }> {
   return bridge.call("shell.print", { name, html });
+}
+
+/**
+ * A web page artifact's notice, by its item key (ADR-0070 D5): why the last open or save failed, shown on its card and
+ * its Library row until the next try.
+ */
+const pageNoticeSignal = signal<ReadonlyMap<string, string>>(new Map());
+export const pageNotice = (key: string): string | undefined => pageNoticeSignal().get(key);
+
+const setPageNotice = (key: string, message: string | undefined) => {
+  const next = new Map(untracked(pageNoticeSignal));
+  if (message === undefined) next.delete(key);
+  else next.set(key, message);
+  pageNoticeSignal.set(next);
+};
+
+/** Opens one version of a web page artifact in the default browser (ADR-0070 D5); a failure becomes its notice. */
+export function openPage(key: string, ref: PageRef): void {
+  setPageNotice(key, undefined);
+  bridge.call("shell.openPage", ref).catch((error: unknown) => setPageNotice(key, t("page.openFailed", { reason: bridgeErrorText(error) })));
+}
+
+/** Saves one version of a web page artifact as a single `.html` file where the reader picks (ADR-0070 D7). */
+export function savePage(key: string, ref: PageRef): void {
+  setPageNotice(key, undefined);
+  bridge.call("shell.savePage", ref).catch((error: unknown) => setPageNotice(key, t("page.saveFailed", { reason: bridgeErrorText(error) })));
 }
 
 export function pickFolder(): Promise<{ path: string } | null> {

@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { InMemorySecretStore } from '@byok-sdk/keys';
+import { composeReportPayload } from '@byok-sdk/protocol/report-layout';
+import { RETRY_SCENARIO, VALID_SPEC } from '@byok-sdk/protocol/report-layout/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DRIVE_LINK_ORIGINS } from '../../bridge/domains/drive.ts';
 import { GOOGLE_SERVICE_SCOPES, type GoogleLoginEvent, type GoogleService } from '../../bridge/domains/google.ts';
@@ -15,11 +17,11 @@ const DRIVE_SCOPE = GOOGLE_SERVICE_SCOPES.drive;
 const CLIENTS = { desktopClientId: 'desktop', deviceClientId: 'device', deviceClientSecret: 'public-device-secret' };
 const NAME = 'google-oauth-fixture';
 const EMAIL = 'user@example.com';
-const TABLE = { kind: 'report_table', title: 'Sales', key: 'r1:table', csv: 'name,revenue\nexample,15' } as const;
-const PDF = { kind: 'report_pdf', title: 'Sales', key: 'r1', html: '<p>Sales</p>' } as const;
+const TABLE = { kind: 'report_table', title: 'Sales', key: 'r1:table', rev: 1, csv: 'name,revenue\nexample,15' } as const;
+const PDF = { kind: 'report_pdf', title: 'Sales', key: 'r1', rev: 1, html: '<p>Sales</p>' } as const;
 
 interface Call { method: string; path: string; body: string; authorization: string | undefined }
-interface FakeOptions { scopes?: string; refreshDenied?: boolean; missingFile?: boolean; rejectAccess?: boolean; trashRoot?: boolean }
+interface FakeOptions { scopes?: string; refreshDenied?: boolean; missingFile?: boolean; rejectAccess?: boolean; trashRoot?: boolean; trashFile?: boolean }
 const close: (() => Promise<void>)[] = [];
 
 function receipt<T>() {
@@ -93,7 +95,8 @@ async function fixture(options: FakeOptions = {}) {
       } else if (method === 'GET' && path.startsWith('/drive/v3/files/')) {
         const id = path.split('/').at(-1)!;
         if (options.trashRoot && id === 'folder-1') trashed = true;
-        json({ id, trashed: trashed && (id === 'folder-1' || id === 'folder-2') });
+        const fileTrashed = (options.trashFile && id === 'file-1') || (trashed && id === 'file-1');
+        json({ id, trashed: fileTrashed || (trashed && (id === 'folder-1' || id === 'folder-2')) });
       } else if (method === 'POST' && path === '/upload/drive/v3/files') {
         response.writeHead(200, { Location: `/session/file-${++files}` }).end();
       } else if (method === 'PATCH' && path.startsWith('/upload/drive/v3/files/')) {
@@ -260,6 +263,42 @@ describe('Google Drive Host', () => {
       .toContain('"parents":["folder-3"]');
     expect(f.d['drive.view'](undefined)).toMatchObject({ folderUrl: 'https://drive.google.com/drive/folders/folder-3', saved: 1 });
     expect(f.d['drive.saved']({ botId: 'bot' })).toEqual([next]);
+  });
+
+  it('recreates a trashed Drive file in the current Bot folder instead of patching it in trash', async () => {
+    const f = await fixture({ trashFile: true });
+    await f.browserSignIn();
+    const first = await f.d['drive.save']({ botId: 'bot', target: PDF });
+    const next = await f.d['drive.save']({ botId: 'bot', target: PDF });
+    expect(next.url).not.toBe(first.url);
+    expect(f.calls.filter(call => call.method === 'PATCH')).toEqual([]);
+    const uploads = f.calls.filter(call => call.method === 'POST' && call.path === '/upload/drive/v3/files');
+    expect(uploads).toHaveLength(2);
+    expect(JSON.parse(uploads[1]!.body)).toMatchObject({ parents: ['folder-2'] });
+    expect(f.d['drive.saved']({ botId: 'bot' })).toEqual([next]);
+  });
+
+  it("lists a switched-on Bot's reports whose newest rev is not in Drive as a PDF, and none while Drive is disconnected", async () => {
+    const f = await fixture();
+    const caller = { activeTurn: () => ({ id: 't1', botId: 'bot', source: 'answer' as const, threadId: 'main:bot' }), inputRoot: () => undefined };
+    const written = f.store.writeReport(caller, id => {
+      const payload = composeReportPayload(id, VALID_SPEC, RETRY_SCENARIO.firstAttempts);
+      if (!payload.ok) throw new Error(JSON.stringify(payload.error));
+      return { ok: true, value: { payload: payload.value, subjects: [], items: [] } };
+    });
+    expect(written).toMatchObject({ ok: true, value: { id: 'r1', rev: 1 } });
+    expect(f.d['drive.pending'](undefined)).toEqual([]);
+    await f.browserSignIn();
+    expect(f.d['drive.pending'](undefined)).toEqual([]);
+    f.store.setBotConnector('bot', 'google_drive', true);
+    expect(f.d['drive.pending'](undefined)).toEqual([{ botId: 'bot', key: 'r1' }]);
+    await f.d['drive.save']({ botId: 'bot', target: TABLE });
+    expect(f.d['drive.pending'](undefined)).toEqual([{ botId: 'bot', key: 'r1' }]);
+    await f.d['drive.save']({ botId: 'bot', target: PDF });
+    expect(f.d['drive.pending'](undefined)).toEqual([]);
+    f.store.setBotConnector('bot', 'google_drive', false);
+    await f.d['drive.save']({ botId: 'bot', target: { ...PDF, rev: 1 } });
+    expect(f.d['drive.pending'](undefined)).toEqual([]);
   });
 
   it('revokes consent, deletes the credential and clears account and Drive rows on disconnect', async () => {

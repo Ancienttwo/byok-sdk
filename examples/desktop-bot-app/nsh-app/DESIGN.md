@@ -2,6 +2,13 @@
 
 This document defines the design system for the NSH Mixed desktop frontend of `examples/desktop-bot-app` (`macOS`, `Windows`, `Linux`). It follows the NSH Design and Coding Guides (`nsh-design-guides`, `nsh`). Every control is a `src/ui` component of the app's shadcn/ui kit, specified in `src/ui/README.md`; this document holds the screen-level rules and the motion inventories.
 
+## 0. The UI speaks for itself (owner 2026-12-11)
+
+- **A control is an icon, a name and its state.** No description line under a switch, row or button. If it needs a sentence to be understood, redesign the control; never add the sentence.
+- **No safety layer the owner did not ask for**: no confirmation card, second prompt or warning paragraph added "just in case".
+- **A connector switch has one meaning everywhere**: on = the Bot uses it by itself; off = the owner does it by hand.
+- **Before a screenshot ships**, cover every line of help text: if the screen is still clear, ship it; if not, change the design.
+
 ---
 
 ## 1. Target Platforms & Interaction Posture
@@ -228,9 +235,9 @@ takes the root's `uiFont` for the selected language (`font-ui-hans` / `font-ui-h
 
 Written before `src/features/conversation/widgets/` implementation. It covers the read-only cards (S1) and the `choice`, `form` and `confirm_action` cards (S2); the polish of #2702 (owner decisions D11 and D12 on #2694) was written here before its code. Every state change accounts for tool, tokens, and reduced motion.
 
-- **Card anatomy**: a `Card` (`rounded-xl`, `border`): a two-line header (title, then code and as-of), a body of one fixed height per component, a notice line that keeps its height when it is blank, and a footer under a `border` hairline (`Separator tone="subtle"`). The footer shows only the data source label (blank for a widget without a snapshot) and Expand. Every card, `upgrade_required` included, has Expand.
-- **Detail panel**: title and as-of line, the Chart / Data tabs (`Chart` only for a finance widget), the content, and a **Technical details** `Collapsible` with `w<n> · revision <r>` and `<component> · spec v<n> · <state>`. The panel is the only place these show. It opens in the inspector column when the window is at least `1100` pt wide (`store.ts` `widgetDetail()`, whose `itemKey` names a widget `w<n>` or a report `r<n>` (§22); the inspector shows it in a document tab of its own (§23); it opens a closed inspector, and closing the last document returns the inspector to the tab it showed before, or closes it again), and in a right `Sheet` when the window is narrower. Closing either gives the focus back to the card's Expand button (`RestoreFocus`). An inspector command that replaces the panel in the inspector column (`mod+alt+1..3`, `mod+alt+i`, Hide Inspector) unmounts the control that had the focus, so while the focus is inside the panel (the pane's `onFocusIn` / `onFocusOut`) it moves the focus through the same close as Close (`store.ts` `endWidgetDetail()`): a tab switch (`mod+alt+1..3`) gives it to the newly selected tab in the inspector's tab list, as a tab list does (ARIA tabs pattern; the tab claims it once it mounts, `claimInspectorTabFocus`), and closing the inspector (`mod+alt+i`, Hide Inspector) gives it back to the card's Expand button. Pressed with the focus elsewhere (the message field, the Bot list), the command leaves the focus where it is.
-- **`upgrade_required`**: the body says "This widget needs a newer version of {app}." with a "Check for updates…" button that opens Settings › Updates (`openSettings("updates")`); the notice line stays "Update the app to see this widget."; the component id and spec version are only in Technical details.
+- **Card anatomy**: a `Card` (`rounded-xl`, `border`): a two-line header (title, then code and as-of), a body of one fixed height per component, a notice line that keeps its height when it is blank, and a footer under a `border` hairline (`Separator tone="subtle"`). The footer holds only Expand, at its end: no tool or source name (owner 2026-12-11). Every card, `upgrade_required` included, has Expand.
+- **Detail panel**: one header row (title and as-of line, then Close at its end in the inspector), the Chart / Data tabs (`Chart` only for a finance widget), and the content. No Technical details and no kind label: ids, revs, component ids and spec versions show nowhere (owner 2026-12-11). It opens in the inspector column when the window is at least `1100` pt wide (`store.ts` `widgetDetail()`, whose `itemKey` names a widget `w<n>` or a report `r<n>` (§22); the inspector shows it in a document tab of its own (§23); it opens a closed inspector, and closing the last document returns the inspector to the tab it showed before, or closes it again), and in a right `Sheet` when the window is narrower. Closing either gives the focus back to the card's Expand button (`RestoreFocus`). An inspector command that replaces the panel in the inspector column (`mod+alt+1..3`, `mod+alt+i`, Hide Inspector) unmounts the control that had the focus, so while the focus is inside the panel (the pane's `onFocusIn` / `onFocusOut`) it moves the focus through the same close as Close (`store.ts` `endWidgetDetail()`): a tab switch (`mod+alt+1..3`) gives it to the newly selected tab in the inspector's tab list, as a tab list does (ARIA tabs pattern; the tab claims it once it mounts, `claimInspectorTabFocus`), and closing the inspector (`mod+alt+i`, Hide Inspector) gives it back to the card's Expand button. Pressed with the focus elsewhere (the message field, the Bot list), the command leaves the focus where it is.
+- **`upgrade_required`**: the body says "This widget needs a newer version of {app}." with a "Check for updates…" button that opens Settings › Updates (`openSettings("updates")`); the notice line stays "Update the app to see this widget."
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -244,7 +251,6 @@ Written before `src/features/conversation/widgets/` implementation. It covers th
 | Detail panel opening or closing, window narrower than `1100` pt | `Sheet` from the right, with Escape and backdrop dismissal | `dialogAnimation()` resolves to `"none"`: the `Sheet` appears and leaves at once |
 | The window crosses `1100` pt while the detail panel is open | Instant: the panel moves between the inspector column and the `Sheet`, keeping its tab | Identical; the `Sheet` settles at once |
 | Detail panel Chart / Data tab switch | `Tabs` sliding `bg-background` thumb indicator and `TabsTrigger` `motion.color`; the content swaps at once | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
-| Technical details open or close | `Collapsible` (`Collapsible` with `reveal`), chevron icon swap | `reveal` is off under `reduceMotion()`: the lines appear and leave at once; `accessibilityState.expanded` tells the state |
 | "Check for updates…" on an `upgrade_required` card | `Button` `motion.press`; the window swaps instantly to Settings › Updates (one route, zero hidden trees) | Button press scale is off; the swap is instant |
 | `choice` and `form` values change | `Checkbox` and `Switch` with their own `MOTION_CLASSES`; the `Select` popup uses `popupTransition`. A check mark, the thumb position or the chosen title shows the value, never color alone | Each control follows its own reduced-motion rule; the value changes at once |
 | Submit becomes available or unavailable | Instant `disabled` style on `Button`, in a row that keeps its height in every state | Identical |
@@ -502,13 +508,11 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
   once a second while a card shows; `Intl.NumberFormat` units) and, at the trailing end in `text-xs` muted, "Turn N":
   `activity.card(taskId).turnOrdinal`, the Turn's absolute 1-based position in its thread from K8 (#2847); then the latest steps of `activity.card(taskId)`'s
   timeline as short phrases ("Ran a command", "Edited a file"; consecutive equal steps fold into one line with `×N`),
-  a "Waiting for you to approve" line in `warning` while approvals wait, and "Show commands" (an inline `Collapsible`)
-  holding the commands' text. `taskId` is read from the latest view each time; it changes when K8 runs the Turn again.
-- **Approval card** (each `working.approvals[]` entry): a question title, what will happen and on which computer, that
-  approving covers this one request, then the entry's `undoability` from the Host (#2847): "It can be undone
-  afterwards." (`undoable`), "It can’t be undone." (`not-undoable`), or the interim "It can’t be undone from here."
-  (`unknown`, every runtime tool approval today), a "Technical details" disclosure (the request's
-  own summary, device id, task id), and "Don’t …" (reject) before the approve action. A `warning` 1 px outline marks it (`Card tone="warningOutline"`).
+  and a "Waiting for you to approve" line in `warning` while approvals wait. No commands, paths or ids (owner 2026-12-11,
+  「用 UI 说话」). `taskId` is read from the latest view each time; it changes when K8 runs the Turn again.
+- **Approval card** (each `working.approvals[]` entry): a question title, the request's own summary (what it approves,
+  three lines at most), and "Don’t …" (reject) before the approve action. No explanatory sentence, scope or undo line and
+  no technical details (owner 2026-12-11, 「用 UI 说话」). A `warning` 1 px outline marks it (`Card tone="warningOutline"`).
   The decision runs through the same store state and `activity.approve` / `activity.reject` call as the inspector's
   Activity card (`decision.ts`), without the inspector's extra OS alert: the card is the question.
 - **Composer** (owner 2026-12-07, boards P-Chat / P-ComposerPlus / P-ComposerSlash / P-ComposerAt): a wide surface
@@ -532,7 +536,6 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
 | New rows, a working row turning into an ended row or a reply | `List` keyed by the Host's item keys (§9); rows insert without enter animation; a row whose kind changes under the same key mounts its new renderer at once | Identical |
 | Elapsed time on the work card | Text replaced once a second by a store clock that runs only while a work card is mounted; `tabular-nums` keeps the width steady; not a live region, so screen readers are not interrupted | Identical (no animation; the text changes once a second) |
 | Step lines appearing or changing state (`◐` running → `✓` done / `✕` failed) | Instant text and glyph swap as `activity.card` reloads (with each `board.view` read, Host hint and decision); glyph plus phrase, never color alone | Identical |
-| "Show commands" / "Technical details" open and close | `Collapsible variant="inline"` (`Collapsible reveal={!reduceMotion()}`, `base` `duration-200`); the open state lives in the store per Turn / approval, so a recycled `List` cell keeps it | `reveal={false}`: opens and closes at once |
 | Approval card appears | Instant mount with its `warning` outline; the reject button takes the keyboard focus once per approval (not while the message field has it, so typing is never redirected), and a held Return can only reject | Identical |
 | Approve / reject running, refused, or decided | Both buttons disabled and the pressed one shows `Button loading`; a refusal shows `role="alert"` text in the card; the view and the cards reload, and a decided approval leaves the transcript at once | Spinner stops under `motion-reduce:`; states stay explicit in text |
 | Send ⇄ Stop | Instant swap of the round `Button` (`size="icon"`)'s glyph, fill and label in place (one button, so keyboard focus stays on it); `motion.press` on press; `loading` while a send or stop runs | Press scale and spinner off under `motion-reduce:`; label and glyph change at once |
@@ -601,17 +604,21 @@ Written before the P5 settings pages (`src/features/settings/*`, `src/features/k
 `src/features/shell/LoginItemControl.tsx`). It replaces the Settings rows of §10, §13 and §15 for layout; their
 command rules (reads on entry and on an explicit press only, Save waits for a read and the other way round, every
 updater call on a press) stay. Every page composes the same pieces from `SettingsLayout.tsx`: the page's serif title
-(`SettingsTitle`) at the top of its column, a page intro line with the page's actions, sections in the settings look (`settingsLook`,
-owner 2026-12-07: no boxes; a section is its title, then rows divided by hairlines with a hairline under the last,
-each row a title, one plain line and its control on the trailing side), help text under the section, `Alert` for every callout and
-"needs attention" item, and a `Technical details` `Collapsible` that holds every fact a person does not act on (ids,
-paths, revisions, hashes, version checks, clock skew). Copy never says Host, daemon, OAR, BYOK, precheck, verdict or sha256 outside Technical details;
-the app's name comes from `brand.productName` (`%{product}`).
+(`SettingsTitle`) at the top of its column, a `PageIntro` line holding only a short state ("Not running") and the page's
+actions, sections in the settings look (`settingsLook`, owner 2026-12-07: no boxes; a section is its title, then rows
+divided by hairlines with a hairline under the last, each row an icon or name, an optional short `status` and its control
+on the trailing side), and `Alert` for every callout and "needs attention" item.
+**「用 UI 说话」 (owner 2026-12-11, hard rule):** a control is icon + name + state. No description or help sentence under a
+row, section or dialog title, no page intro sentence, no disclaimers, no "On: … / Off: …" explanations (a switch on means
+the Bot does it by itself, off means the owner does it), no confirmation layer the owner did not ask for, and no facts a
+person does not act on (ids, paths, versions, revisions, hashes, clock skew, raw error codes): there is no Technical details
+disclosure. If a control needs a sentence to be understood, redesign it. Check a page's shots with every text covered.
+Copy never says Host, daemon, OAR, BYOK, precheck, verdict or sha256; the app's name comes from `brand.productName` (`%{product}`).
 
 - **Page column** (settings review 2026-12-10): every page starts on the same left edge, 64 pt right of the
   navigation, so switching pages never moves the content sideways; `pageWidth()` caps a column of rows at
   `max-w-3xl` and a card grid at `max-w-6xl`. The title bar above the page is empty (window drag only). No boxed
-  frames inside a page: Technical details is a disclosure above a hairline, not a card.
+  frames inside a page.
 
 - **Status glyphs** (StatusGlyphs board, `runtimeStatus.ts`): ✓ signed in, ▲ signed out, ? not checked, ◐ check timed
   out, ! untested version, ⊘ version blocked, ■ not installed, ✕ can't run, ▲ rejected during a turn. Only the statuses
@@ -619,23 +626,20 @@ the app's name comes from `brand.productName` (`%{product}`).
   rejected); the others use the `quiet` `Badge` (no fill, secondary text). Grok's "Sign-in held" is not shown until the
   Host projects it (#2694 D5).
 - **General**: Appearance (Language `Select`, Theme `Tabs`, market colors `Select`, #2694 D14) · Startup (open at
-  login `Switch` with one line on what it does) · Tidy memory at night (switch and which AI, each saved as it changes;
-  the status line says changes apply at the next start). No section carries help text or a Refresh: every row says what
-  it does in its own description.
+  login `Switch`) · Tidy memory at night (switch and which AI, each saved as it changes). No section carries help text
+  or a Refresh.
 - **Device**: two columns that wrap to one under the minimum width: Needs attention (first, only when an agent's status
   waits on the user or a health check fails; each item links to Settings › Agents with that agent selected) · This
-  device (status, tasks running, Technical details) · Agents on this device (glyph + label, Manage link) · Health checks
-  ("N of M checks passed", then each check that did not pass) · Diagnostics (export) · Start over: what the startup
-  screen's Start over does, then the folders earlier restores and start-overs put aside, each set under when it was
-  put aside with its paths selectable (`ShellView.aside`, #2704; only this advanced page shows paths), with no action.
-  Check again re-reads the device.
+  device (status, tasks running) · Agents on this device (glyph + name, Manage link) · Health checks
+  ("N of M checks passed", then each check that did not pass) · Diagnostics (export). Start over lives on the startup
+  screen only. Check again re-reads the device.
 - **AI accounts** (settings review 2026-12-10): one row per AI: avatar, name with its plan `Badge` ("Max"), the line
   of what the person can do now, its quota (one compact line per window: its name in the app's language, an `sm`
   `Progress` in the warning tone from 80%, when it resets; "5-hour limit", "Weekly limit" from `durationMs`, else the
   known Claude Code ids, the AI's own label only when the length is unknown; nothing for an AI whose quota was not read),
   then one button only where it is needed (Sign in, or Check again for an AI the app cannot run) and otherwise a ⋯ menu
   with Switch account and Check again (`checkAuth` read plus `usage.refresh`). A status `Badge` shows only when it is not
-  signed in. Then Add other models with an API key (opens `agents/pi`), Technical details, the plan section when the
+  signed in. Then Add other models with an API key (opens `agents/pi`), the plan section when the
   build has a meter (below), and Who does the work: How work is handed out (`Tabs`: Automatic drops every rank, so K8
   keeps its own order and the Bot picks by task and quota, ADR-064 D4; I'll order them ranks the AIs 1..n as they show,
   with ↑ ↓ per row), the AI you talk with (`Select`), and the AIs that do the work, each with a ⋯ menu (best for hard or
@@ -643,22 +647,21 @@ the app's name comes from `brand.productName` (`%{product}`).
 - **Copy** (`CopyButton`, the app's only clipboard write; it never reads the clipboard): an `outline` `sm` `Button`
   labelled "Copy", whose accessible label names what it copies ("Copy sign-in command"). The command stays selectable
   next to it. NSH reports a write as `written`, `failed` or `requested` (the platform does not say: Linux) and never
-  reads back, so the button says "✓ Copied" for 2 s only after `written`; `failed` or a refusal shows "Couldn't copy.
-  Select the text and copy it yourself." under the button as `role="alert"` text until the next press; `requested` leaves
+  reads back, so the button says "✓ Copied" for 2 s only after `written`; `failed` or a refusal shows "Couldn’t copy"
+  under the button as `role="alert"` text until the next press; `requested` leaves
   the button as it was. No Toast: the confirmation stays next to the control that caused it.
 - **Pi API keys**: breadcrumb Agents › Pi › API keys with Reload and Add key; the providers list on the left, the
   provider form on the right; the secret rules of ADR-052 D2 option A are unchanged.
 - **Skills** (Tools library): the catalog (search and category chips, no status filter; each card a small category
-  tile, title, publisher, two lines of description and its one action), then Added (each skill with its kind, who uses
-  it, status, Remove; hashes and check codes in Technical details), then one quiet line naming only the AIs that can't
+  tile, title, publisher, two lines of description and its one action), then Added (each skill with its name, who uses
+  it, status, Remove), then one quiet line naming only the AIs that can't
   use Bot skills yet (none when every AI can). Statuses: Found / Verified quiet `✓`; Folder missing danger `▲`; Can't be used
   danger `✕` (a broken skill blocks the Bots that use it, so it is coloured). There is no Locate action: the library has
   no call to repoint a folder, so a missing folder is removed and added again.
 - **MCP**: master/detail. Toolsets list with status, then the selected toolset's exposure, preapproved tools,
-  availability to Bots, users, Edit and Remove; servers, commands and revisions in Technical details. Add and Edit
+  availability to Bots, users, Edit and Remove (no servers, commands or revisions). Add and Edit
   replace the detail pane with the editor. Statuses: Ready quiet `●`; Not checked yet quiet `?`; Starting quiet `◐`;
-  Needs sign-in warning `▲`; Partly working warning `!`; Stopped working danger `✕`; Can't run here danger `⊘`. Under
-  the list, one muted line says Claude Code, Codex and Antigravity also use the tools added in their own apps.
+  Needs sign-in warning `▲`; Partly working warning `!`; Stopped working danger `✕`; Can't run here danger `⊘`.
   "Tools found" lists what the servers answered to `tools/list` the last time a task used the toolset (one server: its
   tools; more: each server's tools under its name), with how many and when (`observedTools`, #2704). It says what the
   servers listed, not whether the toolset is ready, so it never changes the status. Before a task uses the toolset, and
@@ -714,7 +717,6 @@ the app's name comes from `brand.productName` (`%{product}`).
 | Page entry and page switch | Instant mount at the top of the page scroll (§16); sections and rows have no enter animation | Identical |
 | Reads and Check again / Refresh / Reload | `Button loading` on the pressed action; content swaps in at once when the read lands; failures are `role="alert"` text in flow | Spinner stops under `motion-reduce:`; content and errors appear at once |
 | Master/detail selection (Agents, MCP, Pi API keys) | `Item` `motion.color` (`duration-100 ease-out`) on the selected `bg-sidebar-accent` row; the detail pane swaps at once; the selection lives in `store.ts` | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
-| Technical details open / close | `Collapsible` (`Collapsible reveal={!reduceMotion()}`); the open set lives in `store.ts` by key, so a page switch keeps it | `reveal={false}`: opens and closes at once |
 | Status changes (agents, health checks, skills, toolsets) | `Badge` swap: glyph + label, tint only for `warning` / `danger` | Instant swap; symbol and label always shown |
 | Copy pressed (Settings › Agents login command) | `Button` `outline` `sm` press (`motion.press`, `duration-150`, scale `0.97`); on `written` the label swaps in place to `✓ Copied` (same width class, no layout shift) inside a polite live region and swaps back after 2 s; a failure adds `role="alert"` text below without animation | `motion-reduce:` press scale `1.0`; label swap and alert text identical (no animation either way) |
 | Switches, segmented theme control, selects, checkboxes | Their `src/ui` motion (`switchThumb`, `Tabs` sliding thumb, `popupTransition`, checkbox wash) | Each control's own reduced-motion rule |
@@ -737,7 +739,7 @@ tokens, and reduced motion.
   ready: symbol and text, never color alone) and the report-level `Data as of` line (the earliest date of the ready
   blocks, blank when there is none); a hint line (`h-4`, polite live region) that is blank when every block is ready and
   keeps its height when blank; and a footer under `Separator tone="subtle"` with the **Open report** button. No
-  narrative and no chart on the card. Its id and rev are only in the full view's Technical details.
+  narrative and no chart on the card. Its id and rev show nowhere.
 - **`upgrade_required` on the card** (ADR-056 D10): an envelope whose `schemaVersion` this renderer does not draw keeps
   the same frame; the body says "This report needs a newer version of {app}." with **Check for updates…**
   (`openSettings("updates")`), the hint says "Update the app to see this report.", and the title falls back to
@@ -750,12 +752,13 @@ tokens, and reduced motion.
   column at a window at least `1100` pt wide, a right `Sheet` when narrower, and the focus back on **Open report**
   (`RestoreFocus`) after Close, Escape, a backdrop press, or closing the inspector (`mod+alt+i`, Hide Inspector) while
   the focus was inside; an inspector tab switch (`mod+alt+1..3`) while the focus was inside gives it to the newly
-  selected tab (§12). Content: the header (title, subtitle, report-level `Data as of`), the **Report** / **Data** tabs, and
-  **Technical details** (`Collapsible`, closed by default) with `r<n> · revision <r>`, the schema version and one line per
-  block (`<blockId> · <kind> · w<n> · <attempts>`, and its failure code when it is not ready). The payload is read with
+  selected tab (§12). Content (owner 2026-12-11: the header must not waste space): one header row with the title, its subtitle and
+  report-level `Data as of` on one muted line under it, and at the row's end the tab's actions as `ghost` `icon-sm`
+  buttons with tooltips (Report: Print, printer; Data: Export CSV, download; then Google Drive, §39) and, in the
+  inspector, Close; then the **Report** / **Data** tabs and the content. No kind label row, no action row and no
+  Technical details. A block's line under it is only its own `Data as of`, never a tool or server name. The payload is read with
   `thread.report` and kept in `store.ts` by `(botId, itemKey, rev)`; a new rev reads it again. An unknown payload
-  `schemaVersion` or node type shows the view's `upgrade_required` body in place of both tabs' content; the header and
-  Technical details stay.
+  `schemaVersion` or node type shows the view's `upgrade_required` body in place of both tabs' content; the header stays.
 - **Node mapping** (only `src/ui`): `report_root` is the header and a vertical stack (`gap-4`); `section` is its heading
   (`role="header"`), its description in `muted-foreground`, and `Separator tone="subtle"` between sections; `grid` lays
   its children in `columns` columns while its measured width holds two of `240` pt, else one (the inspector at its first `360` pt
@@ -791,10 +794,9 @@ tokens, and reduced motion.
 | Full view opening or closing, window at least `1100` pt wide | As §12: instant conditional mount in its document tab (§23); no slide | Identical |
 | Full view opening or closing, window narrower than `1100` pt | `Sheet` from the right, with Escape and backdrop dismissal | `dialogAnimation()` resolves to `"none"`: the `Sheet` appears and leaves at once |
 | The window crosses `1100` pt while the full view is open | Instant: the view moves between the inspector column and the `Sheet`, keeping its Report / Data tab and its selected report tabs | Identical; the `Sheet` settles at once |
-| Payload loading, failing, or a new rev arriving | Instant: a "Loading report…" line with `Spinner` in place of the tab content, then the content; a failure is `role="alert"` text with **Retry** (`refetch`); the header and Technical details stay | `Spinner` is static under `reduceMotion()`; the text stays |
+| Payload loading, failing, or a new rev arriving | Instant: a "Loading report…" line with `Spinner` in place of the tab content, then the content; a failure is `role="alert"` text with **Retry** (`refetch`); the header stays | `Spinner` is static under `reduceMotion()`; the text stays |
 | Report / Data tab switch, and a `tabs` node's tab switch | `Tabs` sliding `bg-background` thumb indicator and `TabsTrigger` `motion.color`; the content swaps at once | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
 | A `grid` reflows between its columns and one column | Instant, on its measured width (`onLayout`); no layout animation | Identical |
-| Technical details open or close | `Collapsible` (`Collapsible reveal`), chevron icon swap | `reveal={false}`: the lines appear and leave at once |
 | A block retry (a block registry that can run a block again) | `Button` `loading` while `thread.retryReportBlock` runs; the block swaps at once when the new rev's payload lands; a refusal is muted text under the block | The spinner is static; the swap is instant |
 | `AiNarrative` and data block bodies | Static; finance bodies keep their own chart behavior (§12, §15) | Identical |
 | Drag / swipe / throw | None in the card or the view | N/A |
@@ -804,19 +806,19 @@ tokens, and reduced motion.
   pressed, so a filter always has a value) or a `sm` `Select` (more options). The view starts at each `defaultValue`;
   the values live in the store with the open document, like the tab panels, so they survive the move between inspector
   and `Sheet`. A change shows or hides elements by `visibleWhen` (L1's `visibleReportElements`) at once, with no motion
-  and no Host call; the Data tab and Technical details list every block whatever the filters show. L1 refuses a spec in
+  and no Host call; the Data tab lists every block whatever the filters show. L1 refuses a spec in
   which a filter value empties a container, so no value shows a blank section.
-- **Export CSV** (ADR-056 D17, #2798): an `outline` `sm` Button at the top of the Data tab. It asks the shell for the
+- **Export CSV** (ADR-056 D17, #2798): the download icon button in the header row while the Data tab shows. It asks the shell for the
   system save dialog (`shell.saveFile`); the saved path, or why the save failed, follows as `muted-foreground` `text-xs`
-  beside the button. A cancel shows nothing. The file holds every table of the Data tab, each figure as its unscaled
+  under the header row's end. A cancel shows nothing. The file holds every table of the Data tab, each figure as its unscaled
   number.
-- **Print** (ADR-056 D18, #2798): an `outline` `sm` Button labelled "Print…" at the top of the Report tab. It writes the
+- **Print** (ADR-056 D18, #2798): the printer icon button (tooltip "Print…") in the header row while the Report tab shows. It writes the
   report as a self-contained HTML print document (`reports/print.ts`) and asks the shell to open it in the default
   browser (`shell.print`), whose print dialog prints it or saves a PDF; "Opened in your browser…", or why it failed,
-  follows as `muted-foreground` `text-xs` beside the button. The document is the Report tab on paper: always light
+  follows as `muted-foreground` `text-xs` under the header row's end. The document is the Report tab on paper: always light
   (the light token values), the filters at the values the view shows and named at the top, every `tabs` panel under
   its label, grids in one column, `AiNarrative` as a tinted block with its left rule and "AI interpretation" label,
-  and each data block as its chart, its Data tables, its source and Data as of. A chart block (#2819) prints its chart
+  and each data block as its chart, its Data tables and its Data as of. A chart block (#2819) prints its chart
   above its tables as inline SVG (`reports/print-charts.ts`), drawn by fin-ui's `renderChartSvg` from the snapshot in
   the shape it has on screen, `price_trend` with the overlay and lower pane its props pick. The SVG takes the light
   tokens as literal colors (`paperColor`, since its presentation attributes cannot read `var(--…)`), the reader's
@@ -909,10 +911,12 @@ threads, and the owner writing into any open thread.
     pinned tab under it and gives the focus back to the document's opener (§12). A document's own Close does the same.
     Documents belong to their thread (`main`, or the panel's thread): a tab leaves when its item leaves that thread's
     transcript (a clear), when its thread leaves the panel (‹ Back, another thread), or with the Bot.
-  - **Fitting** (`stripFit.ts`): tabs keep their titles (`min-w-16`, `max-w-44`, ellipsis) while they fit; a crowded
-    strip shows them as icon tabs (`w-9`, the title in the tooltip and label) with ✕ only on the selected one
-    (`w-14`); past that, as many as fit beside a `⌄ n` overflow menu that lists every closable tab (checked: the shown
-    one), keeping the selected tab in view. Widen gives the titles room again. The panel opens from the conversation or board header's panel button, which
+  - **Fitting** (`stripFit.ts`, ADR-0073 D5's tiers, one rule for every closable tab, documents and web pages alike):
+    ✕ shows on the selected tab and under the pointer only. Titled while they fit: the selected tab `min-w-28`–`max-w-40`
+    (112–160 pt), the others `min-w-20`–`max-w-30` (80–120 pt), narrowing between the two as tabs are added, titles
+    cut with an ellipsis; then the others as icon tabs (`w-9`, the title in the tooltip and label) while the selected
+    one keeps its title and ✕; past that, as many as fit beside a `⌄ n` overflow menu that lists every closable tab
+    (checked: the shown one), keeping the selected tab in view. The pinned tabs and `+` never narrow. Widen gives the titles room again. The panel opens from the conversation or board header's panel button, which
   hides while the panel shows; Close returns the focus to it. The Bot's name heads the Library tab.
   - **Over the overview** (owner 2026-12-10): the same two pinned tabs for every Bot, never "Select a Bot". With more
     than one Bot, a row of chips (**All Bots**, then one per Bot) shows only that Bot's threads and artifacts. Threads:
@@ -1222,7 +1226,7 @@ and no pills: K8 drops a message's reactions with its Turn.
 ## 29. Artifact carousel and Library (#2733)
 
 Written with the code (`threads/Artifacts.tsx`, `shell/Inspector.tsx`, `store.ts`; Host `threads/artifacts.ts`). An
-artifact is a widget (`w<n>`) or a report (`r<n>`) of a thread; each belongs to the thread of the Turn that made it
+artifact is a widget (`w<n>`), a report (`r<n>`) or a web page (`g<n>`, §40) of a thread; each belongs to the thread of the Turn that made it
 (#2732). One order, owned by the Host, serves the transcript, the carousel and the Library: a Turn's artifacts sit after
 its anchor entry, its widgets by id, then its report; newest first is the reverse.
 
@@ -1395,6 +1399,16 @@ Mocks (light/dark): working, taking over for a sign-in, first import — project
 - **Status strip** (52 pt, bottom, card colour). Bot working: avatar, "「<thread>」 is working on this page", second line "It stops as soon as you use the mouse or keyboard", ghost `Pause`, outline `Let me do it`. You in control: warning-tinted strip, hand icon, "You're in control · 「<thread>」 is paused", "Hand it back when you're signed in", primary `Hand back to Bot`. When a thread needs the person (sign-in, code, payment), the chat gets a "needs you" card with the key icon and an accent border.
 - **First import card** (centred on a new tab). Serif title "Stay signed in to the sites you use", one line on what it does and that it stays on this computer. Source segmented control (Chrome / Edge / Firefox; Windows shows Firefox only). A search field under it filters by site name or domain and shows the total. "Take care · not imported by default": mail, banks, sign-in providers, each with a warning-tinted tag, unchecked. "Other sites" with `Select none`, checked. "n more sites ›". Key icon line: "Your Mac will ask once; choose Allow." Buttons `Not now` / `Import n sites`.
 - **Page artifacts** open as a page tab labelled "Page · without your sign-ins"; the card's second button stays `Open in default browser`.
+- **Built** (#3054, `src/features/browser/`): page tabs are the last closable tabs of the strip (§23), with the opener
+  Bot's avatar (a globe for a page the person opened) and `+` after the strip. `browser.view` is read while the Bots
+  page shows, on each Host state hint and every second while a page shows. The address field shows host and path;
+  pressed, it becomes an input (a bare host gets `https://`, words become a search). `Open in default browser` goes
+  through `links.ts` `openShownPageInDefaultBrowser`: any `https:` page, because the person sees the address and the
+  page before pressing; links the model wrote still pass the `brand.externalOrigins` gate. A chat link opens in the
+  panel while pages can show there; Cmd-click (Ctrl elsewhere) takes the `links.ts` gate. The import card (also under
+  Settings › What Bots can do › Going online › Sign-ins from your browser, beside Clear browser data, which asks once)
+  shows the first 8 other sites, then "n more sites ›". `nsh.json` grants `webview: { hosts: [], runtimeOrigin: true }`
+  and nothing else of `webview`; `verifyCapabilitiesAgainstGolden` refuses a host, `input` or `media`.
 
 ## 36. Notification sound and keep reminding (owner 2026-12-11, after Mira)
 
@@ -1445,3 +1459,41 @@ replaces the Rooms group chat (archived at tag `archive/rooms`).
   another by writing `@Name` in its reply, at most twice per owner post.
 - **Attention**: no notification for a reply; only "needs you" items notify (§32). Unread dots and the status-first
   order carry the rest.
+
+## 39. Save to Google Drive (ADR-0075, owner 2026-12-11)
+
+Mocks (light/dark): project files `google-drive-connector/`.
+
+- **Settings › Connections.** One flat row under the Cloudflare one: the Drive mark in a 40 pt tile and "Google Drive"; once connected, the account email under it. Not connected: ghost `Sign in with phone` and primary `Connect` (`Sign in again` when the sign-in expired). Signing in: a card with a spinner and `Cancel` (browser), or Google's code with a QR code, `Open link` and `Cancel` (phone). Connected: a success badge and `⋯` (open folder, use another account, disconnect). No description lines.
+- **Report view.** One icon button with the Drive mark in the header row, after Print (Report tab: a PDF) or Export CSV (Data tab: a Google Sheet), shown only while Drive is connected. Not in Drive at this rev: a press saves it (into the same Drive file when an older rev is there); in Drive at this rev: a small success-colour check on the mark, and a press opens the file in Drive. Tooltip and screen-reader name: `Save to Google Drive` / `Open in Drive`. No second button.
+- **Marks.** A saved report's card shows cloud-check + "In Google Drive" at the left of its footer (the card keeps its height); its Library row shows the cloud-check icon before the kind.
+- **Per Bot** (owner 2026-12-11). Bot settings › Tools: the Drive mark, "Google Drive" and a switch, no description. On: every report the Bot makes is saved to Drive as a PDF by itself, and saved again into the same file when it changes. Off: the owner saves from the report view.
+
+## 40. Web page artifacts (owner 2026-12-11, ADR-0070)
+
+Written with the code (`conversation/pages/PageCard.tsx`, `conversation/pages/model.ts`, `threads/Artifacts.tsx`,
+`store.ts`). A web page (`g<n>`) is a page or small app the Bot wrote. The app never draws it: every version opens in
+the default browser, where it runs in a sandbox, and the app shows only its title, version and age.
+
+- **Card** (transcript, after its Turn's widgets and report): a `Card` `sm` of fixed height: the `globe` glyph and the
+  title (level 2, truncated); "Web page · Version 3 · 1h"; one notice line, "Made by AI. Its data is not checked."
+  (muted), or why the last open or save failed (destructive, polite live region) until the next try; a `Separator`,
+  then Versions (`ghost` `Button` with `history`, opening a `DropdownMenu` of every version, newest first, each with
+  its note and age, pressing one opens that version), Save as file… (`ghost`; the native save dialog) and Open in
+  default browser (`secondary` with `external-link`).
+- **Carousel and Library** (§29): a page is an artifact like the others, with the `globe` glyph and the kind "Web page ·
+  Version n". The Library gains a fourth chip, Pages. Pressing a page's tile or row opens its newest version in the
+  browser at once; it never opens the detail panel and leaves no document tab. A failed open shows its reason in place
+  of the row's kind.
+- **Words**: "Web page" / 网页 / 網頁 everywhere, never "artifact" or "HTML". The open button names where the page
+  opens: "Open in default browser" / 用默认浏览器打开 (the system's default, which may not be Chrome), never a bare "in
+  browser", because the right panel will gain its own browser tab (§35, ADR-0073). When that tab can show
+  pages, the card's primary action becomes Open (in the panel) and Open in default browser stays as the second action.
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Open / Save pressed | The browser or the save dialog takes over; the card does not change | Identical |
+| A failure notice appears or clears | Text swaps in the fixed notice line | Identical |
+| Versions menu opens | Kit `DropdownMenu` popup motion | `motion-reduce:transition-none` |
+| A new version arrives | The card re-renders on the next `board.view` read | Identical |
+| Drag / swipe / throw | None | N/A |

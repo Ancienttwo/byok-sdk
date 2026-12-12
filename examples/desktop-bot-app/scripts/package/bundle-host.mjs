@@ -75,7 +75,8 @@ export async function buildHostExecutable({ entry, format, executable }) {
     const template = await watchTemplateDefine();
     // The entry is the bundle's main module; esbuild empties import.meta in CommonJS,
     // and the plugin refuses every empty import.meta outside its reviewed exemptions.
-    const result = await build({ absWorkingDir: root, metafile: true, entryPoints: [entry], bundle: true, platform: 'node',
+    // One tsconfig for every Host input: the Host imports nsh-app/nsh.json, whose folder's tsconfig extends a generated file.
+    const result = await build({ absWorkingDir: root, tsconfig: path.join(root, 'tsconfig.json'), metafile: true, entryPoints: [entry], bundle: true, platform: 'node',
       format: 'cjs', target: 'node24', outfile: bundle, logLevel: 'silent', define: { 'import.meta.main': 'true', ...template.define },
       plugins: [{
         name: 'browser-viewer',

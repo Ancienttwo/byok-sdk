@@ -25,6 +25,10 @@ import { USAGE_DOMAIN, type UsageMethods } from './domains/usage.ts';
 import { PERMISSIONS_DOMAIN, type PermissionsMethods } from './domains/permissions.ts';
 import { DRIVE_DOMAIN, type DriveMethods } from './domains/drive.ts';
 import { GOOGLE_DOMAIN, type GoogleLoginEvent, type GoogleMethods } from './domains/google.ts';
+import { MICROSOFT_DOMAIN, type MicrosoftMethods } from './domains/microsoft.ts';
+import { ONEDRIVE_DOMAIN, type OneDriveMethods } from './domains/onedrive.ts';
+import type { OAuthLoginEvent } from './domains/oauth.ts';
+import { NOTION_DOMAIN, type NotionAuthEvent, type NotionMethods } from './domains/notion.ts';
 import { WATCH_DOMAIN, type CloudflareLoginEvent, type WatchMethods } from './domains/watch.ts';
 import { KEYS_DOMAIN, type KeysMethods } from './domains/keys.ts';
 import { GROUP_DOMAIN, type GroupMethods } from './domains/group.ts';
@@ -63,9 +67,10 @@ export interface HostStateEvent { readonly event: 'state'; readonly state: HostS
 export interface CloudflareAuthEvent { readonly event: 'watch.auth'; readonly auth: CloudflareLoginEvent }
 
 export interface GoogleAuthEvent { readonly event: 'google.auth'; readonly auth: GoogleLoginEvent }
+export interface MicrosoftAuthEvent { readonly event: 'microsoft.auth'; readonly auth: OAuthLoginEvent }
 
 /** Every push event sent by the Host without a request id. */
-export type HostBridgeEvent = HostStateEvent | CloudflareAuthEvent | GoogleAuthEvent
+export type HostBridgeEvent = HostStateEvent | CloudflareAuthEvent | GoogleAuthEvent | MicrosoftAuthEvent | NotionAuthEvent
   | { readonly event: 'feishu.auth' | 'dingtalk.auth'; readonly auth: CliAuthProgress };
 
 /** The bridge's own methods. `hello` and `shutdown` belong to the shell alone. */
@@ -87,10 +92,10 @@ export interface BridgeMethods extends CoreMethods, CliConnectorMethods, Prefixe
   Prefixed<SettingsMethods, 'settings'>, Prefixed<KeysMethods, 'keys'>, Prefixed<ShellMethods, 'shell'>,
   Prefixed<EffectsMethods, 'effects'>,
   Prefixed<WatchMethods, 'watch'>, Prefixed<GoogleMethods, 'google'>, Prefixed<DriveMethods, 'drive'>, Prefixed<ConnectMethods, 'connect'>, Prefixed<UsageMethods, 'usage'>, Prefixed<PermissionsMethods, 'permissions'>, Prefixed<AgentsMethods, 'agents'>, Prefixed<ToolsMethods, 'tools'>,
-  Prefixed<BrowserMethods, 'browser'> {}
+  Prefixed<BrowserMethods, 'browser'>, Prefixed<MicrosoftMethods, 'microsoft'>, Prefixed<OneDriveMethods, 'onedrive'>, Prefixed<NotionMethods, 'notion'> {}
 export type BridgeMethod = keyof BridgeMethods;
 
-const DOMAINS = [BOARD_DOMAIN, BOT_DOMAIN, THREAD_DOMAIN, ROUTINE_DOMAIN, GROUP_DOMAIN, ACTIVITY_DOMAIN, SETTINGS_DOMAIN, KEYS_DOMAIN, SHELL_DOMAIN, EFFECTS_DOMAIN, WATCH_DOMAIN, GOOGLE_DOMAIN, DRIVE_DOMAIN, CONNECT_DOMAIN, USAGE_DOMAIN, PERMISSIONS_DOMAIN, AGENTS_DOMAIN, TOOLS_DOMAIN, BROWSER_DOMAIN, FEISHU_DOMAIN, DINGTALK_DOMAIN] as const;
+const DOMAINS = [BOARD_DOMAIN, BOT_DOMAIN, THREAD_DOMAIN, ROUTINE_DOMAIN, GROUP_DOMAIN, ACTIVITY_DOMAIN, SETTINGS_DOMAIN, KEYS_DOMAIN, SHELL_DOMAIN, EFFECTS_DOMAIN, WATCH_DOMAIN, GOOGLE_DOMAIN, DRIVE_DOMAIN, CONNECT_DOMAIN, USAGE_DOMAIN, PERMISSIONS_DOMAIN, AGENTS_DOMAIN, TOOLS_DOMAIN, BROWSER_DOMAIN, MICROSOFT_DOMAIN, ONEDRIVE_DOMAIN, FEISHU_DOMAIN, DINGTALK_DOMAIN, NOTION_DOMAIN] as const;
 
 /** The methods the UI (renderer) may call. The shell answers {@link MAIN_METHODS} itself and forwards the rest to the Host. */
 export const RENDERER_METHODS = ['status', ...DOMAINS.flatMap(domain => domain.renderer), ...DOMAINS.flatMap(domain => domain.main)] as const satisfies readonly BridgeMethod[];
@@ -157,12 +162,13 @@ export function buildBridgeContract(): BridgeContract {
 }
 
 /**
- * `invalid_params`: a handler refused the params. `google_expired`, `drive_not_connected`, `drive_failed`: a Google
- * connector call failed for a reason the UI shows as is (ADR-0075). `method_failed`: a handler threw anything else.
+ * `invalid_params`: a handler refused the params. Connector-specific codes carry the reason shown by the UI.
+ * `method_failed`: a handler threw anything else.
  * Each answers one call; the bridge keeps serving.
  */
 export type BridgeErrorCode = 'bridge_version_mismatch' | 'hello_required' | 'unknown_method' | 'invalid_message' | 'host_exited'
-  | 'invalid_params' | 'method_failed' | 'google_expired' | 'drive_not_connected' | 'drive_failed';
+  | 'invalid_params' | 'method_failed' | 'google_expired' | 'drive_not_connected' | 'drive_failed'
+  | 'microsoft_expired' | 'onedrive_not_connected' | 'onedrive_failed';
 
 export class BridgeError extends Error {
   readonly code: BridgeErrorCode;
@@ -175,7 +181,8 @@ export class BridgeError extends Error {
 
 /** A handler failure answers its call only; the bridge keeps serving. */
 export const bridgeCallFailure = (error: unknown): BridgeError => error instanceof BridgeError
-  && (error.code === 'invalid_params' || error.code === 'google_expired' || error.code === 'drive_not_connected' || error.code === 'drive_failed')
+  && (error.code === 'invalid_params' || error.code === 'google_expired' || error.code === 'drive_not_connected' || error.code === 'drive_failed'
+    || error.code === 'microsoft_expired' || error.code === 'onedrive_not_connected' || error.code === 'onedrive_failed')
   ? error
   : new BridgeError('method_failed', error instanceof Error ? error.message : String(error));
 
@@ -213,12 +220,20 @@ export function decodeHostMessage(line: string): HostBridgeEvent | (Record<strin
   const value = parseLine(line);
   if (!('event' in value)) return withId(value);
   if (value.event === 'state' && isRecord(value.state)) return value as unknown as HostStateEvent;
-  if ((value.event === 'watch.auth' || value.event === 'google.auth') && isRecord(value.auth) && typeof value.auth.state === 'string') {
-    return value as unknown as CloudflareAuthEvent | GoogleAuthEvent;
+  if ((value.event === 'watch.auth' || value.event === 'google.auth' || value.event === 'microsoft.auth') && isRecord(value.auth) && typeof value.auth.state === 'string') {
+    return value as unknown as CloudflareAuthEvent | GoogleAuthEvent | MicrosoftAuthEvent;
   }
   if ((value.event === 'feishu.auth' || value.event === 'dingtalk.auth')
     && isRecord(value.auth) && typeof value.auth.state === 'string' && typeof value.auth.step === 'string') {
     return value as unknown as HostBridgeEvent;
+  }
+  if (value.event === 'notion.auth' && isRecord(value.auth)) {
+    const { state, authorizationUrl, code, message } = value.auth;
+    if (state === 'starting' || state === 'succeeded' || state === 'cancelled'
+      || (state === 'challenge' && typeof authorizationUrl === 'string')
+      || (state === 'failed' && typeof code === 'string' && typeof message === 'string')) {
+      return value as unknown as NotionAuthEvent;
+    }
   }
   throw new BridgeError('invalid_message', 'Bridge event is not a valid Host event');
 }

@@ -476,6 +476,7 @@ test('a platform family is selected only by a path it owns', () => {
     'nsh-app/assets/tray/trayTemplate.svg',
     'nsh-app/assets/icons/settings.svg',
     'nsh-app/assets/icons/LICENSE',
+    'nsh-app/assets/connectors/google-drive.svg',
     'nsh-app/assets/fonts/Geist-400.woff2',
     'nsh-app/assets/fonts/OFL-Geist.txt',
     'nsh-app/ext/byok-nsh-adapter/Cargo.toml',

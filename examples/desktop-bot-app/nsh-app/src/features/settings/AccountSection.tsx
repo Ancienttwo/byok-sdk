@@ -73,7 +73,7 @@ export function AccountSection(props: { account: ProductAccountView }) {
         : t("connect.account.pairedAs", { device: current.deviceLabel, date: formatDate(current.pairedAt) });
       return `${current.accountLabel ?? t("connect.account.signedIn")} · ${paired}`;
     }
-    return status().state === "disconnected" ? t("connect.account.benefit", { product: label() }) : null;
+    return null;
   };
   return (
     <View testID="connect-account" class="gap-1">
@@ -162,12 +162,11 @@ function AccountBody(props: { label: string; status: AccountStatus }) {
         )}
       </If>
       <If when={props.status.state === "authorizing" ? props.status : null}>
-        {(state) => <Authorizing label={props.label} sessionId={state().sessionId} userCode={state().userCode} url={state().verificationUrl} expiresAt={state().expiresAt} />}
+        {(state) => <Authorizing sessionId={state().sessionId} userCode={state().userCode} url={state().verificationUrl} expiresAt={state().expiresAt} />}
       </If>
       <If when={props.status.state === "connected" ? props.status : null}>
         {(state) => (
           <View testID="connect-account-connected" class="gap-3">
-            <Text class="text-xs text-muted-foreground">{t("connect.account.cloudRules", { product: props.label })}</Text>
             <If when={state().lastError}>
               {(error) => (
                 <Alert variant="warning" testID="connect-account-last-error">
@@ -201,7 +200,6 @@ function AccountBody(props: { label: string; status: AccountStatus }) {
 async function signOut(label: string): Promise<void> {
   const answer = await showAlertDialog({
     title: t("connect.account.signOutTitle", { product: label }),
-    description: t("connect.account.signOutDetail", { product: label }),
     actions: [
       { label: t("common.cancel"), role: "cancel", id: "cancel" },
       { label: t("connect.account.signOut"), role: "destructive", id: "sign-out" },
@@ -215,12 +213,11 @@ async function signOut(label: string): Promise<void> {
  * The device approval (owner 2026-12-07: a CLI's own login, never a stored token): the code to type, the https link the
  * Host checked against the brand's origins, and the same link as a QR code for a phone.
  */
-function Authorizing(props: { label: string; sessionId: string; userCode: string; url: string; expiresAt: string }) {
+function Authorizing(props: { sessionId: string; userCode: string; url: string; expiresAt: string }) {
   const opened = signal<boolean | null>(null);
   const open = async () => opened.set(await openAllowedExternalUrl(props.url));
   return (
     <View testID="connect-account-authorizing" class="gap-3">
-      <Text class="text-sm text-foreground">{t("connect.auth.title", { product: props.label })}</Text>
       <View class="flex-row flex-wrap items-start gap-4">
         <View class="flex-1 min-w-56 gap-3">
           <View class="gap-1">
@@ -230,15 +227,6 @@ function Authorizing(props: { label: string; sessionId: string; userCode: string
                 <Text testID="connect-auth-code" class="text-2xl font-mono font-semibold text-foreground">{props.userCode}</Text>
               </View>
               <CopyButton text={props.userCode} accessibilityLabel={t("connect.auth.copyCode")} />
-            </View>
-          </View>
-          <View class="gap-1">
-            <Text class="text-xs text-muted-foreground">{t("connect.auth.link")}</Text>
-            <View class="flex-row items-center gap-2">
-              <View class="flex-1 min-w-0" selectable>
-                <Text testID="connect-auth-url" class="text-xs font-mono text-foreground">{props.url}</Text>
-              </View>
-              <CopyButton text={props.url} accessibilityLabel={t("connect.auth.copyLink")} />
             </View>
           </View>
           <Text class="text-xs text-muted-foreground">{t("connect.auth.expires", { time: formatDate(props.expiresAt) })}</Text>
@@ -261,10 +249,7 @@ function Authorizing(props: { label: string; sessionId: string; userCode: string
             </Button>
           </View>
         </View>
-        <View class="items-center gap-1.5">
-          <QrCode testID="connect-auth-qr" text={props.url} accessibilityLabel={t("connect.auth.qr")} />
-          <Text class="text-xs text-muted-foreground">{t("connect.auth.qrHint")}</Text>
-        </View>
+        <QrCode testID="connect-auth-qr" text={props.url} accessibilityLabel={t("connect.auth.qr")} />
       </View>
     </View>
   );

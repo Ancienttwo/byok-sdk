@@ -29,12 +29,17 @@ import type { ProviderExhaustionView, ProviderModelView, ProviderQuotaSummary, P
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
 import { CLI_CONNECTORS } from '../../bridge/domains/cli-connectors.ts';
 import type { BotConnectorView } from '../../bridge/domains/bot.ts';
-import { checkConnectorSwitch, connectorsParams, connectorsView, driveConnection, setConnectorParams } from '../connectors/view.ts';
+import {
+  checkConnectorSwitch, connectorsParams, connectorsView, driveConnection, MICROSOFT_CONNECTORS, microsoftConnection, notionConnection,
+  setConnectorParams,
+} from '../connectors/view.ts';
 import { TopicService } from '../groups/service.ts';
 import { groupProfile, idParam, pinParams, topicPost } from '../groups/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { BotResources } from '../resources/service.ts';
 import { StoreConflictError } from '../store/store.ts';
+import { PAGE_CREATE_ROUTE, PAGE_READ_ROUTE, PAGE_UPDATE_ROUTE } from '../pages/protocol.ts';
+import { PageService } from '../pages/service.ts';
 import { REPORT_PATCH_ROUTE, REPORT_READ_ROUTE, REPORT_ROUTE, WIDGET_ROUTE } from '../widgets/protocol.ts';
 import { WidgetService } from '../widgets/service.ts';
 import { Conversation, routineTimeZones } from './conversation.ts';
@@ -60,7 +65,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   let conversation: Conversation;
   let closed = false;
   const effects = context.effects;
-  const { watches, google } = context;
+  const { watches, google, microsoft } = context;
   const toolsets = context.mcpToolsets;
   const skills = context.skills;
   // ADR-043 revised: Bot resource folders stay in the Host store and reach executor reader Turns through K8 `resolveOfferOptions`.
@@ -320,6 +325,8 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     return [
       ...(watches ? [{ id: 'cloudflare' as const, connection: watches.view().connection.state, watches: conversation.bot.liveWatches(botId).length }] : []),
       ...(google ? [{ id: 'google_drive' as const, connection: driveConnection(google.view()), watches: 0 }] : []),
+      ...(microsoft ? MICROSOFT_CONNECTORS.map(id => ({ id, connection: microsoftConnection(microsoft.view(), id), watches: 0 })) : []),
+      { id: 'notion' as const, connection: notionConnection(await context.notion.view()), watches: 0 },
       ...cli,
     ];
   };
@@ -335,6 +342,24 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   context.widgets?.bind({
     [WIDGET_ROUTE]: widgets.handle, [REPORT_ROUTE]: widgets.compose, [REPORT_PATCH_ROUTE]: widgets.patch, [REPORT_READ_ROUTE]: widgets.read,
   });
+  const pages = new PageService({
+    server: context.server,
+    serverUrl: context.daemonConfig.serverUrl,
+    hostStorageRoot: context.hostStorageRoot,
+    hostInfo: {
+      name: context.daemonConfig.productName,
+      version: context.daemonConfig.localAgentRelease?.version ?? '1',
+    },
+    callerOf: (taskId, agentRef) => conversation.widgetCaller(taskId, agentRef),
+    store,
+    changed: () => service.changed(),
+    shutdownSignal: context.shutdownSignal,
+  });
+  context.pages?.bind({
+    [PAGE_CREATE_ROUTE]: pages.create,
+    [PAGE_UPDATE_ROUTE]: pages.update,
+    [PAGE_READ_ROUTE]: pages.read,
+  });
   return {
     handlers: {
       'board.view': params => service.view(params),
@@ -343,6 +368,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       'bot.archive': params => toolsets.exclusive(() => skills.exclusive(() => service.archiveBot(params))),
       'bot.memory': params => service.memory(params),
       'bot.memoryFile': params => service.memoryFile(params),
+      'bot.pageFile': params => pages.pageFile(params),
       'bot.library': params => service.library(params),
       'bot.autonomy': params => {
         const botId = typeof params === 'object' && params !== null ? (params as { botId?: unknown }).botId : undefined;
@@ -458,6 +484,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       unsubscribe();
       service.close();
       await widgets.close();
+      await pages.close();
       // Every runner ends before K8 closes; a card cut by it ends unknown at the next start (ADR-058 D4). The inbox reader
       // stops first: an unacked page is read again at the next start and deduped (ADR-059 D6).
       await watches?.close();

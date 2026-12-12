@@ -14,7 +14,11 @@
     },
     "notifications": true,
     "clipboard": true,
-    "speech": true
+    "speech": true,
+    "webview": {
+      "hosts": [],
+      "runtimeOrigin": true
+    }
   },
   "tailwind": {
     "fontFamily": {

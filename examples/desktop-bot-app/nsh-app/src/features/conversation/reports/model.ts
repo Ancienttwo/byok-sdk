@@ -163,37 +163,14 @@ export const citedTitles = (read: ReportRead, citations: readonly string[]): rea
     return view === null ? [] : [blockTitle(view)];
   });
 
-/** A ready block's source line: its data source and its own "Data as of" (ADR-056 D8 invariant 3). */
-export function blockSource(view: Extract<BlockView, { state: "ready" }>): string {
-  const label = isFinance(view.item) ? view.item.source.label : "";
-  return [label, t("report.dataAsOf", { date: view.asOf })].filter(Boolean).join(" · ");
+/** A ready block's own "Data as of" line (ADR-056 D8 invariant 3). */
+export function blockAsOf(view: Extract<BlockView, { state: "ready" }>): string {
+  return t("report.dataAsOf", { date: view.asOf });
 }
 
 /** The Data tables of a ready block, built apart from its drawing (ADR-053 D1). */
 export const blockTables = (item: BlockItem): readonly DataTableModel[] =>
   isFinance(item) ? financeTables(item, appLocale()) : dataTables(item);
-
-/**
- * The Technical details lines (ADR-056 D8, Owner D12): the report id and rev, the schema version, and per block its id,
- * kind, the `w<n>` of its latest attempt, its attempt count and, when it is not ready, its failure code.
- */
-export function reportTechnical(item: ReportItem, read: ReportRead | undefined): readonly string[] {
-  const version = String(read?.payload.schemaVersion ?? item.schemaVersion);
-  const drawn = read === undefined ? isSupportedReport(item) : isSupportedReport(item) && drawsPayload(read.payload);
-  const lines = [t("widget.revision", { id: item.key, rev: String(read?.rev ?? item.rev) }), drawn ? version : `${version} · upgrade_required`];
-  if (read === undefined) return lines;
-  for (const spec of read.payload.spec.blocks) {
-    const record = read.payload.blocks.find((block) => block.blockId === spec.blockId);
-    if (record === undefined) continue;
-    const latest = record.attempts[record.attempts.length - 1]!;
-    lines.push(
-      [spec.blockId, spec.kind, latest.ref, tCount("report.technical.attempts", record.attempts.length), latest.status === "ready" ? "" : latest.code]
-        .filter(Boolean)
-        .join(" · "),
-    );
-  }
-  return lines;
-}
 
 /** A file name from the report title, for its CSV or its print document: the characters a file system refuses become `-`, at most 80 of them. */
 export function reportFileName(title: string, extension: "csv" | "html"): string {

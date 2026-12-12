@@ -5,7 +5,10 @@ import { bridgeErrorText } from "../../statusCopy.ts";
 import {
   botLibrary,
   claimArtifactFocus,
+  driveSavedFor,
   openArtifact,
+  openPage,
+  pageNotice,
   overviewLibraries,
   showInspectorTab,
   type ArtifactPlace,
@@ -13,34 +16,53 @@ import {
 } from "../../store.ts";
 import { reportCard } from "../conversation/reports/model.ts";
 import { componentName, frameOf, panelTabs, type PanelTab } from "../conversation/widgets/catalog.ts";
+import { versionLabel } from "../conversation/pages/model.ts";
 import { threadBotName, threadName } from "./copy.ts";
-import { Button, Card, Icon, Input, Spinner, cn, focusRing, motion } from "../../ui/index.ts";
+import { Button, Card, Icon, Input, Spinner, cn, focusRing, motion, type IconName } from "../../ui/index.ts";
 
-/** What a tile shows of an artifact, and the detail panel's tab that opens it. */
+/**
+ * What a tile shows of an artifact and where it opens: a widget or a report in the detail panel's tab, a web page in
+ * the default browser (ADR-0070 D5).
+ */
 export interface Tile {
   readonly title: string;
   readonly kind: string;
-  readonly tab: PanelTab;
+  readonly icon: IconName;
+  readonly opens: { readonly in: "panel"; readonly tab: PanelTab } | { readonly in: "browser" };
   /** A report the Host placed without an envelope cannot be opened (ADR-056 D5). */
   readonly disabled: boolean;
 }
 
-export function artifactTile(item: ArtifactItem | DetailItem): Tile {
+export function artifactTile(item: ArtifactItem): Tile {
+  if (item.kind === "page") {
+    return { title: item.title, kind: `${t("page.kind")} · ${versionLabel(item.version)}`, icon: "globe", opens: { in: "browser" }, disabled: false };
+  }
   if (item.kind === "report") {
     const card = reportCard(item);
-    return { title: card.title, kind: t("artifacts.report"), tab: "report", disabled: card.state === "unavailable" };
+    return { title: card.title, kind: t("artifacts.report"), icon: "file-text", opens: { in: "panel", tab: "report" }, disabled: card.state === "unavailable" };
   }
-  return { title: frameOf(item).title, kind: componentName(item.component), tab: panelTabs(item)[0]!, disabled: false };
+  return { title: frameOf(item).title, kind: componentName(item.component), icon: "layout-dashboard", opens: { in: "panel", tab: panelTabs(item)[0]! }, disabled: false };
 }
 
 /** A document's name, as its tile and its right-panel tab say it. */
-export const artifactTitle = (item: ArtifactItem | DetailItem): string => artifactTile(item).title;
+export const artifactTitle = (item: ArtifactItem): string => artifactTile(item).title;
+
+/** Opens an artifact where it opens: its detail panel, or the default browser for a web page's newest version. */
+export function pressArtifact(target: { botId: string; threadId: string; item: ArtifactItem }, place: ArtifactPlace): void {
+  const tile = artifactTile(target.item);
+  if (tile.disabled) return;
+  if (target.item.kind === "page") {
+    openPage(target.item.key, { botId: target.botId, pageId: target.item.pageId });
+    return;
+  }
+  if (tile.opens.in === "panel") openArtifact({ botId: target.botId, threadId: target.threadId, key: target.item.key, tab: tile.opens.tab }, place);
+}
 
 /**
  * One artifact (DESIGN.md §29): a pressable tile of fixed size with the kind glyph, the title on up to two lines and the
  * kind. Pressing it opens the artifact's detail panel; the tile takes the focus back when that panel closes.
  */
-function ArtifactTile(props: { item: ArtifactItem | DetailItem; botId: string; threadId: string; place: ArtifactPlace }) {
+function ArtifactTile(props: { item: ArtifactItem; botId: string; threadId: string; place: ArtifactPlace }) {
   const tile = () => artifactTile(props.item);
   let node: ViewRef | undefined;
   cleanup(() => {
@@ -57,14 +79,11 @@ function ArtifactTile(props: { item: ArtifactItem | DetailItem; botId: string; t
       ref={(next) => {
         node = next;
       }}
-      onPress={() => {
-        if (tile().disabled) return;
-        openArtifact({ botId: props.botId, threadId: props.threadId, key: props.item.key, tab: tile().tab }, props.place);
-      }}
+      onPress={() => pressArtifact({ botId: props.botId, threadId: props.threadId, item: props.item }, props.place)}
       class={cn("w-32 shrink-0 active:opacity-80", motion.color, focusRing, tile().disabled && "opacity-60")}
     >
       <Card size="xs" class="h-20 gap-1 hover:bg-accent">
-        <Icon name={props.item.kind === "report" ? "file-text" : "layout-dashboard"} class="text-muted-foreground" />
+        <Icon name={tile().icon} class="text-muted-foreground" />
         <Text class="text-sm font-medium text-foreground line-clamp-2">
           {tile().title}
         </Text>
@@ -94,7 +113,8 @@ function SectionHeader(props: { text: string }) {
 export function ArtifactCarousel(props: { thread: ThreadView }) {
   const items = () =>
     props.thread.artifacts.flatMap((key) => {
-      const item = props.thread.items.find((candidate): candidate is DetailItem => (candidate.kind === "widget" || candidate.kind === "report") && candidate.key === key);
+      const item = props.thread.items.find((candidate): candidate is DetailItem | Extract<typeof candidate, { kind: "page" }> =>
+        (candidate.kind === "widget" || candidate.kind === "report" || candidate.kind === "page") && candidate.key === key);
       return item === undefined ? [] : [item];
     });
   return (
@@ -162,9 +182,9 @@ export function overviewLibraryRead(botId: string | null): LibraryRead {
   return { state: "ready", threads };
 }
 
-/** The Library's filter chips: every artifact, or only reports, or only widgets. */
-type LibraryFilter = "all" | "report" | "widget";
-const LIBRARY_FILTERS: readonly LibraryFilter[] = ["all", "report", "widget"];
+/** The Library's filter chips: every artifact, or only reports, widgets or web pages. */
+type LibraryFilter = "all" | "report" | "widget" | "page";
+const LIBRARY_FILTERS: readonly LibraryFilter[] = ["all", "report", "widget", "page"];
 
 /**
  * The Library tab's artifacts (DESIGN.md §29), as the Grok app's Library: a search field, All / Reports / Widgets chips, then the
@@ -277,6 +297,8 @@ const threadHeading = (thread: LibraryEntry, withBot: boolean): string =>
  */
 function LibraryRow(props: { item: ArtifactItem; botId: string; threadId: string }) {
   const tile = () => artifactTile(props.item);
+  /** Why the page's last open failed (ADR-0070 D5), in place of its kind until the next try. */
+  const notice = () => (props.item.kind === "page" ? pageNotice(props.item.key) : undefined);
   let node: ViewRef | undefined;
   cleanup(() => {
     node = undefined;
@@ -292,15 +314,15 @@ function LibraryRow(props: { item: ArtifactItem; botId: string; threadId: string
       ref={(next) => {
         node = next;
       }}
-      onPress={() => {
-        if (tile().disabled) return;
-        openArtifact({ botId: props.botId, threadId: props.threadId, key: props.item.key, tab: tile().tab }, "library");
-      }}
+      onPress={() => pressArtifact({ botId: props.botId, threadId: props.threadId, item: props.item }, "library")}
       class={cn("min-h-9 flex-row items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent active:bg-accent", motion.color, focusRing, tile().disabled && "opacity-60")}
     >
-      <Icon name={props.item.kind === "report" ? "file-text" : "layout-dashboard"} class="text-muted-foreground" />
+      <Icon name={tile().icon} class="text-muted-foreground" />
       <Text class="min-w-0 flex-1 text-sm text-foreground truncate">{tile().title}</Text>
-      <Text class="shrink-0 text-xs text-muted-foreground">{tile().kind}</Text>
+      <If when={driveSavedFor(props.botId, props.item.key) !== undefined}>
+        <Icon name="cloud-check" class="size-3.5 text-muted-foreground" accessibilityLabel={t("drive.inDrive")} />
+      </If>
+      <Text class={cn("shrink-0 text-xs", notice() === undefined ? "text-muted-foreground" : "text-destructive")}>{notice() ?? tile().kind}</Text>
     </View>
   );
   effect(() => {

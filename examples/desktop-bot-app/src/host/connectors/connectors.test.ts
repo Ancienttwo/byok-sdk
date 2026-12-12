@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GoogleView } from '../../bridge/domains/google.ts';
 import { HostStore } from '../store/store.ts';
 import type { WatchConnectionView } from '../watch/types.ts';
-import { checkConnectorSwitch, connectorsParams, connectorsView, driveConnection, setConnectorParams } from './view.ts';
+import { checkConnectorSwitch, connectorsParams, connectorsView, driveConnection, notionConnection, setConnectorParams } from './view.ts';
 
 function store() {
   const s = HostStore.open(':memory:');
@@ -31,7 +31,7 @@ describe('Bot connector switches (ADR-059 D14)', () => {
     s.close();
   });
 
-  it('shows Cloudflare with the device connection and the Bot switch; a build without watches shows none', () => {
+  it('includes Notion even without a watch template and projects the Bot switch and expired grant', () => {
     const s = store();
     s.setBotConnector('a', 'cloudflare', true);
     expect(connectorsView(s, 'a', [cloudflare('connected', 2)])).toEqual({ connectors: [{ id: 'cloudflare', connection: 'connected', enabled: true, watches: 2 }] });
@@ -47,10 +47,14 @@ describe('Bot connector switches (ADR-059 D14)', () => {
     expect(() => checkConnectorSwitch('cloudflare', 'connected', true)).not.toThrow();
     expect(() => checkConnectorSwitch('cloudflare', 'upgrade_needed', true)).not.toThrow();
     expect(() => checkConnectorSwitch('cloudflare', 'none', false)).not.toThrow();
+    expect(() => checkConnectorSwitch('notion', notionConnection({ state: 'none' }), true)).toThrow(/connect Notion/);
+    expect(() => checkConnectorSwitch('notion', notionConnection({ state: 'expired' }), true)).toThrow(/^connector_not_connected/);
+    expect(() => checkConnectorSwitch('notion', notionConnection({ state: 'connected' }), true)).not.toThrow();
   });
 
   it('admits the Drive switch only for a Google connection with the Drive grant', () => {
     const s = store();
+    const none = { state: 'none' } as const;
     const google: GoogleView = { state: 'connected', services: { drive: false }, email: 'me@example.com', login: null };
     expect(() => checkConnectorSwitch('google_drive', driveConnection(google), true)).toThrow(/connect Google Drive/);
     const granted = { ...google, services: { drive: true } };

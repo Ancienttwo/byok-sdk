@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { MARKET_DATA_TOOLSET_ID } from "../../../../src/host/market-data/identity.ts";
 import type { ToolsetRegistryView, ToolsetView } from "../../../../src/bridge/domains/settings.ts";
-import { formatNumber, t } from "../../i18n.ts";
+import { t } from "../../i18n.ts";
 import { SheetSection } from "./SheetSection.tsx";
 import { Badge, type BadgeVariant, Button, Card, Checkbox, Spinner } from "../../ui/index.ts";
 
@@ -83,13 +83,9 @@ export function BotToolsPanel(props: {
               <Each of={props.registry?.toolsets ?? []} key={(toolset) => toolset.id}>
                 {(toolset) => {
                   const attention = () => ATTENTION[toolset().lifecycle];
-                  const detail = () => t("profile.toolsetDetail", {
-                    exposure: t(`mcp.exposure.${toolset().exposure}`),
-                    count: formatNumber(toolset().servers.length),
-                  });
                   return (
                     <View class="min-h-11 px-3 py-1.5 flex-row items-center gap-3">
-                      <View class="flex-1 min-w-0 gap-0.5">
+                      <View class="flex-1 min-w-0">
                         <Checkbox
                           testID={`conv-toolset-${toolset().id}`}
                           label={toolset().id}
@@ -97,7 +93,6 @@ export function BotToolsPanel(props: {
                           disabled={props.disabled || props.loading}
                           onChange={(checked) => props.onToggle(toolset().id, checked)}
                         />
-                        <Text class="text-xs pl-6 text-muted-foreground">{detail()}</Text>
                       </View>
                       <If
                         when={attention()}
@@ -120,7 +115,6 @@ export function BotToolsPanel(props: {
               </View>
             )}
           </If>
-          <Text class="text-xs px-1 text-muted-foreground">{t("profile.toolsetsHint")}</Text>
         </View>
       </If>
     </SheetSection>

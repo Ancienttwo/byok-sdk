@@ -84,6 +84,7 @@ import {
 import { toBridgeCallError } from "./src/bridge.ts";
 import { cn, overlayOpen, setUiStrings, Spinner, Toaster, uiFont, type ToastData, type ToastNotify } from "./src/ui/index.ts";
 import { WindowTitleBar } from "./src/components/index.ts";
+import { autoSaveToDrive } from "./src/features/conversation/reports/drive.ts";
 
 function routeTitle(current: Route): string {
   if (current.mode === "settings") return t(`settings.page.${current.page}`);
@@ -114,6 +115,7 @@ export function App() {
   void loadPaneWidths();
   void loadSnoozes();
   void loadNotifyPrefs();
+  autoSaveToDrive();
   /** The shell (sidebar, page, inspector) shows: the Host runs and onboarding is done. */
   const shellShown = () => hostGate() === null && !onboardingPending() && !showOnboarding();
   const win = isAvailable ? currentWindow() : null;

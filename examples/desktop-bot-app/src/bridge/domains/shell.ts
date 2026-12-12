@@ -7,6 +7,7 @@
 import type { BridgeDomain } from '../domain.ts';
 import type { SupervisedHostState } from '../protocol.ts';
 import type { AsideSet, Move } from '../../recovery/types.ts';
+import type { PageRef } from './bot.ts';
 
 export interface ShellView {
   /** Main's last view of the Host; null until the first Host state arrived. */
@@ -60,6 +61,16 @@ export interface ShellMethods {
    */
   'shell.print': { params: { name: string; html: string }; result: { path: string } };
   /**
+   * ADR-0070 D5: asks the Host (`bot.pageFile`) for a stored page artifact version's static shell HTML path and opens
+   * it in the user's default browser via `open_path`. The renderer passes only `PageRef`, never HTML or a path.
+   */
+  'shell.openPage': { params: PageRef; result: { path: string } };
+  /**
+   * ADR-0070 D5, D7: asks the Host (`bot.pageFile`) for a stored page version's shell HTML file, opens a native `.html`
+   * save dialog with the Host's suggested name, and copies the shell file to the user's chosen path. Null when cancelled.
+   */
+  'shell.savePage': { params: PageRef; result: { path: string } | null };
+  /**
    * The macOS privacy permissions computer use needs, as this app holds them now (ADR-058 D7); null on other platforms,
    * which ask for none. macOS charges them to the app, so the app process answers, never the Host.
    */
@@ -86,6 +97,7 @@ export const SHELL_DOMAIN = {
   renderer: [],
   main: [
     'shell.state', 'shell.restore', 'shell.startFresh', 'shell.pickFile', 'shell.pickFolder', 'shell.openMemory', 'shell.saveFile', 'shell.print',
+    'shell.openPage', 'shell.savePage',
     'shell.computerAccess', 'shell.requestComputerAccess', 'shell.openVoiceSettings',
   ],
   shellToHost: [],

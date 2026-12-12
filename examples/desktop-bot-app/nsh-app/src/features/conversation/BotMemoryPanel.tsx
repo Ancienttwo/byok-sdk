@@ -53,7 +53,7 @@ export function noteTitle(name: string): string {
 function residentSummary(resident: NonNullable<BotMemory["resident"]>): string {
   if (resident.text === null) return t("memory.summaryLong");
   const count = rememberedCount(resident.text);
-  if (count === 0 && resident.text.trim() === "") return t("memory.summaryEmpty");
+  if (count === 0 && resident.text.trim() === "") return t("memory.summaryNone");
   const topics = rememberedTopics(resident.text);
   return topics.length > 0
     ? tCount("memory.summaryTopics", count, { topics: topics.join(t("memory.topicSeparator")) })
@@ -128,11 +128,6 @@ export function BotMemoryPanel(props: {
           <Text class="text-sm text-muted-foreground">{t("memory.loading")}</Text>
         </View>
       </If>
-      <If when={props.creating}>
-        <Card size="xs">
-          <Text testID="conv-memory-new" class="text-sm text-muted-foreground">{t("memory.newBot")}</Text>
-        </Card>
-      </If>
       <If when={ready()}>
         {(memory) => (
           <Card size="xs" class="p-0 gap-0">
@@ -194,16 +189,12 @@ export function BotMemoryPanel(props: {
             )}
           </If>
         </Card>
-        <View class="px-1 flex-row flex-wrap items-center gap-1">
-          <Text class="text-xs text-muted-foreground">{t("memory.tidyAbout")}</Text>
+        <View class="px-1 flex-row">
           <Button testID="conv-memory-dreaming-settings" variant="link" size="sm" onPress={props.onDreamingSettings}>
             {t("memory.tidySettings")}
           </Button>
         </View>
       </SheetSection>
-      <If when={!props.creating}>
-        <Text class="px-1 text-xs text-muted-foreground">{t("memory.viewHint")}</Text>
-      </If>
     </View>
   );
 }

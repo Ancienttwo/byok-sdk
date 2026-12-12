@@ -1,11 +1,12 @@
 import { signal, Text, View, type JSX } from "nsh";
 import { t } from "../../i18n.ts";
-import { setSettingsDetailsOpen, settingsDetailsOpen, type SettingsPage } from "../../store.ts";
-import { Button, Collapsible, CollapsibleTrigger, cn, SERIF } from "../../ui/index.ts";
+import type { SettingsPage } from "../../store.ts";
+import { Button, cn, SERIF } from "../../ui/index.ts";
 
 /**
- * The pieces every settings page is built from (DESIGN.md §21): the intro line with the page's actions, titled sections
- * in the platform's settings look (`SettingsGroup`, `settingsLook`), and the Technical details disclosure.
+ * The pieces every settings page is built from (DESIGN.md §21): the page's action bar and titled sections in the
+ * platform's settings look (`SettingsGroup`, `settingsLook`). A control is its name and its state (owner 2026-12-11): no
+ * row, section or page carries a sentence that explains it, and no page shows developer facts.
  */
 
 /**
@@ -49,13 +50,18 @@ export function ErrorText(props: { message: string; testID?: string; class?: str
   );
 }
 
-/** The line under the window's page title: what the page is for, and the page's actions. */
+/**
+ * The line under the window's page title: a short state (`settings.wait`) on the left, the page's actions on the right.
+ * Never a description of the page: the page says what it is by its rows.
+ */
 export function PageIntro(props: { text?: string; testID?: string; children?: JSX.Element }) {
   return (
-    <View testID={props.testID} class="flex-row flex-wrap items-center gap-3">
-      <Text class="text-sm flex-1 min-w-48 text-muted-foreground">{props.text ?? ""}</Text>
-      <View class="flex-row flex-wrap items-center gap-2">{props.children}</View>
-    </View>
+    <If when={props.text !== undefined || props.children !== undefined}>
+      <View testID={props.testID} class="flex-row flex-wrap items-center gap-3">
+        <Text class="text-sm flex-1 min-w-48 text-muted-foreground">{props.text ?? ""}</Text>
+        <View class="flex-row flex-wrap items-center gap-2">{props.children}</View>
+      </View>
+    </If>
   );
 }
 
@@ -80,13 +86,12 @@ export function SettingsGroup(props: { testID?: string; children?: JSX.Element }
 /**
  * A titled group in the settings look (`SettingsGroup`, DESIGN.md §21): the content of a `rows` section is `Row`s; a
  * `card` section holds other content (a `ListItem` list, a form) above the group's closing hairline; a `bare` section
- * stacks content that draws its own frame (`Notice`s, or a `role="list"` view in `settingsLook.group`). A trailing control sits beside the title, help text under the group.
+ * stacks content that draws its own frame (`Notice`s, or a `role="list"` view in `settingsLook.group`). A trailing control sits beside the title.
  */
 export function Section(props: {
   title: string;
   testID?: string;
   trailing?: JSX.Element;
-  help?: readonly string[];
   kind?: "rows" | "card" | "bare";
   children?: JSX.Element;
 }) {
@@ -106,21 +111,18 @@ export function Section(props: {
       ) : (
         <SettingsGroup>{props.children}</SettingsGroup>
       )}
-      <Each of={props.help ?? []} key="index">
-        {(line) => <Text class="text-xs text-muted-foreground">{line()}</Text>}
-      </Each>
     </View>
   );
 }
 
 /**
  * One row of a `rows` section in the platform's settings row look (`settingsLook.row`, as `SettingsRow` draws it): a
- * label and its description on the leading side, the controls on the trailing side, wrapping under the label when
- * narrow. Unlike `SettingsRow` it takes several controls, a value text or a top-aligned body.
+ * label and, under it, its current state (a value or a status such as "12 MB" or "Running", never a sentence that
+ * explains the control) on the leading side, the controls on the trailing side, wrapping under the label when narrow.
  */
 export function Row(props: {
   label?: string;
-  description?: string;
+  status?: string;
   testID?: string;
   start?: boolean;
   children?: JSX.Element;
@@ -133,56 +135,12 @@ export function Row(props: {
       <If when={props.label !== undefined}>
         <View class="flex-1 min-w-40 gap-0.5">
           <Text class="text-sm text-foreground">{props.label ?? ""}</Text>
-          <If when={Boolean(props.description)}>
-            <Text class="text-xs text-muted-foreground">{props.description ?? ""}</Text>
+          <If when={Boolean(props.status)}>
+            <Text class="text-xs text-muted-foreground">{props.status ?? ""}</Text>
           </If>
         </View>
       </If>
       {props.children}
-    </View>
-  );
-}
-
-export interface DetailFact {
-  readonly label: string;
-  readonly value: string;
-  readonly mono?: boolean;
-}
-
-/** One label and value, read as one element by a screen reader; mono values are selectable (paths, ids, commands). */
-export function FactLine(props: DetailFact) {
-  return (
-    <View class="flex-row gap-3" accessible accessibilityLabel={t("common.fact", { label: props.label, value: props.value })}>
-      <Text class="text-xs basis-1/3 min-w-0 text-muted-foreground">{props.label}</Text>
-      <If
-        when={props.mono}
-        else={<Text class="text-xs flex-1 min-w-0 text-foreground">{props.value}</Text>}
-      >
-        <View selectable class="flex-1 min-w-0">
-          <Text class="text-xs font-mono text-foreground">{props.value}</Text>
-        </View>
-      </If>
-    </View>
-  );
-}
-
-/**
- * The facts a person does not act on. `id` names the disclosure in the store, so it stays open across page switches
- * and re-reads.
- */
-export function TechnicalDetails(props: { id: string; testID?: string; facts: readonly DetailFact[] }) {
-  return (
-    <View class="border-b border-border pb-2">
-      <Collapsible
-        open={settingsDetailsOpen(props.id)}
-        trigger={<CollapsibleTrigger testID={props.testID} open={settingsDetailsOpen(props.id)} onOpenChange={(open) => setSettingsDetailsOpen(props.id, open)}>{t("settings.technicalDetails")}</CollapsibleTrigger>}
-      >
-        <View class="gap-2 pt-2">
-        <Each of={props.facts} key="index">
-          {(fact) => <FactLine label={fact().label} value={fact().value} mono={fact().mono} />}
-        </Each>
-        </View>
-      </Collapsible>
     </View>
   );
 }

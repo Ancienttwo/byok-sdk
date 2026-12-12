@@ -3,6 +3,8 @@ import { cn, Foreground } from "./utils.tsx";
 import activitySvg from "../../assets/icons/activity.svg";
 import archiveSvg from "../../assets/icons/archive.svg";
 import arrowDownSvg from "../../assets/icons/arrow-down.svg";
+import arrowLeftSvg from "../../assets/icons/arrow-left.svg";
+import arrowRightSvg from "../../assets/icons/arrow-right.svg";
 import arrowUpSvg from "../../assets/icons/arrow-up.svg";
 import badgeCheckSvg from "../../assets/icons/badge-check.svg";
 import blocksSvg from "../../assets/icons/blocks.svg";
@@ -19,6 +21,8 @@ import circleDotSvg from "../../assets/icons/circle-dot.svg";
 import circlePauseSvg from "../../assets/icons/circle-pause.svg";
 import circleXSvg from "../../assets/icons/circle-x.svg";
 import clockSvg from "../../assets/icons/clock.svg";
+import cloudCheckSvg from "../../assets/icons/cloud-check.svg";
+import downloadSvg from "../../assets/icons/download.svg";
 import copySvg from "../../assets/icons/copy.svg";
 import ellipsisSvg from "../../assets/icons/ellipsis.svg";
 import externalLinkSvg from "../../assets/icons/external-link.svg";
@@ -29,6 +33,7 @@ import folderSearchSvg from "../../assets/icons/folder-search.svg";
 import gaugeSvg from "../../assets/icons/gauge.svg";
 import globeSvg from "../../assets/icons/globe.svg";
 import gripVerticalSvg from "../../assets/icons/grip-vertical.svg";
+import handSvg from "../../assets/icons/hand.svg";
 import hashSvg from "../../assets/icons/hash.svg";
 import historySvg from "../../assets/icons/history.svg";
 import inboxSvg from "../../assets/icons/inbox.svg";
@@ -55,6 +60,7 @@ import panelLeftSvg from "../../assets/icons/panel-left.svg";
 import panelRightSvg from "../../assets/icons/panel-right.svg";
 import pencilSvg from "../../assets/icons/pencil.svg";
 import plugSvg from "../../assets/icons/plug.svg";
+import printerSvg from "../../assets/icons/printer.svg";
 import plusSvg from "../../assets/icons/plus.svg";
 import powerSvg from "../../assets/icons/power.svg";
 import refreshCwSvg from "../../assets/icons/refresh-cw.svg";
@@ -81,6 +87,8 @@ export type IconName =
   | "activity"
   | "archive"
   | "arrow-down"
+  | "arrow-left"
+  | "arrow-right"
   | "arrow-up"
   | "badge-check"
   | "blocks"
@@ -97,6 +105,8 @@ export type IconName =
   | "circle-pause"
   | "circle-x"
   | "clock"
+  | "cloud-check"
+  | "download"
   | "copy"
   | "ellipsis"
   | "external-link"
@@ -107,6 +117,7 @@ export type IconName =
   | "gauge"
   | "globe"
   | "grip-vertical"
+  | "hand"
   | "hash"
   | "history"
   | "inbox"
@@ -133,6 +144,7 @@ export type IconName =
   | "panel-right"
   | "pencil"
   | "plug"
+  | "printer"
   | "plus"
   | "power"
   | "refresh-cw"
@@ -155,6 +167,8 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "activity": activitySvg,
   "archive": archiveSvg,
   "arrow-down": arrowDownSvg,
+  "arrow-left": arrowLeftSvg,
+  "arrow-right": arrowRightSvg,
   "arrow-up": arrowUpSvg,
   "badge-check": badgeCheckSvg,
   "blocks": blocksSvg,
@@ -171,6 +185,8 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "circle-pause": circlePauseSvg,
   "circle-x": circleXSvg,
   "clock": clockSvg,
+  "cloud-check": cloudCheckSvg,
+  download: downloadSvg,
   "copy": copySvg,
   "ellipsis": ellipsisSvg,
   "external-link": externalLinkSvg,
@@ -181,6 +197,7 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "gauge": gaugeSvg,
   "globe": globeSvg,
   "grip-vertical": gripVerticalSvg,
+  "hand": handSvg,
   "hash": hashSvg,
   "history": historySvg,
   "inbox": inboxSvg,
@@ -207,6 +224,7 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "panel-right": panelRightSvg,
   "pencil": pencilSvg,
   "plug": plugSvg,
+  "printer": printerSvg,
   "plus": plusSvg,
   "power": powerSvg,
   "refresh-cw": refreshCwSvg,
