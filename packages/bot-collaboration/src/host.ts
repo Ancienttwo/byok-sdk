@@ -16,6 +16,7 @@ import { rootBudgetOverride, rootBudgetPolicy, rootBudgetSpent, type DelegationT
 import { delegationCancelAnswer, type DelegationCancelResult, type IntentCancelResult, type TurnCancelResult } from './rules/delegation.js';
 import type { Command, CommandPorts, KeylessCommand } from './rules/commands.js';
 import type { OutcomePorts } from './rules/outcome.js';
+import type { MatchStandingRule } from './rules/standing-rules.js';
 import { type MessageDisposition } from './rules/message.js';
 import { commitInRows, retainInLedger, writeLedger, type CardConnector, type CardStart, type CommitResult } from './commit.js';
 import type { CardSettle, CardSettleResult } from './rules/cards.js';
@@ -248,6 +249,12 @@ export interface BotOptions {
    * Defaults to `maxDurationMs = 2 * 60 * 60 * 1000` (2 hours) and no `maxCost` cap.
    */
   rootBudget?: RootBudgetPolicy;
+  /**
+   * Synchronous standing-rule matcher (ADR-0084). Called inside the outcome / watch-check commit transaction when a
+   * `confirmable_action` card is staged; returning a rule id immediately confirms the card with `confirmedBy: 'rule'`
+   * and `confirmedRuleId`. Never called for `propose_rule` cards.
+   */
+  matchStandingRule?: MatchStandingRule;
 }
 /** Synchronous. A throw or a thenable leaves the intent open, and `drain()` rejects. */
 export type HostIntentHandler = (document: unknown, transaction: OutcomeTransaction) => void;
@@ -603,6 +610,7 @@ export class BotCollaboration {
   private commitBotOutcome(state: CollaborationState, key: string, taskId: string, document: unknown, tx: OutcomeTransaction): void {
     commitBotOutcomeInHost({
       ledger: this.ledger, now: this.now, rootBudget: this.rootBudget, connector: this.options.connector, pendingTurnCancels: this.pendingTurnCancels,
+      matchStandingRule: this.options.matchStandingRule,
       commitCallback: (st, rows, id, cmd, ports) => this.commitCallback(st, rows, id, cmd, ports),
       deliverPort: (st, id) => this.deliverPort(st, id),
       providersFor: (l, st, botId, now, limit) => this.providersFor(l, st, botId, now, limit),

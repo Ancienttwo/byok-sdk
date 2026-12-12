@@ -29,6 +29,8 @@ export function cardTitle(subject: CardSubject): string {
       return t(`effects.card.title.${subject.action}`);
     case "bot":
       return t("effects.card.title.bot");
+    case "rule_proposal":
+      return t("effects.card.title.rule_proposal");
     case "secret":
       return t("effects.card.title.secret");
     case "other":

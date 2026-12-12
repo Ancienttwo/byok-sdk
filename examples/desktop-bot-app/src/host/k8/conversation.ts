@@ -11,10 +11,11 @@ import type { ByokServer, DueWake } from '@byok-sdk/server';
 import { HostLedger, type Json } from '@byok-sdk/server/execution-core';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { CREATE_BOT_BRANCH } from '../conversation/create-bot.ts';
+import { standingRuleConnector, StandingRulesService } from '../rules/service.ts';
 import type { HostStore } from '../store/store.ts';
 import type { TurnUsageSink } from '../usage/types.ts';
 import type { TaskOwner } from '../task-links.ts';
-import type { BotProfile, InputEntry, Roster, TurnProjection, WidgetActionSubmission, WidgetCaller } from '../store/types.ts';
+import type { BotProfile, HiddenRootKind, InputEntry, Roster, TurnProjection, WidgetActionSubmission, WidgetCaller } from '../store/types.ts';
 
 /** Room for the templates' base instruction above K8's default `instructionMaxBytes` (#2922). */
 export const HOST_INSTRUCTION_ALLOWANCE_BYTES = 8 * 1024;
@@ -38,7 +39,7 @@ export const k8LedgerTenant = (productId: string): string => `product:${productI
 
 /** All Bot Turn actions offered on this Host (K8 places `confirmable_action` on executor thread Turns only). */
 const TURN_ACTIONS = [
-  'delegate', 'cancel_delegation', 'ask_user', 'confirmable_action', 'create_routine', 'update_routine', 'cancel_routine',
+  'delegate', 'cancel_delegation', 'ask_user', 'confirmable_action', 'propose_rule', 'create_routine', 'update_routine', 'cancel_routine',
   'open_thread', 'message_thread', 'forward_to_thread', 'retitle_thread', 'retarget_thread', 'react',
 ] as const satisfies readonly NonNullable<NonNullable<OutcomeOffer['actions']>['turn']>[number][];
 
@@ -89,6 +90,8 @@ export interface ConversationOptions {
   readonly draftChoices: (botId: string) => DraftChoices;
   /** Bot-roster connector chained after the watch connector to handle confirmed `create_bot` cards. */
   readonly botCreator: (port: CardPort, conversation: () => Conversation) => (card: CardStart, signal: AbortSignal) => boolean;
+  /** Standing auto-confirm rules service (ADR-0084); defaults to a service over `store`. */
+  readonly standingRules?: StandingRulesService;
   /** Signalled after outbox projections reach the store, so views reading it refresh. */
   readonly changed?: () => void;
   readonly now?: () => number;
@@ -156,6 +159,7 @@ export class Conversation {
   readonly bot: BotCollaboration;
   /** K8's current `models`: `options.models` until {@link setModels} replaces them. */
   private models: Readonly<Record<string, BotExecutionTemplate>>;
+  private closed = false;
   private constructor(options: ConversationOptions, bot: BotCollaboration) {
     this.options = options;
     this.bot = bot;
@@ -170,6 +174,7 @@ export class Conversation {
       return conversation;
     };
     const offer = hostOffer(options);
+    const rules = options.standingRules ?? new StandingRulesService(options.store, options.changed ?? (() => {}));
     const ledger = new HostLedger(options.ledgerFile, k8LedgerTenant(options.productId), botLedgerOptions);
     let bot: BotCollaboration;
     try {
@@ -184,6 +189,7 @@ export class Conversation {
         instructionMaxBytes: DEFAULT_INSTRUCTION_MAX_BYTES + HOST_INSTRUCTION_ALLOWANCE_BYTES,
         outcome: offer,
         draftChoices: options.draftChoices,
+        matchStandingRule: (botId, action) => rules.match(botId, action),
         connector: (() => {
           const port: CardPort = {
             owner: cardId => cardOwner(bound().bot, cardId),
@@ -192,6 +198,7 @@ export class Conversation {
           const chain = [
             ...(options.watches ? [options.watches.connector(port)] : []),
             options.botCreator(port, bound),
+            standingRuleConnector({ rules, changed: () => options.changed?.(), closed: () => conversation?.closed ?? true }, port),
           ];
           return {
             start: (card, signal) => {
@@ -421,10 +428,14 @@ export class Conversation {
   /** Archives a Bot for good: the store commits the roster, then K8 receives it. */
   async archiveBot(id: string): Promise<void> { await this.applyRoster(this.options.store.archiveBot(id)); }
 
+  /** Current model execution templates registered with K8. */
+  modelTemplates(): Readonly<Record<string, BotExecutionTemplate>> { return this.models; }
+
   /** The id of a Bot's `main` thread, where the owner talks to its coordinator. */
   mainThreadId(botId: string): string { return this.bot.mainThreadId(botId); }
 
   async close(): Promise<void> {
+    this.closed = true;
     try {
       await this.bot.close();
     } finally {
@@ -455,13 +466,24 @@ export class Conversation {
       const turns = this.bot.snapshot().turns;
       const turn = turns[turnId];
       const topics = this.topicRoots(botId);
+      const hidden = this.hiddenRoots(botId);
       // A forward runs before the Host records it: it belongs to the topic of the reply it forwards.
       const source = turn?.forwardedFrom === undefined ? undefined : turns[turn.forwardedFrom.turnId];
       const topic = turn === undefined ? undefined : topics.get(turn.root) ?? (source && this.topicRoots(source.botId).get(source.root));
       if (turn?.source === 'answer' && topic !== undefined) {
-        this.options.store.recordTopicForward(turn.root, topic, botId);
+        this.options.store.recordTopicForward(turn.root, topic, botId, 'answer');
       }
-      rows = rows.filter(row => topics.get(row.projection.root) === topic);
+      if (topic !== undefined) {
+        rows = rows.filter(row => topics.get(row.projection.root) === topic);
+      } else if (turn !== undefined && hidden.has(turn.root)) {
+        rows = rows.filter(row => row.projection.root === turn.root);
+      } else {
+        const answerRoot = turn?.source === 'answer' ? turn.root : undefined;
+        const hiddenOrigin = answerRoot === undefined ? undefined : this.answerHiddenRoot(botId, threadId, answerRoot, hidden);
+        rows = hiddenOrigin !== undefined
+          ? rows.filter(row => row.projection.root === hiddenOrigin || row.projection.root === answerRoot)
+          : rows.filter(row => topics.get(row.projection.root) === undefined && !hidden.has(row.projection.root));
+      }
     }
     return rows
       .map(turn => historyRowFromTurn({ ...turn.projection, ...(turn.reply === undefined ? {} : { reply: turn.reply }) }));
@@ -504,6 +526,41 @@ export class Conversation {
       }
     }
     return forwards;
+  }
+
+  /** Roots of hidden background `main` inputs for `botId` (e.g. periodic cross-topic conflict checks). */
+  hiddenRoots(botId: string): Map<string, HiddenRootKind> {
+    const inputs = this.options.store.botHiddenInputs(botId);
+    const roots = new Map<string, HiddenRootKind>();
+    if (!inputs.length) return roots;
+    const threadId = this.bot.mainThreadId(botId);
+    const turnByAction = new Map<string, string>();
+    for (const entry of this.options.store.transcript(threadId)) {
+      if (entry.kind === 'input' && entry.turnId !== undefined) turnByAction.set(entry.actionId, entry.turnId);
+    }
+    const storedByTurn = new Map(this.options.store.turns(botId).map(turn => [turn.turnId, turn]));
+    for (const { actionId, kind } of inputs) {
+      const turnId = turnByAction.get(actionId);
+      const root = turnId !== undefined
+        ? (storedByTurn.get(turnId)?.root ?? turnId)
+        : this.bot.inputRoot(actionId, { threadId });
+      if (root !== undefined) roots.set(root, kind);
+    }
+    return roots;
+  }
+
+  private answerHiddenRoot(botId: string, threadId: string, answerRoot: string, hidden: ReadonlyMap<string, HiddenRootKind>): string | undefined {
+    if (!hidden.size) return undefined;
+    const state = this.bot.snapshot();
+    const storedByTurn = new Map(this.options.store.turns(botId).map(turn => [turn.turnId, turn]));
+    for (const question of Object.values(state.questions)) {
+      if (question.answer === undefined || hash(['answer', question.id]) !== answerRoot) continue;
+      const origin = state.turns[question.turnId] ?? storedByTurn.get(question.turnId);
+      if (origin && origin.botId === botId && origin.threadId === threadId && hidden.has(origin.root)) {
+        return origin.root;
+      }
+    }
+    return undefined;
   }
 
   /**
@@ -577,7 +634,7 @@ export class Conversation {
     const turn = value as unknown as TurnProjection;
     if (turn.source === 'answer' && turn.threadId === this.bot.mainThreadId(turn.botId)) {
       const topicId = this.topicRoots(turn.botId).get(turn.root);
-      if (topicId !== undefined) this.options.store.recordTopicForward(turn.root, topicId, turn.botId);
+      if (topicId !== undefined) this.options.store.recordTopicForward(turn.root, topicId, turn.botId, 'answer');
     }
     const conclusion = turn.conclusion;
     const terminalState = conclusion === 'succeeded' ? 'complete' : conclusion === 'failed' || conclusion === 'cancelled' ? conclusion : undefined;

@@ -7,6 +7,7 @@ import { openDelegations, type DelegationView } from './delegation.js';
 import { RUN_DEADLINE_MAX_MS, RUN_DEADLINE_MIN_MS } from './cards.js';
 import { forwardRefs, isMainThread, NEW_THREADS, reactRefs, threadOverview, type Thread, type ThreadOverviewMeta, type ThreadsState } from './threads.js';
 import { botWatchContext, isWatchAction, WATCH_RUN_DEADLINE_MS, watchBranches, type WatchConnection, type WatchContext, type WatchesState } from './watches.js';
+import { PROPOSE_RULE_ACTION, PROPOSE_RULE_RUN_DEADLINE_MS } from './standing-rules.js';
 import type { ContextBotWorkspace } from './context-scope.js';
 import type { MailboxState } from './mailbox.js';
 
@@ -57,7 +58,7 @@ export interface ContextState extends DelegationView {
   };
 }
 /** The actions of a Bot Turn across coordinator and executor roles, and the extra actions of an owner Main Bot `main` Turn. */
-export const TURN_ACTIONS = ['delegate', 'cancel_delegation', 'ask_user', 'confirmable_action', 'create_routine', 'update_routine', 'cancel_routine',
+export const TURN_ACTIONS = ['delegate', 'cancel_delegation', 'ask_user', 'confirmable_action', 'propose_rule', 'create_routine', 'update_routine', 'cancel_routine',
   'open_thread', 'message_thread', 'forward_to_thread', 'retitle_thread', 'retarget_thread', 'react'] as const;
 export const MAIN_ACTIONS = ['team_note', 'cancel_delegation'] as const;
 export type TurnAction = typeof TURN_ACTIONS[number];
@@ -100,6 +101,7 @@ const confirmableFragment = (specs: readonly ConfirmableSpec[]) =>
  */
 export function runDeadlineOf(offer: CheckedOffer | undefined, action: string): number | undefined {
   if (isWatchAction(action)) return WATCH_RUN_DEADLINE_MS;
+  if (action === PROPOSE_RULE_ACTION) return PROPOSE_RULE_RUN_DEADLINE_MS;
   return (offer?.confirmable ?? DEFAULT_CONFIRMABLE).find(spec => spec.action === action)?.runDeadlineMs;
 }
 /**
@@ -149,7 +151,11 @@ export function outcomeOffer(offer: OutcomeOffer): CheckedOffer {
       }
     }
     // ADR-059 D9: K8 declares the `watch_*` branches itself from the Host's watch facts.
-    for (const spec of confirmable) if (isWatchAction(spec.action)) throw new Error(`The confirmable action ${spec.action} is K8's own watch branch`);
+    // ADR-0084: `propose_rule` is reserved for Bot standing-rule proposals.
+    for (const spec of confirmable) {
+      if (isWatchAction(spec.action)) throw new Error(`The confirmable action ${spec.action} is K8's own watch branch`);
+      if (spec.action === PROPOSE_RULE_ACTION) throw new Error(`The confirmable action ${spec.action} is K8's own standing-rule proposal branch`);
+    }
     // The protocol checks each draft: the K7 subset and a finite bound.
     if (confirmable.length) composeBotTurnOutcomeSchema({ confirmable_action: confirmableFragment(confirmable) });
   }
@@ -264,6 +270,7 @@ const EXECUTOR_PROMPT_LINES: ReadonlyArray<ReadonlyArray<PromptPart>> = [
   [[['delegate'], 'For work that needs another turn, first send a short acknowledgement, then delegate to yourself with a clear work request. Each thread permits at most four continuations; self delegation does not increase hop. A failed or cancelled continuation is a visible failure.']],
   [[['ask_user'], 'Use ask_user when you need owner input or a decision. Every single_choice must set recommended to an option id and undoable honestly (true only if the owner can reverse the choice after it takes effect), may include a brief consequence per option, and may set expires (minutes and a default option id) only when a sensible default exists.']],
   [[['confirmable_action'], "Request external effects that require approval with confirmable_action. Wait for the owner's confirmation."]],
+  [[['propose_rule'], 'Use propose_rule to suggest a standing auto-confirm rule for a confirmable action only after the owner has confirmed that same action at least twice. Only the owner can add a rule.']],
   [[['open_thread'], 'Use open_thread to start an analysis thread with a chosen provider and short reason when a watch hit needs investigation.', true]],
   [[['cancel_delegation'], 'Use cancel_delegation to cancel open delegations started by this thread.']],
   [[['react'], 'Use react to add an emoji reaction to a human message of this thread by its messageRef.']],
@@ -384,7 +391,12 @@ export function outcomeSchema(botId: string, state: ContextState, turn?: Turn, m
     const offered = choices ? applyDraftChoices(offer, choices) : offer?.confirmable ?? DEFAULT_CONFIRMABLE;
     const confirmable = [...watch && !own ? offered.filter(spec => !watch.hostBranches.includes(spec.action)) : offered, ...watchBranches(state, botId, own, turn)];
     if (confirmable.length > CONFIRMABLE_MAX) throw new Error(`An offer with its watch branches has at most ${CONFIRMABLE_MAX} confirmable actions`);
-    if (confirmable.length) Object.assign(effects, { confirmable_action: confirmableFragment(confirmable) });
+    if (confirmable.length) {
+      Object.assign(effects, {
+        confirmable_action: confirmableFragment(confirmable),
+        propose_rule: f.proposeRule({ actions: confirmable.map(spec => spec.action) as unknown as NonEmptyIds }),
+      });
+    }
     const ownOpen = openDelegations(state, turn!, false).items.map(d => d.id);
     const fragments: BotTurnOutcomeFragments = allow({
       ...(turn!.refusalReport ? {} : { delegate: f.delegate({ to: [botId] }) }),
