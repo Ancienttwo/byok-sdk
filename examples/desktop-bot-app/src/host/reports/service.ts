@@ -165,10 +165,9 @@ function resolveBlocks(spec: ReportLayoutSpec, scope: ReportScope, { registry }:
     }
     const kind = registry.kindClass(block.kind);
     if (kind !== 'host_bound') return { ok: false, index, rule: kind === undefined ? 'block_ref_unknown_kind' : 'block_ref_model_filled' };
-    const source = registry.sourceOf(block);
-    if (source !== undefined && sources.has(source)) return { ok: false, index, rule: 'block_ref_duplicate' };
     const resolved = registry.resolve(block, scope);
     if (!resolved.ok) return { ok: false, index, rule: resolved.rule };
+    if (sources.has(resolved.value.source)) return { ok: false, index, rule: 'block_ref_duplicate' };
     sources.add(resolved.value.source);
     blocks.set(block.blockId, resolved.value);
   }

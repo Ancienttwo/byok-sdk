@@ -200,7 +200,8 @@ export interface Refusal {
   readonly message?: string;
 }
 
-const TOKEN = /^No cited block shows the number (.+); write only numbers that the cited blocks display$/s;
+/** gen-ui's message names the model's number; the Host appends its own advice (`genui/errors.ts`). */
+const TOKEN = /contains unsupported number "(.+)"\. No cited block shows this number; /s;
 
 function decodeOutput(output: unknown): unknown {
   if (typeof output !== 'object' || output === null) return undefined;
