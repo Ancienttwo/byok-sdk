@@ -2164,6 +2164,7 @@ describe('group topic memory follow-ups (#3049)', () => {
           { id: 'prod', label: 'Production', consequence: 'Live traffic' },
         ],
         recommended: 'staging',
+        undoable: true,
       },
     }, true, 'Choose target.');
     await ended(fx, wTurn);
@@ -2236,19 +2237,27 @@ describe('group topic memory follow-ups (#3049)', () => {
     await (await running(fx, cardResultTurn)).finish({}, true, 'Skipped creating Analyst.');
     await ended(fx, cardResultTurn, READER.id);
 
+    const snap = fx.conversation.bot.snapshot();
+    const choiceAt = snap.questions[choiceQ.id]!.answeredAt!;
+    const textAt = snap.questions[textQ.id]!.answeredAt!;
+    const cardAt = snap.cards[card.id]!.decidedAt!;
+    expect(choiceAt).toBeGreaterThan(0);
+    expect(textAt).toBeGreaterThanOrEqual(choiceAt);
+    expect(cardAt).toBeGreaterThanOrEqual(textAt);
+
     const view = await topics.topic(topicId);
     expect(view.decisions).toHaveLength(4);
     for (let i = 1; i < view.decisions.length; i++) {
       expect(view.decisions[i]!.at).toBeGreaterThanOrEqual(view.decisions[i - 1]!.at);
     }
     expect(view.decisions).toEqual(expect.arrayContaining([
-      expect.objectContaining({ botId: WRITER.id, kind: 'choice', question: 'Deploy target?', answer: 'Staging', consequence: 'Zero prod risk', by: 'owner' }),
-      expect.objectContaining({ botId: READER.id, kind: 'text', question: 'Which region?', answer: 'APAC', by: 'owner' }),
-      expect.objectContaining({ botId: READER.id, kind: 'decline', question: 'Create Analyst Bot', answer: 'decline', by: 'owner' }),
-      expect.objectContaining({ botId: READER.id, kind: 'approve', question: 'Run release dry-run', answer: 'approve', by: 'owner', at: Date.parse(toolResolvedAt) }),
+      { at: choiceAt, botId: WRITER.id, kind: 'choice', question: 'Deploy target?', answer: 'Staging', consequence: 'Zero prod risk', by: 'owner' },
+      { at: textAt, botId: READER.id, kind: 'text', question: 'Which region?', answer: 'APAC', by: 'owner' },
+      { at: cardAt, botId: READER.id, kind: 'decline', question: 'Create Analyst Bot', answer: 'decline', by: 'owner' },
+      { at: Date.parse(toolResolvedAt), botId: READER.id, kind: 'approve', question: 'Run release dry-run', answer: 'approve', by: 'owner' },
     ]));
     expect((await topics.topic(otherTopic)).decisions).toEqual([
-      expect.objectContaining({ botId: WRITER.id, kind: 'text', question: 'Other question?', answer: 'Other answer', by: 'owner' }),
+      { at: snap.questions[otherQ]!.answeredAt!, botId: WRITER.id, kind: 'text', question: 'Other question?', answer: 'Other answer', by: 'owner' },
     ]);
   }, 90_000);
 

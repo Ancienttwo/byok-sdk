@@ -35,19 +35,6 @@ export interface TopicDecisionsInput {
   readonly approvalsByTask: ReadonlyMap<string, TaskApprovalSnapshot>;
 }
 
-// TODO(Job A): read Question.answeredBy, Question.answeredAt, and Card.decidedAt once Job A adds them to K8 format 11.
-function questionAnsweredBy(_question: Question): TopicDecisionBy {
-  return 'owner';
-}
-
-function questionAnsweredAt(_question: Question): number {
-  return 0;
-}
-
-function cardDecidedAt(_card: Card): number {
-  return 0;
-}
-
 /**
  * Expands each Bot's topic roots through answered questions on any thread of that Bot
  * (including child threads opened under the topic), so chained questions, confirmation cards,
@@ -98,8 +85,8 @@ export function topicTaskBots(
 
 function questionDecision(question: Question, origin: Turn): TopicDecision {
   const answer = question.answer!;
-  const at = questionAnsweredAt(question);
-  const by = questionAnsweredBy(question);
+  const at = question.answeredAt!;
+  const by = question.answeredBy!;
   if (question.value.answerKind === 'single_choice') {
     const option = question.value.options.find(candidate => candidate.id === answer)!;
     return {
@@ -112,7 +99,7 @@ function questionDecision(question: Question, origin: Turn): TopicDecision {
 
 function cardDecision(card: Card, origin: Turn): TopicDecision {
   const kind = card.state === 'confirmed' ? 'approve' : 'decline';
-  return { at: cardDecidedAt(card), botId: origin.botId, kind, question: card.action.summary, answer: kind, by: 'owner' };
+  return { at: card.decidedAt!, botId: origin.botId, kind, question: card.action.summary, answer: kind, by: 'owner' };
 }
 
 /** Derives the topic's answered decisions across all Bots under the topic's roots, oldest first. */

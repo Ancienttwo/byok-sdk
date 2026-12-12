@@ -56,8 +56,12 @@ function approvalSnapshot(taskId: string, items: Array<{ approvalId: string; sum
 
 describe('topicDecisions (#3049)', () => {
   it('derives single_choice, text, confirmable_action, and tool approvals across two Bots oldest first', () => {
+    const tChoiceAt = Date.parse('2026-12-01T10:01:00.000Z');
+    const tCardApproveAt = Date.parse('2026-12-01T10:02:00.000Z');
+    const tTextAt = Date.parse('2026-12-01T10:03:00.000Z');
     const tToolApproveAt = Date.parse('2026-12-01T10:04:00.000Z');
     const tToolDeclineAt = Date.parse('2026-12-01T10:05:00.000Z');
+    const tCardRejectAt = Date.parse('2026-12-01T10:06:00.000Z');
 
     const wMain = makeTurn({ id: 'w-main-1', root: 'w-main-1', botId: 'writer', threadId: 'main:writer' });
     const wAnswerId = hash(['answer', 'q-choice']);
@@ -79,7 +83,7 @@ describe('topicDecisions (#3049)', () => {
       },
       questions: {
         'q-choice': {
-          id: 'q-choice', turnId: wMain.id, answer: 'local',
+          id: 'q-choice', turnId: wMain.id, answer: 'local', answeredBy: 'expiry', answeredAt: tChoiceAt,
           value: {
             question: 'Where to store drafts?',
             answerKind: 'single_choice',
@@ -88,6 +92,7 @@ describe('topicDecisions (#3049)', () => {
               { id: 'cloud', label: 'Sync cloud' },
             ],
             recommended: 'local',
+            undoable: true,
           },
         },
         'q-unanswered': {
@@ -95,34 +100,34 @@ describe('topicDecisions (#3049)', () => {
           value: { question: 'Still open?', answerKind: 'text' },
         },
         'q-text': {
-          id: 'q-text', turnId: rChild.id, answer: 'Q4 2026',
+          id: 'q-text', turnId: rChild.id, answer: 'Q4 2026', answeredBy: 'owner', answeredAt: tTextAt,
           value: { question: 'Which quarter?', answerKind: 'text' },
         },
         'q-other-topic': {
-          id: 'q-other-topic', turnId: otherTurn.id, answer: 'Ignore me',
+          id: 'q-other-topic', turnId: otherTurn.id, answer: 'Ignore me', answeredBy: 'owner', answeredAt: tChoiceAt,
           value: { question: 'Other topic?', answerKind: 'text' },
         },
       },
       cards: {
         'c-approve': {
-          id: 'c-approve', turnId: rChild.id, state: 'confirmed', expiresAt: 1000,
+          id: 'c-approve', turnId: rChild.id, state: 'confirmed', expiresAt: tCardApproveAt + 86_400_000, decidedAt: tCardApproveAt,
           action: { action: 'create_bot', summary: 'Create Analyst Bot', draft: {} },
         } satisfies Card,
         // Card proposed inside the child thread's `answer` continuation (tests root expansion through child-thread answers).
         'c-reject': {
-          id: 'c-reject', turnId: rAnswer.id, state: 'rejected', expiresAt: 1000,
+          id: 'c-reject', turnId: rAnswer.id, state: 'rejected', expiresAt: tCardRejectAt + 86_400_000, decidedAt: tCardRejectAt,
           action: { action: 'cloudflare_put_secret', summary: 'Rotate webhook secret', draft: {} },
         } satisfies Card,
         'c-pending': {
-          id: 'c-pending', turnId: rChild.id, state: 'pending', expiresAt: 1000,
+          id: 'c-pending', turnId: rChild.id, state: 'pending', expiresAt: tCardApproveAt + 86_400_000,
           action: { action: 'create_bot', summary: 'Pending card', draft: {} },
         } satisfies Card,
         'c-expired': {
-          id: 'c-expired', turnId: rChild.id, state: 'expired', expiresAt: 1000,
+          id: 'c-expired', turnId: rChild.id, state: 'expired', expiresAt: tCardApproveAt,
           action: { action: 'create_bot', summary: 'Expired card', draft: {} },
         } satisfies Card,
         'c-other': {
-          id: 'c-other', turnId: otherTurn.id, state: 'confirmed', expiresAt: 1000,
+          id: 'c-other', turnId: otherTurn.id, state: 'confirmed', expiresAt: tCardApproveAt + 86_400_000, decidedAt: tCardApproveAt,
           action: { action: 'create_bot', summary: 'Other topic card', draft: {} },
         } satisfies Card,
       },
@@ -159,12 +164,12 @@ describe('topicDecisions (#3049)', () => {
     ]);
 
     expect(topicDecisions({ ledger, state, rootsByBot, approvalsByTask })).toEqual([
-      { at: 0, botId: 'reader', kind: 'approve', question: 'Create Analyst Bot', answer: 'approve', by: 'owner' },
-      { at: 0, botId: 'reader', kind: 'decline', question: 'Rotate webhook secret', answer: 'decline', by: 'owner' },
-      { at: 0, botId: 'writer', kind: 'choice', question: 'Where to store drafts?', answer: 'Keep local', consequence: 'Offline only', by: 'owner' },
-      { at: 0, botId: 'reader', kind: 'text', question: 'Which quarter?', answer: 'Q4 2026', by: 'owner' },
+      { at: tChoiceAt, botId: 'writer', kind: 'choice', question: 'Where to store drafts?', answer: 'Keep local', consequence: 'Offline only', by: 'expiry' },
+      { at: tCardApproveAt, botId: 'reader', kind: 'approve', question: 'Create Analyst Bot', answer: 'approve', by: 'owner' },
+      { at: tTextAt, botId: 'reader', kind: 'text', question: 'Which quarter?', answer: 'Q4 2026', by: 'owner' },
       { at: tToolApproveAt, botId: 'reader', kind: 'approve', question: 'Run git status', answer: 'approve', by: 'owner' },
       { at: tToolDeclineAt, botId: 'reader', kind: 'decline', question: 'Delete staging bucket', answer: 'decline', by: 'owner' },
+      { at: tCardRejectAt, botId: 'reader', kind: 'decline', question: 'Rotate webhook secret', answer: 'decline', by: 'owner' },
     ]);
   });
 
@@ -174,9 +179,9 @@ describe('topicDecisions (#3049)', () => {
       turns: { t1: turn },
       questions: {
         q1: {
-          id: 'q1', turnId: 't1', answer: 'b',
+          id: 'q1', turnId: 't1', answer: 'b', answeredBy: 'owner', answeredAt: 1000,
           value: {
-            question: 'Format?', answerKind: 'single_choice', recommended: 'a',
+            question: 'Format?', answerKind: 'single_choice', recommended: 'a', undoable: true,
             options: [{ id: 'a', label: 'PDF', consequence: 'Fixed layout' }, { id: 'b', label: 'Markdown' }],
           },
         },
@@ -189,7 +194,7 @@ describe('topicDecisions (#3049)', () => {
       rootsByBot: new Map([['writer', new Set(['t1'])]]),
       approvalsByTask: new Map(),
     });
-    expect(decisions).toEqual([{ at: 0, botId: 'writer', kind: 'choice', question: 'Format?', answer: 'Markdown', by: 'owner' }]);
+    expect(decisions).toEqual([{ at: 1000, botId: 'writer', kind: 'choice', question: 'Format?', answer: 'Markdown', by: 'owner' }]);
     expect('consequence' in decisions[0]!).toBe(false);
     expect('note' in decisions[0]!).toBe(false);
   });
