@@ -10,7 +10,6 @@ import {
   retryReportBlock,
   saveFile,
   setWidgetDetailTab,
-  submitAction,
   widgetDetail,
   widgetDetailInInspector,
   type DetailItem,
@@ -92,7 +91,12 @@ export function WidgetDetails(props: { testID: string; botId: string; item: Widg
           when={tab() === "chart"}
           else={<DataTab blocks={() => (content() === null ? [] : dataBlocks(content()!, appLocale()))} />}
         >
-          <WidgetSurface botId={props.botId} item={() => props.item} source={source} testID={`${props.testID}-surface`} />
+          <If
+            when={props.item.surface !== null}
+            else={<Text testID={`${props.testID}-unavailable`} class="text-sm text-muted-foreground">{t("widget.unavailable")}</Text>}
+          >
+            <WidgetSurface botId={props.botId} item={() => props.item} source={source} testID={`${props.testID}-surface`} />
+          </If>
         </If>
       </Scroll>
     </View>
@@ -209,7 +213,10 @@ export function ReportDetails(props: { testID: string; botId: string; item: Repo
   const tab = () => (REPORT_TABS.includes(props.tab) ? props.tab : REPORT_TABS[0]!);
   const source: RendererSource = {
     read: async () => (await readReport(props.botId, props.item.key, props.item.rev)).surface,
-    act: (action) => submitAction({ botId: props.botId, itemKey: props.item.key, action: action.name, values: action.context }),
+    // A report holds only Host-bound data blocks: the Host refuses model-filled kinds (choice, form, confirm_action).
+    act: async () => {
+      throw new Error("A report sends no actions");
+    },
     retryBlock: (itemKey, componentId) => retryReportBlock(props.botId, itemKey, componentId),
   };
   const card = () => reportCard(props.item);

@@ -9,7 +9,7 @@ import { BridgeError } from '../../bridge/protocol.ts';
 import { OWNER_PRINCIPAL, type Conversation } from '../k8/conversation.ts';
 import type { CheckBotSkills } from '../settings/skills-controller.ts';
 import { StoreConflictError, WidgetActionInputError, type HostStore } from '../store/store.ts';
-import type { BotProfile, ReportRecord, TranscriptEntry, TurnRecord } from '../store/types.ts';
+import type { BotProfile, ReportRecord, TranscriptEntry, TurnRecord, WidgetRecord } from '../store/types.ts';
 import { compareNewestFirst, newestFirst, type ArtifactPlace } from '../threads/artifacts.ts';
 import type { PendingApprovals } from '../task-links.ts';
 import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
@@ -238,7 +238,7 @@ export class ConversationService {
       }
       view = conversationItems(thread, {
         entries: this.#store.transcript(thread.id), ended, open,
-        widgets: this.#store.widgets(selected.id).filter(widget => widget.threadId === thread.id).map(widget => ({ anchor: widget.anchor, item: widgetView(widget) })),
+        widgets: this.#store.widgets(selected.id).filter(widget => widget.threadId === thread.id).map(widget => ({ anchor: widget.anchor, item: this.#widgetView(selected.id, widget) })),
         reports: this.#placeReports(selected.id, this.#store.reports(selected.id).filter(report => report.threadId === thread.id)).map(({ placement }) => placement),
         pages: this.#store.pages(selected.id).filter(page => page.threadId === thread.id).map(page => ({
           anchor: page.anchor,
@@ -552,6 +552,11 @@ export class ConversationService {
    * is a Host defect: it is logged, and that one report is placed without an envelope so that the rest of the
    * conversation is still shown. Callers pass only the reports they show.
    */
+  /** A widget as a thread lists it; one whose stored record gen-ui refuses is a Host defect, logged and shown without a surface. */
+  #widgetView(botId: string, widget: WidgetRecord) {
+    return widgetView(widget, code => console.error(`Widget ${widget.id} of Bot ${botId} is stored with a record gen-ui refuses (${code}); it is shown without a surface.`));
+  }
+
   #placeReports(botId: string, reports: readonly ReportRecord[]): { readonly threadId: string; readonly placement: ReportPlacement }[] {
     return reports.map(report => ({
       threadId: report.threadId,
@@ -576,7 +581,7 @@ export class ConversationService {
       if (thread?.botId !== botId) return;
       byThread.set(threadId, [...(byThread.get(threadId) ?? []), { anchor, key: item.key, item }]);
     };
-    for (const widget of this.#store.widgets(botId)) add(widget.threadId, widget.anchor, widgetView(widget));
+    for (const widget of this.#store.widgets(botId)) add(widget.threadId, widget.anchor, this.#widgetView(botId, widget));
     for (const { threadId, placement } of this.#placeReports(botId, this.#store.reports(botId))) add(threadId, placement.anchor, placement.item);
     for (const page of this.#store.pages(botId)) {
       add(page.threadId, page.anchor, {

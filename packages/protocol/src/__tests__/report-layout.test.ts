@@ -43,6 +43,15 @@ describe("validateReportLayout", () => {
       expect(result).toEqual({ ok: false, error: testCase.expected });
     });
 
+  it("refuses a block that two data_block elements mount", () => {
+    const spec = structuredClone(VALID_SPEC);
+    spec.elements[2] = { id: "blocks", type: "grid", props: { columns: 3 }, children: ["revenue", "margin", "again"] };
+    spec.elements.push({ id: "again", type: "data_block", props: { blockId: "b_revenue", emphasis: "compact" } });
+    expect(validateReportLayout(spec)).toEqual({
+      ok: false, error: { code: "REPORT_SPEC_INVALID", field: "elements[6].props.blockId", rule: "duplicate_block_id" },
+    });
+  });
+
   it("has a golden case for every structural spec rule", () => {
     const covered = new Set<string>(INVALID_CASES.map((c) => c.expected.rule));
     // `forbidden_term` is the host's text check (gen-ui `checkText`), not a structural rule.

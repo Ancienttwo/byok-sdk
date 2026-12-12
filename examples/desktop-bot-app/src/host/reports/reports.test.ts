@@ -1,5 +1,5 @@
 import { FINANCE_CATALOG_ID } from '@aimpact-inc/fin-ui-spec/adapters';
-import type { RerunResult } from '@aimpact-inc/gen-ui-host';
+import { HostSurfaceItem, type RerunResult } from '@aimpact-inc/gen-ui-host';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import {
   applyReportSpecPatch, REPORT_LIMITS, REPORT_SPEC_RULES, translateReportSpec,
@@ -16,13 +16,14 @@ import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import type { FinanceModelArgs, ModelArgs } from '../../widgets/spec.ts';
 import type { ReportToolOutcome } from '../../widgets/types.ts';
 import { validateSnapshot } from '../../widgets/validate.ts';
-import { TASK_OBSERVATION_SOURCE } from '../genui/config.ts';
+import { itemConfig, TASK_OBSERVATION_SOURCE } from '../genui/config.ts';
 import { HostStore, StoreFormatError } from '../store/store.ts';
 import type { WidgetCaller } from '../store/types.ts';
 import { admitWidget, writeRenderedWidget } from '../widgets/service.ts';
 import { defaultReportExtensions, hostStoreOutlet } from './defaults.ts';
 import { BLOCK_REF_RULES, type BlockRefRule, type ReportExtensions, type ResolvedReportBlock } from './extensions.ts';
 import { composeReport, fieldPointer, patchReport, readReport, ReportService } from './service.ts';
+import { boundBlockOf, withUpgradeMounts } from './upgrade.ts';
 
 const WRITER = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
 const CRITIC = { ...WRITER, id: 'critic', name: 'Critic' };
@@ -776,6 +777,77 @@ describe('report patches', () => {
     const before = store.report(WRITER.id, 'r1');
     expect(failureOf(patchReport(args(1, PATCH_SCENARIO.addBlock), turn('t2'), extensions)).error).toBe('REPORT_PAYLOAD_LIMIT');
     expect(store.report(WRITER.id, 'r1')).toEqual(before);
+  });
+
+  it('refuses a patch that moves a stored block to another element id as REPORT_PATCH_INVALID at that element', async () => {
+    const { store } = await openStore();
+    const extensions = goldenExtensions(store);
+    expect(composeReport(READING_REVENUE, turn('t1'), extensions).ok).toBe(true);
+    const before = store.report(WRITER.id, 'r1');
+    expect(failureOf(patchReport(args(1, [
+      { op: 'remove', path: '/elements/4' },
+      { op: 'add', path: '/elements/-', value: { id: 'margin_2', type: 'data_block', props: { blockId: 'b_margin', emphasis: 'compact' } } },
+      { op: 'replace', path: '/elements/2/children', value: ['revenue', 'margin_2'] },
+    ]), turn('t2'), extensions))).toMatchObject({
+      error: 'REPORT_PATCH_INVALID', reason: 'block_id_reused', issues: [{ pointer: '/elements/5', keyword: 'block_id_reused' }],
+    });
+    expect(store.report(WRITER.id, 'r1')).toEqual(before);
+  });
+
+  /**
+   * Rewrites stored report r1 as the schema-18 migration leaves a block whose snapshot fin-ui no longer reads: drawn as
+   * `UpgradeRequired` where the spec mounts it, with no binding.
+   */
+  function upgradeStoredBlock(file: string, spec: ReportLayoutSpec, blockId: string, blocks: GoldenOptions['blocks'] = {}) {
+    const draws = { ...GOLDEN_BLOCKS, ...blocks };
+    const drawOf = (blockIdOf: string) => draws[opaqueOf(spec.blocks.find(block => block.blockId === blockIdOf)!.binding) as string]!;
+    const translated = translateReportSpec(spec, block => {
+      const { component, props } = drawOf(block.blockId);
+      return { ok: true, catalogId: FINANCE_CATALOG_ID, component, props };
+    });
+    if (!translated.ok) throw new Error(`The translator refused block ${translated.index}`);
+    const mounted = translated.value.components.find(component => boundBlockOf(component) === blockId)!;
+    const { components, bindings } = withUpgradeMounts(translated.value, new Map([
+      [mounted.id as string, { missingCatalogId: FINANCE_CATALOG_ID, missingComponent: mounted.component as string }],
+    ]));
+    const created = HostSurfaceItem.create(itemConfig('r1', 'report', (_entry, name) => (
+      { ok: true, snapshotRoot: drawOf(name).snapshot, sourceId: TASK_OBSERVATION_SOURCE })), { components, bindings });
+    if (!created.ok) throw new Error(JSON.stringify(created.errors));
+    const db = new DatabaseSync(file);
+    db.prepare('UPDATE reports SET record = ? WHERE id = 1').run(JSON.stringify(created.item.record()));
+    db.close();
+  }
+
+  it('keeps an upgrade-only block held across a patch when its element is named root under another report root', async () => {
+    const { store, file } = await openStore();
+    // The margin block's widget is gone by the patch, so only the stored report can still hold it.
+    const retired = { 'retired margin': GOLDEN_BLOCKS['host binding for margin']! };
+    const spec = structuredClone(READING_REVENUE);
+    spec.root = 'top';
+    spec.elements[0]!.id = 'top';
+    spec.elements[4]!.id = 'root';
+    spec.elements[2] = { ...spec.elements[2], children: ['revenue', 'root'] } as ReportLayoutSpec['elements'][number];
+    spec.blocks[1] = { ...spec.blocks[1]!, binding: { opaque: 'retired margin' } };
+    expect(composeReport(spec, turn('t1'), goldenExtensions(store, { blocks: retired })).ok).toBe(true);
+    upgradeStoredBlock(file, spec, 'b_margin', retired);
+    expect(patchReport(args(1), turn('t2'), goldenExtensions(store))).toEqual({ ok: true, value: { id: 'r1', rev: 2 } });
+    expect(store.report(WRITER.id, 'r1')!.record.components).toContainEqual(expect.objectContaining({ id: 'Root', component: 'UpgradeRequired' }));
+  });
+
+  it('draws an element that takes an upgrade-only element\'s id as itself, so the spec and the record agree', async () => {
+    const { store, file } = await openStore();
+    const extensions = goldenExtensions(store);
+    expect(composeReport(READING_REVENUE, turn('t1'), extensions).ok).toBe(true);
+    upgradeStoredBlock(file, READING_REVENUE, 'b_margin');
+    expect(patchReport(args(1, [
+      { op: 'remove', path: '/elements/4' },
+      { op: 'add', path: '/elements/-', value: { id: 'margin', type: 'narrative', props: { markdown: '营业额见左。', citations: ['b_revenue'] } } },
+      { op: 'remove', path: '/blocks/1' },
+    ]), turn('t2'), extensions)).toEqual({ ok: true, value: { id: 'r1', rev: 2 } });
+    const { spec, record } = store.report(WRITER.id, 'r1')!;
+    expect(spec.elements.find(element => element.id === 'margin')?.type).toBe('narrative');
+    expect(record.components.find(component => component.id === 'margin')?.component).toBe('Narrative');
+    expect(record.components.some(component => component.component === 'UpgradeRequired')).toBe(false);
   });
 });
 

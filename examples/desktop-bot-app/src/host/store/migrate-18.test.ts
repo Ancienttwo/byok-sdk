@@ -4,8 +4,11 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { HostSurfaceItem } from '@aimpact-inc/gen-ui-host';
 import { afterEach, describe, expect, it } from 'vitest';
+import { isPlainObject } from '../../widgets/spec.ts';
 import { GOLDEN } from '../../widgets/fixtures.ts';
+import { itemConfig } from '../genui/config.ts';
 import { convertStoreRows, migrateHostStore, migrateReport, migrateWidget, StoreMigrationRefused } from './migrate-18.ts';
 
 const finance = GOLDEN.find(fixture => fixture.item.snapshot !== null && Object.hasOwn(fixture.item.snapshot as object, 'subject'))!.item;
@@ -15,6 +18,23 @@ const go = { actionId: 'go', label: 'Go' };
 const oldWidget = (component: string, props: Record<string, unknown>) =>
   JSON.stringify({ kind: 'widget', specVersion: 1, id: 'w7', rev: 2, component, props, snapshot: null, state: 'ready' });
 const components = (json: string) => migrateWidget(7, json).record.components;
+const restores = (itemId: string, presentation: 'card' | 'report', record: unknown) =>
+  HostSurfaceItem.restore(itemConfig(itemId, presentation, () => ({ ok: false, reason: 'unresolved' })), record).ok;
+const placeholder = [{ id: 'root', component: 'Card', child: 'c1' }, { id: 'c1', component: 'UpgradeRequired' }];
+
+/**
+ * A golden as base main stored it in schema 17 (`git diff 5d46a4730 -- src/widgets/fixtures.ts`): no `subject` object in
+ * the snapshot, a model-written `code`, and w06's numeric title.
+ */
+function schema17(name: 'w01' | 'w06' | 'w08' | 'w09', id: number): Record<string, unknown> {
+  const { item } = GOLDEN.find(fixture => fixture.name === name)!;
+  const { subject, ...rest } = item.snapshot as unknown as Record<string, unknown>;
+  return {
+    ...item, id: `w${id}`, snapshot: isPlainObject(subject) ? rest : item.snapshot,
+    props: { ...item.props, code: 'HBLH', ...(name === 'w06' ? { title: 'Change since day 0, 120 sessions' } : {}) },
+  };
+}
+
 const refusal = (run: () => unknown) => {
   try {
     run();
@@ -69,21 +89,39 @@ describe('schema-17 widget rows', () => {
     ]);
   });
 
-  it('refuses a row with no faithful gen-ui form', () => {
-    expect(refusal(() => migrateWidget(7, oldWidget('table', { columns: 'nope' })))).toBe('schema-mismatch');
+  it('turns content with no faithful form into a card with only UpgradeRequired, keeping the rev and component', () => {
+    for (const json of [
+      oldWidget('table', { columns: 'nope' }),
+      oldWidget('form', { fields: 'nope', submit: go }),
+      oldWidget('text', { markdown: 'Turkey: inflation eased.' }),
+      oldWidget('status', { title: '', label: 'Up', variant: 'default' }),
+      oldWidget('link', { links: [{ label: 'Filing', url: 'not a uri' }] }),
+    ]) {
+      const migrated = migrateWidget(7, json);
+      expect(migrated).toMatchObject({ component: JSON.parse(json).component, actions: {}, record: { rev: 2, bindings: {} } });
+      expect(migrated.record.components).toEqual(placeholder);
+    }
+    expect(migrateWidget(6, JSON.stringify(schema17('w06', 6))).record.components).toEqual([
+      placeholder[0], { ...placeholder[1], missingCatalogId: 'aimpact-inc/fin-ui/finance/v1', missingComponent: expect.any(String) },
+    ]);
+  });
+
+  it('refuses a row that is not a schema-17 widget item', () => {
+    expect(refusal(() => migrateWidget(7, 'not json'))).toBe('json');
   });
 });
 
 const good = { ...finance, id: 'w4' };
 const bad = { ...finance, id: 'w5', snapshot: withoutSubject };
 
-function oldReport(copies: readonly Record<string, unknown>[], attempts = (_index: number) => [{ attemptId: 'a1', status: 'ready', snapshot: { ref: '' } }]) {
+function oldReport(copies: readonly Record<string, unknown>[], attempts = (_index: number) => [{ attemptId: 'a1', status: 'ready', snapshot: { ref: '' } }],
+  markdown = 'Price moved.') {
   const blocks = copies.map((copy, index) => ({ blockId: `b_${index}`, kind: copy.component, binding: { widgetId: copy.id } }));
   const spec = {
     schemaVersion: 'dynamic_report.v1', root: 'root', blocks,
     elements: [
       { id: 'root', type: 'report_root', props: { title: 'Weekly', layout: 'report' }, children: ['n1', ...copies.map((_, index) => `d${index}`)] },
-      { id: 'n1', type: 'narrative', props: { markdown: 'Price moved.', citations: blocks.map(block => block.blockId) } },
+      { id: 'n1', type: 'narrative', props: { markdown, citations: blocks.map(block => block.blockId) } },
       ...copies.map((_, index) => ({ id: `d${index}`, type: 'data_block', props: { blockId: `b_${index}`, emphasis: 'primary' } })),
     ],
   };
@@ -111,9 +149,14 @@ describe('schema-17 report rows', () => {
     expect(record.components).toContainEqual(expect.objectContaining({ id: 'n1', component: 'Narrative', citations: ['d0'] }));
   });
 
-  it('refuses a report left with no ready block, and a block whose first attempt is not one ready attempt', () => {
+  it('keeps a block whose first attempt is not one ready attempt as UpgradeRequired', () => {
+    const { record } = migrateReport(2, 3, ...oldReport([good, good], index => [{ attemptId: 'a1', status: index === 0 ? 'ready' : 'failed', snapshot: { ref: '' } }]));
+    expect(Object.keys(record.bindings)).toEqual(['b_0']);
+    expect(record.components).toContainEqual(expect.objectContaining({ id: 'd1', component: 'UpgradeRequired' }));
+  });
+
+  it('refuses a report left with no ready block', () => {
     expect(refusal(() => migrateReport(2, 3, ...oldReport([bad])))).toBe('no_ready_block');
-    expect(refusal(() => migrateReport(2, 3, ...oldReport([good], () => [{ attemptId: 'a1', status: 'failed', snapshot: { ref: '' } }])))).toBe('block_attempts');
   });
 });
 
@@ -135,24 +178,27 @@ describe('migrateHostStore', () => {
   afterEach(() => { if (dir !== undefined) rmSync(dir, { recursive: true, force: true }); });
 
   /** A schema-17 store whose rows sit in a WAL that a writer left without a checkpoint, as a crash does. */
-  function store17(item: string): string {
+  function store17(widgets: readonly (readonly [number, string])[], reports: readonly (readonly [number, number, string, string])[] = []): string {
     dir = mkdtempSync(path.join(os.tmpdir(), 'host-store-18-'));
     const file = path.join(dir, 'store.sqlite');
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
       db.exec(process.argv[2]);
-      db.prepare("INSERT INTO widgets VALUES (1, 'b', 't', 'u', 0, ?)").run(process.argv[3]);
+      const widget = db.prepare("INSERT INTO widgets VALUES (?, 'b', 't', 'u', 0, ?)");
+      for (const row of JSON.parse(process.argv[3])) widget.run(...row);
+      const report = db.prepare("INSERT INTO reports VALUES (?, 'b', 't', 'u', 0, ?, ?, '[]', ?)");
+      for (const row of JSON.parse(process.argv[4])) report.run(...row);
       db.exec("INSERT INTO widget_actions VALUES (1, '\\"go\\"', 'k1')");
       process.exit(0);
     `, file, `PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; ${OLD_SCHEMA}
-      INSERT INTO entries (action_id) VALUES ('k1'), ('k2'); DELETE FROM entries WHERE seq = 2;`, item]);
+      INSERT INTO entries (action_id) VALUES ('k1'), ('k2'); DELETE FROM entries WHERE seq = 2;`, JSON.stringify(widgets), JSON.stringify(reports)]);
     return file;
   }
   const digest = (file: string) => (existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex') : null);
 
   it('folds the WAL, copies every other table by column name and its sequence, and replaces the file', () => {
-    const file = store17(JSON.stringify({ ...finance, id: 'w1' }));
+    const file = store17([[1, JSON.stringify({ ...finance, id: 'w1' })]]);
     expect(existsSync(`${file}-wal`)).toBe(true);
     migrateHostStore(file, NEW_SCHEMA, convertStoreRows);
     const migrated = new DatabaseSync(file, { readOnly: true });
@@ -169,7 +215,7 @@ describe('migrateHostStore', () => {
   });
 
   it('keeps the schema-17 file as <store>.schema17, replacing an older backup, and puts schema 18 at the main path with its mode', () => {
-    const file = store17(JSON.stringify({ ...finance, id: 'w1' }));
+    const file = store17([[1, JSON.stringify({ ...finance, id: 'w1' })]]);
     const folded = new DatabaseSync(file);
     try { folded.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } finally { folded.close(); }
     if (process.platform !== 'win32') chmodSync(file, 0o600);
@@ -190,8 +236,59 @@ describe('migrateHostStore', () => {
     }
   });
 
-  it('refuses a row that cannot move and leaves the store and its WAL byte-identical', () => {
-    const file = store17(oldWidget('table', { columns: 'nope' }));
+  it('moves base main\'s goldens: a row with no faithful form becomes a placeholder, the others round-trip', () => {
+    const [w01, w06, w08, w09] = [schema17('w01', 1), schema17('w06', 6), schema17('w08', 8), schema17('w09', 9)];
+    const turkey = JSON.stringify({ ...JSON.parse(oldWidget('text', { markdown: 'Turkey: inflation eased.' })), id: 'w90' });
+    // The narrative's figures are w09's market cap and w08's P/E in fin-ui units; it cites w01, which has no subject,
+    // and w06, which is degraded and whose title fails its own number check.
+    const report = oldReport([w01, w06, w08, w09], undefined, 'HBLH: market cap 152.8bn, P/E 11.4倍, ROE 14.2%.');
+    const file = store17([[1, JSON.stringify(w01)], [6, JSON.stringify(w06)], [8, JSON.stringify(w08)], [9, JSON.stringify(w09)], [90, turkey]], [[2, 3, ...report]]);
+    migrateHostStore(file, NEW_SCHEMA, convertStoreRows);
+    const migrated = new DatabaseSync(file, { readOnly: true });
+    try {
+      const widgets = new Map((migrated.prepare('SELECT id, record FROM widgets ORDER BY id').all() as { id: number; record: string }[])
+        .map(row => [`w${row.id}`, JSON.parse(row.record) as { components: Record<string, unknown>[]; bindings: object }]));
+      for (const [id, record] of widgets) expect(restores(id, 'card', record)).toBe(true);
+      const upgraded = [...widgets].filter(([, record]) => record.components.some(component => component.component === 'UpgradeRequired')).map(([id]) => id);
+      expect(upgraded).toEqual(['w1', 'w6', 'w90']);
+      expect(widgets.get('w90')!.components).toEqual(placeholder);
+      expect(Object.keys(widgets.get('w8')!.bindings)).toHaveLength(1);
+      const { record } = migrated.prepare('SELECT record FROM reports').get() as { record: string };
+      const migratedReport = JSON.parse(record) as { components: Record<string, unknown>[]; bindings: object };
+      expect(restores('r2', 'report', migratedReport)).toBe(true);
+      expect(Object.keys(migratedReport.bindings)).toEqual(['b_2', 'b_3']);
+      expect(migratedReport.components.filter(component => component.component === 'UpgradeRequired').map(component => component.id)).toEqual(['d0', 'd1']);
+      expect(migratedReport.components).toContainEqual(expect.objectContaining({ id: 'n1', citations: ['d2', 'd3'] }));
+    } finally {
+      migrated.close();
+    }
+  });
+
+  it('refuses while another connection keeps the checkpoint busy, leaving the WAL and a schema-17 store', () => {
+    const file = store17([[1, JSON.stringify({ ...finance, id: 'w1' })]]);
+    const reader = new DatabaseSync(file);
+    try {
+      reader.exec('BEGIN');
+      reader.prepare('SELECT count(*) FROM widgets').get();
+      const wal = digest(`${file}-wal`);
+      expect(refusal(() => migrateHostStore(file, NEW_SCHEMA, convertStoreRows))).toBe('checkpoint_busy');
+      expect(digest(`${file}-wal`)).toBe(wal);
+    } finally {
+      reader.close();
+    }
+    expect(existsSync(`${file}.schema-18`)).toBe(false);
+    expect(existsSync(`${file}.schema17`)).toBe(false);
+    const store = new DatabaseSync(file, { readOnly: true });
+    try {
+      expect(store.prepare(`SELECT count(*) AS n FROM widgets`).get()).toEqual({ n: 1 });
+      expect(store.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()).toEqual({ value: 17 });
+    } finally {
+      store.close();
+    }
+  });
+
+  it('refuses a row that is not a schema-17 row and leaves the store and its WAL byte-identical', () => {
+    const file = store17([[1, 'not json']]);
     const before = [digest(file), digest(`${file}-wal`)];
     expect(() => migrateHostStore(file, NEW_SCHEMA, convertStoreRows)).toThrow(StoreMigrationRefused);
     expect([digest(file), digest(`${file}-wal`)]).toEqual(before);

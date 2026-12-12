@@ -57,6 +57,16 @@ test('projects OHLCV with its trading date and adjustment basis', async () => {
   });
 });
 
+test('returns CN K-lines without a name when the quote feed fails', async () => {
+  fetchMock.mockImplementation(async input => {
+    if (new URL(input instanceof Request ? input.url : input).hostname === 'qt.gtimg.cn') return new Response(null, { status: 514 });
+    return marketFetch(input);
+  });
+  const { result, widgets } = await call('get_price_history', { ...recordedDates, instrumentId: 'eq_cn_sh_600519', adjustment: 'raw', limit: 2 });
+  expect(result).toMatchObject({ asOf: '2025-10-13', history: { name: null, rows: [{ date: '2025-10-10' }, { date: '2025-10-13' }] } });
+  expect(widgets).toEqual({});
+});
+
 test('leaves a valid quote result usable when its selected fields cannot form a KPI strip', async () => {
   const { result, widgets } = await call('get_quote_snapshot', { instrumentId: 'eq_cn_sh_600519', fields: ['lastPrice'] });
   expect(result).toMatchObject({ quote: { fields: { lastPrice: 1542 } } });

@@ -21,8 +21,8 @@ export interface SurfaceContent {
   };
 }
 
-export const contentOf = (envelope: RendererReadEnvelope): SurfaceContent | null =>
-  envelope.kind === "surface" ? (envelope.createSurface.createSurface as unknown as SurfaceContent) : null;
+export const contentOf = (envelope: RendererReadEnvelope | null): SurfaceContent | null =>
+  envelope?.kind === "surface" ? (envelope.createSurface.createSurface as unknown as SurfaceContent) : null;
 
 const ids = (value: unknown): string[] => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : []);
 

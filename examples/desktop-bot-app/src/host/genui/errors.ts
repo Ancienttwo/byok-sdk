@@ -61,7 +61,9 @@ const REPORT_CODES = {
   registration_numeric_prop: null,
   registration_prop_type: null,
   registration_declaration: null,
-  binding_shape: null,
+  // L1 refuses a block mounted twice, so the translator's bindings are only shared when a patch moves a stored block to
+  // another element id: gen-ui keeps a binding with the component that first drew it.
+  binding_shape: { error: 'REPORT_PATCH_INVALID', rule: 'block_id_reused', message: 'A block keeps its data block element; keep the element id, or use a new blockId for the new element' },
   binding_path: null,
   binding_template: null,
   binding_function: null,

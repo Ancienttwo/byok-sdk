@@ -27,6 +27,7 @@ import { composeHost, type ComposedHost, type HostCompositionOptions } from '../
 import { Conversation } from '../k8/conversation.ts';
 import { waitForTurnEnd } from '../../../../../scripts/testing/host-turn.ts';
 import { TASK_OBSERVATION_SOURCE } from '../genui/config.ts';
+import { widgetView } from '../genui/project.ts';
 import { defaultReportExtensions } from '../reports/defaults.ts';
 import type { ReportExtensions } from '../reports/extensions.ts';
 import { HostStore } from '../store/store.ts';
@@ -976,6 +977,10 @@ describe('the widget store', () => {
     const unknown = JSON.stringify({ ...record, components: [{ id: 'root', component: 'Unknown' }] });
     put('record', unknown);
     expect(store.widgets(WRITER.id)).toHaveLength(1);
+    // A thread still lists it, without a surface, and the refusal is reported.
+    const refused: string[] = [];
+    expect(widgetView(store.widgets(WRITER.id)[0]!, code => refused.push(code))).toMatchObject({ key: 'w1', rev: 1, surface: null });
+    expect(refused).toHaveLength(1);
     expect(() => writeRenderedWidget(store, turn('t1'), progress(2, 'w1'))).toThrow('Stored widget w1 no longer restores');
     expect(stored().record).toBe(unknown);
   });

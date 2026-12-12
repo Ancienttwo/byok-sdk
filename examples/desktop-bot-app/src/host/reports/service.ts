@@ -21,7 +21,7 @@ import { refuseCall, reportNotFound, widgetTaskInactive, type HostStore } from '
 import type { AdmittedReport, ReportRecord, ReportWriteResult, WidgetCaller } from '../store/types.ts';
 import { READ_REPORT_INPUT } from '../widgets/protocol.ts';
 import type { BlockRefRule, ReportExtensions, ReportScope, ResolvedReportBlock } from './extensions.ts';
-import { upgradeMountsOf, withUpgradeMounts } from './upgrade.ts';
+import { keptUpgradeMounts, upgradeMountsOf, withUpgradeMounts, type StoredUpgradeMount } from './upgrade.ts';
 
 /** L1's `field` (`elements[5].props.markdown`) as a JSON Pointer into the arguments (`/elements/5/props/markdown`). */
 export function fieldPointer(field: string): string {
@@ -58,7 +58,7 @@ const LAYOUT_RULE_MESSAGES: Readonly<Record<Exclude<ReportSpecRule, 'schema' | '
   tab_panel_outside_tabs: 'A tab_panel must be a child of tabs',
   default_tab_missing: 'defaultTabId must be the id of one of the tabs children',
   grid_nested_container: 'A grid cell may not hold a section, grid or tabs',
-  duplicate_block_id: 'Another block already has this blockId',
+  duplicate_block_id: 'Each blockId names one block, which one data_block element shows; this one is already taken',
   unknown_block: 'This is not a blockId of the blocks list',
   block_not_mounted: 'Every block must be shown by a data_block element',
   raw_html: 'Markdown may not contain HTML',
@@ -127,8 +127,7 @@ type BlockDraw = ResolvedReportBlock | RetainedBlock;
 const DRAWN_ELSEWHERE = new Set(['id', 'component', '@catalogId', 'snapshot', 'layout', 'visibleWhen']);
 
 /** The component and props that a stored report draws for each block it holds, upgrade-only blocks included. */
-function retainedBlocks(record: HostItemRecord, spec: ReportLayoutSpec): Map<string, RetainedBlock> {
-  const mounts = upgradeMountsOf(record);
+function retainedBlocks(record: HostItemRecord, mounts: ReadonlyMap<string, StoredUpgradeMount>): Map<string, RetainedBlock> {
   const held = new Map<string, RetainedBlock>();
   for (const [componentId, identity] of Object.entries(record.hostBoundByComponentId)) {
     const drawn = record.components.find(component => component.id === componentId)!;
@@ -137,12 +136,12 @@ function retainedBlocks(record: HostItemRecord, spec: ReportLayoutSpec): Map<str
       props: Object.fromEntries(Object.entries(drawn).filter(([key]) => !DRAWN_ELSEWHERE.has(key))),
     });
   }
-  for (const element of spec.elements) {
-    const mount = element.type === 'data_block' ? mounts.get(element.id === spec.root ? 'root' : element.id) : undefined;
-    if (mount !== undefined && element.type === 'data_block') held.set(element.props.blockId, { retained: true, component: mount.missingComponent, props: {} });
-  }
+  for (const mount of mounts.values()) held.set(mount.blockId, { retained: true, component: mount.missingComponent, props: {} });
   return held;
 }
+
+/** A stored report as a patch reads it, with its upgrade-only mounts. */
+type StoredReport = ReportRecord & { readonly mounts: ReadonlyMap<string, StoredUpgradeMount> };
 
 type Resolution =
   | { readonly ok: true; readonly blocks: ReadonlyMap<string, BlockDraw> }
@@ -152,8 +151,8 @@ type Resolution =
  * Resolves every block in spec order; the first block that fails stops it. A block the stored report holds keeps what
  * it pinned, even if its widget has changed since.
  */
-function resolveBlocks(spec: ReportLayoutSpec, scope: ReportScope, { registry }: ReportExtensions, stored?: ReportRecord): Resolution {
-  const held = stored === undefined ? new Map<string, RetainedBlock>() : retainedBlocks(stored.record, stored.spec);
+function resolveBlocks(spec: ReportLayoutSpec, scope: ReportScope, { registry }: ReportExtensions, stored?: StoredReport): Resolution {
+  const held = stored === undefined ? new Map<string, RetainedBlock>() : retainedBlocks(stored.record, stored.mounts);
   const sources = new Set(stored?.spec.blocks.flatMap(block => {
     const source = held.has(block.blockId) ? registry.sourceOf(block) : undefined;
     return source === undefined ? [] : [source];
@@ -179,7 +178,7 @@ function resolveBlocks(spec: ReportLayoutSpec, scope: ReportScope, { registry }:
 const KIND_RULES: ReadonlySet<BlockRefRule> = new Set(['block_ref_unknown_kind', 'block_ref_model_filled', 'block_ref_kind_mismatch']);
 
 /** The structural check, then every block's reference, so a bad reference answers before gen-ui's admission. */
-function checkSpec(args: unknown, scope: ReportScope, extensions: ReportExtensions, stored?: ReportRecord):
+function checkSpec(args: unknown, scope: ReportScope, extensions: ReportExtensions, stored?: StoredReport):
   ReportToolOutcome<{ spec: ReportLayoutSpec; blocks: ReadonlyMap<string, BlockDraw> }> {
   const validated = validateReportLayout(args);
   if (!validated.ok) return layoutFailure(validated.error);
@@ -201,16 +200,20 @@ function reportConfig(id: string, blocks: ReadonlyMap<string, BlockDraw>) {
   });
 }
 
-/** The spec drawn for gen-ui, with the stored report's upgrade-only mounts put back and only new blocks' bindings. */
-function surfaceOf(spec: ReportLayoutSpec, blocks: ReadonlyMap<string, BlockDraw>, stored?: HostItemRecord) {
+/**
+ * The spec drawn for gen-ui, with the stored report's upgrade-only mounts put back where the same element still mounts
+ * the same block, and only new blocks' bindings.
+ */
+function surfaceOf(spec: ReportLayoutSpec, blocks: ReadonlyMap<string, BlockDraw>, stored?: StoredReport) {
   const translated = translateReportSpec(spec, block => {
     const draw = blocks.get(block.blockId)!;
     return { ok: true, catalogId: FINANCE_CATALOG_ID, component: draw.component, props: draw.props };
   });
   // Every block resolved above, so the translator has nothing to refuse.
   if (!translated.ok) throw new Error(`The report translator refused block ${translated.index}: ${translated.rule}`);
-  const { components, bindings, sources, fields } = withUpgradeMounts(translated.value, stored === undefined ? new Map() : upgradeMountsOf(stored));
-  const fresh = Object.fromEntries(Object.entries(bindings).filter(([blockId]) => stored?.bindings[blockId] === undefined));
+  const mounts = stored === undefined ? new Map() : keptUpgradeMounts(translated.value, stored.mounts);
+  const { components, bindings, sources, fields } = withUpgradeMounts(translated.value, mounts);
+  const fresh = Object.fromEntries(Object.entries(bindings).filter(([blockId]) => stored?.record.bindings[blockId] === undefined));
   return { submission: { components, bindings: fresh }, sources, fields };
 }
 
@@ -263,10 +266,11 @@ export function patchReport(args: unknown, caller: WidgetCaller, extensions: Rep
     }
     const applied = applyReportSpecPatch(stored.spec, ops);
     if (!applied.ok) return patchFailure(applied.error);
-    const checked = checkSpec(applied.value, { botId: stored.botId, turnId }, extensions, stored);
+    const held: StoredReport = { ...stored, mounts: upgradeMountsOf(stored.record, stored.spec) };
+    const checked = checkSpec(applied.value, { botId: stored.botId, turnId }, extensions, held);
     if (!checked.ok) return checked;
     const { spec, blocks } = checked.value;
-    const surface = surfaceOf(spec, blocks, stored.record);
+    const surface = surfaceOf(spec, blocks, held);
     const item = restore(stored, blocks);
     const edited = item.edit({ baseRev, submission: surface.submission });
     return edited.ok

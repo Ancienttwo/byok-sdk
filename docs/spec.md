@@ -6693,20 +6693,29 @@ renderer draws the A2UI surfaces gen-ui projects for its catalogs.
   holds a gen-ui item record (`HostItemRecord`), and a report row also holds
   its spec. A schema-17 store migrates once at open; every earlier schema is
   refused unchanged. The migration reads the schema-17 file through a snapshot
-  copy, writes schema 18 to a temp file and renames it atomically, so a
-  refusal (`host_store_migration_refused`, naming the row and rule) leaves the
-  schema-17 file byte-identical. Each row is built under the live catalogs and
-  policy and read back with `restore()`; the stored rev is kept, the number
-  check is not re-run and `checkText` is. Removed fields are dropped (a
-  choice's `min` and `max`), and a `toggle` field becomes a required yes/no
-  select. A finance snapshot that fin-ui
-  0.3.0 no longer accepts (in practice a missing `subject`) becomes a standard
-  `UpgradeRequired` card with its title and a caption of its old `code` and
-  `asOf`; a report block citing such a copy becomes `UpgradeRequired` in place
-  and narratives stop citing it, and a report left with no ready block is
-  refused. A progress widget with no `value` becomes a partial `Status`. A
-  report block whose first attempt is not one ready attempt is refused, as is
-  any other shape.
+  copy, writes schema 18 to a temp file and renames it atomically, keeping the
+  schema-17 file as `<store>.schema17`. Each row is built under the live item
+  config, the one the Host admits and reads with (number check and `checkText`
+  included), and read back with `restore()`; the stored rev is kept. Removed
+  fields are dropped (a choice's `min` and `max`), a `toggle` field becomes a
+  required yes/no select, and a progress widget with no `value` becomes a
+  partial `Status`. A widget row with no faithful form under that config, for
+  any reason, becomes a card holding only the standard `UpgradeRequired`, with
+  no actions; a finance card whose snapshot fin-ui 0.3.0 no longer accepts (in
+  practice a missing `subject`) keeps its title and a caption of its old `code`
+  and `asOf` above it when those still pass. A report block without one ready
+  attempt pinning a finance copy, whose copy fin-ui no longer accepts, or whose
+  own component or a citation of it admission refuses (a schema-17 narrative
+  could cite a degraded block) becomes `UpgradeRequired` in place, and
+  narratives stop citing it. A subject is never filled from `code`. The store
+  is refused (`host_store_migration_refused`, naming the row and rule) for a
+  row that is not a schema-17 row, a report with no faithful form once its
+  blocks are placeholders (gen-ui admits no report without a ready block, and
+  a narrative's numbers must stay supported by the blocks it still cites), a
+  checkpoint that another connection keeps busy, and damage to the store
+  itself: its table set, foreign keys or the copy. A refusal before the
+  checkpoint leaves the schema-17 files byte-identical; after it, the store
+  still holds the same schema-17 data.
 - **Report authority.** A report's `spec` column is its one layout
   authority. Its record's components are the deterministic translation of
   that spec, with a migrated report's `UpgradeRequired` blocks put back after
@@ -6714,12 +6723,16 @@ renderer draws the A2UI surfaces gen-ui projects for its catalogs.
   attempts). Only four writes touch a record: compose, a patch (spec patch,
   re-translate, gen-ui edit), a retry (binding state only) and the one-shot
   migration.
-- **Projection.** `board.view` lists a widget as `{ kind, key, rev, surface,
-  actions, acceptedActions?, folded }` and a report as `{ kind, key, rev,
-  title, layout, subjects, envelope, folded }`, where `envelope` is gen-ui's
-  summary envelope, or `null` for a stored report that no longer restores.
-  `thread.report` answers `{ rev, surface }` and `thread.retryReportBlock`
-  takes `{ botId, itemKey, componentId }`. A surface is projected for the
+- **Projection.** `board.view` lists a widget as `{ kind, key, rev,
+  component, surface, actions, acceptedActions?, folded }`, where `component`
+  is the `render_widget` component it was written with, and a report as
+  `{ kind, key, rev, title, layout, subjects, envelope, folded }`, where
+  `envelope` is gen-ui's summary envelope, or `null` for a stored report that
+  no longer restores. `thread.report` answers `{ rev, surface, spec, summary,
+  items }`, where `summary` is the block counts and `asOf` of gen-ui's summary
+  envelope and `items` holds one `<bindingName>@<digest>` reference per bound
+  block whose latest attempt is ready; `thread.retryReportBlock` takes
+  `{ botId, itemKey, componentId }`. A surface is projected for the
   renderer's catalogs: an unknown item catalog answers `upgrade_required`,
   and an unknown single domain block draws as `UpgradeRequired` in place. The
   phone projection drops every surface and action table.

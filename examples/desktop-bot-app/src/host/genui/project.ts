@@ -8,12 +8,16 @@ const RENDERER = new Set<string>(RENDERER_CATALOG_IDS);
 /** A read needs no binding: every bound block of a stored record keeps its pinned snapshot. */
 const reader = (itemId: string, presentation: 'card' | 'report') => itemConfig(itemId, presentation, () => ({ ok: false, reason: 'unresolved' }));
 
-/** A stored widget as the renderer reads it. Its record was admitted by this build, so a refusal is a store defect. */
-export function widgetView(widget: WidgetRecord): Omit<WidgetViewItem, 'folded'> {
+/**
+ * A stored widget as the renderer reads it. A record that no longer restores is a store defect: it is shown without a
+ * surface, so the rest of the conversation still is; `onRefused` reports it.
+ */
+export function widgetView(widget: WidgetRecord, onRefused: (code: string) => void): Omit<WidgetViewItem, 'folded'> {
   const restored = HostSurfaceItem.restore(reader(widget.id, 'card'), widget.record);
-  if (!restored.ok) throw new Error(`Stored widget ${widget.id} no longer restores: ${restored.errors[0]?.code}`);
+  if (!restored.ok) onRefused(restored.errors[0]?.code ?? 'rejected');
   return {
-    kind: 'widget', key: widget.id, rev: widget.record.rev, component: widget.component, surface: restored.item.readForRenderer(RENDERER), actions: widget.actions,
+    kind: 'widget', key: widget.id, rev: widget.record.rev, component: widget.component,
+    surface: restored.ok ? restored.item.readForRenderer(RENDERER) : null, actions: widget.actions,
     ...(widget.acceptedActions.length === 0 ? {} : { acceptedActions: widget.acceptedActions }),
   };
 }

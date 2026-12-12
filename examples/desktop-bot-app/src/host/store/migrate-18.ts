@@ -9,19 +9,21 @@ import { z } from 'zod';
 import { FINANCE_PROPS, FULL_CATALOG, isPlainObject, type ModelArgs } from '../../widgets/spec.ts';
 import { translateWidget, type WidgetActionTable } from '../../widgets/translate.ts';
 import { validateWidgetArgs } from '../../widgets/validate.ts';
-import { boundBlockOf, withUpgradeMounts } from '../reports/upgrade.ts';
+import { boundBlockOf, withUpgradeMounts, type UpgradeMount } from '../reports/upgrade.ts';
 import { itemConfig, TASK_OBSERVATION_SOURCE } from '../genui/config.ts';
 
 /**
  * The one-shot conversion of schema-17 widget and report rows into gen-ui item records (#2975 decision 5). Pure: the
- * store reads the rows and writes the results. A row with no faithful gen-ui form refuses the whole migration.
+ * store reads the rows and writes the results.
  *
- * Each record is built by `create()` under the item's own catalogs and policy, without the number check and the Turn
- * quota: an accepted row was judged by the checks of its own time, and a stricter check today must not remove it. Its
- * rev and edit count are then the stored ones, and `restore()` under the live config is the check that it reads back.
- *
- * A finance snapshot that fin-ui 0.3.0 no longer accepts (in practice one without `subject`) keeps no binding: its card
- * or report block becomes the standard `UpgradeRequired`, and the subject is never filled from the model-written `code`.
+ * Each record is built by `create()` under the live item config, the one the Host admits and reads with (number check
+ * and `checkText` included), without the Turn quota; its rev and edit count are then the stored ones, and `restore()`
+ * under the same config is the check that it reads back. A widget row, or a report block, with no faithful form under
+ * that config, for any reason, becomes the standard `UpgradeRequired`; the row itself stays in `<store>.schema17`.
+ * A finance snapshot that fin-ui 0.3.0 no longer accepts (in practice one without `subject`) is one such reason, and
+ * the subject is never filled from the model-written `code`. What refuses the migration is a row that is not a
+ * schema-17 row at all, a report with no faithful form once its blocks are placeholders (gen-ui admits no report
+ * without a ready block), and damage to the store itself: its table set, foreign keys or the copy.
  */
 
 /** The one older store schema that this build moves to its own. */
@@ -55,26 +57,33 @@ interface Submission {
   readonly bindings?: Readonly<Record<string, unknown>>;
 }
 
-/** The migration's create config: the live item config with no number check. */
+/** The live item config (the one the Host admits and reads with), resolving each binding to its stored snapshot. */
 function migrationConfig(itemId: string, presentation: 'card' | 'report', snapshots: ReadonlyMap<string, unknown>): HostItemConfig {
-  const { numberComparator: _numberCheck, ...config } = itemConfig(itemId, presentation, (_entry, bindingName) => (
+  return itemConfig(itemId, presentation, (_entry, bindingName) => (
     snapshots.has(bindingName)
       ? { ok: true, snapshotRoot: snapshots.get(bindingName), sourceId: TASK_OBSERVATION_SOURCE }
       : { ok: false, reason: 'unresolved' }
   ));
-  return config;
 }
 
+type Admission = { readonly ok: true; readonly record: HostItemRecord } | { readonly ok: false; readonly errors: readonly { readonly code: string; readonly pointer: string }[] };
+
 /** Creates the record at rev 1, stamps the stored rev, and reads it back under the live config. */
-function commit(row: string, presentation: 'card' | 'report', rev: number, submission: Submission,
-  uiInitial: Readonly<Record<string, unknown>>, snapshots: ReadonlyMap<string, unknown>): HostItemRecord {
+function admit(row: string, presentation: 'card' | 'report', rev: number, submission: Submission,
+  uiInitial: Readonly<Record<string, unknown>>, snapshots: ReadonlyMap<string, unknown>): Admission {
   const created = HostSurfaceItem.create(migrationConfig(row, presentation, snapshots),
     { components: submission.components, ...(submission.bindings === undefined ? {} : { bindings: submission.bindings }) }, { uiInitial });
-  if (!created.ok) throw new StoreMigrationRefused(row, created.errors[0]?.code ?? 'rejected', JSON.stringify(created.errors.slice(0, 3)));
+  if (!created.ok) return created;
   const record: HostItemRecord = { ...created.item.record(), rev, editsUsed: rev - 1 };
-  const restored = HostSurfaceItem.restore(itemConfig(row, presentation, () => ({ ok: false, reason: 'unresolved' })), JSON.parse(JSON.stringify(record)));
-  if (!restored.ok) throw new StoreMigrationRefused(row, restored.errors[0]?.code ?? 'rejected', JSON.stringify(restored.errors.slice(0, 3)));
-  return record;
+  const restored = HostSurfaceItem.restore(migrationConfig(row, presentation, new Map()), JSON.parse(JSON.stringify(record)));
+  return restored.ok ? { ok: true, record } : restored;
+}
+
+function commit(row: string, presentation: 'card' | 'report', rev: number, submission: Submission,
+  uiInitial: Readonly<Record<string, unknown>>, snapshots: ReadonlyMap<string, unknown>): HostItemRecord {
+  const admitted = admit(row, presentation, rev, submission, uiInitial, snapshots);
+  if (!admitted.ok) throw new StoreMigrationRefused(row, admitted.errors[0]?.code ?? 'rejected', JSON.stringify(admitted.errors.slice(0, 3)));
+  return admitted.record;
 }
 
 const YES_NO = [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }] as const;
@@ -144,6 +153,10 @@ function upgradeCaption(code: unknown, asOf: unknown): string | undefined {
   return parts.length === 0 ? undefined : parts.join(' · ');
 }
 
+/** What `UpgradeRequired` names for a finance component; a base widget's content has no catalog to name. */
+const upgradeMount = (component: string) => (Object.hasOwn(FINANCE_PROPS, component)
+  ? { missingCatalogId: FINANCE_CATALOG_ID, missingComponent: catalogComponentOf(component as FinanceComponent) } : {});
+
 /** A finance widget whose snapshot fin-ui no longer accepts: the old frame title over `UpgradeRequired` and its caption. */
 function upgradeCard(component: string, props: Record<string, unknown>, asOf: unknown): Submission {
   const caption = upgradeCaption(props.code, asOf);
@@ -151,23 +164,18 @@ function upgradeCard(component: string, props: Record<string, unknown>, asOf: un
     components: [
       { id: 'root', component: 'Card', ...(typeof props.title === 'string' && props.title !== '' ? { title: props.title } : {}), child: 'c1' },
       { id: 'c1', component: 'Column', children: caption === undefined ? ['c2'] : ['c2', 'c3'] },
-      { id: 'c2', component: 'UpgradeRequired', missingCatalogId: FINANCE_CATALOG_ID, missingComponent: catalogComponentOf(component as FinanceComponent) },
+      { id: 'c2', component: 'UpgradeRequired', ...upgradeMount(component) },
       ...(caption === undefined ? [] : [{ id: 'c3', component: 'Text', variant: 'caption', text: caption }]),
     ],
   };
 }
 
-/** One schema-17 `widgets.item`: the record of its current rev, its component and the app's action table. */
-export function migrateWidget(id: number, itemJson: string): MigratedWidget {
-  const row = `w${id}`;
-  let item: unknown;
-  try { item = JSON.parse(itemJson); } catch { throw new StoreMigrationRefused(row, 'json', 'item is not JSON'); }
-  if (!isPlainObject(item) || item.id !== row || !Number.isSafeInteger(item.rev) || (item.rev as number) < 1
-    || typeof item.component !== 'string' || !isPlainObject(item.props)) {
-    throw new StoreMigrationRefused(row, 'envelope', 'not a schema-17 widget item');
-  }
-  const rev = item.rev as number;
-  const component = item.component;
+/** The card of a row with no faithful form. It carries none of the row's text: that text may be what failed. */
+const placeholderCard = (component: string): Submission => ({
+  components: [{ id: 'root', component: 'Card', child: 'c1' }, { id: 'c1', component: 'UpgradeRequired', ...upgradeMount(component) }],
+});
+
+function faithfulWidget(row: string, rev: number, component: string, item: Record<string, unknown> & { props: Record<string, unknown> }): MigratedWidget {
   if (Object.hasOwn(FINANCE_PROPS, component)) {
     if (!financeSnapshotValid(component, item.snapshot)) {
       const asOf = isPlainObject(item.source) ? item.source.asOf : undefined;
@@ -190,6 +198,27 @@ export function migrateWidget(id: number, itemJson: string): MigratedWidget {
   return { component, record: commit(row, 'card', rev, submission, submission.uiInitial, new Map()), actions: submission.actions };
 }
 
+/**
+ * One schema-17 `widgets.item`: the record of its current rev, its component and the app's action table. Content with
+ * no faithful form, a throw while narrowing it included, becomes a placeholder card with no actions.
+ */
+export function migrateWidget(id: number, itemJson: string): MigratedWidget {
+  const row = `w${id}`;
+  let item: unknown;
+  try { item = JSON.parse(itemJson); } catch { throw new StoreMigrationRefused(row, 'json', 'item is not JSON'); }
+  if (!isPlainObject(item) || item.id !== row || !Number.isSafeInteger(item.rev) || (item.rev as number) < 1
+    || typeof item.component !== 'string' || !isPlainObject(item.props)) {
+    throw new StoreMigrationRefused(row, 'envelope', 'not a schema-17 widget item');
+  }
+  const rev = item.rev as number;
+  const component = item.component;
+  try {
+    return faithfulWidget(row, rev, component, item as Record<string, unknown> & { props: Record<string, unknown> });
+  } catch {
+    return { component, record: commit(row, 'card', rev, placeholderCard(component), {}, new Map()), actions: {} };
+  }
+}
+
 /** The schema-17 report payload, frozen here: only this migration reads it. */
 const storedAttempt = z.object({
   attemptId: z.string(),
@@ -208,8 +237,24 @@ type Pinned =
   | { readonly kind: 'upgrade'; readonly component: FinanceComponent };
 
 /**
- * One schema-17 report row. Every block of a report that this app stored has one ready attempt that pins a copy of
- * the cited finance widget (`widgetBlockRegistry`); the block keeps that copy, never the widget's current rev.
+ * The block an admission error is about: the bound component at its `/components/<i>` pointer, or the one a citation
+ * at `/components/<i>/citations/<j>` names (gen-ui cites only ready blocks, and a schema-17 report could cite a
+ * degraded one).
+ */
+function blockAt(components: readonly Record<string, unknown>[], pointer: string): string | undefined {
+  const match = /^\/components\/(\d+)(?:\/citations\/(\d+))?(?:\/|$)/.exec(pointer);
+  let component = match === null ? undefined : components[Number(match[1])];
+  if (match?.[2] !== undefined) {
+    const cited = Array.isArray(component?.citations) ? component.citations[Number(match[2])] : undefined;
+    component = components.find(candidate => candidate.id === cited);
+  }
+  return component === undefined ? undefined : boundBlockOf(component);
+}
+
+/**
+ * One schema-17 report row. A block that this app stored has one ready attempt that pins a copy of the cited finance
+ * widget (`widgetBlockRegistry`), and the block keeps that copy, never the widget's current rev. A block without such
+ * a copy, or whose copy fin-ui or admission refuses, becomes `UpgradeRequired` in place, named by its spec `kind`.
  */
 export function migrateReport(id: number, rev: number, payloadJson: string, itemsJson: string): MigratedReport {
   const row = `r${id}`;
@@ -221,37 +266,42 @@ export function migrateReport(id: number, rev: number, payloadJson: string, item
   if (!spec.ok) throw new StoreMigrationRefused(row, 'spec', JSON.stringify(spec.error));
   const copies = new Map<string, Record<string, unknown>>();
   for (const copy of items) if (isPlainObject(copy) && typeof copy.ref === 'string' && isPlainObject(copy.item)) copies.set(copy.ref, copy.item);
+  const attempts = new Map(parsed.data.blocks.map(block => [block.blockId, block.attempts]));
   const pinned = new Map<string, Pinned>();
-  for (const block of parsed.data.blocks) {
-    const [attempt, ...retries] = block.attempts;
+  for (const block of spec.value.blocks) {
+    if (!Object.hasOwn(FINANCE_PROPS, block.kind)) throw new StoreMigrationRefused(row, 'block_kind', `block ${block.blockId} is not a finance block`);
+    const component = block.kind as FinanceComponent;
     // gen-ui pins a snapshot on a block's first attempt; a first attempt without one has no faithful form.
-    if (attempt?.status !== 'ready' || attempt.snapshot === undefined || retries.length > 0) {
-      throw new StoreMigrationRefused(row, 'block_attempts', `block ${block.blockId} is not one ready attempt`);
+    const [attempt, ...retries] = attempts.get(block.blockId) ?? [];
+    const copy = attempt?.status === 'ready' && attempt.snapshot !== undefined && retries.length === 0 ? copies.get(attempt.snapshot.ref) : undefined;
+    if (copy === undefined || copy.component !== component || !isPlainObject(copy.props) || !financeSnapshotValid(component, copy.snapshot)) {
+      pinned.set(block.blockId, { kind: 'upgrade', component });
+      continue;
     }
-    const copy = copies.get(attempt.snapshot.ref);
-    if (copy === undefined || typeof copy.component !== 'string' || !Object.hasOwn(FINANCE_PROPS, copy.component) || !isPlainObject(copy.props)) {
-      throw new StoreMigrationRefused(row, 'block_copy', `block ${block.blockId} has no pinned finance copy`);
-    }
-    const component = copy.component as FinanceComponent;
     const { code: _code, ...props } = copy.props;
-    pinned.set(block.blockId, financeSnapshotValid(component, copy.snapshot)
-      ? { kind: 'bound', component, props, snapshot: copy.snapshot }
-      : { kind: 'upgrade', component });
+    pinned.set(block.blockId, { kind: 'bound', component, props, snapshot: copy.snapshot });
   }
-  const translated = translateReportSpec(spec.value, block => {
-    const pin = pinned.get(block.blockId);
-    if (pin === undefined) return { ok: false, rule: 'block_attempts' };
-    return { ok: true, catalogId: FINANCE_CATALOG_ID, component: catalogComponentOf(pin.component), ...(pin.kind === 'bound' ? { props: pin.props } : {}) };
-  });
-  if (!translated.ok) throw new StoreMigrationRefused(row, translated.rule, `block ${translated.index}`);
-  const mounts = new Map(translated.value.components.flatMap(component => {
-    const pin = pinned.get(boundBlockOf(component) ?? '');
-    return pin?.kind === 'upgrade'
-      ? [[component.id as string, { missingCatalogId: FINANCE_CATALOG_ID, missingComponent: catalogComponentOf(pin.component) }] as const] : [];
-  }));
-  const submission = withUpgradeMounts(translated.value, mounts);
-  const snapshots = new Map([...pinned].flatMap(([blockId, pin]) => (pin.kind === 'bound' ? [[blockId, pin.snapshot] as const] : [])));
-  return { spec: spec.value, record: commit(row, 'report', rev, submission, {}, snapshots) };
+  // Each pass that fails only on bound blocks, or on citations of them, makes those blocks upgrades: it ends by the block count.
+  for (;;) {
+    const translated = translateReportSpec(spec.value, block => {
+      const pin = pinned.get(block.blockId)!;
+      return { ok: true, catalogId: FINANCE_CATALOG_ID, component: catalogComponentOf(pin.component), ...(pin.kind === 'bound' ? { props: pin.props } : {}) };
+    });
+    if (!translated.ok) throw new StoreMigrationRefused(row, translated.rule, `block ${translated.index}`);
+    const mounts = new Map(translated.value.components.flatMap(component => {
+      const pin = pinned.get(boundBlockOf(component) ?? '');
+      return pin?.kind === 'upgrade' ? [[component.id as string, upgradeMount(pin.component) as UpgradeMount] as const] : [];
+    }));
+    const submission = withUpgradeMounts(translated.value, mounts);
+    const snapshots = new Map([...pinned].flatMap(([blockId, pin]) => (pin.kind === 'bound' ? [[blockId, pin.snapshot] as const] : [])));
+    const admitted = admit(row, 'report', rev, submission, {}, snapshots);
+    if (admitted.ok) return { spec: spec.value, record: admitted.record };
+    const failed = admitted.errors.map(error => blockAt(submission.components, error.pointer));
+    if (failed.length === 0 || failed.some(blockId => blockId === undefined || pinned.get(blockId)?.kind !== 'bound')) {
+      throw new StoreMigrationRefused(row, admitted.errors[0]?.code ?? 'rejected', JSON.stringify(admitted.errors.slice(0, 3)));
+    }
+    for (const blockId of failed as string[]) pinned.set(blockId, { kind: 'upgrade', component: pinned.get(blockId)!.component });
+  }
 }
 
 export interface ConvertedRows {
@@ -323,7 +373,8 @@ function keepSchema17Backup(file: string, mode: number): void {
     closeSync(fd);
     return;
   }
-  const fd = openSync(backup, 'r');
+  // Windows flushes a file only through a handle with write access (FlushFileBuffers).
+  const fd = openSync(backup, 'r+');
   try { fsyncSync(fd); } finally { closeSync(fd); }
 }
 
@@ -331,8 +382,10 @@ function keepSchema17Backup(file: string, mode: number): void {
  * Moves the schema-17 store at `file` to schema 18. It reads a private snapshot of the file and its WAL, writes the new
  * store beside it from `schemaSql`, copies every table but `widgets` and `reports` as it is, and writes those two from
  * `convert`. Only then does it touch the old store: a checkpoint folds its WAL into the main file, so no old WAL can be
- * replayed onto the new file, `<file>.schema17` keeps it, and a rename replaces it. A refusal or a failure before the rename leaves the old files
- * as they were; a crash between the checkpoint and the rename leaves a complete schema-17 store, which migrates again.
+ * replayed onto the new file, `<file>.schema17` keeps it, and a rename replaces it. A refusal or a failure before the
+ * checkpoint leaves the old files as they were. A checkpoint that another connection keeps busy refuses: the WAL stays
+ * and the main file holds the same schema-17 store. A failure or a crash after the checkpoint and before the rename
+ * leaves a complete schema-17 store, which migrates again.
  */
 export function migrateHostStore(file: string, schemaSql: string, convert: (db: DatabaseSync) => ConvertedRows): void {
   const mode = statSync(file).mode & 0o777;
@@ -377,7 +430,7 @@ export function migrateHostStore(file: string, schemaSql: string, convert: (db: 
   });
   let swapped = false;
   try {
-    const fd = openSync(target, 'r');
+    const fd = openSync(target, 'r+');
     try {
       if (process.platform !== 'win32') fchmodSync(fd, mode);
       fsyncSync(fd);
@@ -385,7 +438,14 @@ export function migrateHostStore(file: string, schemaSql: string, convert: (db: 
       closeSync(fd);
     }
     const live = new DatabaseSync(file);
-    try { live.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } finally { live.close(); }
+    try {
+      // Another connection's read or write keeps WAL frames the checkpoint cannot fold: the backup would miss them and the
+      // sidecar removal below would drop them.
+      const { busy } = live.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as { busy: number };
+      if (busy !== 0) throw new StoreMigrationRefused('schema', 'checkpoint_busy', 'another connection holds the store open');
+    } finally {
+      live.close();
+    }
     keepSchema17Backup(file, mode);
     renameSync(target, file);
     swapped = true;

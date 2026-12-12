@@ -256,7 +256,8 @@ function migrationRows(db: DatabaseSync, file: string): ConvertedRows {
   }
 }
 
-function hostStoreRefusal(file: string, error: unknown): HostStoreCompatibility {
+/** The precheck verdict for a store this build refuses, from the error that refused it. */
+export function hostStoreRefusal(file: string, error: unknown): HostStoreCompatibility {
   const reason = error instanceof Error ? error.message : String(error);
   if (error instanceof StoreFormatError) {
     const older = error.code === 'host_store_schema_unsupported'
@@ -509,9 +510,11 @@ export class HostStore {
         try {
           migrateHostStore(dbPath, SCHEMA, db => migrationRows(db, file));
         } catch (error) {
-          // The table set and foreign keys are checked while the new file is written, past the rows the precheck converts.
-          if (!(error instanceof StoreMigrationRefused)) throw error;
-          throw new StoreFormatError(`Host store ${file} cannot move to schema ${SCHEMA_VERSION}: ${error.message}`, { code: 'host_store_migration_refused' });
+          // Past the rows the precheck converts: the table set, foreign keys, the SQL copy, the checkpoint and the file
+          // swap. Each leaves a schema-17 store, so each is a refusal of the store, never a crash of the open.
+          if (error instanceof StoreFormatError) throw error;
+          const reason = error instanceof Error ? error.message : String(error);
+          throw new StoreFormatError(`Host store ${file} cannot move to schema ${SCHEMA_VERSION}: ${reason}`, { code: 'host_store_migration_refused' });
         }
       }
     }
