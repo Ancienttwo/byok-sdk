@@ -61,12 +61,12 @@ describe('canonical outcome byte bounds', () => {
   });
   it('covers outcome over-cap regressions instead of underestimating arrays of numbers', () => {
     for (const [items, maxItems, value] of [
-      [{ type: 'number', minimum: -1, maximum: 1 }, 5250, -0.0000012345678901234567],
-      [{ type: 'integer', minimum: 0, maximum: 1e21 }, 6000, 999999999999999900000],
+      [{ type: 'number', minimum: -1, maximum: 1 }, 10500, -0.0000012345678901234567],
+      [{ type: 'integer', minimum: 0, maximum: 1e21 }, 12000, 999999999999999900000],
     ] as const) {
       const schema = object({ type: 'array', maxItems, items });
       const outcome = { n: Array(maxItems).fill(value) };
-      expect(bytes(outcome)).toBeGreaterThan(131072);
+      expect(bytes(outcome)).toBeGreaterThan(262144);
       expect(resultOutcomeMaxBytes(schema)).toBeGreaterThanOrEqual(bytes(outcome));
       expect(validateResultOutcome({ contract: 'example.v1', schema }, outcome)).toMatchObject({ ok: false, reason: 'over-cap' });
     }

@@ -30,7 +30,7 @@ import { BOT_TURN_OUTCOME_CONTRACT, botTurnOutcomeRuleIssues, unknownSdkResultCo
 /** Maximum canonical JSON UTF-8 size of a result-document schema. */
 export const RESULT_SCHEMA_MAX_BYTES = 32_768;
 /** Maximum canonical JSON UTF-8 size of a submitted outcome document. */
-export const RESULT_OUTCOME_MAX_BYTES = 131_072;
+export const RESULT_OUTCOME_MAX_BYTES = 262_144;
 /**
  * Maximum subschema nesting below the root (each `properties` member, `items`
  * and `oneOf` branch is one level). With the 32 KiB cap this bounds how much

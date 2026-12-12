@@ -276,15 +276,15 @@ describe('result schema subset: plain JSON and size', () => {
   });
 
   it(`admits an outcome of exactly ${RESULT_OUTCOME_MAX_BYTES} canonical bytes and refuses one byte more, before validation`, () => {
-    expect(RESULT_OUTCOME_MAX_BYTES).toBe(131_072);
+    expect(RESULT_OUTCOME_MAX_BYTES).toBe(262_144);
     const framing = byteLength({ value: '' });
     const atCap = { value: 'x'.repeat(RESULT_OUTCOME_MAX_BYTES - framing) };
-    expect(byteLength(atCap)).toBe(131_072);
-    expect(validateResultOutcome({ contract: 'example.v1', schema: outcomeSchema }, atCap)).toMatchObject({ ok: true, bytes: 131_072 });
+    expect(byteLength(atCap)).toBe(262_144);
+    expect(validateResultOutcome({ contract: 'example.v1', schema: outcomeSchema }, atCap)).toMatchObject({ ok: true, bytes: 262_144 });
     const overCap = { value: 'x'.repeat(RESULT_OUTCOME_MAX_BYTES - framing + 1) };
     const validator = vi.mocked(cfworker.Validator);
     validator.mockClear();
-    expect(rejected(validateResultOutcome({ contract: 'example.v1', schema: outcomeSchema }, overCap))).toMatchObject({ reason: 'over-cap', bytes: 131_073 });
+    expect(rejected(validateResultOutcome({ contract: 'example.v1', schema: outcomeSchema }, overCap))).toMatchObject({ reason: 'over-cap', bytes: 262_145 });
     expect(validator).not.toHaveBeenCalled();
   });
 
