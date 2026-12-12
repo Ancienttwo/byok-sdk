@@ -9,6 +9,9 @@ export { BOT_TURN_OUTCOME_CONTRACT, unknownSdkResultContract };
 
 /** Maximum Host-offered available provider entries in a Turn outcome enum (ADR-064 D4, D7.6). */
 export const PROVIDER_ENUM_MAX = 16;
+/** Allowed `kind` values for `resolve_thread` completion evidence (ADR-0082). */
+export const RESOLVE_EVIDENCE_KINDS = Object.freeze(['link', 'diff', 'test', 'file'] as const);
+export type ResolveEvidenceKind = (typeof RESOLVE_EVIDENCE_KINDS)[number];
 
 /** Code-point and item caps for Bot turn outcomes. */
 export const BOT_TURN_OUTCOME_LIMITS = Object.freeze({
@@ -29,6 +32,12 @@ export const BOT_TURN_OUTCOME_LIMITS = Object.freeze({
   messageThreadTextMaxLength: 1_000,
   /** Maximum `resolve_thread` actions in one outcome. */
   resolveThreadMaxItems: 4,
+  /** Maximum evidence items per `resolve_thread` action. */
+  resolveEvidenceMaxItems: 3,
+  /** Maximum code points of one `resolve_thread` evidence `ref`. */
+  resolveEvidenceRefMaxLength: 200,
+  /** Maximum code points of an optional `resolve_thread` evidence `note`. */
+  resolveEvidenceNoteMaxLength: 80,
   /** Maximum `retitle_thread` actions in one coordinator outcome. */
   retitleThreadMaxItems: 4,
   /** Maximum `retarget_thread` actions in one coordinator outcome. */
@@ -50,6 +59,10 @@ export const BOT_TURN_OUTCOME_LIMITS = Object.freeze({
   askUserOptionLabelMaxLength: 80,
   /** Maximum code points of an optional per-option `consequence` on `ask_user` `single_choice`. */
   askUserOptionConsequenceMaxLength: 200,
+  /** Minimum minutes for an optional `ask_user` `single_choice` `expires` deadline. */
+  askUserExpiresMinMinutes: 5,
+  /** Maximum minutes (7 days) for an optional `ask_user` `single_choice` `expires` deadline. */
+  askUserExpiresMaxMinutes: 10_080,
   confirmableActionMaxItems: 1,
   confirmableSummaryMaxLength: 300,
   confirmableDraftMaxBytes: 16_384,
@@ -147,10 +160,21 @@ export const botTurnOutcomeFragments = {
     return list(closed({ messageRef: oneOfIds(o.messageRefs), threadId: oneOfIds(o.threadIds), note: text(L.forwardNoteMaxLength) },
       ['messageRef', 'threadId']), L.forwardToThreadMaxItems);
   },
-  /** Closes eligible non-main, non-routine/watch threads (`threadIds` at most threadTargetsMaxItems). The contract refuses a repeated threadId. */
+  /** Closes eligible non-main, non-routine/watch threads (`threadIds` at most threadTargetsMaxItems) with required completion evidence. The contract refuses a repeated threadId. */
   resolveThread(o: { threadIds: NonEmptyIds }): ResultSchema {
     checkThreadTargets(o.threadIds);
-    return list(closed({ threadId: oneOfIds(o.threadIds) }, ['threadId']), L.resolveThreadMaxItems);
+    const evidenceItem = closed({
+      kind: { enum: [...RESOLVE_EVIDENCE_KINDS], description: 'Evidence type: link, diff, test, or file.' },
+      ref: { ...text(L.resolveEvidenceRefMaxLength), description: 'URL, diff/commit reference, test run/command result, or file path proving completion.' },
+      note: { ...text(L.resolveEvidenceNoteMaxLength), description: 'Optional short note explaining what this evidence proves.' },
+    }, ['kind', 'ref']);
+    return list(closed({
+      threadId: oneOfIds(o.threadIds),
+      evidence: {
+        description: 'Links, diffs, test results, or output files that prove the work is done (1 to 3 items).',
+        ...list(evidenceItem, L.resolveEvidenceMaxItems),
+      },
+    }, ['threadId', 'evidence']), L.resolveThreadMaxItems);
   },
   /** Coordinator-only. Renames open non-main threads (`threadIds` at most threadTargetsMaxItems). The contract refuses a repeated threadId. */
   retitleThread(o: { threadIds: NonEmptyIds }): ResultSchema {
@@ -202,7 +226,24 @@ export const botTurnOutcomeFragments = {
         answerKind: { const: 'single_choice' },
         options: { type: 'array', minItems: 2, maxItems: L.askUserOptionsMaxItems, items: option },
         recommended: text(L.askUserOptionIdMaxLength),
-      }, ['question', 'answerKind', 'options', 'recommended']),
+        undoable: {
+          type: 'boolean',
+          description: 'True only if the owner can reverse the choice after it takes effect; false if irreversible or externally visible.',
+        },
+        expires: {
+          description: 'Optional auto-answer deadline. Set only when a safe, sensible default option exists if the owner does not reply in time.',
+          ...closed({
+            minutes: {
+              ...integer(L.askUserExpiresMinMinutes, L.askUserExpiresMaxMinutes),
+              description: 'Minutes until auto-answering with default (integer 5 to 10080).',
+            },
+            default: {
+              ...text(L.askUserOptionIdMaxLength),
+              description: 'Option id from options[] chosen automatically when minutes elapse with no owner answer.',
+            },
+          }, ['minutes', 'default']),
+        },
+      }, ['question', 'answerKind', 'options', 'recommended', 'undoable']),
     ] };
   },
   /** One branch per Host action; each draft needs a finite bound of at most confirmableDraftMaxBytes. */
@@ -282,16 +323,18 @@ export interface DelegateAction { readonly to: string; readonly title: string; r
 export interface OpenThreadAction { readonly localId: string; readonly title: string; readonly request: string; readonly provider: string; readonly reason: string }
 export interface MessageThreadAction { readonly threadId: string; readonly text: string }
 export interface ForwardToThreadAction { readonly messageRef: string; readonly threadId: string; readonly note?: string }
-export interface ResolveThreadAction { readonly threadId: string }
+export interface ResolveThreadEvidence { readonly kind: ResolveEvidenceKind; readonly ref: string; readonly note?: string }
+export interface ResolveThreadAction { readonly threadId: string; readonly evidence: readonly ResolveThreadEvidence[] }
 export interface RetitleThreadAction { readonly threadId: string; readonly title: string }
 export interface RetargetThreadAction { readonly threadId: string; readonly provider: string; readonly reason: string }
 export interface ReactAction { readonly messageRef: string; readonly emoji: string }
 export interface CancelDelegationAction { readonly delegationId: string }
+export interface AskUserExpiry { readonly minutes: number; readonly default: string }
 export interface AskUserOption { readonly id: string; readonly label: string; readonly consequence?: string }
 export type AskUserAction =
   | { readonly question: string; readonly answerKind: 'text' }
   | { readonly question: string; readonly answerKind: 'single_choice';
-      readonly options: readonly AskUserOption[]; readonly recommended: string };
+      readonly options: readonly AskUserOption[]; readonly recommended: string; readonly undoable: boolean; readonly expires?: AskUserExpiry };
 export interface ConfirmableAction<Draft = unknown> { readonly action: string; readonly summary: string; readonly draft: Draft }
 /**
  * No day field: every day. daysOfWeek and dayOfMonth never appear together;

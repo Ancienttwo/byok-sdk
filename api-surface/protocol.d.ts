@@ -134,6 +134,7 @@
 //   AgentRef -> dist/messages-common.d.ts
 //   AgentRefSchema -> dist/messages-common.d.ts
 //   AskUserAction -> dist/bot-turn-outcome.d.ts
+//   AskUserExpiry -> dist/bot-turn-outcome.d.ts
 //   AskUserOption -> dist/bot-turn-outcome.d.ts
 //   BOT_TURN_OUTCOME_CONTRACT -> dist/bot-turn-outcome-contract.d.ts
 //   BOT_TURN_OUTCOME_LIMITS -> dist/bot-turn-outcome.d.ts
@@ -374,6 +375,7 @@
 //   QuotaAccount -> dist/model-profiles.d.ts
 //   REACTION_EMOJI_MAX_BYTES -> dist/reaction-emoji.d.ts
 //   RESIDENT_MEMORY_MAX_BYTES -> dist/constants.d.ts
+//   RESOLVE_EVIDENCE_KINDS -> dist/bot-turn-outcome.d.ts
 //   RESULT_DOCUMENT_MAX_BYTES -> dist/messages-task-terminal.d.ts
 //   RESULT_ISSUES_MAX_COUNT -> dist/result-schema.d.ts
 //   RESULT_OUTCOME_MAX_BYTES -> dist/result-schema.d.ts
@@ -390,7 +392,9 @@
 //   ReasoningEffortSchema -> dist/messages-task-offer.d.ts
 //   RequiredSkillsSchema -> dist/messages-task-offer.d.ts
 //   RequiredToolsetsSchema -> dist/messages-task-offer.d.ts
+//   ResolveEvidenceKind -> dist/bot-turn-outcome.d.ts
 //   ResolveThreadAction -> dist/bot-turn-outcome.d.ts
+//   ResolveThreadEvidence -> dist/bot-turn-outcome.d.ts
 //   ResultIssue -> dist/result-schema.d.ts
 //   ResultSchema -> dist/result-schema.d.ts
 //   RetargetThreadAction -> dist/bot-turn-outcome.d.ts
@@ -2042,6 +2046,8 @@ import { BOT_TURN_OUTCOME_CONTRACT, unknownSdkResultContract } from './bot-turn-
 import { type RoutineDayOfWeek } from './routine-schedule.js';
 export { BOT_TURN_OUTCOME_CONTRACT, unknownSdkResultContract };
 export declare const PROVIDER_ENUM_MAX = 16;
+export declare const RESOLVE_EVIDENCE_KINDS: readonly ["link", "diff", "test", "file"];
+export type ResolveEvidenceKind = (typeof RESOLVE_EVIDENCE_KINDS)[number];
 export declare const BOT_TURN_OUTCOME_LIMITS: Readonly<{
     delegateMaxItems: 2;
     delegateRequestMaxLength: 1000;
@@ -2054,6 +2060,9 @@ export declare const BOT_TURN_OUTCOME_LIMITS: Readonly<{
     messageThreadMaxItems: 4;
     messageThreadTextMaxLength: 1000;
     resolveThreadMaxItems: 4;
+    resolveEvidenceMaxItems: 3;
+    resolveEvidenceRefMaxLength: 200;
+    resolveEvidenceNoteMaxLength: 80;
     retitleThreadMaxItems: 4;
     retargetThreadMaxItems: 4;
     forwardToThreadMaxItems: 4;
@@ -2069,6 +2078,8 @@ export declare const BOT_TURN_OUTCOME_LIMITS: Readonly<{
     askUserOptionIdMaxLength: 24;
     askUserOptionLabelMaxLength: 80;
     askUserOptionConsequenceMaxLength: 200;
+    askUserExpiresMinMinutes: 5;
+    askUserExpiresMaxMinutes: 10080;
     confirmableActionMaxItems: 1;
     confirmableSummaryMaxLength: 300;
     confirmableDraftMaxBytes: 16384;
@@ -2166,8 +2177,14 @@ export interface ForwardToThreadAction {
     readonly threadId: string;
     readonly note?: string;
 }
+export interface ResolveThreadEvidence {
+    readonly kind: ResolveEvidenceKind;
+    readonly ref: string;
+    readonly note?: string;
+}
 export interface ResolveThreadAction {
     readonly threadId: string;
+    readonly evidence: readonly ResolveThreadEvidence[];
 }
 export interface RetitleThreadAction {
     readonly threadId: string;
@@ -2186,6 +2203,10 @@ export interface ReactAction {
 export interface CancelDelegationAction {
     readonly delegationId: string;
 }
+export interface AskUserExpiry {
+    readonly minutes: number;
+    readonly default: string;
+}
 export interface AskUserOption {
     readonly id: string;
     readonly label: string;
@@ -2199,6 +2220,8 @@ export type AskUserAction = {
     readonly answerKind: 'single_choice';
     readonly options: readonly AskUserOption[];
     readonly recommended: string;
+    readonly undoable: boolean;
+    readonly expires?: AskUserExpiry;
 };
 export interface ConfirmableAction<Draft = unknown> {
     readonly action: string;
@@ -3833,8 +3856,8 @@ export type { HarnessInfo, } from './messages-conn.js';
 export { PreparedAgentMemoryModeSchema, type PreparedAgentMemoryMode } from './input-preparation.js';
 export { E2EE_MEMBER_CHAIN_APPEND_MAX_ENTRIES, E2EE_MEMBER_CHAIN_APPEND_OPERATION, E2EE_MEMBER_CHAIN_ENTRY_MAX_BYTES, E2EE_MEMBER_CHAIN_OPS, E2EE_MEMBER_CHAIN_READ_MAX_ENTRIES, E2EE_MEMBER_KEY_REGISTER_OPERATION, E2EE_SCOPE_ID_MAX_LENGTH, E2EE_SCOPE_KEY_PACKAGE_PAGE_MAX, E2EE_SCOPE_KEY_PACKAGE_PUT_MAX, E2EE_SCOPE_KEY_PACKAGE_PUT_OPERATION, E2eeClientPairingMacSchema, E2eeMemberChainEntrySchema, E2eeMemberKeyBundleSchema, E2eeMemberKeyRegisterRequestSchema, E2eeKeyPackageAvailablePayloadSchema, E2eeScopeKeyPackageSchema, } from './e2ee-member.js';
 export type { E2eeClientPairingMac, E2eeKeyPackageAvailablePayload, E2eeMemberChainEntry, E2eeMemberKeyBundle, E2eeScopeKeyPackage, } from './e2ee-member.js';
-export { BOT_TURN_OUTCOME_CONTRACT, BOT_TURN_OUTCOME_LIMITS, PROVIDER_ENUM_MAX, BotTurnOutcomeSchemaError, botTurnOutcomeFragments, composeBotTurnOutcomeSchema, unknownSdkResultContract, } from './bot-turn-outcome.js';
-export type { NonEmptyIds, BotTurnOutcomeFragments, AskUserOption, AskUserAction, ConfirmableAction, RoutineScheduleFields, CreateRoutineAction, UpdateRoutineAction, BotTurnOutcome, DelegateAction, OpenThreadAction, MessageThreadAction, ForwardToThreadAction, ResolveThreadAction, RetitleThreadAction, RetargetThreadAction, ReactAction, } from './bot-turn-outcome.js';
+export { BOT_TURN_OUTCOME_CONTRACT, BOT_TURN_OUTCOME_LIMITS, PROVIDER_ENUM_MAX, RESOLVE_EVIDENCE_KINDS, BotTurnOutcomeSchemaError, botTurnOutcomeFragments, composeBotTurnOutcomeSchema, unknownSdkResultContract, } from './bot-turn-outcome.js';
+export type { NonEmptyIds, BotTurnOutcomeFragments, AskUserExpiry, AskUserOption, AskUserAction, ConfirmableAction, RoutineScheduleFields, CreateRoutineAction, UpdateRoutineAction, BotTurnOutcome, DelegateAction, OpenThreadAction, MessageThreadAction, ForwardToThreadAction, ResolveEvidenceKind, ResolveThreadEvidence, ResolveThreadAction, RetitleThreadAction, RetargetThreadAction, ReactAction, } from './bot-turn-outcome.js';
 export { MODEL_FAMILIES, QUOTA_ACCOUNTS, MODEL_TIERS, MODEL_CAPABILITIES, MODEL_RELATIVE_SPEEDS, MODEL_RELATIVE_COSTS, LOGICAL_MODEL_IDS, MODEL_PROFILES, isLogicalModelId, mergeModelProfile, } from './model-profiles.js';
 export type { ModelFamily, QuotaAccount, ModelTier, ModelCapability, ModelRelativeSpeed, ModelRelativeCost, LogicalModelId, ModelRoute, ModelProfile, ProfileFieldSource, SourcedValue, ModelClassification, ModelProfileOverlay, ClassifiedModelProfile, UnclassifiedModelProfile, EffectiveModelProfile, } from './model-profiles.js';
 export { REACTION_EMOJI_MAX_BYTES, isReactionEmoji, } from './reaction-emoji.js';

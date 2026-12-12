@@ -136,6 +136,8 @@ export type CardRunEnd = 'deadline' | 'cancelled' | 'restart' | 'start_timeout';
 export interface Card {
   id: string; turnId: string; action: ConfirmableAction<Json>;
   state: 'pending' | 'confirmed' | 'rejected' | 'expired'; expiresAt: number;
+  /** Epoch ms when the owner confirmed or rejected the card (ADR-0082). */
+  decidedAt?: number;
   /**
    * The connector run (ADR-058 D4): written in the transaction that claims the card's one `start`, before the call. A card
    * with a run and no outcome is running until its settle, its cancel, or `deadlineAt`.
@@ -149,8 +151,21 @@ export interface Card {
   /** ADR-059 D9: a `watch_*` card. The connector writes this Worker copy; its success writes the ledger's watch row. */
   watch?: WatchCard;
 }
+/** Who answered an `ask_user` question: the owner directly, or K8's expiry timer with `expires.default`. */
+export type QuestionAnsweredBy = 'owner' | 'expiry';
 /** `closed`: the owner closed the question's thread before an answer (D4a). A later answer refuses with `thread_closed`. */
-export interface Question { id: string; turnId: string; value: AskUserAction; answer?: string; closed?: true }
+export interface Question {
+  id: string;
+  turnId: string;
+  value: AskUserAction;
+  /** Epoch ms when an unanswered `single_choice` question with `value.expires` auto-answers with `value.expires.default`. */
+  expiresAt?: number;
+  answer?: string;
+  answeredBy?: QuestionAnsweredBy;
+  /** Epoch ms when the question was answered (owner or expiry; ADR-0082). */
+  answeredAt?: number;
+  closed?: true;
+}
 /**
  * A refused action. `threadId` is the thread of the Turn that proposed it: only the next Turn of
  * the same thread consumes it (D4).

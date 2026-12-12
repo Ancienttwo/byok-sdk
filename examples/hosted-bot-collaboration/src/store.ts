@@ -586,7 +586,7 @@ export class HostedCollaborationStore {
       const emit: Publish = (id, body) => { publish(id, body); published.add(id); };
       let more = true;
       while (more) {
-        syncHead(state, this.coalesce, options.now);
+        syncHead(state, this.coalesce, options.now, emit);
         let facts = await syncFacts(client, scope, state, dreamHolds(slice.state));
         const hasIntent = (turnId: string) => facts.intent(turnId) !== undefined;
         const canDispatch = (botId: string) => {
