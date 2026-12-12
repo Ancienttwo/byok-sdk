@@ -1,0 +1,14 @@
+[
+  {
+    "id": "remove-legacy-input-preparation-retired-keys",
+    "impact": "breaking",
+    "summary": "@byok-sdk/client removes INPUT_PREPARATION_RETIRED_REQUEST_KEYS, INPUT_PREPARATION_RETIRED_SNAPSHOT_KEYS, and INPUT_PREPARATION_RETIRED_PROMPT_KEYS; parseInputPreparationRequestParams and the input_preparation.prepare control method now reject those removed v1 keys as bad_request instead of unsupported_input. Remove imports of the retired constants and expect bad_request on invalid keys.",
+    "migration": "docs/releases/next/3101.md#remove-legacy-input-preparation-retired-key-exports-and-control-status-side-array-refusal-3101",
+    "items": [
+      "export:@byok-sdk/client#INPUT_PREPARATION_RETIRED_PROMPT_KEYS",
+      "export:@byok-sdk/client#INPUT_PREPARATION_RETIRED_REQUEST_KEYS",
+      "export:@byok-sdk/client#INPUT_PREPARATION_RETIRED_SNAPSHOT_KEYS",
+      "export:@byok-sdk/client#parseInputPreparationRequestParams"
+    ]
+  }
+]

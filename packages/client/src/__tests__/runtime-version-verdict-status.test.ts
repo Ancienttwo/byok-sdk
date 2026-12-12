@@ -6,7 +6,7 @@ import { createDaemonWithAdapters, type Daemon, type DaemonConfig } from '../dae
 import { connectControlClient } from '../daemon/control-client';
 import type { ControlStatusResult } from '../daemon/control-protocol';
 import {
-  ControlStatusShapeUnsupportedError, parseControlStatusRuntimes, parseRuntimeObservations, projectRuntimeObservation, validateRuntimeDetectResult,
+  parseRuntimeObservations, projectRuntimeObservation, validateRuntimeDetectResult,
 } from '../runtime-detection';
 import { runStatusCommand } from '../bin/commands/status';
 import { runDoctorCommand } from '../bin/commands/doctor';
@@ -204,13 +204,6 @@ describe('#1103 / #2772: runtime observation parsing', () => {
     ]) expect(parseRuntimeObservations([value], 'status')).toBeUndefined();
     const unknown = [{ id: 'codex', present: true, outcome: 'available' as const, version: '0.175.0', steer: true, resume: true }];
     expect(parseRuntimeObservations(unknown, 'status')).toEqual(unknown);
-  });
-
-  it('refuses a control status from an earlier daemon that sends the side arrays', () => {
-    const runtimes = [{ id: 'codex', present: true, outcome: 'available' as const, version: '0.175.0', steer: true, resume: true }];
-    expect(parseControlStatusRuntimes({ runtimes })).toEqual(runtimes);
-    expect(() => parseControlStatusRuntimes({ runtimes, runtimeVersionVerdicts: [{ id: 'codex', versionVerdict: ALLOW }] }))
-      .toThrow(ControlStatusShapeUnsupportedError);
   });
 
   it('rejects a detect result that carries the removed warn state or advisory', () => {

@@ -466,9 +466,9 @@ describe('B-P2 control surface: end to end over the real control socket', () => 
     ).toBe('unsupported_input');
     expect(counter.calls).toEqual([]);
 
-    // A caller-stated tool schema is refused by NAME, not as a shape error:
-    // the model-visible manifest is a local observation this contract moved
-    // onto the device.
+    // A caller-stated tool schema or executor map is refused by the wire gate
+    // as bad_request: the model-visible manifest is a local observation on
+    // the device.
     expect(
       await controlErrorCode(
         client!.request(INPUT_PREPARATION_PREPARE_METHOD, {
@@ -476,12 +476,12 @@ describe('B-P2 control surface: end to end over the real control socket', () => 
           snapshot: { ...base.snapshot, tools: [{ name: 'read', description: 'd', parameters: { type: 'object' } }] },
         }),
       ),
-    ).toBe('unsupported_input');
+    ).toBe('bad_request');
     expect(
       await controlErrorCode(
         client!.request(INPUT_PREPARATION_PREPARE_METHOD, { ...base, toolExecutors: { read: 'exec:read@1' } }),
       ),
-    ).toBe('unsupported_input');
+    ).toBe('bad_request');
     expect(counter.calls).toEqual([]);
 
     // An assistant message WITHOUT the host-canonical origin discriminant is

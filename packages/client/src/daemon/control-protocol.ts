@@ -43,9 +43,6 @@ import type {
 } from '../input-preparation.js';
 import {
   INPUT_PREPARATION_REQUEST_FORMAT,
-  INPUT_PREPARATION_RETIRED_PROMPT_KEYS,
-  INPUT_PREPARATION_RETIRED_REQUEST_KEYS,
-  INPUT_PREPARATION_RETIRED_SNAPSHOT_KEYS,
   INPUT_PREPARATION_VERSION,
 } from '../input-preparation.js';
 
@@ -1215,9 +1212,7 @@ function parseMessages(value: unknown): InputPreparationMessageV1[] | undefined 
 
 function parseSnapshot(value: unknown): InputPreparationSnapshotV1 | undefined {
   // `tools` is NOT parsed here and is not accepted: the model-visible schemas
-  // are a local observation assembled by `./prepared-tool-surface.ts`. The
-  // retired key is caught by name above this function so the caller hears
-  // which authority it tried to assert, rather than a generic shape error.
+  // are a local observation assembled by `./prepared-tool-surface.ts`.
   if (!plainRecord(value) || !exactKeys(value, ['prompt', 'messages'])) return undefined;
   const prompt = parsePromptSnapshot(value.prompt);
   const messages = parseMessages(value.messages);
@@ -1267,19 +1262,10 @@ function parseRequiredToolsets(value: unknown): string[] | undefined {
   return [...seen];
 }
 
-/**
- * Why `input_preparation.prepare` params were refused.
- *
- * Two distinct codes, because they are two distinct facts. `bad_request` is
- * "this is not the shape" — a wrong type, a missing field, an unknown extra.
- * `unsupported_input` is "this is the OLD shape": the caller sent a key this
- * contract retired, which means it is asserting authority over the tool
- * manifest that version 2 moved onto the device. Answering that with a generic
- * shape error would leave the caller adjusting field types forever.
- */
+/** Why `input_preparation.prepare` params were refused. */
 export type InputPreparationRequestParseResult =
   | { readonly ok: true; readonly request: InputPreparationRequestV1 }
-  | { readonly ok: false; readonly code: 'bad_request' | 'unsupported_input'; readonly detail: string };
+  | { readonly ok: false; readonly code: 'bad_request'; readonly detail: string };
 
 function badRequest(detail: string): InputPreparationRequestParseResult {
   return { ok: false, code: 'bad_request', detail };
@@ -1300,43 +1286,6 @@ function badRequest(detail: string): InputPreparationRequestParseResult {
  */
 export function parseInputPreparationRequestParams(value: unknown): InputPreparationRequestParseResult {
   if (!plainRecord(value)) return badRequest('the params must be an object');
-  // Named first, and by name: a caller still sending either key is not sending
-  // a slightly wrong request, it is claiming an authority this contract moved.
-  for (const retired of INPUT_PREPARATION_RETIRED_REQUEST_KEYS) {
-    if (retired in value) {
-      return {
-        ok: false,
-        code: 'unsupported_input',
-        detail: `this contract no longer accepts ${JSON.stringify(retired)}: tool executor identity is a local`
-          + ' observation this daemon derives from `requiredToolsets`, never a value a caller may state',
-      };
-    }
-  }
-  if (plainRecord(value.snapshot) && plainRecord(value.snapshot.prompt)) {
-    for (const retired of INPUT_PREPARATION_RETIRED_PROMPT_KEYS) {
-      if (retired in value.snapshot.prompt) {
-        return {
-          ok: false,
-          code: 'unsupported_input',
-          detail: `this contract no longer accepts ${JSON.stringify(`snapshot.prompt.${retired}`)}: the native contract`
-            + ' requires that list to equal the model-visible manifest exactly, and the manifest is a local'
-            + ' observation this daemon derives from `requiredToolsets`',
-        };
-      }
-    }
-  }
-  if (plainRecord(value.snapshot)) {
-    for (const retired of INPUT_PREPARATION_RETIRED_SNAPSHOT_KEYS) {
-      if (retired in value.snapshot) {
-        return {
-          ok: false,
-          code: 'unsupported_input',
-          detail: `this contract no longer accepts ${JSON.stringify(`snapshot.${retired}`)}: the model-visible tool`
-            + ' schemas are a local observation this daemon derives from `requiredToolsets`',
-        };
-      }
-    }
-  }
   if (
     !exactKeys(value, [
       'format',

@@ -518,26 +518,6 @@ export interface InputPreparationRequestV1 {
   readonly accountingPolicyRef?: InputPreparationAccountingPolicyRefV1;
 }
 
-/**
- * The request keys this contract RETIRED in version 2, named so a daemon can
- * refuse them by name instead of answering a generic shape error.
- *
- * A caller still sending either is not sending a slightly wrong request — it
- * is asserting authority over the tool manifest that this version moved to the
- * device, so it is refused as `unsupported_input` and told which key.
- */
-export const INPUT_PREPARATION_RETIRED_REQUEST_KEYS = ['toolExecutors'] as const;
-
-/** The snapshot keys retired in version 2. Same rule, one level down. */
-export const INPUT_PREPARATION_RETIRED_SNAPSHOT_KEYS = ['tools'] as const;
-
-/**
- * The prompt-snapshot keys retired in version 2. `selectedTools` must equal the
- * model-visible manifest exactly by native contract, so stating it is stating
- * the manifest through the prompt.
- */
-export const INPUT_PREPARATION_RETIRED_PROMPT_KEYS = ['selectedTools', 'customPrompt', 'appendSystemPrompt', 'cwd', 'toolSnippets', 'toolGuidelines', 'promptGuidelines', 'contextFiles', 'skills', 'docsPaths'] as const;
-
 /** Params for `input_preparation.lookup` and `input_preparation.cancel`. */
 export interface InputPreparationLookupParamsV1 {
   readonly requestId: string;

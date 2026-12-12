@@ -51,7 +51,7 @@ pub use power::{
 pub use recovery::{
     AsideSet, MovedEntry, RecoveryError, RestoreSuccess, ShellView, SnapshotInfo, SnapshotStatus,
     SnapshotVersionView,
-    StartFreshSuccess, host_is_stopped, run_restore, run_snapshot, run_snapshot_status,
+    StartFreshSuccess, run_restore, run_snapshot, run_snapshot_status,
     run_start_fresh, shell_restore, shell_start_fresh, shell_state,
 };
 pub use router::{HANDLED_MAIN_METHODS, LoginItemView, ShellRouteError, ShellRouter};

@@ -9,7 +9,7 @@ import { detectRuntimes } from '../daemon/create-daemon/support.js';
 import { createDaemonRecordProjector } from '../daemon/daemon-record.js';
 import { unmeasuredRetentionSnapshot } from '../daemon/retention/sweeper.js';
 import { formatLiveStatusLines } from '../diagnostics/format.js';
-import { parseControlStatusRuntimes } from '../runtime-detection.js';
+import { parseRuntimeObservations } from '../runtime-detection.js';
 import { createRuntimeReaders } from '../runtime/runtime-readers.js';
 import { opencodeListModels } from '../runtime/oar-readers.js';
 import { createOwnedLineProcessSpawn } from '../runtime/owned-line-process.js';
@@ -510,7 +510,7 @@ it.skipIf(process.platform === 'win32')('keeps native version floor evidence loc
     runtimeEnvironment: { base: 'allowlist' } });
   const { observations, ...hello } = await detectRuntimes([adapter]);
   const versions = { installedVersion: '1.4.9', requiredVersion: '1.5.25' };
-  expect(parseControlStatusRuntimes({ runtimes: observations })?.[0]).toMatchObject({
+  expect(parseRuntimeObservations(observations, 'status')?.[0]).toMatchObject({
     unsupportedVersion: versions,
     upgrade: { state: 'required', installedVersion: '1.4.9', minimumVersion: '1.5.25', command: 'agy update' },
   });

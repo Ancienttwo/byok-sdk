@@ -231,9 +231,6 @@
 //   INPUT_PREPARATION_RECEIPT_FORMAT -> dist/input-preparation.d.ts
 //   INPUT_PREPARATION_RECORD_FORMAT -> dist/input-preparation.d.ts
 //   INPUT_PREPARATION_REQUEST_FORMAT -> dist/input-preparation.d.ts
-//   INPUT_PREPARATION_RETIRED_PROMPT_KEYS -> dist/input-preparation.d.ts
-//   INPUT_PREPARATION_RETIRED_REQUEST_KEYS -> dist/input-preparation.d.ts
-//   INPUT_PREPARATION_RETIRED_SNAPSHOT_KEYS -> dist/input-preparation.d.ts
 //   INPUT_PREPARATION_VERSION -> dist/input-preparation.d.ts
 //   InputPreparationArtifactSummaryV1 -> dist/input-preparation.d.ts
 //   InputPreparationAuthorityGrantV1 -> dist/input-preparation.d.ts
@@ -2581,7 +2578,7 @@ export type InputPreparationRequestParseResult = {
     readonly request: InputPreparationRequestV1;
 } | {
     readonly ok: false;
-    readonly code: 'bad_request' | 'unsupported_input';
+    readonly code: 'bad_request';
     readonly detail: string;
 };
 export declare function parseInputPreparationRequestParams(value: unknown): InputPreparationRequestParseResult;
@@ -4654,7 +4651,7 @@ export type { RequestDeviceAssertionOptions, RequestDeviceAssertionResult, Reque
 export { parseTaskAssertionIssueParams, TASK_ASSERTION_ISSUE_ERROR_CODES, TASK_ASSERTION_CONTEXT_TOKEN_MAX_BYTES, } from './daemon/control-protocol.js';
 export type { TaskAssertionIssueParams, TaskAssertionIssueResult, TaskAssertionIssueErrorCode, } from './daemon/control-protocol.js';
 export type { OperationalHealthSnapshot, OperationalHealthState } from './daemon/operational-health.js';
-export { INPUT_PREPARATION_ARTIFACT_FORMAT, INPUT_PREPARATION_ERROR_CODES, INPUT_PREPARATION_RECEIPT_FORMAT, INPUT_PREPARATION_RECORD_FORMAT, INPUT_PREPARATION_REQUEST_FORMAT, INPUT_PREPARATION_RETIRED_PROMPT_KEYS, INPUT_PREPARATION_RETIRED_REQUEST_KEYS, INPUT_PREPARATION_RETIRED_SNAPSHOT_KEYS, INPUT_PREPARATION_VERSION, InputPreparationPolicyError, validateInputPreparationLimits, } from './input-preparation.js';
+export { INPUT_PREPARATION_ARTIFACT_FORMAT, INPUT_PREPARATION_ERROR_CODES, INPUT_PREPARATION_RECEIPT_FORMAT, INPUT_PREPARATION_RECORD_FORMAT, INPUT_PREPARATION_REQUEST_FORMAT, INPUT_PREPARATION_VERSION, InputPreparationPolicyError, validateInputPreparationLimits, } from './input-preparation.js';
 export type { InputPreparationArtifactSummaryV1, InputPreparationAuthorityGrantV1, InputPreparationCompiledPromptSnapshotV1, InputPreparationCompiledSnapshotV1, InputPreparationAuthorityOutcomeV1, InputPreparationAuthorityResolver, InputPreparationSourceAuthorityRequestV1, InputPreparationSourceAuthorityOutcomeV1, InputPreparationBindingV1, InputPreparationCancelParamsV1, InputPreparationCounterAdapter, InputPreparationCounterAuthorityV1, InputPreparationCounterEvidenceV1, InputPreparationCounterRequestV1, InputPreparationCounterResultV1, InputPreparationCounterTargetV1, InputPreparationCoverageProofV1, InputPreparationDenialReasonV1, InputPreparationErrorCodeV1, InputPreparationHostCanonicalAssistantMessageV1, InputPreparationLimitsPolicyV1, InputPreparationLookupParamsV1, InputPreparationModelCostV1, InputPreparationMessageV1, InputPreparationModelV1, InputPreparationOptionsV1, InputPreparationPinV1, InputPreparationPromptSnapshotV1, InputPreparationReadinessReasonV1, InputPreparationReceiptV1, InputPreparationRequestV1, InputPreparationRuntimeIdentityV1, InputPreparationScopeClaimV1, InputPreparationSelectionV1, InputPreparationSnapshotV1, InputPreparationSourceV1, InputPreparationStateV1, InputPreparationToolV1, InputPreparationUserMessageV1, } from './input-preparation.js';
 export { INPUT_PREPARATION_CANCEL_METHOD, INPUT_PREPARATION_IDENTIFIER_MAX_BYTES, INPUT_PREPARATION_LOOKUP_METHOD, INPUT_PREPARATION_PREPARE_METHOD, parseInputPreparationCancelParams, parseInputPreparationLookupParams, parseInputPreparationRequestParams, } from './daemon/control-protocol.js';
 export type { InputPreparationResult } from './daemon/control-protocol.js';
@@ -4898,9 +4895,6 @@ export interface InputPreparationRequestV1 {
     readonly snapshot: InputPreparationSnapshotV1;
     readonly accountingPolicyRef?: InputPreparationAccountingPolicyRefV1;
 }
-export declare const INPUT_PREPARATION_RETIRED_REQUEST_KEYS: readonly ['toolExecutors'];
-export declare const INPUT_PREPARATION_RETIRED_SNAPSHOT_KEYS: readonly ['tools'];
-export declare const INPUT_PREPARATION_RETIRED_PROMPT_KEYS: readonly ['selectedTools', 'customPrompt', 'appendSystemPrompt', 'cwd', 'toolSnippets', 'toolGuidelines', 'promptGuidelines', 'contextFiles', 'skills', 'docsPaths'];
 export interface InputPreparationLookupParamsV1 {
     readonly requestId: string;
     readonly scope: InputPreparationScopeClaimV1;

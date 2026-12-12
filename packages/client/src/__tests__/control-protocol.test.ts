@@ -297,15 +297,9 @@ describe('control-protocol: input_preparation param gates', () => {
     expect(parsed.request.requiredToolsets).not.toBe(raw.requiredToolsets);
   });
 
-  /**
-   * The property this contract turns on: a caller cannot state a tool schema
-   * and cannot state an executor identity. Both are refused by NAME, as
-   * `unsupported_input` rather than `bad_request`, because a caller sending
-   * either is not sending a slightly wrong request — it is asserting an
-   * authority that now belongs to the device.
-   */
   it.each([
-    ['a caller-supplied executor map', (r: Record<string, unknown>) => ({ ...r, toolExecutors: { read: 'exec:read@1' } }), 'toolExecutors'],
+    ['an unknown top-level field', (r: Record<string, unknown>) => ({ ...r, runtimeIdentity: 'forged' })],
+    ['a caller-supplied executor map', (r: Record<string, unknown>) => ({ ...r, toolExecutors: { read: 'exec:read@1' } })],
     [
       'a caller-supplied tool schema',
       (r: Record<string, unknown>) => ({
@@ -315,7 +309,6 @@ describe('control-protocol: input_preparation param gates', () => {
           tools: [{ name: 'read', description: 'read a file', parameters: { type: 'object' } }],
         },
       }),
-      'snapshot.tools',
     ],
     [
       'a caller-supplied selected-tool list',
@@ -326,18 +319,7 @@ describe('control-protocol: input_preparation param gates', () => {
           prompt: { ...((r.snapshot as { prompt: object }).prompt), selectedTools: ['read'] },
         },
       }),
-      'snapshot.prompt.selectedTools',
     ],
-  ])('refuses %s by name rather than as a shape error', (_label, mutate, key) => {
-    const parsed = parseInputPreparationRequestParams(mutate(validRequest()));
-    expect(parsed.ok).toBe(false);
-    if (parsed.ok) throw new Error('unreachable');
-    expect(parsed.code).toBe('unsupported_input');
-    expect(parsed.detail).toContain(key);
-  });
-
-  it.each([
-    ['an unknown top-level field', (r: Record<string, unknown>) => ({ ...r, runtimeIdentity: 'forged' })],
     ['a wrong format tag', (r: Record<string, unknown>) => ({ ...r, format: 'byok.input-preparation.request.v2' })],
     ['the RETIRED version 1', (r: Record<string, unknown>) => ({ ...r, version: 1 })],
     ['the RETIRED version 2', (r: Record<string, unknown>) => ({ ...r, version: 2 })],
