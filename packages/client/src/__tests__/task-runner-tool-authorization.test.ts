@@ -23,6 +23,7 @@ import type { BlobResolver } from '../daemon/blob-client';
 import { TaskRunner } from '../daemon/task-runner';
 import type { TaskRunnerDeps } from '../daemon/task-runner/deps';
 import { McpToolsetRegistry } from '../daemon/toolset-registry';
+import { connectMcpStdio } from '../daemon/remote-mcp-oauth';
 import { McpStdioClient } from '../mcp/client';
 import { StubRuntimeAdapter } from './fixtures/stub-adapter';
 import { testHarnesses, testIngressBudget, acceptClaimSettlement } from './fixtures/activity-ingress';
@@ -377,6 +378,55 @@ describe('daemon tool authorization', () => {
       }
     } finally {
       await runner.handleEnvelope(createEnvelope('task.cancel', {}, { taskId, seq: 3 }));
+    }
+  });
+
+  it.each([true, false])('projects a Host connection only through the authorized gateway (supported=%s)', async supported => {
+    const adapter = new GateCapturingAdapter(AUTO_CAPABLE);
+    Object.defineProperty(adapter, 'descriptor', { value: freezeRuntimeAdapterDescriptor({
+      ...adapter.descriptor, mcpLoopbackGateway: supported, requiresMcpToolsetToolObservation: true,
+    }) });
+    const lifetime = new AbortController();
+    const open = vi.fn((signal: AbortSignal) => connectMcpStdio({
+      command: process.execPath, args: [path.join(import.meta.dirname, 'fixtures', 'mcp-fixture-server.mjs')],
+    }, signal));
+    const registry = new McpToolsetRegistry({
+      docs: { mcpServers: { docs: { connectionId: 'local-connection-v1' } } },
+    }, undefined, () => ({ connect: open, signal: lifetime.signal }));
+    const sent: Envelope[] = [];
+    const { runner, approvalRegistry } = makeRunner(adapter, sent, { getMcpToolsetSnapshot: () => registry.snapshot() });
+    const taskId = 'host-connection';
+    try {
+      await runner.handleEnvelope(createEnvelope('task.offer', {
+        target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } },
+        agentRef: freshTestAgentRef(), ...FRESH_OFFER, instruction: 'read docs', requiredToolsets: ['docs'],
+      }, { taskId, seq: 1 }));
+      if (!supported) {
+        expect(plainDecline(sent)).toMatchObject({ code: 'tool_authorization_unsupported' });
+        expect(adapter.inputs).toHaveLength(0);
+        expect(open).not.toHaveBeenCalled();
+        return;
+      }
+      expect(plainDecline(sent)).toBeFalsy();
+      const input = adapter.inputs[0]!;
+      expect(input.mcpServers).toEqual({ docs: { type: 'http', url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:/) } });
+      expect(input.mcpToolsetTools?.docs?.tools.map(tool => tool.name)).toEqual(['echo', 'find_leads']);
+      const client = new McpStdioClient(input.mcpServers!.docs!, { env: {} });
+      try {
+        await client.connect();
+        const call = client.callTool('echo', { text: 'hello' });
+        // Selecting a connected toolset alone never grants a tool call.
+        await vi.waitFor(() => expect(approvalRegistry.list()).toHaveLength(1));
+        approvalRegistry.resolve(approvalRegistry.list()[0]!.approvalId, 'approve', undefined, 'in-process');
+        await expect(call).resolves.toMatchObject({ content: [{ type: 'text', text: expect.stringContaining('hello') }] });
+        expect(open).toHaveBeenCalledTimes(1);
+        lifetime.abort();
+        await expect(client.listTools()).rejects.toThrow();
+      } finally {
+        await client.close();
+      }
+    } finally {
+      await runner.handleEnvelope(createEnvelope('task.cancel', {}, { taskId, seq: 2 }));
     }
   });
 

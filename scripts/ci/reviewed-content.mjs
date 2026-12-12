@@ -260,6 +260,7 @@ const REGISTERED_PRIVATE_ADDITIONS = Object.freeze({
   'examples/basic': Object.freeze({ scripts: Object.freeze({ dev: 'tsx server.ts' }) }),
   'examples/byok-mcp-server': Object.freeze({ fields: Object.freeze({ exports: Object.freeze({ '.': './src/index.ts' }) }) }),
   'examples/desktop-bot-app': Object.freeze({
+    fields: Object.freeze({ exports: Object.freeze({ './phone-contract': './src/host/connect/phone-contract.ts' }) }),
     scripts: Object.freeze({
       // #1811: the one Host bundle (CommonJS under Node in dev, a SEA when packaged); dev runs it.
       'build:host': 'node scripts/package/bundle-host.mjs --format cjs',
@@ -674,6 +675,13 @@ export function verifyReviewedContent(path, { base, cwd = process.cwd(), workspa
       }
       if (admitted) qualify.push('packages/protocol');
     }
+  }
+  // ADR-0079 D5: admit just the first addition of the private phone entry, never a redirect or extra entry.
+  const desktop = 'examples/desktop-bot-app';
+  if (path === desktop + '/package.json' && before.private === true && !Object.hasOwn(before, 'exports')
+    && isDeepStrictEqual(after.exports, REGISTERED_PRIVATE_ADDITIONS[desktop].fields.exports)) {
+    delete after.exports;
+    qualify.push(desktop);
   }
   // Admit aligning engines.node to the single `.node-version` floor.
   if (path !== 'bun.lock') admitNodeEngineFloor(before, after, cwd);

@@ -17,6 +17,8 @@ export interface WidgetViewItem {
   readonly kind: 'widget';
   readonly key: WidgetItemId;
   readonly rev: number;
+  /** The `render_widget` component the model asked for, as stored. */
+  readonly component: string;
   readonly surface: RendererReadEnvelope;
   /** The app's facts of each action the surface sends: its label, whether it is destructive and its confirm. */
   readonly actions: WidgetActionTable;
@@ -42,8 +44,13 @@ export interface ReportHeader {
   readonly subjects: readonly string[];
 }
 
-/** What `thread.report` answers: the current committed rev, projected for the renderer's catalogs. */
+/**
+ * What `thread.report` answers: the current committed rev projected for the renderer's catalogs, its block counts, and
+ * one `<bindingName>@<digest>` reference per Host-bound block whose latest attempt is ready, by binding name.
+ */
 export interface ReportSurfaceRead {
   readonly rev: number;
   readonly surface: RendererReadEnvelope;
+  readonly summary: Pick<SurfaceSummaryEnvelope, 'blockCount' | 'readyBlockCount' | 'degradedBlockCount' | 'asOf'>;
+  readonly items: readonly { readonly ref: string }[];
 }

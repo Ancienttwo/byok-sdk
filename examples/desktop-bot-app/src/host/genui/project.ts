@@ -1,7 +1,7 @@
 import { HostSurfaceItem } from '@aimpact-inc/gen-ui-host';
 import type { ReportRecord, WidgetRecord } from '../store/types.ts';
 import { itemConfig, snapshotSubjectCodes } from './config.ts';
-import { RENDERER_CATALOG_IDS, type ReportHeader, type ReportViewItem, type WidgetViewItem } from './wire.ts';
+import { RENDERER_CATALOG_IDS, type ReportHeader, type ReportSurfaceRead, type ReportViewItem, type WidgetViewItem } from './wire.ts';
 
 const RENDERER = new Set<string>(RENDERER_CATALOG_IDS);
 
@@ -13,7 +13,7 @@ export function widgetView(widget: WidgetRecord): Omit<WidgetViewItem, 'folded'>
   const restored = HostSurfaceItem.restore(reader(widget.id, 'card'), widget.record);
   if (!restored.ok) throw new Error(`Stored widget ${widget.id} no longer restores: ${restored.errors[0]?.code}`);
   return {
-    kind: 'widget', key: widget.id, rev: widget.record.rev, surface: restored.item.readForRenderer(RENDERER), actions: widget.actions,
+    kind: 'widget', key: widget.id, rev: widget.record.rev, component: widget.component, surface: restored.item.readForRenderer(RENDERER), actions: widget.actions,
     ...(widget.acceptedActions.length === 0 ? {} : { acceptedActions: widget.acceptedActions }),
   };
 }
@@ -24,6 +24,17 @@ export function reportHeader(report: ReportRecord): ReportHeader {
   if (root?.type !== 'report_root') throw new Error(`Stored report ${report.id} has no report_root`);
   const subjects = new Set(Object.values(report.record.bindings).flatMap(binding => snapshotSubjectCodes(binding.componentType, binding.snapshotRoot)));
   return { title: root.props.title, layout: root.props.layout, subjects: [...subjects].slice(0, 8) };
+}
+
+/** The one derivation of `thread.report`'s answer from a stored report and its restored item. */
+export function reportRead(report: ReportRecord, item: HostSurfaceItem): ReportSurfaceRead {
+  const { blockCount, readyBlockCount, degradedBlockCount, asOf } = item.summaryEnvelope();
+  const names = [...new Set(Object.values(report.record.hostBoundByComponentId).map(bound => bound.bindingName))].sort();
+  const items = names.flatMap(name => {
+    const latest = report.record.bindings[name]?.attempts.at(-1);
+    return latest?.status === 'ready' && latest.digest !== undefined ? [{ ref: `${name}@${latest.digest}` }] : [];
+  });
+  return { rev: report.record.rev, surface: item.readForRenderer(RENDERER), summary: { blockCount, readyBlockCount, degradedBlockCount, asOf }, items };
 }
 
 /**

@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { AgentMessageEgressRequirement, TerminalProjectionSelection } from '@byok-sdk/protocol';
 import { collidingMcpToolsetServerName } from '@byok-sdk/protocol/constants';
-import { isMcpHttpServerConfig, type McpServerConfig } from '../../types.js';
+import { isMcpHttpServerConfig, type McpServerConfig, type McpToolsetConnection } from '../../types.js';
+import { lookupMcpConnection } from '../toolset-registry.js';
 import type { AgentRef } from '../../agent-home.js';
 import { AGENT_MEMORY_MCP_SERVER_NAME, AGENT_MESSAGE_MCP_SERVER_NAME, AGENT_RESULT_MCP_SERVER_NAME } from '../../sdk-reserved-mcp.js';
 import type { AgentMemoryMcpContext, McpHubContext, SdkReservedMcpContext } from '../../sdk-reserved-helper-context.js';
@@ -233,6 +234,7 @@ export type ResolvedMcpServers =
       ok: true;
       servers: Readonly<Record<string, McpServerConfig>>;
       searchServers: Readonly<Record<string, McpServerConfig>>;
+      connections: ReadonlyMap<string, McpToolsetConnection>;
       toolsetIdByServer: ReadonlyMap<string, string>;
       taskContextServers: ReadonlySet<string>;
       definitionRevisions: Readonly<Record<string, string>>;
@@ -250,6 +252,7 @@ export function resolveMcpServers(
   const servers = Object.create(null) as Record<string, McpServerConfig>;
   const searchServers: Record<string, McpServerConfig> = Object.create(null);
   const toolsetIdByServer = new Map<string, string>();
+  const connections = new Map<string, McpToolsetConnection>();
   const taskContextServers = new Set<string>();
   const definitions: Record<string, string> = Object.create(null);
   const approvals: Record<string, readonly string[]> = Object.create(null);
@@ -274,6 +277,15 @@ export function resolveMcpServers(
       };
     }
     for (const [serverName, server] of Object.entries(toolset.mcpServers)) {
+      if ('connectionId' in server) {
+        const connection = lookupMcpConnection(snapshot.resolveMcpConnection, toolsetId, serverName, server.connectionId);
+        if (!connection || search) {
+          return { ok: false, reason: `required MCP toolset "${toolsetId}" has an unavailable Host connection` };
+        }
+        connections.set(serverName, connection);
+        toolsetIdByServer.set(serverName, toolsetId);
+        continue;
+      }
       if (isMcpHttpServerConfig(server)) {
         destination[serverName] = Object.freeze({
           type: 'http' as const,
@@ -296,7 +308,7 @@ export function resolveMcpServers(
   if (toolsetIdByServer.size === 0) {
     return { ok: false, reason: 'required MCP toolsets resolved to no servers; refusing to run without tools' };
   }
-  return { ok: true, servers: Object.freeze(servers), searchServers: Object.freeze(searchServers), toolsetIdByServer, taskContextServers,
+  return { ok: true, connections, servers: Object.freeze(servers), searchServers: Object.freeze(searchServers), toolsetIdByServer, taskContextServers,
     definitionRevisions: Object.freeze(definitions),
     ...(Object.keys(approvals).length > 0 ? { mcpToolApprovals: Object.freeze(approvals) } : {}),
   };

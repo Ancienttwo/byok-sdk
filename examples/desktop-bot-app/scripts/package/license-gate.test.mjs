@@ -176,6 +176,25 @@ describe('license gate', () => {
     assert.throws(() => notices(inventory([...allowed, 'missing'])), /no source license text for Rust crate missing/);
   });
 
+  it('includes the WebView2 workspace LICENSE only for reviewed registry revisions', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'byok-webview2-'));
+    roots.push(root);
+    const node = { version: 'v24.0.0', licenseFile: write(root, 'node/LICENSE', 'Node license') };
+    const crate = { name: 'webview2-com', version: '0.39.1', license: 'MIT', authors: [], where: root,
+      repository: 'https://github.com/wravery/webview2-rs', source: 'registry+https://github.com/rust-lang/crates.io-index' };
+    const render = entry => noticesText({ root, packages: [], node, firstParty: [],
+      nsh: { crates: [entry], systemLibraries: [], embedded: [] } });
+    const revision = sha1 => write(root, '.cargo_vcs_info.json', JSON.stringify({ git: { sha1 } }));
+    revision('edc2caf886175ccaebe86078c9cfe1ae2a187328');
+    assert.ok(render(crate).includes('Copyright (c) 2021 Bill Avery'));
+    assert.ok(render({ ...crate, name: 'webview2-com-sys' }).includes('Permission is hereby granted'));
+    revision('dffa41a8a46d3f5565eefbff2de57d38d399f158');
+    assert.ok(render({ ...crate, name: 'webview2-com-macros', version: '0.8.1' }).includes('Copyright (c) 2021 Bill Avery'));
+    assert.throws(() => render({ ...crate, source: 'registry+https://example.test' }), /no source license text/);
+    revision('0'.repeat(40));
+    assert.throws(() => render(crate), /no source license text/);
+  });
+
   it('uses the source license of an NSH-retargeted crate with matching Cargo targets', () => {
     const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'byok-retargeted-notices-')));
     roots.push(root);

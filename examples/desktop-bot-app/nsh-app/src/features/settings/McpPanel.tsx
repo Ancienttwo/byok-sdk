@@ -178,7 +178,7 @@ function ToolsetDetail(props: { toolset: ToolsetView; disabled: boolean; onEdit:
             testID="mcp-edit"
             size="sm"
             variant="outline"
-            disabled={props.disabled}
+            disabled={props.disabled || props.toolset.connection === true}
             accessibilityLabel={t("mcp.editNamed", { id: props.toolset.id })}
             onPress={props.onEdit}
           >
@@ -225,7 +225,7 @@ function McpRegistry() {
   };
   const startEdit = (toolset?: ToolsetView) => {
     const snapshot = registry();
-    if (!snapshot || listDisabled()) return;
+    if (!snapshot || listDisabled() || toolset?.connection) return;
     failure.set(null);
     draft.set({
       editing: toolset !== undefined,

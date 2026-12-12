@@ -12,7 +12,7 @@ import {
   type McpServerToolDefinition,
   type McpServerToolHandler,
 } from '../mcp-server/index.js';
-import type { McpHttpServerConfig } from '../types.js';
+import type { McpHttpServerConfig, McpRemoteClient, McpToolsetConnection } from '../types.js';
 import { McpStdioClient, type McpServerSpec } from './client.js';
 import type { McpLoopbackFrontBinding, McpLoopbackFrontLease } from './loopback-fronts.js';
 import { normalizeMcpToolSchemaForGemini } from './schema-normalizer.js';
@@ -28,6 +28,13 @@ export type McpLoopbackGatewayUpstream =
     readonly callTimeoutMs?: number;
     readonly exposeTool?: (name: string) => boolean;
     readonly authorize?: (call: Parameters<McpServerToolHandler>[0]) => Promise<ToolAuthorizationVerdict>;
+  }
+  | {
+    readonly kind: 'connection';
+    readonly connection: McpToolsetConnection;
+    readonly callTimeoutMs?: number;
+    readonly exposeTool?: (name: string) => boolean;
+    readonly authorize: (call: Parameters<McpServerToolHandler>[0]) => Promise<ToolAuthorizationVerdict>;
   }
   | {
     readonly kind: 'custom';
@@ -70,7 +77,8 @@ interface RouteState {
   readonly activeCalls: Set<AbortController>;
   revoked: boolean;
   frontLease?: McpLoopbackFrontLease;
-  client?: McpStdioClient;
+  client?: McpRemoteClient;
+  unsubscribe?: () => void;
   connectAbort?: AbortController;
   httpServer?: McpHttpServer;
   preparing?: Promise<McpHttpServer>;
@@ -194,33 +202,46 @@ export async function startMcpLoopbackGateway(
     } else {
       const connectAbort = new AbortController();
       route.connectAbort = connectAbort;
-      const client = new McpStdioClient(route.upstream.spec, {
-        label: `MCP gateway upstream "${route.name}"`,
-        env: route.upstream.env ?? baseEnv,
-        ...(route.upstream.cwd === undefined ? {} : { cwd: route.upstream.cwd }),
-      });
-      route.client = client;
+      const upstream = route.upstream;
+      let client: McpRemoteClient | undefined;
       try {
-        await client.connect(connectAbort.signal);
-        rawTools = await client.listTools(connectAbort.signal);
+        if (upstream.kind === 'connection') {
+          client = await upstream.connection.connect(connectAbort.signal);
+          if (connectAbort.signal.aborted) {
+            await client.close().catch(() => {});
+            throw new Error('CREDENTIAL_ENDED');
+          }
+          route.client = client;
+        } else {
+          const local = new McpStdioClient(upstream.spec, {
+            label: `MCP gateway upstream "${route.name}"`,
+            env: upstream.env ?? baseEnv,
+            ...(upstream.cwd === undefined ? {} : { cwd: upstream.cwd }),
+          });
+          route.client = client = local;
+          await local.connect(connectAbort.signal);
+        }
+        const discovered = await client.listTools(connectAbort.signal);
+        connectAbort.signal.throwIfAborted();
+        rawTools = discovered;
         serverInfo = client.serverInfo();
+        const timeoutMs = upstream.callTimeoutMs ?? DEFAULT_CALL_TIMEOUT_MS;
+        const connected = client;
+        invokeUpstream = async (call) => await connected.callTool(call.name, call.arguments, {
+          signal: call.signal,
+          timeoutMs,
+          // Keep the tool definition we actually authorized; refreshing it can replay a call.
+          ...(upstream.kind === 'connection' ? { toolDefinition: discovered.find(tool => tool.name === call.name) } : {}),
+        }) as Record<string, unknown>;
       } catch (error) {
-        route.client = undefined;
-        await client.close().catch(() => {});
+        if (client && route.client === client) {
+          route.client = undefined;
+          await client.close().catch(() => {});
+        }
         throw error;
       } finally {
         if (route.connectAbort === connectAbort) route.connectAbort = undefined;
       }
-      if (route.revoked || closed) {
-        route.client = undefined;
-        await client.close().catch(() => {});
-        throw new Error('CREDENTIAL_ENDED');
-      }
-      const timeoutMs = route.upstream.callTimeoutMs ?? DEFAULT_CALL_TIMEOUT_MS;
-      invokeUpstream = async (call) => await client.callTool(call.name, call.arguments, {
-        signal: call.signal,
-        timeoutMs,
-      }) as Record<string, unknown>;
     }
 
     const tools = rawTools
@@ -251,6 +272,9 @@ export async function startMcpLoopbackGateway(
               structuredContent: { code: verdict.code, reason: verdict.reason },
             };
           }
+          if (route.upstream.kind === 'connection' && verdict?.decision !== 'allow') {
+            throw new McpServerToolError(-32000, 'Tool authorization unavailable');
+          }
           signal.throwIfAborted();
           return await invokeUpstream(request);
         } finally {
@@ -278,6 +302,7 @@ export async function startMcpLoopbackGateway(
   async function revokeRoute(route: RouteState, preserveFront = false): Promise<void> {
     if (route.revoked) return;
     route.revoked = true;
+    route.unsubscribe?.();
     if (preserveFront) route.frontLease?.detach();
     else route.frontLease?.revoke();
     const reason = new Error('CREDENTIAL_ENDED');
@@ -403,6 +428,13 @@ export async function startMcpLoopbackGateway(
         revoked: false,
       };
       routesByName.set(name, state);
+      if (upstream.kind === 'connection') {
+        const { signal } = upstream.connection;
+        if (signal.aborted) throw new Error('CREDENTIAL_ENDED');
+        const revoke = () => { void revokeRoute(state); };
+        signal.addEventListener('abort', revoke, { once: true });
+        state.unsubscribe = () => signal.removeEventListener('abort', revoke);
+      }
       if (front !== undefined) {
         const lease = front.host.claim({
           frontId: front.frontId,

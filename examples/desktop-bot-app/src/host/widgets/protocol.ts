@@ -2,7 +2,7 @@
  * What the Host and its widget MCP child share (ADR-053 D5). Plain Node loads the child in the tests, so neither this
  * file nor `mcp-server.ts` imports Host composition code.
  */
-import type { McpToolsetConfig } from '@byok-sdk/client';
+import type { HostReservedToolsetConfig } from '@byok-sdk/client';
 import { reportLayoutSpec, reportPatchInput } from '@byok-sdk/protocol/report-layout';
 import { z } from 'zod';
 import { FULL_CATALOG } from '../../widgets/spec.ts';
@@ -66,7 +66,7 @@ export interface WidgetServerCommand {
 }
 
 /** The reserved toolset definition. The daemon appends the context path after `serverUrl`, because of `taskContext`. */
-export function widgetToolset({ command, args }: WidgetServerCommand, serverUrl: string): McpToolsetConfig {
+export function widgetToolset({ command, args }: WidgetServerCommand, serverUrl: string): HostReservedToolsetConfig {
   return {
     exposure: 'direct',
     mcpServers: {

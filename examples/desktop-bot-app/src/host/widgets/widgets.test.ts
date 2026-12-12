@@ -541,6 +541,9 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
     };
     const read = await settle(() => handlers['thread.report']({ botId: WRITER.id, itemKey: 'r1' }));
     expect(read.rev).toBe(1);
+    // A block whose latest attempt is not ready gives no reference; the summary counts it as degraded.
+    expect(read.summary).toMatchObject({ blockCount: 2, readyBlockCount: 1, degradedBlockCount: 1 });
+    expect(read.items).toEqual([{ ref: expect.stringMatching(/^b_done@fnv1a64:[0-9a-f]+$/) }]);
     expect(surfaceOf(read).dataModel.status).toEqual({ done: 'ready', waiting: 'empty' });
     const summary = { id: 'r1', rev: 1, title: 'Backfill', layout: 'report', subjects: ['BKFL'], blockCount: 2, readyBlockCount: 1, degradedBlockCount: 1 };
     expect((await task.call('{}', 'read_report')).result?.structuredContent).toEqual({ reports: [summary], truncated: false });
@@ -556,6 +559,7 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
     // A retry changes the block's binding state only: the layout stays the one the spec translated to.
     expect(surfaceOf(after).components).toEqual(surfaceOf(read).components);
     expect(surfaceOf(after).dataModel.status).toEqual({ done: 'ready', waiting: 'ready' });
+    expect(after.items).toEqual([read.items[0], { ref: expect.stringMatching(/^b_waiting@fnv1a64:[0-9a-f]+$/) }]);
     const patch = (baseRev: number) => JSON.stringify({ reportId: 'r1', baseRev, ops: [
       { op: 'replace', path: '/elements/4/props', value: { markdown: 'The second backfill is at 60%.', citations: ['b_waiting'] } },
     ] });
