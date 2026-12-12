@@ -9,6 +9,7 @@ import { HostSurfaceItem, type HostItemRecord } from '@aimpact-inc/gen-ui-host';
 import { REPORT_LIMITS, type ReportLayoutSpec } from '@byok-sdk/protocol/report-layout';
 import { RENDERER_CATALOG_IDS } from '../../src/host/genui/wire.ts';
 import { itemConfig } from '../../src/host/genui/config.ts';
+import { reportRead } from '../../src/host/genui/project.ts';
 import { widgetBlockRegistry } from '../../src/host/reports/defaults.ts';
 import type { ReportExtensions } from '../../src/host/reports/extensions.ts';
 import { composeReport, patchReport } from '../../src/host/reports/service.ts';
@@ -88,11 +89,12 @@ export class ProbeBot {
   patch(args: unknown) { return patchReport(args, this.caller, this.extensions); }
 }
 
-/** What `thread.report` answers for a stored report: its rev and gen-ui's renderer read of the surface. */
-export function threadReportRead(record: HostItemRecord) {
+/** What `thread.report` answers for a stored report, through the Host's own `reportRead`. */
+export function threadReportRead(report: ReportRecord) {
+  const { record } = report;
   const restored = HostSurfaceItem.restore(itemConfig(record.itemId, 'report', () => ({ ok: false, reason: 'block_ref_binding' })), record);
   if (!restored.ok) throw new Error(`Report ${record.itemId} does not restore: ${restored.errors[0]?.code}`);
-  return { rev: record.rev, surface: restored.item.readForRenderer(new Set(RENDERER_CATALOG_IDS)) };
+  return reportRead(report, restored.item);
 }
 
 /** UTF-8 bytes of one bridge answer as the bridge writes it: one compact JSON value. */
@@ -149,7 +151,7 @@ export function largestFixtureCalls(count: number): FixtureCall[] {
 export interface BridgeMeasurement {
   readonly name: string;
   readonly blocks: number;
-  /** `thread.report`'s `{ rev, surface }` as compact JSON. */
+  /** `thread.report`'s answer (`rev`, `surface`, `summary`, `items`) as compact JSON. */
   readonly threadReportBytes: number;
   /** The largest single widget card's renderer read in the same Bot, for comparison. */
   readonly largestCardBytes: number;
@@ -160,13 +162,13 @@ function measure(name: string, title: string, calls: readonly FixtureCall[], lay
   const ids = calls.map(call => bot.render(call));
   const composed = bot.compose(withKinds(bot, reportSpec(title, ids, { layout, narrative: NARRATIVE })));
   if (!composed.ok) throw new Error(`${name}: ${JSON.stringify(composed.failure)}`);
-  const record = bot.reports.get(composed.value.id)!.record;
+  const report = bot.reports.get(composed.value.id)!;
   const cards = [...bot.widgets.values()].map(({ record: card }) => {
     const restored = HostSurfaceItem.restore(itemConfig(card.itemId, 'card', () => ({ ok: false, reason: 'unresolved' })), card);
     if (!restored.ok) throw new Error(`Card ${card.itemId} does not restore`);
     return bridgeBytes(restored.item.readForRenderer(new Set(RENDERER_CATALOG_IDS)));
   });
-  return { name, blocks: calls.length, threadReportBytes: bridgeBytes(threadReportRead(record)), largestCardBytes: Math.max(...cards) };
+  return { name, blocks: calls.length, threadReportBytes: bridgeBytes(threadReportRead(report)), largestCardBytes: Math.max(...cards) };
 }
 
 /** The full-snapshot bridge bytes of the largest scenario surface and of a report at the block cap. */
@@ -234,7 +236,7 @@ export function runDeterministicCases(): CaseResult[] {
     ],
   });
   const afterPatch = bot.reports.get(key)!;
-  const read = threadReportRead(afterPatch.record);
+  const read = threadReportRead(afterPatch);
   const boundIds = read.surface.kind === 'surface'
     ? read.surface.createSurface.createSurface.components.filter(component => (component.snapshot as { '@path'?: string } | undefined)?.['@path'] === '/bindings/b_3').map(({ id }) => id)
     : [];
