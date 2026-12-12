@@ -1,5 +1,5 @@
 import type { McpAuthorizationEvent, McpRemoteOAuth } from '@byok-sdk/client';
-import type { NotionArtifactRef, NotionSaved, NotionView } from '../../bridge/domains/notion.ts';
+import type { NotionArtifactRef, NotionLocale, NotionSaved, NotionView } from '../../bridge/domains/notion.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { HostStore } from '../store/store.ts';
 import { NotionApi, NotionPageGoneError } from './api.ts';
@@ -11,7 +11,7 @@ export type ReadNotionPageArtifact = (
   botId: string, artifactKey: string,
 ) => Promise<{ readonly title: string; readonly html: string; readonly rev: number } | undefined>;
 
-type NotionStore = Pick<HostStore, 'bots' | 'report' | 'notionRoot' | 'setNotionRoot'
+type NotionStore = Pick<HostStore, 'bots' | 'report' | 'notionLocale' | 'setNotionLocale' | 'notionRoot' | 'setNotionRoot'
   | 'notionBotPage' | 'setNotionBotPage' | 'notionSaved' | 'setNotionSaved' | 'clearNotion'>;
 
 interface NotionOptions {
@@ -39,8 +39,9 @@ export class NotionService {
     return { state: this.#active ? 'signing_in' : await this.options.oauth.status(this.options.serverUrl) };
   }
 
-  async connect(): Promise<NotionView> {
+  async connect(locale: NotionLocale): Promise<NotionView> {
     if (this.#closing) throw new BridgeError('invalid_params', 'notion_closing');
+    this.options.store.setNotionLocale(locale);
     if (this.#active) return { state: 'signing_in' };
     const state = await this.options.oauth.status(this.options.serverUrl);
     if (this.#active) return { state: 'signing_in' };
@@ -105,7 +106,7 @@ export class NotionService {
     return this.options.store.notionSaved(botId);
   }
 
-  save(ref: NotionArtifactRef, locale: 'en' | 'zh'): Promise<NotionSaved> {
+  save(ref: NotionArtifactRef): Promise<NotionSaved> {
     if (this.#closing) return Promise.reject(new BridgeError('invalid_params', 'notion_closing'));
     const { oauth, serverUrl, store, productName, changed } = this.options;
     return this.#exclusive(async () => {
@@ -131,7 +132,7 @@ export class NotionService {
               if (!(error instanceof NotionPageGoneError)) throw error;
             }
           }
-          const rootTitle = `${productName} ${locale === 'zh' ? '作品' : 'Artifacts'}`;
+          const rootTitle = `${productName} ${store.notionLocale() === 'zh' ? '作品' : 'Artifacts'}`;
           const createRoot = async () => {
             const id = (await api.createPage(rootTitle)).id;
             store.setNotionRoot(id);

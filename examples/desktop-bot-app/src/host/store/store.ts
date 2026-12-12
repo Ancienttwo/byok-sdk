@@ -3,7 +3,7 @@ import { statSync, type Stats } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { StoreCompatibilityVerdict } from '@byok-sdk/core';
-import { NOTION_ARTIFACT_KINDS, type NotionArtifactRef, type NotionSaved } from '../../bridge/domains/notion.ts';
+import { NOTION_ARTIFACT_KINDS, type NotionArtifactRef, type NotionLocale, type NotionSaved } from '../../bridge/domains/notion.ts';
 import { BOT_CONNECTORS } from './types.ts';
 import { readSqliteSnapshot, SQLITE_USER_OBJECT, sqliteOpenPath, SqliteSnapshotError } from '@byok-sdk/core/sqlite-node';
 import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol';
@@ -154,6 +154,7 @@ CREATE TABLE cli_artifact_saves (connector TEXT NOT NULL CHECK (connector IN (${
   account TEXT NOT NULL, artifact_id TEXT NOT NULL, format TEXT NOT NULL CHECK (format IN (${sqlEnum(CLI_ARTIFACT_FORMATS)})),
   remote_id TEXT NOT NULL, url TEXT, rev INTEGER NOT NULL CHECK (rev >= 1),
   PRIMARY KEY (connector, account, artifact_id, format)) STRICT;
+CREATE TABLE notion_account (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), locale TEXT NOT NULL CHECK (locale IN ('en', 'zh'))) STRICT;
 CREATE TABLE notion_root (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), page_id TEXT NOT NULL) STRICT;
 CREATE TABLE notion_bot_pages (bot_id TEXT PRIMARY KEY REFERENCES bots (id), page_id TEXT NOT NULL) STRICT;
 CREATE TABLE notion_saves (
@@ -1606,6 +1607,15 @@ export class HostStore {
       .run(connector, account, artifact.artifactId, artifact.format, remote.id, remote.url, remote.rev);
   }
 
+  /** The app language at the last Notion sign-in, which names the root page ("<Product> 作品" or "<Product> Artifacts"). */
+  notionLocale(): NotionLocale | undefined {
+    return (this.db.prepare('SELECT locale FROM notion_account WHERE singleton = 1').get() as { locale: NotionLocale } | undefined)?.locale;
+  }
+
+  setNotionLocale(locale: NotionLocale): void {
+    this.db.prepare('INSERT INTO notion_account (singleton, locale) VALUES (1, ?) ON CONFLICT (singleton) DO UPDATE SET locale = excluded.locale').run(locale);
+  }
+
   notionRoot(): string | undefined {
     return (this.db.prepare('SELECT page_id FROM notion_root WHERE singleton = 1').get() as { page_id: string } | undefined)?.page_id;
   }
@@ -1638,7 +1648,7 @@ export class HostStore {
 
   clearNotion(): void {
     this.transaction(() => {
-      this.db.exec("DELETE FROM notion_saves; DELETE FROM notion_bot_pages; DELETE FROM notion_root; DELETE FROM bot_connectors WHERE connector = 'notion'");
+      this.db.exec("DELETE FROM notion_saves; DELETE FROM notion_bot_pages; DELETE FROM notion_root; DELETE FROM notion_account; DELETE FROM bot_connectors WHERE connector = 'notion'");
     });
   }
 

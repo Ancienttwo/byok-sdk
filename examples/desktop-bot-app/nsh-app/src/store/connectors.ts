@@ -9,7 +9,6 @@ import type { OneDriveSaved, OneDriveSaveTarget, OneDriveView } from "../../../s
 import { CLI_CONNECTORS, type CliAuthProgress, type CliConnectorId, type CliConnectorView } from "../../../src/bridge/domains/cli-connectors.ts";
 import type { CloudflareLoginEvent, WatchView } from "../../../src/bridge/domains/watch.ts";
 import { bridge } from "../bridge.ts";
-import { appLocale } from "../i18n.ts";
 import { showOnboarding } from "./board.ts";
 import { hostReady, onHostEvent, stateHintCount } from "./host.ts";
 import { route, selectedBotId } from "./navigation.ts";
@@ -279,36 +278,58 @@ export const notionConnected = () => notionView()?.state === "connected";
 /** Whether 存到 飞书 / 钉钉 is offered now. */
 export const cliConnectorConnected = (id: CliConnectorId) => cliConnectorViews[id]()?.state === "connected";
 
-/** A copy saved this session where the Host keeps no rev (Notion, 飞书, 钉钉): the rev it holds and where it opens. */
+/** A copy of a report in Notion, 飞书 or 钉钉: the rev it holds and where it opens. */
 export interface RemoteCopy {
   readonly rev: number;
   readonly url: string | null;
 }
 
-const remoteCopies = signal<ReadonlyMap<string, RemoteCopy>>(new Map());
-const copyId = (service: "notion" | CliConnectorId, botId: string, key: string) => `${service}/${botId}/${key}`;
+const remoteSavedReloadSignal = signal(0);
 
-/** The copy of one artifact saved this session to Notion, 飞书 or 钉钉. Each save updates the same page or document. */
-export function remoteCopyFor(service: "notion" | CliConnectorId, botId: string, key: string): RemoteCopy | undefined {
-  return remoteCopies().get(copyId(service, botId, key));
+/**
+ * The selected Bot's pages in Notion (`notion.saved`), for the check in a report's 存到 menu. Read again after each save
+ * and on each Host state hint, so a page the Host saved by itself (the Bot's Notion switch, ADR-0087) shows its check.
+ */
+export const notionSaved = resource(
+  () => {
+    const botId = selectedBotId();
+    return botId !== null && notionConnected() ? { botId, tick: remoteSavedReloadSignal() + stateHintCount() } : false;
+  },
+  async (source) => ({ botId: source.botId, saved: await bridge.call("notion.saved", { botId: source.botId }) }),
+);
+
+/** The Notion page of one of the selected Bot's reports, if it was saved. */
+export function notionSavedFor(botId: string, key: string): RemoteCopy | undefined {
+  const value = notionSaved();
+  return value?.botId === botId ? value.saved.find((saved) => saved.kind === "report" && saved.artifactKey === key) : undefined;
 }
 
-function keepCopy(service: "notion" | CliConnectorId, botId: string, key: string, copy: RemoteCopy): void {
-  remoteCopies.update((copies) => new Map(copies).set(copyId(service, botId, key), copy));
+/**
+ * One report's document in 飞书 or 钉钉 (`feishu.saved` / `dingtalk.saved`), read while that service is connected, again
+ * after each save and on each Host state hint. `report` gives the Bot and report key; null when the copy is not there.
+ */
+export function cliSaved(id: CliConnectorId, report: () => { botId: string; key: string }) {
+  return resource(
+    () => {
+      const { botId, key } = report();
+      return cliConnectorConnected(id) ? { artifactId: `${botId}/${key}`, tick: remoteSavedReloadSignal() + stateHintCount() } : false;
+    },
+    async (source): Promise<RemoteCopy | null> => await bridge.call(`${id}.saved`, { artifactId: source.artifactId, format: "markdown" }),
+  );
 }
 
 /** Saves a report to Notion as a page (the Host writes it from the stored report; ADR-0076). */
-export async function saveToNotion(botId: string, key: string, rev: number): Promise<void> {
-  const saved = await bridge.call("notion.save", { botId, artifactKey: key, kind: "report", locale: appLocale() === "en" ? "en" : "zh" });
-  keepCopy("notion", botId, key, { rev, url: saved.url });
+export async function saveToNotion(botId: string, key: string): Promise<void> {
+  await bridge.call("notion.save", { botId, artifactKey: key, kind: "report" });
+  remoteSavedReloadSignal.update((n) => n + 1);
 }
 
 /** Saves a report to 飞书 or 钉钉 as a document from its Markdown (ADR-0077). */
 export async function saveToCliConnector(
   id: CliConnectorId, botId: string, key: string, rev: number, document: { title: string; markdown: string },
 ): Promise<void> {
-  const saved = await bridge.call(`${id}.save`, { artifactId: `${botId}/${key}`, format: "markdown", title: document.title, content: document.markdown, rev });
-  keepCopy(id, botId, key, { rev, url: saved.url });
+  await bridge.call(`${id}.save`, { artifactId: `${botId}/${key}`, format: "markdown", title: document.title, content: document.markdown, rev });
+  remoteSavedReloadSignal.update((n) => n + 1);
 }
 
 /**

@@ -112,11 +112,11 @@ describe('Notion connector', () => {
     const { handlers } = createNotionDomain(service);
     try {
       expect(await handlers['notion.view'](undefined)).toEqual({ state: 'none' });
-      expect(await handlers['notion.connect'](undefined)).toEqual({ state: 'signing_in' });
+      expect(await handlers['notion.connect']({ locale: 'zh' })).toEqual({ state: 'signing_in' });
       expect(await signedIn).toEqual({ state: 'succeeded' });
       expect(attempts.map(attempt => attempt.state)).toEqual(['starting', 'challenge', 'succeeded']);
       expect(await handlers['notion.view'](undefined)).toEqual({ state: 'connected' });
-      const report = { botId: 'b1', artifactKey: 'r1', kind: 'report', locale: 'zh' };
+      const report = { botId: 'b1', artifactKey: 'r1', kind: 'report' };
       const first = await handlers['notion.save'](report);
       expect(first).toMatchObject({ pageId: 'notion-3', rev: 1 });
       expect(calls.slice(0, 3)).toEqual([
@@ -210,9 +210,9 @@ describe('Notion connector', () => {
     });
     const { handlers } = createNotionDomain(service);
     try {
-      await handlers['notion.connect'](undefined);
+      await handlers['notion.connect']({ locale: 'en' });
       expect(await signedIn).toEqual({ state: 'succeeded' });
-      await handlers['notion.save']({ botId: 'b1', artifactKey: 'r1', kind: 'report', locale: 'en' });
+      await handlers['notion.save']({ botId: 'b1', artifactKey: 'r1', kind: 'report' });
       store.setBotConnector('b1', 'notion', true);
       expect(await handlers['notion.disconnect'](undefined)).toEqual({ state: 'none' });
       expect(server.revoked).toEqual(['refresh-1']);

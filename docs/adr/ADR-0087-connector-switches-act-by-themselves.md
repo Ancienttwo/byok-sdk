@@ -28,6 +28,7 @@ Notion already builds page content from stored reports, and `reportMarkdown` (`s
 
 - **Revision tracking (store schema 17).** Folded into unreleased Host store schema 17 (no version bump; start-fresh applies to older schemas under [ADR-0057 D9](./ADR-0057-bot-threads.md)):
   - `notion_saves` adds `rev INTEGER NOT NULL CHECK (rev >= 1)`.
+  - `notion_account` keeps the app language sent with the last `notion.connect` (`{ locale: 'en' | 'zh' }`), which names the root page ("<Product> 作品" or "<Product> Artifacts"); `notion.save` takes no locale, so a save the Host starts by itself names it the same way.
   - `cli_artifact_saves` adds `rev INTEGER NOT NULL CHECK (rev >= 1)`.
   - Every manual and automatic save writes `rev`.
   - `notion.saved` (`NotionSaved.rev`) and `feishu.saved` / `dingtalk.saved` (`CliSavedArtifact.rev`, also returned from `feishu.save` / `dingtalk.save`) return the saved `rev` so the app's checkmark survives restarts. `CliSaveParams` requires `rev`: the caller states which revision it saves.

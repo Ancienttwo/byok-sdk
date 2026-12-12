@@ -91,7 +91,7 @@ export class ReportAutoSaveRunner {
 
 export interface AutoSaveNotion {
   view(): Promise<NotionView>;
-  save(ref: NotionArtifactRef, locale: 'en' | 'zh'): Promise<unknown>;
+  save(ref: NotionArtifactRef): Promise<unknown>;
 }
 
 export interface AutoSaveCliConnector {
@@ -154,7 +154,7 @@ export function createReportAutoSave(options: ReportAutoSaveOptions): ReportAuto
         return (await notion.view()).state === 'connected' ? rows : [];
       },
       save: async ({ botId, key }) => {
-        await notion.save({ botId, artifactKey: key, kind: 'report' }, 'en');
+        await notion.save({ botId, artifactKey: key, kind: 'report' });
       },
     }),
     feishu: cliRunner('feishu'),
