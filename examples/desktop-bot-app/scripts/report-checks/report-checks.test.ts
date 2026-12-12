@@ -244,7 +244,7 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
         patchReport: { calls: 0, ok: 0, patchInvalid: {}, revConflict: 0, other: {} },
         readReport: { calls: 0, ok: 0, other: {} },
       },
-      refusals: [{ tool: COMPOSE_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', rule: 'unsupported_number', pointer: '/elements/4/props/markdown', token: '9.9%' }],
+      refusals: [{ tool: COMPOSE_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', rule: 'unsupported_number', pointer: '/elements/4/props/markdown' }],
       widgets: [{ key: 'w1', component: 'metric_compare', rev: 1 }, { key: 'w2', component: 'financial_trend', rev: 1 }],
       reports: [{
         key: 'r1', rev: 1, title: 'PRLR.FIX research (fixture)', blockCount: 2, readyBlockCount: 2, degradedBlockCount: 0,
@@ -282,7 +282,7 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
       patchReport: { calls: 4, ok: 1, patchInvalid: { path_forbidden: 1 }, revConflict: 1, other: { REPORT_SPEC_INVALID: 1 } },
       readReport: { calls: 2, ok: 2, other: {} },
       refusals: [
-        { tool: COMPOSE_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', count: 1, rate: 0.5, rules: { unsupported_number: 1 }, tokens: ['9.9%'] },
+        { tool: COMPOSE_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', count: 1, rate: 0.5, rules: { unsupported_number: 1 } },
         { tool: RENDER_WIDGET_TOOL, code: 'SNAPSHOT_INVALID', count: 1, rate: 0.17 },
         { tool: PATCH_REPORT_TOOL, code: 'REPORT_PATCH_INVALID', count: 1, rate: 0.25, rules: { path_forbidden: 1 } },
         { tool: PATCH_REPORT_TOOL, code: 'REPORT_REV_CONFLICT', count: 1, rate: 0.25, rules: { 'rev-conflict': 1 } },
@@ -392,7 +392,7 @@ describe('patch_report and read_report outcome counting', () => {
   it('counts other patch_report refusals by refusal code and non-refusal outcomes by outcome', () => {
     expect(countPatchReportCalls([
       call(PATCH_REPORT_TOOL, 'refused', { tool: PATCH_REPORT_TOOL, code: 'REPORT_SPEC_INVALID', rule: 'orphan' }),
-      call(PATCH_REPORT_TOOL, 'refused', { tool: PATCH_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', rule: 'unsupported_number', token: '9.9%' }),
+      call(PATCH_REPORT_TOOL, 'refused', { tool: PATCH_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', rule: 'unsupported_number' }),
       call(PATCH_REPORT_TOOL, 'error'),
       call(PATCH_REPORT_TOOL, 'no_result'),
     ])).toEqual({

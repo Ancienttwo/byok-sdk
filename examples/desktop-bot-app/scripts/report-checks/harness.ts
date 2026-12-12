@@ -193,15 +193,10 @@ export interface Refusal {
   /** The Host's `reason`: the L1 or `block_ref_*` rule of a report refusal, the keyword of a widget refusal. */
   readonly rule: string;
   readonly pointer?: string;
-  /** The model's own number, for `REPORT_NARRATIVE_UNSUPPORTED_NUMBER`. */
-  readonly token?: string;
   /** The Host's current revision, for `REPORT_REV_CONFLICT`. */
   readonly currentRev?: number;
   readonly message?: string;
 }
-
-/** gen-ui's message names the model's number; the Host appends its own advice (`genui/errors.ts`). */
-const TOKEN = /contains unsupported number "(.+)"\. No cited block shows this number; /s;
 
 function decodeOutput(output: unknown): unknown {
   if (typeof output !== 'object' || output === null) return undefined;
@@ -232,11 +227,9 @@ function refusalOf(tool: string, body: unknown): Refusal | undefined {
   };
   const issue = Array.isArray(issues) ? issues[0] : undefined;
   const message = typeof issue?.message === 'string' ? issue.message : undefined;
-  const token = error === 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER' && message !== undefined ? TOKEN.exec(message)?.[1] : undefined;
   return {
     tool, code: error, rule: typeof reason === 'string' ? reason : '',
     ...(typeof issue?.pointer === 'string' ? { pointer: issue.pointer } : {}),
-    ...(token === undefined ? {} : { token }),
     ...(typeof currentRev === 'number' ? { currentRev } : {}),
     ...(message === undefined ? {} : { message }),
   };
@@ -556,8 +549,8 @@ export interface RunSummary {
   readonly composeReport: { readonly calls: number; readonly refused: number };
   readonly patchReport: PatchReportCounts;
   readonly readReport: ReadReportCounts;
-  /** Each refusal code with its count and its rate over the calls of its tool; rules and tokens listed. */
-  readonly refusals: readonly { readonly tool: string; readonly code: string; readonly count: number; readonly rate: number; readonly rules: Readonly<Record<string, number>>; readonly tokens: readonly string[] }[];
+  /** Each refusal code with its count and its rate over the calls of its tool; rules listed. */
+  readonly refusals: readonly { readonly tool: string; readonly code: string; readonly count: number; readonly rate: number; readonly rules: Readonly<Record<string, number>> }[];
   readonly conclusions: Readonly<Record<string, number>>;
   readonly incompleteObservations: number;
   /** Measured `tools/list` wire bytes, including `patch_report` and `read_report`. */
@@ -588,13 +581,12 @@ export function summarizeRuns(engine: string, runs: readonly RunRecord[], toolsL
     [PATCH_REPORT_TOOL]: calls.patch,
     [READ_REPORT_TOOL]: calls.read,
   };
-  const groups = new Map<string, { tool: string; code: string; count: number; rules: Record<string, number>; tokens: string[] }>();
+  const groups = new Map<string, { tool: string; code: string; count: number; rules: Record<string, number> }>();
   for (const refusal of turns.flatMap(turn => turn.refusals)) {
     const key = `${refusal.tool}\u0000${refusal.code}`;
-    const group = groups.get(key) ?? { tool: refusal.tool, code: refusal.code, count: 0, rules: {}, tokens: [] };
+    const group = groups.get(key) ?? { tool: refusal.tool, code: refusal.code, count: 0, rules: {} };
     group.count += 1;
     group.rules[refusal.rule] = (group.rules[refusal.rule] ?? 0) + 1;
-    if (refusal.token !== undefined) group.tokens.push(refusal.token);
     groups.set(key, group);
   }
   const conclusions: Record<string, number> = {};
