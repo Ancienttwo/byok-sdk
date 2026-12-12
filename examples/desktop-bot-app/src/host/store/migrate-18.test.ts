@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -165,15 +165,20 @@ describe('migrateHostStore', () => {
     expect(existsSync(`${file}.schema-18`)).toBe(false);
   });
 
-  it('keeps the schema-17 file as <store>.schema17, replacing an older backup, and puts schema 18 at the main path', () => {
+  it('keeps the schema-17 file as <store>.schema17, replacing an older backup, and puts schema 18 at the main path with its mode', () => {
     const file = store17(JSON.stringify({ ...finance, id: 'w1' }));
     const folded = new DatabaseSync(file);
     try { folded.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } finally { folded.close(); }
+    if (process.platform !== 'win32') chmodSync(file, 0o600);
     writeFileSync(`${file}.schema17`, 'an earlier run');
     const before = digest(file);
     migrateHostStore(file, NEW_SCHEMA, convertStoreRows);
     expect(digest(`${file}.schema17`)).toBe(before);
     expect(statSync(`${file}.schema17`).mode).toBe(statSync(file).mode);
+    if (process.platform !== 'win32') {
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+      expect(statSync(`${file}.schema17`).mode & 0o777).toBe(0o600);
+    }
     const migrated = new DatabaseSync(file, { readOnly: true });
     try {
       expect(migrated.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()).toEqual({ value: 18 });

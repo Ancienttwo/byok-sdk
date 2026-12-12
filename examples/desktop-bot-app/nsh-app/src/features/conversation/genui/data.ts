@@ -1,9 +1,9 @@
 import { CATALOG_COMPONENTS, type CatalogComponent } from "@aimpact-inc/fin-ui-spec/adapters";
-import { financeLabels, financeTables, type FinanceItem } from "fin-ui";
+import { financeLabels, financeTables } from "fin-ui";
 import type { SelectComponent } from "gen-ui/select";
 import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
 import { t } from "../../../i18n.ts";
-import { childIds, financeItemOf, financeName, treeOrder, type SurfaceContent } from "./surface.ts";
+import { childIds, financeItem, financeItemOf, financeName, treeOrder, type SurfaceContent } from "./surface.ts";
 
 /** A cell carries its column's layout, so a row never looks up a column that a newer rev removed. */
 export interface DataCell {
@@ -135,7 +135,6 @@ export function dataBlocks(content: SurfaceContent, locale: RoleLocale): readonl
  * on-screen fallback of a chart that fails to draw. Empty while the block has no snapshot.
  */
 export function financeBlockTables(name: CatalogComponent, props: Readonly<Record<string, unknown>>, locale: RoleLocale): readonly DataTableModel[] {
-  const { snapshot, ...display } = props;
-  if (typeof snapshot !== "object" || snapshot === null) return [];
-  return financeTables({ component: CATALOG_COMPONENTS[name], props: display, snapshot } as unknown as FinanceItem, locale);
+  const item = financeItem(name, props, props.snapshot);
+  return item === null ? [] : financeTables(item, locale);
 }

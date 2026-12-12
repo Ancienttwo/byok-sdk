@@ -151,7 +151,9 @@ function ChoiceList() {
   const fillers = Array.from({ length: 30 }, (_, index) => ({ key: `filler-${index}` }));
   return (
     <View class="gap-2">
-      <Text testID="choice-unmounts">{`unmounted ${choiceUnmounts()}`}</Text>
+      <View testID="choice-unmounts">
+        <Text>{`unmounted ${choiceUnmounts()}`}</Text>
+      </View>
       <List
         testID="choice-list"
         class="h-160"

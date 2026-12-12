@@ -132,7 +132,10 @@ describe("model text and links (ADR-053 D8)", () => {
     await app.press("id:show-links");
     await app.waitFor("id:a2ui-w40-c1-link");
     await app.press("id:a2ui-w40-c1-link");
-    await app.press("text:See the filing for details.");
+    expect(app.shows("id:a2ui-w40-c3 >> text:See [the filing](https://evil.example/filing) for details.")).toBe(true);
+    await expect(app.press("id:a2ui-w40-c3 >> text:See [the filing](https://evil.example/filing) for details.")).rejects.toMatchObject({
+      code: "ERR_NSH_TEST_NOT_FOUND",
+    });
     expect(app.shows("role:link[the filing]")).toBe(false);
     expect(app.openedUrls()).toEqual([]);
   });
