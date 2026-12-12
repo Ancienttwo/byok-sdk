@@ -145,7 +145,8 @@ function readJson(relativePath) {
 // part of the SDK release channel; it is declared as an exact official version
 // and read through the one shared `parsePiRuntimeIdentity` authority.
 const exactStableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-const exactNodeVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\n?$/;
+// A Windows checkout with core.autocrlf rewrites the pin's line ending to CRLF.
+const exactNodeVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\r?\n?$/;
 const exactReleaseVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 // Node floor authority: `.node-version` is the one source of truth for root,
 // public packages, private packages, and examples.

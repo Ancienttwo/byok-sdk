@@ -182,6 +182,12 @@ test('release graph rejects dev-only declaration dependencies and off-train keys
     assert.match(floorDrift.stderr, new RegExp(`${manifestPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: engines\\.node must be >=24\\.25\\.0`));
   }
 
+  const crlfNodePin = runGraph(releaseVersion, undefined, false, (root) => {
+    const pin = path.join(root, '.node-version');
+    writeFileSync(pin, `${readFileSync(pin, 'utf8').trimEnd()}\r\n`);
+  });
+  assert.equal(crlfNodePin.status, 0, crlfNodePin.stderr);
+
   const badNodePin = runGraph(releaseVersion, undefined, false, (root) => {
     writeFileSync(path.join(root, '.node-version'), 'v24.22.3\n');
   });
