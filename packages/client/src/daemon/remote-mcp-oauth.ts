@@ -1,3 +1,4 @@
+import type { McpRemoteClient, McpStdioServerConfig } from '../types.js';
 import { createHash, randomBytes } from 'node:crypto';
 import {
   OAuthError,
@@ -11,10 +12,8 @@ import {
   registerClient,
   startAuthorization,
   type AuthorizationServerMetadata,
-  type CallToolResult,
   type FetchLike,
   type OAuthTokens,
-  type Tool,
 } from '@modelcontextprotocol/client';
 import { z } from 'zod';
 import { OsCredentialEntry, type DeviceCredentialConfig } from './device-credential-store.js';
@@ -54,14 +53,11 @@ export interface McpRemoteOAuthOptions extends DeviceCredentialConfig {
   readonly nativeAssetRoot?: string;
 }
 
-export interface McpRemoteClient {
-  listTools(signal?: AbortSignal): Promise<readonly Tool[]>;
-  callTool(name: string, args: Readonly<Record<string, unknown>> | undefined, options?: {
-    readonly signal?: AbortSignal;
-    readonly timeoutMs?: number;
-    readonly toolDefinition?: Tool;
-  }): Promise<CallToolResult>;
-  close(): Promise<void>;
+/** Open a Host-approved stdio server with only its explicit child environment. */
+export async function connectMcpStdio(config: McpStdioServerConfig, signal?: AbortSignal): Promise<McpRemoteClient> {
+  const client = new McpStdioClient({ command: config.command, args: config.args, env: config.env }, { env: {} });
+  await client.connect(signal);
+  return client;
 }
 
 function endpoint(value: string | URL): URL {
@@ -193,13 +189,13 @@ export class McpRemoteOAuth {
     return result;
   }
 
-  async connect(serverUrl: string): Promise<McpRemoteClient> {
+  async connect(serverUrl: string, signal?: AbortSignal): Promise<McpRemoteClient> {
     const url = endpoint(serverUrl).href;
     const client = new McpStdioClient({ url }, { env: {} }, {
       token: () => this.#token(url),
       onUnauthorized: async () => { await this.#token(url, true); },
     });
-    await client.connect();
+    await client.connect(signal);
     return client;
   }
 

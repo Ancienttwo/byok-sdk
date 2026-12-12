@@ -298,6 +298,8 @@ export {
   addCatalogTool,
   addSkillFolder,
   cancelCatalogInstall,
+  cancelToolConnection,
+  connectTool,
   clearProviderExhaustion,
   dreamingSaveSettled,
   dreamingSaving,

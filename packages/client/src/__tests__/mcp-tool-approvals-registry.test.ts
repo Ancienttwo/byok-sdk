@@ -62,7 +62,9 @@ describe('Host MCP approval definition authority', () => {
     const before = registry.status();
     const snapshot = registry.snapshot();
     names.push('delete');
-    const approved = snapshot.toolsets.get('host')!.mcpServers.host!.approveTools!;
+    const server = snapshot.toolsets.get('host')!.mcpServers.host!;
+    if (!('approveTools' in server)) throw new Error('expected an approved stdio server');
+    const approved = server.approveTools!;
     expect(approved).toEqual(['read', 'write']);
     expect(Object.isFrozen(approved)).toBe(true);
     expect(registry.reload(definition(['read', 'write']), before.revision).changed).toBe(false);

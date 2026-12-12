@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "bridgeVersion": 31,
+  "bridgeVersion": 32,
   "coreMethods": [
     "hello",
     "status",
@@ -116,6 +116,8 @@
     "agents.remove",
     "tools.scan",
     "tools.import",
+    "tools.connect",
+    "tools.cancelConnect",
     "tools.catalog",
     "tools.add",
     "tools.install",
@@ -307,6 +309,8 @@
     "agents.remove",
     "tools.scan",
     "tools.import",
+    "tools.connect",
+    "tools.cancelConnect",
     "tools.catalog",
     "tools.add",
     "tools.install",

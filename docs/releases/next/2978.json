@@ -1,0 +1,34 @@
+[
+  {
+    "id": "connected-user-toolsets",
+    "impact": "breaking",
+    "summary": "User MCP server definitions can contain a connection reference. Narrow by connectionId before reading stdio fields and handle the new connection gateway upstream. Existing keyless configurations remain valid.",
+    "migration": "docs/releases/next/2978.md#connected-user-toolsets-2978",
+    "items": [
+      "config:mcpToolsets",
+      "export:@byok-sdk/client#McpLoopbackGatewayUpstream",
+      "export:@byok-sdk/client#McpToolsetConfig"
+    ]
+  },
+  {
+    "id": "embedded-toolset-resolver",
+    "impact": "additive",
+    "summary": "Embedded Hosts may resolve approved connection references and connect a local MCP client with connectMcpStdio. Credential custody remains local.",
+    "migration": "docs/releases/next/2978.md#connected-user-toolsets-2978",
+    "items": [
+      "config:resolveMcpConnection",
+      "export:@byok-sdk/client#DaemonConfig",
+      "export:@byok-sdk/client#McpToolsetConnection",
+      "export:@byok-sdk/client#McpToolsetConnectionRef",
+      "export:@byok-sdk/client#McpToolsetConnectionResolver",
+      "export:@byok-sdk/client#connectMcpStdio"
+    ]
+  },
+  {
+    "id": "desktop-bridge-v32",
+    "impact": "breaking",
+    "summary": "Ship the desktop Host, native shell and renderer together at bridge 32 for tools.connect and the tool credential form.",
+    "migration": "docs/releases/next/2978.md#connected-user-toolsets-2978",
+    "items": ["behavior:desktop-bridge-v32"]
+  }
+]

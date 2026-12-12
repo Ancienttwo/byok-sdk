@@ -62,6 +62,7 @@ import {
 } from './widgets/protocol.ts';
 import { filePortStore } from './loopback-port.ts';
 import { lateWidgetRoute } from './widgets/service.ts';
+import { localTool, ToolConnections } from './tools/connections.ts';
 import { catalogRuntimePath, catalogToolsRoot } from './tools/dependency-plan.ts';
 
 export interface HostCompositionOptions {
@@ -592,7 +593,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       ]);
     };
     const offerOptions = lateOfferOptions(offerMcpToolRules);
-    const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, {
+    const baseConfig = hostDaemonConfig(options, hosting, listener.serverUrl, {
       mcpToolsets: daemonToolsets(toolsets),
       skills: library.verified,
       hostReservedToolsets: {
@@ -610,6 +611,18 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         return { ...resolved, cloudflareCli: { binDir, skillId, skillDir } };
       },
     });
+    const oauth = new McpRemoteOAuth({
+      productId: options.productId,
+      storeDir: options.storeDir,
+      ...(baseConfig.deviceCredentials ?? {}),
+      ...(macosKeychainPath === undefined ? {} : { macosKeychainPath }),
+      ...(baseConfig.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: baseConfig.nativeAssetRoot }),
+    });
+    const toolConnections = new ToolConnections({
+      productId: options.productId, oauth, shutdown: shutdown.signal,
+      local: localTool(baseConfig.sdkHelperHost, baseConfig.nativeAssetRoot),
+    }, toolsets);
+    const daemonConfig = { ...baseConfig, resolveMcpConnection: toolConnections.resolve };
     try {
       daemon = createDaemonWithAdapters(daemonConfig, adapters, options.deviceCredentials ? { deviceCredentials: options.deviceCredentials } : {});
     } catch (error) {
@@ -635,7 +648,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         ...EFFECTS_READER_TOOLSET_IDS,
         ...productToolsets.requiredIds,
       ],
-      productToolsets.rows.filter(row => row.attachment === 'selectable'), productToolsets.names, productToolsets.defaults);
+      productToolsets.rows.filter(row => row.attachment === 'selectable'), productToolsets.names, productToolsets.defaults, toolConnections.disconnect);
     const skills = new SkillsController(started, skillStore, library, changed);
     const runtime = hostRuntimeAccess(started, adapters, shutdown.signal);
     await started.pairEmbedded(server);
@@ -650,20 +663,14 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       ...(widgets ? { widgets } : {}),
       ...(pages ? { pages } : {}),
       reportExtensions: options.reportExtensions ?? defaultReportExtensions,
-      mcpToolsets, skills,
+      mcpToolsets, skills, toolConnections,
       effects,
       ...(watches ? { watches } : {}),
       changed,
       onEvent: options.onEvent,
       onDraft: draft => remote?.emit({ kind: 'draft', ...draft }),
     }, {
-      oauth: new McpRemoteOAuth({
-        productId: options.productId,
-        storeDir: options.storeDir,
-        ...(daemonConfig.deviceCredentials ?? {}),
-        ...(macosKeychainPath === undefined ? {} : { macosKeychainPath }),
-        ...(daemonConfig.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: daemonConfig.nativeAssetRoot }),
-      }),
+      oauth,
       serverUrl: NOTION_MCP_URL,
       productName: options.productName,
       ...(options.readNotionPageArtifact === undefined ? {} : { readPage: options.readNotionPageArtifact }),
