@@ -110,7 +110,7 @@ describe('topicDecisions (#3049)', () => {
       },
       cards: {
         'c-approve': {
-          id: 'c-approve', turnId: rChild.id, state: 'confirmed', expiresAt: tCardApproveAt + 86_400_000, decidedAt: tCardApproveAt,
+          id: 'c-approve', turnId: rChild.id, state: 'confirmed', confirmedBy: 'owner', expiresAt: tCardApproveAt + 86_400_000, decidedAt: tCardApproveAt,
           action: { action: 'create_bot', summary: 'Create Analyst Bot', draft: {} },
         } satisfies Card,
         // Card proposed inside the child thread's `answer` continuation (tests root expansion through child-thread answers).
@@ -127,7 +127,7 @@ describe('topicDecisions (#3049)', () => {
           action: { action: 'create_bot', summary: 'Expired card', draft: {} },
         } satisfies Card,
         'c-other': {
-          id: 'c-other', turnId: otherTurn.id, state: 'confirmed', expiresAt: tCardApproveAt + 86_400_000, decidedAt: tCardApproveAt,
+          id: 'c-other', turnId: otherTurn.id, state: 'confirmed', confirmedBy: 'owner', expiresAt: tCardApproveAt + 86_400_000, decidedAt: tCardApproveAt,
           action: { action: 'create_bot', summary: 'Other topic card', draft: {} },
         } satisfies Card,
       },
