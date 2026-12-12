@@ -67,6 +67,8 @@ export interface McpToolsetsFile {
 }
 
 export interface ToolsetView {
+  /** Reviewed connections can be removed, but cannot be edited as stdio commands. */
+  readonly connection?: boolean;
   readonly id: string;
   readonly exposure: NonNullable<McpToolsetConfig['exposure']>;
   readonly servers: readonly {

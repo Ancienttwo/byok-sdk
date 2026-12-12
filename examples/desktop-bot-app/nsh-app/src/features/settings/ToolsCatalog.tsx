@@ -2,6 +2,7 @@ import { cleanup, computed, effect, type JSX, resource, signal, Text, untracked,
 import type {
   CatalogCategory, CatalogEntryView, CatalogInstallPlan, CatalogInstallProgress, CatalogMissing, ToolsCatalogView,
 } from "../../../../src/bridge/domains/tools.ts";
+import type { ReviewTool } from "./ToolConnectionDialog.tsx";
 import { formatNumber, t } from "../../i18n.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { addCatalogTool, cancelCatalogInstall, installCatalogTool, readToolsCatalog } from "../../store.ts";
@@ -157,6 +158,7 @@ function EntryCard(props: {
   error: string | null;
   justAdded: boolean;
   onAdd: () => void;
+  onReview: ReviewTool;
   onInstall: () => void;
   onCancel: () => void;
 }) {
@@ -194,7 +196,29 @@ function EntryCard(props: {
           >
             <If
               when={props.entry.status === "added"}
-              else={props.entry.status === "needs_program" ? (
+              else={props.entry.kind === "mcp" ? (
+                <If
+                  when={props.entry.connection}
+                  else={
+                    <Text class="text-xs text-muted-foreground">
+                      {t(props.entry.connectionChanged ? "tools.connect.replace" : "tools.connect.unavailable")}
+                    </Text>
+                  }
+                >
+                  {(connection) => (
+                    <Button
+                      testID={`tools-catalog-${id()}-connect`}
+                      variant="outline"
+                      size="sm"
+                      disabled={props.busy}
+                      accessibilityLabel={t("tools.connect.title", { name: title(props.entry) })}
+                      onPress={() => props.onReview(title(props.entry), connection())}
+                    >
+                      {t("tools.connect.button")}
+                    </Button>
+                  )}
+                </If>
+              ) : props.entry.status === "needs_program" ? (
                 <If when={plan() !== undefined}>
                   <Button
                     testID={`tools-catalog-${id()}-install`}
@@ -320,7 +344,7 @@ function refusalText(code: string, message: string): string {
  * checks it against the catalog and adds it to the skill library; a Bot then turns it on in its own settings. The owner
  * passes the library's revision, so a change made in the library below reads the catalog again.
  */
-export function ToolsCatalog(props: { libraryRevision?: string; onAdded?: () => void; now?: () => number }) {
+export function ToolsCatalog(props: { libraryRevision?: string; onAdded?: () => void; now?: () => number; onReview: ReviewTool; toolRevision: number }) {
   // Read once the skill library is read, and again whenever it changes (a remove or a locate on this page), so Added
   // follows the library.
   // While the Host installs for a card, the catalog is read again every second so its progress moves.
@@ -334,7 +358,7 @@ export function ToolsCatalog(props: { libraryRevision?: string; onAdded?: () => 
     }
   };
   const catalog = resource(
-    () => (props.libraryRevision === undefined ? false : { revision: props.libraryRevision, tick: poll() }),
+    () => (props.libraryRevision === undefined ? false : { revision: props.libraryRevision, tick: poll(), tools: props.toolRevision }),
     async () => await readToolsCatalog(),
   );
   // Cards whose install finished here and added the skill: they say so until the page closes.
@@ -424,6 +448,7 @@ export function ToolsCatalog(props: { libraryRevision?: string; onAdded?: () => 
       error={errors()[entry().id] ?? null}
       justAdded={justAdded().has(entry().id)}
       onAdd={() => void add(entry())}
+      onReview={props.onReview}
       onInstall={() => void install(entry())}
       onCancel={() => void cancel(entry())}
     />

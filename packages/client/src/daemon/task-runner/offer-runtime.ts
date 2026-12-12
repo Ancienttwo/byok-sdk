@@ -92,7 +92,8 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   }
   let hostMcpPermissions: ReturnType<typeof createHostMcpPermissions> | undefined;
   let authorizeActiveMcpCall: ((server: string, call: McpServerToolCall) => Promise<ToolAuthorizationVerdict>) | undefined;
-  const mediateMcp = resolvedMcp?.ok === true && (readerAttempt || disableNativeWriteTools || localOptions.mcpToolRules !== undefined);
+  const mediateMcp = resolvedMcp?.ok === true && (readerAttempt || disableNativeWriteTools
+    || localOptions.mcpToolRules !== undefined || resolvedMcp.connections.size > 0);
   if (mediateMcp && (preparation !== undefined || payload.nativeSessions !== undefined || pick.descriptor.mcpLoopbackGateway !== true)) {
     decline({ reason: `runtime ${pick.descriptor.id} cannot enforce Host MCP permissions for this offer`,
       retryable: false, code: 'tool_authorization_unsupported' });
@@ -303,22 +304,31 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
     const gatewayServers = mediateMcp ? { ...taskMcpServers, ...searchServers } : taskMcpServers;
     const gatewayNames = mediateMcp ? resolvedMcp.toolsetIdByServer.keys() : Object.keys(resolvedMcp.servers);
     for (const serverName of gatewayNames) {
-      const server = gatewayServers[serverName];
-      if (server === undefined) continue;
+      const connection = resolvedMcp.connections.get(serverName);
       const permissions = mediateMcp || gatewayApprovals?.[serverName] !== undefined ? hostMcpPermissions : undefined;
-      const needsGateway = permissions !== undefined || isMcpHttpServerConfig(server)
-        || (server.env !== undefined && Object.keys(server.env).length > 0);
-      if (!needsGateway) continue;
-      upstreams[serverName] = {
-        spec: server,
-        ...(privateSearchEnv !== undefined && searchNames.includes(serverName) ? { env: privateSearchEnv } : {}),
-        ...(permissions === undefined ? {} : {
-          exposeTool: name => permissions.expose(serverName, name),
-          authorize: async call => authorizeActiveMcpCall?.(serverName, call) ?? {
-            decision: 'deny', code: 'tool_authorization_unavailable', reason: 'Task is not active',
-          },
-        }),
+      const policy = permissions && {
+        exposeTool: (name: string) => permissions.expose(serverName, name),
+        authorize: async (call: McpServerToolCall): Promise<ToolAuthorizationVerdict> => authorizeActiveMcpCall?.(serverName, call) ?? {
+          decision: 'deny', code: 'tool_authorization_unavailable', reason: 'Task is not active',
+        },
       };
+      if (connection) {
+        // Only the gateway receives the resolver. The adapter sees its task-local URL.
+        if (!policy || connection.signal.aborted) {
+          decline({ reason: 'Required MCP connection unavailable', retryable: false, code: 'unsupported_input' });
+          return undefined;
+        }
+        upstreams[serverName] = { kind: 'connection', connection, ...policy };
+      } else {
+        const server = gatewayServers[serverName];
+        if (server === undefined) continue;
+        if (!policy && !isMcpHttpServerConfig(server) && !Object.keys(server.env ?? {}).length) continue;
+        upstreams[serverName] = {
+          spec: server,
+          ...(privateSearchEnv !== undefined && searchNames.includes(serverName) ? { env: privateSearchEnv } : {}),
+          ...policy,
+        };
+      }
       gatewayWrapped.add(serverName);
       if (permissions !== undefined) mediatedMcpServers.add(serverName);
     }
@@ -377,6 +387,9 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
       serverName,
       customProbe === undefined && gatewayWrapped.has(serverName) ? taskMcpServers![serverName]! : server,
     ] as const);
+    for (const serverName of resolvedMcp!.connections.keys()) {
+      entries.push([serverName, taskMcpServers![serverName]!]);
+    }
     const settled = await phase.admission.time('toolsetProbeMs', () => Promise.allSettled(entries.map(async ([serverName, server]) => {
       const observation = await probe(serverName, server, {
         label: `MCP toolset server "${serverName}"`,
