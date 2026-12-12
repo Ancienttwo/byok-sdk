@@ -9,6 +9,10 @@ import type { GroupProfile } from '../store/types.ts';
 import type { TopicBudget, TopicReason } from './budget.ts';
 
 export { budgetParams, type TopicBudget, type TopicNeedsYou, type TopicReason } from './budget.ts';
+import type { TopicDecision, TopicDecisionBy, TopicDecisionKind } from './decisions.ts';
+import type { SimilarTopic } from './similar.ts';
+
+export type { SimilarTopic, TopicDecision, TopicDecisionBy, TopicDecisionKind };
 
 /** One group in the rail. */
 export interface GroupSummary {
@@ -76,6 +80,8 @@ export interface TopicThread {
   readonly threadId: string;
   readonly title: string;
   readonly status: ThreadStatus;
+  /** The thread's newest transcript row, else its creation time, epoch ms. */
+  readonly lastAt: number;
 }
 
 /**
@@ -87,6 +93,8 @@ export interface TopicWorker {
   /** Who called it in first: `user` for the owner (or the Main Bot default), else the calling Bot's id. */
   readonly calledBy: string;
   readonly status: ThreadStatus;
+  /** Newest row of the Bot's `main` under the topic roots (or its latest call/join time), epoch ms. */
+  readonly lastAt: number;
   readonly threads: readonly TopicThread[];
 }
 
@@ -94,6 +102,10 @@ export interface TopicView {
   readonly topic: TopicSummary & { readonly groupId: string; readonly groupName: string };
   readonly items: readonly TopicItem[];
   readonly workers: readonly TopicWorker[];
+  /** Answered questions, decision cards, confirmation cards and tool approvals under the topic's roots, oldest first. */
+  readonly decisions: readonly TopicDecision[];
+  /** Time of the newest item the owner had seen before this open; null on the first open or when nothing new arrived since. */
+  readonly lastSeenAt: number | null;
   readonly mainBotId: string | null;
 }
 
@@ -161,4 +173,11 @@ export function pinParams(params: unknown): { topicId: string; pinned: boolean }
   const value = record(params, 'group.pinTopic');
   if (typeof value.pinned !== 'boolean') throw new BridgeError('invalid_params', 'pinned must be a boolean');
   return { topicId: text(value.topicId, 'topicId'), pinned: value.pinned };
+}
+
+/** The params of `group.similar`: a group and draft text to check for similar topics. */
+export function similarParams(params: unknown): { groupId: string; text: string } {
+  const value = record(params, 'group.similar');
+  if (typeof value.text !== 'string') throw new BridgeError('invalid_params', 'text must be a string');
+  return { groupId: text(value.groupId, 'groupId'), text: value.text };
 }
