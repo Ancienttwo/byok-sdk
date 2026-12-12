@@ -967,15 +967,15 @@ it('refuses a newer committed WAL schema without checkpointing it', async () => 
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
-      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 18 WHERE key = 'schema'; COMMIT;");
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 19 WHERE key = 'schema'; COMMIT;");
       process.exit(0);
     `, file]);
     const version = (db: DatabaseSync) => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
-    expect(readSqliteFileUnchanged(file, version)).toBe(17);
+    expect(readSqliteFileUnchanged(file, version)).toBe(18);
     const wal = `${file}-wal`;
     const mainBefore = await readFile(file);
     const walBefore = await readFile(wal);
-    expect(() => HostStore.open(file)).toThrow(/schema 18/);
+    expect(() => HostStore.open(file)).toThrow(/schema 19/);
     expect(await readFile(file)).toEqual(mainBefore);
     expect(await readFile(wal)).toEqual(walBefore);
   } finally {
@@ -993,7 +993,7 @@ it.each([
   ['a future Host store', (file: string) => {
     HostStore.open(file).close();
     const next = new DatabaseSync(file);
-    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 18 WHERE key = 'schema';`);
+    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 19 WHERE key = 'schema';`);
     next.close();
   }],
   // `_` is a LIKE wildcard: NOT LIKE 'sqlite_%' would count this file as new (#2318).

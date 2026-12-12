@@ -1244,7 +1244,7 @@ describe('desktop Host composition', () => {
       adapters.mockRestore();
       input.mockRestore();
     }
-    expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(17);
+    expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(18);
   });
 
   it('reopens a retained transcript and carries only the selected Bot toolsets into frozen executions', { timeout: 60_000 }, async () => {
@@ -1273,7 +1273,7 @@ describe('desktop Host composition', () => {
       expect(readSqliteFileUnchanged(file, db => ({
         schema: db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value,
         bots: db.prepare(`SELECT toolsets, skills FROM bots ORDER BY id`).all(),
-      }))).toEqual({ schema: 17, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
+      }))).toEqual({ schema: 18, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
 
       const toolset = { mcpServers: { docs: exitingServer } };
       const empty = await first['settings.toolsets'](undefined);
@@ -1392,7 +1392,7 @@ describe('desktop Host composition', () => {
       expect(view.bots.find(bot => bot.id === writer.id)).toMatchObject(writer);
       transcript = view.thread!.items;
       expect(transcript).toMatchObject([{ kind: 'input', text: 'A question from the seeded transcript.' }, { kind: 'reply', text: 'An answer from the seeded transcript.' }]);
-      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(17);
+      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(18);
       const { revision } = await first.client.call('settings.skills', undefined);
       const added = await first.client.call('settings.addSkillFolder', { id: 'review', path: folder, expectedRevision: revision });
       if (!added.ok) throw new Error(added.message);
