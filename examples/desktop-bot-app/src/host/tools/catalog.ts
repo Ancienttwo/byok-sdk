@@ -14,7 +14,7 @@ import type { CatalogCategory, CatalogEntryView, CatalogProgram, CatalogPublishe
  *   (`scripts/pin-catalog-skill.mjs` prints the list). The Host downloads exactly these files and refuses any other byte.
  * - `bundled`: a skill this app writes itself (`catalog-skills.ts`), shipped inside the Host.
  *
- * Only skills that need no key and no sign-in are listed: the SDK's user toolsets cannot take a key yet. Every skill
+ * This list contains skills. Reviewed MCP connections are maintained in `connections.ts`. Every skill
  * must fit the SDK's skill pack rules (128 files, 4 MiB, 256 KiB a file, safe relative names); the limits were raised
  * for Anthropic's Excel, Word and PowerPoint skills (owner 2026-12-08). An entry lists the programs and Python packages
  * it runs (`needs`); the Host checks this computer and a card that lacks one says so and cannot be added. The app

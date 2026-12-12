@@ -1,5 +1,5 @@
 import type { CollaborationState, Turn } from '@byok-sdk/bot-collaboration/host-kit';
-import { reactionMessageKey } from '@byok-sdk/bot-collaboration/rules';
+import { reactionMessageKey, type QuestionAnsweredBy } from '@byok-sdk/bot-collaboration/rules';
 import type { REPORT_LAYOUT_SCHEMA_VERSION, ReportEnvelope } from '@byok-sdk/protocol/report-layout';
 import type { PageItemId, PageVersionSummary } from '../../pages/types.ts';
 import type { WidgetItemId } from '../../widgets/spec.ts';
@@ -12,7 +12,7 @@ import type { BotActivity, ThreadCardRef, ThreadSummary } from '../threads/proje
 import type { CardItem } from './card-types.ts';
 
 export type { InlineApproval };
-export type { BotSubject, CardItem, CardLabelledId, CardPhase, CardSubject, WatchSubject } from './card-types.ts';
+export type { BotSubject, CardItem, CardLabelledId, CardPhase, CardSubject, RuleProposalSubject, WatchSubject } from './card-types.ts';
 
 /**
  * The conversation view model the Host projects for the renderer (#1499 s1.8). The store and K8 state are its only
@@ -132,12 +132,25 @@ export type ConversationItem =
     & Partial<WorkingTask>)
   | { readonly kind: 'ended'; readonly key: string; readonly folded: boolean; readonly end: TurnEnd }
   /** `closed`: its thread closed before an answer, so K8 takes none (ADR-057 D4a). */
-  | { readonly kind: 'question'; readonly key: string; readonly id: string; readonly question: Question['value']; readonly answer?: string; readonly closed?: true }
+  | {
+    readonly kind: 'question';
+    readonly key: string;
+    readonly id: string;
+    readonly question: Question['value'];
+    /** Epoch ms when an unanswered expiring `single_choice` question auto-answers with `question.expires.default`. */
+    readonly expiresAt?: number;
+    readonly answer?: string;
+    /** Who answered the question: the owner directly, or K8's expiry timer. */
+    readonly answeredBy?: QuestionAnsweredBy;
+    /** Epoch ms when the question was answered (owner or expiry; ADR-0082). */
+    readonly answeredAt?: number;
+    readonly closed?: true;
+  }
   /** The key is the widget's id. It stays the same when a `replaces` writes a new rev. */
   | (HostItem & { readonly key: WidgetItemId; readonly folded: boolean })
   /**
    * The threads one Turn started (threads the Bot opened from it, key `n<id>`), as one dispatch
-   * receipt after that Turn; a thread whose starting Turn is unknown is a receipt of its own after the last row.
+   * receipt under that Turn's reply; a thread whose starting Turn is unknown is a receipt of its own after the last row.
    */
   | { readonly kind: 'threads'; readonly key: string; readonly folded: boolean; readonly threads: readonly ThreadSummary[] }
   | ReportItem
@@ -332,13 +345,17 @@ export interface ConversationSources {
   readonly liveTurns: ReadonlySet<string>;
   /** K8's Bot reactions on live human input messages, keyed by `reactionMessageKey(ref)` (#2751). */
   readonly reactions?: ReadonlyMap<string, readonly string[]>;
+  /** Hidden background root input action ids whose input rows are omitted from the conversation view. */
+  readonly hiddenActionIds?: ReadonlySet<string>;
+  /** Hidden background root Turn ids whose input, reply, working, ended and prompt rows are omitted (`ask_user` questions stay visible). */
+  readonly hiddenTurnIds?: ReadonlySet<string>;
 }
 
 /**
  * One thread's transcript in commit order with each Turn's status at its place: after the input it answers, else at
  * the store position of its record, else at the end. A widget follows the status row at its stored anchor, a report
- * follows the widgets at its anchor, then come the thread cards of the Turn, before a question or a reply; a confirmation
- * card follows the reply of the Turn that proposed it. Rows above
+ * follows the widgets at its anchor, before a question or a reply; the threads a Turn started follow its reply, and a
+ * confirmation card follows them. Rows above
  * the latest clear are folded, never dropped: a widget or report folds by its anchor, so one that an earlier input's
  * Turn adds after the clear starts folded.
  */
@@ -347,9 +364,12 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
   for (const entry of sources.entries) if (entry.kind === 'input' && entry.turnId !== undefined) inputSeq.set(entry.turnId, entry.seq);
   const epoch = sources.entries.reduce((last, entry) => entry.kind === 'clear' ? entry.seq : last, 0);
   const placed: Array<{ at: number; item: ConversationItem }> = [];
+  const hiddenActions = sources.hiddenActionIds;
+  const hiddenTurns = sources.hiddenTurnIds;
   for (const entry of sources.entries) {
     const folded = entry.seq < epoch;
     if (entry.kind === 'input') {
+      if (hiddenActions?.has(entry.actionId) || (entry.turnId !== undefined && hiddenTurns?.has(entry.turnId))) continue;
       const live = entry.turnId !== undefined && sources.liveTurns.has(entry.turnId);
       placed.push({ at: entry.seq, item: {
         kind: 'input', key: `e${entry.seq}`, text: entry.text, at: entry.at, folded,
@@ -358,6 +378,7 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
         ...(entry.refused === undefined ? {} : { refused: entry.refused }),
       } });
     } else if (entry.kind === 'reply') {
+      if (hiddenTurns?.has(entry.turnId)) continue;
       const live = sources.liveTurns.has(entry.turnId);
       placed.push({ at: entry.seq, item: {
         kind: 'reply', key: `e${entry.seq}`, text: entry.text, at: entry.at, folded,
@@ -370,11 +391,12 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
   const after = (seq: number) => seq + 0.5;
   const asked = new Set(sources.questions.map(question => question.turnId));
   for (const record of sources.ended) {
-    if (!showsEnd(record, asked)) continue;
+    if (hiddenTurns?.has(record.turnId) || !showsEnd(record, asked)) continue;
     const seq = inputSeq.get(record.turnId) ?? record.seq;
     placed.push({ at: after(seq), item: { kind: 'ended', key: `t${record.turnId}`, folded: seq < epoch, end: turnEnd(record, sources.taskReasons.get(record.turnId)) } });
   }
-  for (const turn of sources.open) {
+  const visibleOpen = hiddenTurns ? sources.open.filter(turn => !hiddenTurns.has(turn.id)) : sources.open;
+  for (const turn of visibleOpen) {
     const draft = sources.drafts.get(turn.id);
     const blocked = turn.profileFailure?.reason ?? turn.blockedReason ?? turn.held;
     const task = sources.tasks.get(turn.id);
@@ -385,12 +407,17 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
   const turnSeq = new Map(sources.ended.map(record => [record.turnId, inputSeq.get(record.turnId) ?? record.seq]));
   // A prompt precedes its Turn's status row.
   for (const [turnId, prompt] of sources.prompts) {
+    if (hiddenTurns?.has(turnId)) continue;
     const seq = turnSeq.get(turnId);
     placed.push({ at: after(seq ?? Number.MAX_SAFE_INTEGER) - 0.25, item: { ...prompt, key: `p${turnId}`, folded: seq !== undefined && seq < epoch } });
   }
   for (const question of sources.questions) {
     placed.push({ at: after(turnSeq.get(question.turnId) ?? Number.MAX_SAFE_INTEGER) + 0.25, item: {
-      kind: 'question', key: `q${question.id}`, id: question.id, question: question.value, ...(question.answer === undefined ? {} : { answer: question.answer }),
+      kind: 'question', key: `q${question.id}`, id: question.id, question: question.value,
+      ...(question.expiresAt === undefined ? {} : { expiresAt: question.expiresAt }),
+      ...(question.answer === undefined ? {} : { answer: question.answer }),
+      ...(question.answeredBy === undefined ? {} : { answeredBy: question.answeredBy }),
+      ...(question.answeredAt === undefined ? {} : { answeredAt: question.answeredAt }),
       ...(question.closed && question.answer === undefined ? { closed: true as const } : {}),
     } });
   }
@@ -398,10 +425,15 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
   for (const { anchor, item } of sources.widgets) {
     placed.push({ at: after(anchor) + ARTIFACT_SLOT.widget, item: { ...item, key: item.id, folded: anchor < epoch } });
   }
+  const replySeq = new Map<string, number>();
+  for (const entry of sources.entries) if (entry.kind === 'reply') replySeq.set(entry.turnId, entry.seq);
+  // The tasks a Turn handed out hang under its reply (owner 2026-12-12), else under the Turn's other rows.
   const receipts = new Map<string, { seq: number | undefined; threads: ThreadSummary[] }>();
   for (const card of sources.cards) {
     const key = card.anchorTurnId === undefined ? card.key : `s${card.anchorTurnId}`;
-    const seq = card.anchorTurnId === undefined ? undefined : turnSeq.get(card.anchorTurnId) ?? inputSeq.get(card.anchorTurnId);
+    const seq = card.anchorTurnId === undefined
+      ? undefined
+      : replySeq.get(card.anchorTurnId) ?? turnSeq.get(card.anchorTurnId) ?? inputSeq.get(card.anchorTurnId);
     const receipt = receipts.get(key);
     if (receipt === undefined) receipts.set(key, { seq, threads: [card.thread] });
     else receipt.threads.push(card.thread);
@@ -409,9 +441,7 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
   for (const [key, { seq, threads }] of receipts) {
     placed.push({ at: after(seq ?? Number.MAX_SAFE_INTEGER) + 0.2, item: { kind: 'threads', key, folded: seq !== undefined && seq < epoch, threads } });
   }
-  // A confirmation card follows the reply of the Turn that proposed it, else that Turn's other rows.
-  const replySeq = new Map<string, number>();
-  for (const entry of sources.entries) if (entry.kind === 'reply') replySeq.set(entry.turnId, entry.seq);
+  // A confirmation card follows the reply of the Turn that proposed it (and its tasks), else that Turn's other rows.
   for (const { turnId, item } of sources.confirmations) {
     const seq = replySeq.get(turnId) ?? turnSeq.get(turnId) ?? inputSeq.get(turnId);
     placed.push({ at: after(seq ?? Number.MAX_SAFE_INTEGER) + 0.3, item: { ...item, folded: seq !== undefined && seq < epoch } });
@@ -435,7 +465,7 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
       ...sources.reports.map(({ anchor, item }) => ({ anchor, key: item.key })),
       ...pages.map(({ anchor, item }) => ({ anchor, key: item.key })),
     ]).map(artifact => artifact.key),
-    cancellable: sources.open.map(turn => turn.id),
+    cancellable: visibleOpen.map(turn => turn.id),
     forwardTargets: sources.forwardTargets,
   };
 }

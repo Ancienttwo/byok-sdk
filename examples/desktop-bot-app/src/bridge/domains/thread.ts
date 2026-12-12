@@ -42,9 +42,10 @@ export interface ThreadMethods {
   'thread.cancel': { params: { turnId: string }; result: TurnCancelResult };
   /**
    * The owner confirms or declines a pending confirmation card (ADR-058 D1): K8's `confirmed` is the one authority of the
-   * owner's yes. Refusals answer `invalid_params` led by `card_not_found`, `card_expired` or `card_decided`.
+   * owner's yes. When `always: true` with `decision: 'confirmed'`, also adds a standing rule for `(that Bot, that action)`
+   * (ADR-0084). Refusals answer `invalid_params` led by `card_not_found`, `card_expired` or `card_decided`.
    */
-  'thread.decideCard': { params: { cardId: string; decision: 'confirmed' | 'rejected' }; result: null };
+  'thread.decideCard': { params: { cardId: string; decision: 'confirmed' | 'rejected'; always?: boolean }; result: null };
   /**
    * The owner cancels a confirmed card (ADR-058 D4): a running card's run is aborted and the card ends with an unknown
    * outcome, and a card whose connector has not started fails with nothing run. Any other card is refused with

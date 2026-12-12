@@ -5,6 +5,7 @@ import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { addTurn, json, type Card, type Json, type Publish, type Rejection, type Turn, type TurnsState } from './turn.js';
 import { addThread, threadTitle, type ThreadsState } from './threads.js';
 import type { ConfirmableSpec } from './schema.js';
+import { applyStandingRule, type MatchStandingRule } from './standing-rules.js';
 
 /**
  * K8 watches as pure rules (ADR-059). A watch is a K8 record, not a K4 routine (D1): its check calendar lives only in the
@@ -200,7 +201,7 @@ function enforcePushFanout(
  * remove become a card at once. Throws `WatchError` to refuse; the outcome records it as a rejected action.
  */
 export function proposeWatch(state: WatchStateRows, turn: Turn, taskId: string, index: number, item: { action: string; summary: string; draft: Json },
-  context: WatchContext | undefined, now: number, publish: Publish): Card | undefined {
+  context: WatchContext | undefined, now: number, publish: Publish, matchStandingRule?: MatchStandingRule): Card | undefined {
   const ctx = connected(context);
   if (!ctx.bots.includes(turn.botId)) throw new WatchError('watch_not_enabled');
   const id = hash([taskId, 'confirmable_action', index]);
@@ -218,14 +219,14 @@ export function proposeWatch(state: WatchStateRows, turn: Turn, taskId: string, 
     if (source.channel.mode === 'signed_vendor_push') {
       enforcePushFanout(state, config, watchId);
       const usage = watchUsage(state, ctx.catalog, watchId, config);
-      return addCard(state, {
+      return stageWatchCard(state, turn.botId, {
         id, turnId: turn.id, action: { action: item.action, summary: item.summary, draft: item.draft }, state: 'pending',
         expiresAt: now + 86_400_000,
         watch: {
           watchId, version, config, state: 'active', threadId: watchThreadId(turn.botId, watchId),
           preview: { pushPath: `${WATCH_ROUTES.push}/${source.id}`, vendor: source.channel.vendor, usage },
         },
-      }, publish);
+      }, now, publish, matchStandingRule);
     }
     watchesOf(state).checks[id] = { id, turnId: turn.id, taskId, action: item.action, summary: item.summary, draft: item.draft, watchId, version, config };
     return undefined;
@@ -233,8 +234,29 @@ export function proposeWatch(state: WatchStateRows, turn: Turn, taskId: string, 
   const row = ownWatch(state, turn.botId, draft.watchId);
   const target: WatchState = item.action === 'watch_pause' ? 'paused' : item.action === 'watch_resume' ? 'active' : 'removed';
   if (target !== 'removed' && row.state === target) throw new WatchError('watch_state', `watch_state: the watch is already ${target}`);
-  return addCard(state, { id, turnId: turn.id, action: { action: item.action, summary: item.summary, draft: item.draft }, state: 'pending', expiresAt: now + 86_400_000,
-    watch: { watchId: row.id, version: row.version, config: row.config, state: target, threadId: row.threadId } }, publish);
+  return stageWatchCard(state, turn.botId, { id, turnId: turn.id, action: { action: item.action, summary: item.summary, draft: item.draft }, state: 'pending', expiresAt: now + 86_400_000,
+    watch: { watchId: row.id, version: row.version, config: row.config, state: target, threadId: row.threadId } }, now, publish, matchStandingRule);
+}
+function stageWatchCard(
+  state: WatchStateRows,
+  botId: string,
+  card: Card,
+  now: number,
+  publish: Publish,
+  matchStandingRule?: MatchStandingRule,
+): Card {
+  if (matchStandingRule) {
+    const bot = state.team.bots[botId];
+    if (bot && !bot.archived && bot.participation !== 'suspended') {
+      try {
+        admitWatchDecision(state, card);
+        applyStandingRule(card, botId, matchStandingRule, now);
+      } catch (error) {
+        if (!(error instanceof WatchError)) throw error;
+      }
+    }
+  }
+  return addCard(state, card, publish);
 }
 function addCard(state: WatchStateRows, card: Card, publish: Publish): Card {
   state.cards[card.id] = card;
@@ -254,7 +276,7 @@ export function watchUsage(state: { watches?: WatchesState }, catalog: WatchCata
  * the next Turn there sees it. Returns the card, or undefined when refused.
  */
 export function settleWatchCheck(state: WatchStateRows, checkId: string, result: WatchDryRunResult | { readonly ok: false; readonly code: string },
-  context: WatchContext | undefined, now: number, publish: Publish): Card | undefined {
+  context: WatchContext | undefined, now: number, publish: Publish, matchStandingRule?: MatchStandingRule): Card | undefined {
   const watches = watchesOf(state), check = watches.checks[checkId];
   if (!check) return undefined;
   delete watches.checks[checkId];
@@ -274,7 +296,7 @@ export function settleWatchCheck(state: WatchStateRows, checkId: string, result:
       expiresAt: now + 86_400_000, watch: { watchId: check.watchId, version: check.version, config: check.config, state: 'active',
         threadId: watchThreadId(turn.botId, check.watchId),
         preview: { value: result.value, asOf: result.asOf, checkedAt: result.checkedAt, satisfied: result.satisfied, nextCheckAt: result.nextCheckAt, usage } } };
-    return addCard(state, card, publish);
+    return stageWatchCard(state, turn.botId, card, now, publish, matchStandingRule);
   } catch (error) {
     if (error instanceof WatchError) return reject(`watch_dry_run_failed:${error.code}`);
     throw error;

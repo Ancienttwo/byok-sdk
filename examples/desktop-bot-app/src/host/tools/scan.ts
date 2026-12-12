@@ -1,10 +1,10 @@
-import { accessSync, constants, statSync } from 'node:fs';
+import { accessSync, constants, realpathSync, statSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { SkillIdSchema, ToolsetIdSchema } from '@byok-sdk/protocol';
 import { parse as parseToml } from 'smol-toml';
 import { isRecord } from '../settings/mcp-store.ts';
-import type { FoundTool, FoundToolSource } from './types.ts';
+import type { CatalogEntryView, FoundTool, FoundToolSource } from './types.ts';
 
 /**
  * Reads, read-only, the skills and MCP servers a person already set up in their own AIs (#2896), so Settings › Tools
@@ -14,8 +14,8 @@ import type { FoundTool, FoundToolSource } from './types.ts';
  *   `~/.claude.json` `mcpServers` (or `<CLAUDE_CONFIG_DIR>/.claude.json`).
  * - Codex: skill folders in `<CODEX_HOME>/skills/*` (else `~/.codex`), servers in `config.toml` `[mcp_servers.*]`.
  *
- * A server the desktop can run now is a local program with no keys: the Host refuses `env` on a user toolset, and has
- * no remote (HTTP) user toolset. Those are listed with the reason, never imported half-way. A program named without a
+ * Only keyless local servers can be bulk imported. Other entries have to match a reviewed catalog definition
+ * before a separate, interactive connection can be offered. A program named without a
  * path (`npx`, `uvx`) is looked up once on the login shell's `PATH` and saved by its absolute path, as the SDK requires;
  * one that is not on this computer is `needs_program`.
  */
@@ -28,6 +28,7 @@ export interface ScanPlaces {
 
 /** Skill folders and MCP servers already saved in this app, to mark what a scan found as added. */
 export interface SavedTools {
+  readonly connections?: readonly CatalogEntryView[];
   readonly skillPaths: ReadonlySet<string>;
   readonly toolsets: ReadonlyMap<string, { readonly command: string; readonly args: readonly string[] }>;
 }
@@ -143,15 +144,41 @@ function serverEntries(source: FoundToolSource, servers: unknown, saved: SavedTo
     const server = servers[name];
     const id = logicalId(name);
     const base = { key: `${source}:mcp:${name}`, kind: 'mcp' as const, source, name, ...(id === undefined ? {} : { id }) };
-    if (!isRecord(server)) return { ...base, status: 'unsupported' };
-    if (typeof server.url === 'string' || server.type === 'http' || server.type === 'sse') return { ...base, status: 'remote' };
+    if (!isRecord(server) || server.enabled === false || server.disabled === true) return { ...base, status: 'unsupported' };
+    const reviewed = (kind: 'oauth' | 'key', target: unknown): FoundTool | undefined => {
+      const row = saved.connections?.find(entry => entry.connection?.kind === kind && entry.connection.target === target);
+      if (!row?.connection) return undefined;
+      return { ...base, status: row.status === 'added' ? 'added' : kind === 'oauth' ? 'remote' : 'needs_key',
+        connection: { ...row.connection, key: base.key } };
+    };
+    if (typeof server.url === 'string' || server.type === 'http' || server.type === 'sse') {
+      if ((server.type === undefined || server.type === 'http' || server.type === 'streamable-http')
+        && Object.keys(server).every(key => ['url', 'type', 'enabled', 'disabled'].includes(key))) {
+        const entry = reviewed('oauth', server.url);
+        if (entry) return entry;
+      }
+      return { ...base, status: 'remote' };
+    }
     const command = server.command;
     const args = server.args ?? [];
     if (typeof command !== 'string' || command === '' || !Array.isArray(args) || !args.every(arg => typeof arg === 'string')) {
       return { ...base, status: 'unsupported' };
     }
-    if (isRecord(server.env) && Object.keys(server.env).length > 0) return { ...base, status: 'needs_key' };
-    if (server.enabled === false) return { ...base, status: 'unsupported' };
+    if ((isRecord(server.env) && Object.keys(server.env).length > 0) || server.env_vars !== undefined) {
+      const names = isRecord(server.env) ? Object.keys(server.env) : server.env_vars;
+      if (Array.isArray(names) && names.length === 1 && names[0] === 'BRAVE_API_KEY' && !args.length
+        && (server.type === undefined || server.type === 'stdio') && !(server.env && server.env_vars)
+        && Object.keys(server).every(key => ['type', 'command', 'args', 'env', 'env_vars', 'enabled', 'disabled'].includes(key))) {
+        const program = resolve(command);
+        if (program) {
+          try {
+            const entry = reviewed('key', realpathSync(program));
+            if (entry) return entry;
+          } catch { /* A removed program cannot be reviewed. */ }
+        }
+      }
+      return { ...base, status: 'needs_key' };
+    }
     const program = resolve(command);
     if (program === undefined) return { ...base, status: 'needs_program' };
     const same = candidateIds(id, source).some(candidate => {

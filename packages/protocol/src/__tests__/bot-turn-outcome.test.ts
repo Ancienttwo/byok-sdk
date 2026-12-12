@@ -9,9 +9,9 @@ import {
   type NonEmptyIds,
 } from '../bot-turn-outcome';
 import {
-  isReactionEmoji, REACTION_EMOJI_MAX_BYTES,
-  type BotTurnOutcome, type ContinueThreadAction, type MessageThreadAction, type OpenThreadAction, type ReactAction,
-  type ResolveThreadAction, type RetargetThreadAction, type RetitleThreadAction,
+  isReactionEmoji, REACTION_EMOJI_MAX_BYTES, RESOLVE_EVIDENCE_KINDS,
+  type BotTurnOutcome, type ContinueThreadAction, type MessageThreadAction, type OpenThreadAction, type ProposeRuleAction, type ReactAction,
+  type ResolveThreadAction, type ResolveThreadEvidence, type RetargetThreadAction, type RetitleThreadAction,
 } from '../index';
 import type { BotTurnOutcomeKind } from '../bot-turn-outcome';
 import { worstCaseInstance } from './bot-outcome-fixtures';
@@ -117,6 +117,7 @@ const worker = () => composeBotTurnOutcomeSchema({
   continue_thread: F.continueThread(),
   ask_user: F.askUser(),
   confirmable_action: F.confirmableAction({ actions: confirmables }),
+  propose_rule: F.proposeRule({ actions: ['send_email', 'send_message'] }),
   resolve_thread: F.resolveThread({ threadIds: [threadIds[0]] }),
   react: F.react({ messageRefs: inputIds }),
   status_note: F.statusNote(),
@@ -270,9 +271,12 @@ describe('Bot turn outcome fragments', () => {
       { delegate: [{ to: team[0], title: 't', request: 'check' }] },
       { cancel_delegation: [{ delegationId: id('delegation', 0) }] },
       { continue_thread: { request: 'next' } },
-      { ask_user: { question: 'why', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }], recommended: 'a' } },
-      { ask_user: { question: 'why', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] } },
+      { ask_user: { question: 'why', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }], recommended: 'a', undoable: true } },
+      { ask_user: { question: 'why', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], undoable: true } },
+      { ask_user: { question: 'why', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], recommended: 'a' } },
       { ask_user: { question: 'why', answerKind: 'text', recommended: 'a' } },
+      { ask_user: { question: 'why', answerKind: 'text', undoable: true } },
+      { ask_user: { question: 'why', answerKind: 'text', expires: { minutes: 10, default: 'a' } } },
       { actions: [] }, { unknown: true },
     ]) expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: coordinator() }, value).ok).toBe(false);
     expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: worker() }, {
@@ -306,10 +310,11 @@ describe('Bot turn outcome fragments', () => {
     expect(() => F.confirmableAction({ actions: [{ action: 'send', draft: { const: { message: 'hi' } } }] })).not.toThrow();
   });
 
-  it('refuses duplicate option ids, invalid recommended, and blank model text under the bot-turn-outcome contract only', () => {
+  it('refuses duplicate option ids, invalid recommended/expires.default, and blank model text under the bot-turn-outcome contract only', () => {
     const contract = { contract: BOT_TURN_OUTCOME_CONTRACT, schema: coordinator() };
-    const ask = (question: string, options: { id: string; label: string; consequence?: string }[], recommended = 'a') =>
-      ({ ask_user: { question, answerKind: 'single_choice', options, recommended } });
+    const ask = (question: string, options: { id: string; label: string; consequence?: string }[], recommended = 'a',
+      expires?: { minutes: number; default: string }) =>
+      ({ ask_user: { question, answerKind: 'single_choice', options, recommended, undoable: true, ...(expires ? { expires } : {}) } });
     expect(validateResultOutcome(contract, ask('which', [{ id: 'a', label: 'A' }, { id: 'a', label: 'B' }]))).toMatchObject({
       ok: false, reason: 'contract-mismatch', truncated: false,
       issues: [{ pointer: '/ask_user/options/1/id', keyword: 'duplicate-option-id', message: 'Duplicate option id' }],
@@ -317,6 +322,10 @@ describe('Bot turn outcome fragments', () => {
     expect(validateResultOutcome(contract, ask('which', [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], 'c'))).toMatchObject({
       ok: false, reason: 'contract-mismatch', truncated: false,
       issues: [{ pointer: '/ask_user/recommended', keyword: 'recommended-not-option', message: 'Recommended must be an option id' }],
+    });
+    expect(validateResultOutcome(contract, ask('which', [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], 'a', { minutes: 10, default: 'c' }))).toMatchObject({
+      ok: false, reason: 'contract-mismatch', truncated: false,
+      issues: [{ pointer: '/ask_user/expires/default', keyword: 'default-not-option', message: 'Expiry default must be an option id' }],
     });
     const blank = {
       ...ask('\u3000', [{ id: 'a', label: 'A', consequence: '  ' }, { id: 'b', label: '\u00a0' }], 'a'),
@@ -346,7 +355,8 @@ describe('Bot turn outcome fragments', () => {
       { threadId: threadIds[0], text: 'first' }, { threadId: threadIds[0], text: 'second' },
     ] }, '/message_thread/1/threadId', 'duplicate-thread-id'],
     ['resolve_thread threadId', coordinator, { resolve_thread: [
-      { threadId: threadIds[0] }, { threadId: threadIds[0] },
+      { threadId: threadIds[0], evidence: [{ kind: 'test', ref: 'vitest: 4 passed' }] },
+      { threadId: threadIds[0], evidence: [{ kind: 'diff', ref: 'abc1234' }] },
     ] }, '/resolve_thread/1/threadId', 'duplicate-thread-id'],
     ['retitle_thread threadId', coordinator, { retitle_thread: [
       { threadId: threadIds[0], title: 'One' }, { threadId: threadIds[0], title: 'Two' },
@@ -362,8 +372,12 @@ describe('Bot turn outcome fragments', () => {
     ['react duplicate pair', coordinator, { react: [{ messageRef: inputIds[0], emoji: '👍' }, { messageRef: inputIds[0], emoji: '👍' }] },
       '/react/1', 'duplicate-reaction'],
     ['ask_user recommended not in options', coordinator, { ask_user: {
-      question: 'Which?', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], recommended: 'z',
+      question: 'Which?', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], recommended: 'z', undoable: true,
     } }, '/ask_user/recommended', 'recommended-not-option'],
+    ['ask_user expires.default not in options', coordinator, { ask_user: {
+      question: 'Which?', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], recommended: 'a', undoable: false,
+      expires: { minutes: 15, default: 'z' },
+    } }, '/ask_user/expires/default', 'default-not-option'],
     ['cancel_routine id', coordinator, { cancel_routine: [{ routineId: routines[0] }, { routineId: routines[0] }] }, '/cancel_routine/1/routineId', 'duplicate-id'],
     ['update_routine', coordinator, { update_routine: [{ routineId: routines[0] }] }, '/update_routine/0', 'empty-update'],
     ['weekday and date', coordinator, routineAt({ daysOfWeek: ['mon'], dayOfMonth: 1 }), '/create_routine/0/schedule', 'schedule-invalid'],
@@ -430,9 +444,15 @@ describe('bot-turn-outcome.v4 threads and decision cards', () => {
     expect(() => F.retargetThread({ threadIds, providers: tooManyProviders })).toThrow(BotTurnOutcomeSchemaError);
   });
 
-  it('bounds message_thread, resolve_thread, retitle_thread, and retarget_thread', () => {
+  it('bounds message_thread, resolve_thread (with required evidence), retitle_thread, and retarget_thread', () => {
+    expect(RESOLVE_EVIDENCE_KINDS).toEqual(['link', 'diff', 'test', 'file']);
+    const sampleEvidence: readonly ResolveThreadEvidence[] = [
+      { kind: 'link', ref: 'https://example.com/pr/1', note: 'PR merged' },
+      { kind: 'test', ref: 'vitest: 12 passed', note: 'x'.repeat(80) },
+      { kind: 'file', ref: 'x'.repeat(200) },
+    ];
     const msgs: MessageThreadAction[] = threadIds.slice(0, 4).map(threadId => ({ threadId, text: 'x'.repeat(1000) }));
-    const resolves: ResolveThreadAction[] = threadIds.slice(0, 4).map(threadId => ({ threadId }));
+    const resolves: ResolveThreadAction[] = threadIds.slice(0, 4).map(threadId => ({ threadId, evidence: sampleEvidence }));
     const retitles: RetitleThreadAction[] = threadIds.slice(0, 4).map(threadId => ({ threadId, title: 'x'.repeat(80) }));
     const retargets: RetargetThreadAction[] = threadIds.slice(0, 4).map(threadId => ({ threadId, provider: models[0], reason: 'x'.repeat(80) }));
     // Distinct actions may reference the same threadId in one outcome; only repeats within one action list are refused.
@@ -447,7 +467,22 @@ describe('bot-turn-outcome.v4 threads and decision cards', () => {
     expect(validateResultOutcome(contract(), { message_thread: [{ threadId: threadIds[0], text: 'x'.repeat(1001) }] }).ok).toBe(false);
     expect(validateResultOutcome(contract(), { message_thread: [{ threadId: threadIds[0], text: ' ' }] })).toMatchObject({ ok: false, reason: 'contract-mismatch' });
     expect(validateResultOutcome(contract(), { resolve_thread: [] }).ok).toBe(false);
-    expect(validateResultOutcome(contract(), { resolve_thread: [...resolves, { threadId: threadIds[4] }] }).ok).toBe(false);
+    expect(validateResultOutcome(contract(), { resolve_thread: [...resolves, { threadId: threadIds[4], evidence: sampleEvidence }] }).ok).toBe(false);
+    // resolve_thread requires 1..3 valid evidence items (ADR-0082).
+    const maxEvidence: readonly ResolveThreadEvidence[] = [
+      { kind: 'diff', ref: 'commit:abc1234' },
+      { kind: 'test', ref: 'vitest: 12 passed' },
+      { kind: 'file', ref: 'out/report.md' },
+    ];
+    expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0], evidence: maxEvidence }] }).ok).toBe(true);
+    expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0] }] }).ok).toBe(false);
+    expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0], evidence: [] }] }).ok).toBe(false);
+    expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0], evidence: [...maxEvidence, { kind: 'file', ref: 'extra.md' }] }] }).ok).toBe(false);
+    expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0], evidence: [{ kind: 'other', ref: 'x' }] }] }).ok).toBe(false);
+    expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0], evidence: [{ kind: 'link', ref: 'x'.repeat(201) }] }] }).ok).toBe(false);
+    expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0], evidence: [{ kind: 'link', ref: 'https://example.com', note: 'x'.repeat(81) }] }] }).ok).toBe(false);
+    expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0], evidence: [{ kind: 'link', ref: '   ' }] }] })).toMatchObject({ ok: false, reason: 'contract-mismatch' });
+    expect(validateResultOutcome(contract(), { resolve_thread: [{ threadId: threadIds[0], evidence: [{ kind: 'link', ref: 'https://example.com', note: '  ' }] }] })).toMatchObject({ ok: false, reason: 'contract-mismatch' });
     expect(validateResultOutcome(contract(), { retitle_thread: [{ threadId: threadIds[0], title: 'x'.repeat(81) }] }).ok).toBe(false);
     expect(validateResultOutcome(contract(), { retitle_thread: [{ threadId: threadIds[0], title: ' ' }] })).toMatchObject({ ok: false, reason: 'contract-mismatch' });
     expect(validateResultOutcome(contract(), { retarget_thread: [{ threadId: threadIds[0], provider: 'unknown', reason: 'r' }] }).ok).toBe(false);
@@ -455,7 +490,7 @@ describe('bot-turn-outcome.v4 threads and decision cards', () => {
     expect(validateResultOutcome(contract(), { retarget_thread: [{ threadId: threadIds[0], provider: models[0], reason: ' ' }] })).toMatchObject({ ok: false, reason: 'contract-mismatch' });
   });
 
-  it('bounds ask_user single_choice recommended and optional per-option consequence', () => {
+  it('bounds ask_user single_choice recommended, undoable, optional expires, and optional per-option consequence', () => {
     expect(validateResultOutcome(contract(), {
       ask_user: {
         question: 'Route this to an existing thread or open a new one?',
@@ -465,8 +500,38 @@ describe('bot-turn-outcome.v4 threads and decision cards', () => {
           { id: 'new', label: 'New thread' },
         ],
         recommended: 't1',
+        undoable: true,
+        expires: { minutes: 5, default: 't1' },
       },
     }).ok).toBe(true);
+    expect(validateResultOutcome(contract(), {
+      ask_user: {
+        question: 'Publish release?',
+        answerKind: 'single_choice',
+        options: [{ id: 'yes', label: 'Publish' }, { id: 'no', label: 'Cancel' }],
+        recommended: 'no',
+        undoable: false,
+        expires: { minutes: 10_080, default: 'no' },
+      },
+    }).ok).toBe(true);
+    for (const badExpires of [
+      { minutes: 4, default: 'a' },
+      { minutes: 10_081, default: 'a' },
+      { minutes: 5.5, default: 'a' },
+      { minutes: 10 },
+      { default: 'a' },
+    ]) {
+      expect(validateResultOutcome(contract(), {
+        ask_user: {
+          question: 'Choose',
+          answerKind: 'single_choice',
+          options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
+          recommended: 'a',
+          undoable: true,
+          expires: badExpires,
+        },
+      }).ok, JSON.stringify(badExpires)).toBe(false);
+    }
     expect(validateResultOutcome(contract(), {
       ask_user: {
         question: 'Choose',
@@ -476,6 +541,7 @@ describe('bot-turn-outcome.v4 threads and decision cards', () => {
           { id: 'b', label: 'B' },
         ],
         recommended: 'a',
+        undoable: true,
       },
     }).ok).toBe(false);
     expect(validateResultOutcome(contract(), {
@@ -511,5 +577,22 @@ describe('bot-turn-outcome.v4 threads and decision cards', () => {
       expect(isReactionEmoji(bad), JSON.stringify(bad)).toBe(false);
       expect(validateResultOutcome(contract(), react([{ messageRef: inputIds[0], emoji: bad }])).ok, JSON.stringify(bad)).toBe(false);
     }
+  });
+
+  it('bounds propose_rule action enum, reason length and blank-text rejection', () => {
+    const workerContract = { contract: BOT_TURN_OUTCOME_CONTRACT, schema: worker() };
+    const proposal: ProposeRuleAction = { action: 'send_email', reason: 'x'.repeat(200) };
+    const outcome: BotTurnOutcome = { propose_rule: proposal };
+    expect(BOT_TURN_OUTCOME_LIMITS.proposeRuleReasonMaxLength).toBe(200);
+    expect(validateResultOutcome(workerContract, outcome).ok).toBe(true);
+    expect(validateResultOutcome(workerContract, { propose_rule: { action: 'unknown', reason: 'Confirmed twice' } }).ok).toBe(false);
+    expect(validateResultOutcome(workerContract, { propose_rule: { action: 'send_email', reason: '' } }).ok).toBe(false);
+    expect(validateResultOutcome(workerContract, { propose_rule: { action: 'send_email', reason: 'x'.repeat(201) } }).ok).toBe(false);
+    expect(validateResultOutcome(workerContract, { propose_rule: { action: 'send_email', reason: '   ' } })).toMatchObject({
+      ok: false, reason: 'contract-mismatch',
+      issues: [{ pointer: '/propose_rule/reason', keyword: 'blank-text', message: 'Blank text' }],
+    });
+    expect(validateResultOutcome(workerContract, { propose_rule: { action: 'send_email', reason: 'ok', extra: true } }).ok).toBe(false);
+    expect(validateResultOutcome(contract(), outcome).ok).toBe(false);
   });
 });

@@ -205,9 +205,10 @@ export async function settleHostCard(ctx: HostFlushContext, cardId: string, outc
  * ADR-059 D9: each `watch_create` and `watch_update` proposal runs its dry run on the Worker outside any transaction, then
  * one transaction makes its card or records `watch_dry_run_failed:<code>` in the proposing thread.
  */
-export async function flushHostWatchChecks(ctx: HostFlushContext): Promise<void> {
+export async function flushHostWatchChecks(ctx: HostFlushContext): Promise<boolean> {
   const options = ctx.watch;
-  if (!options) return;
+  if (!options) return false;
+  let autoConfirmed = false;
   for (const check of Object.values(ctx.snapshot().watches?.checks ?? {})) {
     let result: Parameters<typeof settleWatchCheck>[2];
     const controller = new AbortController();
@@ -227,10 +228,13 @@ export async function flushHostWatchChecks(ctx: HostFlushContext): Promise<void>
     } finally { clearTimeout(timer); }
     ctx.write(s => {
       const state = stateOf(s.application);
-      const card = settleWatchCheck(state, check.id, result, ctx.watchContext(), ctx.now(), (key, value) => project(s, key, value));
-      if (card) ctx.deliverPort(state, check.taskId).deliver?.(state.turns[card.turnId]!, `card:${card.id}`, card.action.summary, false);
+      const card = settleWatchCheck(state, check.id, result, ctx.watchContext(), ctx.now(), (key, value) => project(s, key, value),
+        ctx.options.matchStandingRule);
+      if (card?.state === 'confirmed') autoConfirmed = true;
+      if (card && card.state === 'pending') ctx.deliverPort(state, check.taskId).deliver?.(state.turns[card.turnId]!, `card:${card.id}`, card.action.summary, false);
     });
   }
+  return autoConfirmed;
 }
 
 export async function flushHostDeliveries(ctx: HostFlushContext): Promise<void> {
@@ -299,7 +303,7 @@ export async function runHostPass(ctx: HostFlushContext): Promise<void> {
     await ctx.deliverTurnCancels().catch(() => {});
     let materialized = await ctx.syncWithHistory();
     flushHostCards(ctx);
-    await flushHostWatchChecks(ctx);
+    if (await flushHostWatchChecks(ctx)) flushHostCards(ctx);
     materialized = await ctx.syncWithHistory() || materialized;
     ctx.pinThreadSessions();
     await flushHostDeliveries(ctx);

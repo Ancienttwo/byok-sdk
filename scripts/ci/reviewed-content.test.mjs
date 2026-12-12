@@ -964,6 +964,24 @@ test('root CI composition admits only the exact helper and prefix, retaining the
   }
 });
 
+test('only the exact private desktop phone contract can be added', t => {
+  const f = fixture(t), dir = 'examples/desktop-bot-app', path = dir + '/package.json';
+  const { exports: entry, ...before } = JSON.parse(readFileSync(new URL('../../' + path, import.meta.url), 'utf8'));
+  f.write(path, before);
+  rebase(f, 'desktop without phone entry');
+  const write = value => f.write(path, { ...before, exports: value });
+  write(entry);
+  assert.ok(selectImpact([path], f).families.includes('desktop'));
+  for (const value of [{ './phone-contract': './src/host/launch.ts' }, { ...entry, '.': './src/host/launch.ts' }]) {
+    write(value);
+    assert.throws(() => selectImpact([path], f), /changes more than the reviewed fields/);
+  }
+  write(entry);
+  rebase(f, 'desktop with phone entry');
+  f.write(path, before);
+  assert.throws(() => selectImpact([path], f), /changes more than the reviewed fields/);
+});
+
 test('the desktop package command is admitted exactly and an altered command is refused', t => {
   const f = fixture(t), dir = 'examples/desktop-bot-app', path = `${dir}/package.json`;
   const app = JSON.parse(readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8'));
@@ -1045,4 +1063,37 @@ test('new graph-registered private workspaces and matching lock rows are admitte
   assert.throws(() => selectImpact([`${desktop}/package.json`], f), /reuse a base dependency spec \(jpeg-js\)/);
   f.write(`${desktop}/package.json`, { ...app, dependencies: { ...edges, '@byok-sdk/cloud': 'workspace:*' } });
   assert.throws(() => selectImpact([`${desktop}/package.json`], f), /edges differ from reviewed graph/);
+});
+
+test('client admits moving bundled rpiv-i18n and rpiv-config together to devDependencies and qualifies client', t => {
+  const f = fixture(t), path = 'packages/client/package.json';
+  const manifest = {
+    name: '@byok-sdk/client', version: '0.52.0',
+    dependencies: { '@juicesharp/rpiv-i18n': '2.15.0', '@juicesharp/rpiv-config': '2.15.0', typebox: '1.3.27' },
+    devDependencies: { esbuild: '0.28.1' },
+  };
+  f.write(path, manifest);
+  f.lock.workspaces['packages/client'] = structuredClone(manifest);
+  f.write('bun.lock', f.lock);
+  rebase(f, 'client before moving bundled todo inputs');
+  const moved = {
+    ...manifest,
+    dependencies: { typebox: '1.3.27' },
+    devDependencies: { '@juicesharp/rpiv-config': '2.15.0', '@juicesharp/rpiv-i18n': '2.15.0', esbuild: '0.28.1' },
+  };
+  f.write(path, moved);
+  f.lock.workspaces['packages/client'] = structuredClone(moved);
+  f.write('bun.lock', f.lock);
+  const manifestImpact = selectImpact([path], f);
+  assert.ok(manifestImpact.dirs.includes('packages/client'));
+  assert.ok(manifestImpact.families.includes('npm-release-pack'));
+  assert.ok(selectImpact(['bun.lock'], f).dirs.includes('packages/client'));
+  for (const invalid of [
+    { ...manifest, dependencies: { '@juicesharp/rpiv-config': '2.15.0', typebox: '1.3.27' }, devDependencies: { '@juicesharp/rpiv-i18n': '2.15.0', esbuild: '0.28.1' } },
+    { ...moved, devDependencies: { '@juicesharp/rpiv-config': '2.15.0', '@juicesharp/rpiv-i18n': '2.16.0', esbuild: '0.28.1' } },
+    { ...moved, dependencies: {}, devDependencies: { ...moved.devDependencies, typebox: '1.3.27' } },
+  ]) {
+    f.write(path, invalid);
+    assert.throws(() => selectImpact([path], f), /changes more than the reviewed fields/);
+  }
 });

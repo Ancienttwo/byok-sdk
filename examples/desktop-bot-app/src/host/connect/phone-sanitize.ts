@@ -1,5 +1,5 @@
 import type { TurnCancelResult } from '@byok-sdk/bot-collaboration/host-kit';
-import type { AgentEventSpill } from '@byok-sdk/protocol';
+import { RESOLVE_EVIDENCE_KINDS, type AgentEventSpill, type ResolveEvidenceKind, type ResolveThreadEvidence } from '@byok-sdk/protocol';
 import type { ReportEnvelope } from '@byok-sdk/protocol/report-layout';
 import type { WatchCondition, WatchConfig, WatchHealth, WatchUsageProjection } from '@byok-sdk/protocol/watch';
 import type {
@@ -14,6 +14,7 @@ import type {
   ToolTimelineState,
 } from '@byok-sdk/server';
 import type { BridgeErrorCode, BridgeMethods, HostState } from '../../bridge/protocol.ts';
+import type { WidgetItemId } from '../../widgets/spec.ts';
 import type { ActivityCard } from '../activity/cards.ts';
 import type { CardLabelledId, CardSubject } from '../conversation/card-types.ts';
 import type { ModelChoice, RolePreset } from '../conversation/catalog.ts';
@@ -27,10 +28,10 @@ import type {
   InlineApproval,
   PromptItem,
   Question,
-  ThreadView,
 } from '../conversation/view.ts';
 import type { ReportRead } from '../store/types.ts';
 import type { BotActivity, ThreadApproval, ThreadGroup, ThreadReason, ThreadSummary } from '../threads/project.ts';
+import type { PhoneBoardView, PhoneCallResult, PhoneConversationItem, PhoneMethodResult, PhoneReportRead, PhoneThreadView } from './phone-contract.ts';
 import type { PhoneRemoteMethod, RemoteBridgeEvent, RemoteCallResult } from './remote-bridge.ts';
 
 const BLOCKED = Symbol('blocked');
@@ -66,6 +67,7 @@ const SESSION_RESET_REASONS = new Set([
   'retarget', 'reopen', 'resume_failed', 'runtime_changed', 'account_changed', 'profile_changed',
 ]);
 const UNDOABILITIES = new Set(['undoable', 'not-undoable', 'unknown']);
+const EVIDENCE_KINDS: ReadonlySet<ResolveEvidenceKind> = new Set(RESOLVE_EVIDENCE_KINDS);
 const CARD_PHASES = new Set([
   'pending', 'rejected', 'expired', 'starting', 'running', 'succeeded', 'failed', 'cancelled', 'unknown',
 ]);
@@ -172,15 +174,31 @@ function projectThreadCancel(raw: TurnCancelResult): TurnCancelResult | typeof B
  * Drops `ReportRead.payload` and `ReportItemCopy.item` by default so unprojected report payloads
  * and arbitrary item JSON blobs never reach the phone.
  */
-function projectReportRead(raw: ReportRead): unknown {
-  if (!isPlainRecord(raw) || !isFiniteNumber(raw.rev) || !Array.isArray(raw.items)) return BLOCKED;
+function projectReportRead(raw: ReportRead): PhoneReportRead | typeof BLOCKED {
+  if (!isPlainRecord(raw) || !isFiniteNumber(raw.rev) || !Array.isArray(raw.items)
+    || !isPlainRecord(raw.payload) || !Array.isArray(raw.payload.blocks)) return BLOCKED;
+  const blockCount = raw.payload.blocks.length;
+  let readyBlockCount = 0;
+  let asOf: string | null = null;
+  for (const block of raw.payload.blocks) {
+    if (!isPlainRecord(block) || !Array.isArray(block.attempts)) return BLOCKED;
+    const latest = block.attempts.at(-1);
+    if (!isPlainRecord(latest)) return BLOCKED;
+    if (latest.status !== 'ready') {
+      if (latest.status !== 'failed' && latest.status !== 'unavailable') return BLOCKED;
+      continue;
+    }
+    if (typeof latest.asOf !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(latest.asOf)) return BLOCKED;
+    readyBlockCount++;
+    if (asOf === null || latest.asOf < asOf) asOf = latest.asOf;
+  }
   const items: Array<{ readonly ref: string }> = [];
   for (const entry of raw.items) {
     if (isPlainRecord(entry) && typeof entry.ref === 'string') {
       items.push({ ref: entry.ref });
     }
   }
-  return { rev: raw.rev, items };
+  return { rev: raw.rev, items, summary: { blockCount, readyBlockCount, degradedBlockCount: blockCount - readyBlockCount, asOf } };
 }
 
 function projectEventKey(raw: unknown): TimelineEventKey | undefined {
@@ -430,10 +448,14 @@ function projectInlineApproval(raw: unknown): InlineApproval | undefined {
   if (!isPlainRecord(raw) || typeof raw.approvalId !== 'string' || typeof raw.undoability !== 'string' || !UNDOABILITIES.has(raw.undoability)) {
     return undefined;
   }
+  const tool = isPlainRecord(raw.tool) && typeof raw.tool.server === 'string' && typeof raw.tool.tool === 'string'
+    ? { server: raw.tool.server, tool: raw.tool.tool }
+    : undefined;
   return {
     approvalId: raw.approvalId,
     undoability: raw.undoability as InlineApproval['undoability'],
     ...(typeof raw.summary === 'string' ? { summary: raw.summary } : {}),
+    ...(tool !== undefined ? { tool } : {}),
   };
 }
 
@@ -453,7 +475,7 @@ function projectThreadReason(raw: unknown): ThreadReason | undefined {
     case 'question': {
       if (typeof raw.questionId !== 'string' || typeof raw.question !== 'string') return undefined;
       let choice: Extract<ThreadReason, { kind: 'question' }>['choice'];
-      if (isPlainRecord(raw.choice) && Array.isArray(raw.choice.options) && typeof raw.choice.recommended === 'string') {
+      if (isPlainRecord(raw.choice) && Array.isArray(raw.choice.options) && typeof raw.choice.recommended === 'string' && typeof raw.choice.undoable === 'boolean') {
         const options: Array<{ readonly id: string; readonly label: string; readonly consequence?: string }> = [];
         for (const opt of raw.choice.options) {
           if (!isPlainRecord(opt) || typeof opt.id !== 'string' || typeof opt.label !== 'string') continue;
@@ -463,7 +485,13 @@ function projectThreadReason(raw: unknown): ThreadReason | undefined {
             ...(typeof opt.consequence === 'string' ? { consequence: opt.consequence } : {}),
           });
         }
-        choice = { options, recommended: raw.choice.recommended };
+        choice = {
+          options,
+          recommended: raw.choice.recommended,
+          undoable: raw.choice.undoable,
+          ...(isFiniteNumber(raw.choice.expiresAt) ? { expiresAt: raw.choice.expiresAt } : {}),
+          ...(typeof raw.choice.default === 'string' ? { default: raw.choice.default } : {}),
+        };
       }
       return {
         kind: 'question',
@@ -483,7 +511,7 @@ function projectThreadReason(raw: unknown): ThreadReason | undefined {
         undoability: raw.undoability as ThreadApproval['undoability'],
       };
     case 'action':
-      if ((raw.subject !== 'watch' && raw.subject !== 'bot' && raw.subject !== 'secret' && raw.subject !== 'other') || typeof raw.target !== 'string') {
+      if ((raw.subject !== 'watch' && raw.subject !== 'bot' && raw.subject !== 'rule_proposal' && raw.subject !== 'secret' && raw.subject !== 'other') || typeof raw.target !== 'string') {
         return undefined;
       }
       return { kind: 'action', subject: raw.subject, target: raw.target };
@@ -584,6 +612,22 @@ function projectThreadSummary(raw: unknown): ThreadSummary | undefined {
     && (typeof raw.parent.title === 'string' || raw.parent.title === null)
     ? { threadId: raw.parent.threadId, title: raw.parent.title }
     : undefined;
+  let evidence: ResolveThreadEvidence[] | undefined;
+  if (Array.isArray(raw.evidence)) {
+    const items: ResolveThreadEvidence[] = [];
+    for (const item of raw.evidence) {
+      if (!isPlainRecord(item) || typeof item.kind !== 'string' || !EVIDENCE_KINDS.has(item.kind as ResolveEvidenceKind)
+        || typeof item.ref !== 'string') {
+        continue;
+      }
+      items.push({
+        kind: item.kind as ResolveEvidenceKind,
+        ref: item.ref,
+        ...(typeof item.note === 'string' ? { note: item.note } : {}),
+      });
+    }
+    if (items.length > 0) evidence = items;
+  }
 
   return {
     id: raw.id,
@@ -604,6 +648,7 @@ function projectThreadSummary(raw: unknown): ThreadSummary | undefined {
     approvals,
     ...(progress !== undefined ? { progress } : {}),
     ...(isFiniteNumber(raw.reviewSeq) ? { reviewSeq: raw.reviewSeq } : {}),
+    ...(evidence !== undefined ? { evidence } : {}),
     at: raw.at,
   };
 }
@@ -712,7 +757,7 @@ function projectModelChoice(raw: unknown): ModelChoice | undefined {
 function projectQuestion(raw: unknown): Question['value'] | undefined {
   if (!isPlainRecord(raw) || typeof raw.question !== 'string') return undefined;
   if (raw.answerKind === 'text') return { question: raw.question, answerKind: 'text' };
-  if (raw.answerKind === 'single_choice' && Array.isArray(raw.options) && typeof raw.recommended === 'string') {
+  if (raw.answerKind === 'single_choice' && Array.isArray(raw.options) && typeof raw.recommended === 'string' && typeof raw.undoable === 'boolean') {
     const options: Array<{ readonly id: string; readonly label: string; readonly consequence?: string }> = [];
     for (const option of raw.options) {
       if (!isPlainRecord(option) || typeof option.id !== 'string' || typeof option.label !== 'string') continue;
@@ -722,11 +767,16 @@ function projectQuestion(raw: unknown): Question['value'] | undefined {
         ...(typeof option.consequence === 'string' ? { consequence: option.consequence } : {}),
       });
     }
+    const expires = isPlainRecord(raw.expires) && isFiniteNumber(raw.expires.minutes) && typeof raw.expires.default === 'string'
+      ? { minutes: raw.expires.minutes, default: raw.expires.default }
+      : undefined;
     return {
       question: raw.question,
       answerKind: 'single_choice',
       options,
       recommended: raw.recommended,
+      undoable: raw.undoable,
+      ...(expires === undefined ? {} : { expires }),
     };
   }
   return undefined;
@@ -856,6 +906,10 @@ function projectCardSubject(raw: unknown): CardSubject | undefined {
   switch (raw.kind) {
     case 'secret':
       return typeof raw.name === 'string' ? { kind: 'secret', name: raw.name } : undefined;
+    case 'rule_proposal':
+      return typeof raw.botId === 'string' && typeof raw.action === 'string' && typeof raw.reason === 'string'
+        ? { kind: 'rule_proposal', botId: raw.botId, action: raw.action, reason: raw.reason }
+        : undefined;
     case 'other':
       // Drop CardItem.subject other.draft by default (untyped action draft JSON).
       return typeof raw.action === 'string' ? ({ kind: 'other', action: raw.action } as unknown as CardSubject) : undefined;
@@ -917,7 +971,7 @@ function projectCardSubject(raw: unknown): CardSubject | undefined {
   }
 }
 
-function projectConversationItem(raw: unknown): ConversationItem | undefined {
+function projectConversationItem(raw: unknown): PhoneConversationItem | undefined {
   if (!isPlainRecord(raw) || typeof raw.kind !== 'string' || typeof raw.key !== 'string') return undefined;
   switch (raw.kind) {
     case 'input': {
@@ -1053,13 +1107,16 @@ function projectConversationItem(raw: unknown): ConversationItem | undefined {
         key: raw.key,
         id: raw.id,
         question,
+        ...(isFiniteNumber(raw.expiresAt) ? { expiresAt: raw.expiresAt } : {}),
         ...(typeof raw.answer === 'string' ? { answer: raw.answer } : {}),
+        ...(raw.answeredBy === 'owner' || raw.answeredBy === 'expiry' ? { answeredBy: raw.answeredBy } : {}),
+        ...(isFiniteNumber(raw.answeredAt) ? { answeredAt: raw.answeredAt } : {}),
         ...(raw.closed === true ? { closed: true as const } : {}),
       };
     }
     case 'widget': {
       // Drop widget data (props, snapshot) by default; phones render no widget surfaces or actions.
-      if (raw.specVersion !== 1 || typeof raw.id !== 'string' || !isFiniteNumber(raw.rev)
+      if (raw.specVersion !== 1 || raw.id !== raw.key || !/^w(?:0|[1-9]\d*)$/.test(raw.key) || !isFiniteNumber(raw.rev)
         || typeof raw.component !== 'string' || typeof raw.state !== 'string'
         || !WIDGET_STATES.has(raw.state) || typeof raw.folded !== 'boolean') {
         return undefined;
@@ -1074,16 +1131,16 @@ function projectConversationItem(raw: unknown): ConversationItem | undefined {
       return {
         kind: 'widget',
         specVersion: 1,
-        id: raw.id,
-        key: raw.key,
+        id: raw.key as WidgetItemId,
+        key: raw.key as WidgetItemId,
         rev: raw.rev,
         component: raw.component,
-        state: raw.state,
+        state: raw.state as Extract<PhoneConversationItem, { kind: 'widget' }>['state'],
         folded: raw.folded,
         ...(acceptedActions !== undefined ? { acceptedActions } : {}),
         ...(page !== undefined ? { page } : {}),
         ...(source !== undefined ? { source } : {}),
-      } as unknown as ConversationItem;
+      };
     }
     case 'threads': {
       if (typeof raw.folded !== 'boolean' || !Array.isArray(raw.threads)) return undefined;
@@ -1125,11 +1182,14 @@ function projectConversationItem(raw: unknown): ConversationItem | undefined {
         summary: raw.summary,
         phase: raw.phase as Extract<ConversationItem, { kind: 'card' }>['phase'],
         expiresAt: raw.expiresAt,
+        ...(isFiniteNumber(raw.decidedAt) ? { decidedAt: raw.decidedAt } : {}),
         ...(isFiniteNumber(raw.deadlineAt) ? { deadlineAt: raw.deadlineAt } : {}),
         ...(typeof raw.error === 'string' ? { error: 'Card action failed' } : {}),
         ...(typeof raw.runEnd === 'string' && CARD_RUN_ENDS.has(raw.runEnd)
           ? { runEnd: raw.runEnd as Extract<ConversationItem, { kind: 'card' }>['runEnd'] }
           : {}),
+        ...(raw.confirmedBy === 'owner' || raw.confirmedBy === 'rule' ? { confirmedBy: raw.confirmedBy } : {}),
+        ...(typeof raw.confirmedRuleId === 'string' ? { confirmedRuleId: raw.confirmedRuleId } : {}),
       };
     }
     default:
@@ -1137,7 +1197,7 @@ function projectConversationItem(raw: unknown): ConversationItem | undefined {
   }
 }
 
-function projectThreadView(raw: unknown): ThreadView | undefined {
+function projectThreadView(raw: unknown): PhoneThreadView | undefined {
   if (!isPlainRecord(raw) || typeof raw.botId !== 'string' || typeof raw.threadId !== 'string') return undefined;
   const thread = projectThreadSummary(raw.thread);
   if (thread === undefined || !Array.isArray(raw.items)) return undefined;
@@ -1145,10 +1205,13 @@ function projectThreadView(raw: unknown): ThreadView | undefined {
   const cancellable = copyStringArray(raw.cancellable);
   if (artifacts === undefined || cancellable === undefined || !Array.isArray(raw.forwardTargets)) return undefined;
 
-  const items: ConversationItem[] = [];
+  const items: PhoneConversationItem[] = [];
+  const visible = new Set<string>();
   for (const item of raw.items) {
     const projected = projectConversationItem(item);
-    if (projected !== undefined) items.push(projected);
+    if (projected === undefined) continue;
+    items.push(projected);
+    if (projected.kind === 'widget' || projected.kind === 'report') visible.add(projected.key);
   }
   const forwardTargets: ForwardTarget[] = [];
   for (const target of raw.forwardTargets) {
@@ -1161,13 +1224,13 @@ function projectThreadView(raw: unknown): ThreadView | undefined {
     threadId: raw.threadId,
     thread,
     items,
-    artifacts: artifacts as ThreadView['artifacts'],
+    artifacts: artifacts.filter((key): key is PhoneThreadView['artifacts'][number] => visible.has(key)),
     cancellable,
     forwardTargets,
   };
 }
 
-function projectBoardView(raw: BoardView): BoardView | typeof BLOCKED {
+function projectBoardView(raw: BoardView): PhoneBoardView | typeof BLOCKED {
   if (!isPlainRecord(raw) || !Array.isArray(raw.bots) || !Array.isArray(raw.roles)
     || !Array.isArray(raw.models) || !Array.isArray(raw.groups)
     || !isFiniteNumber(raw.needsYou) || typeof raw.busy !== 'boolean' || typeof raw.deviceName !== 'string') {
@@ -1203,7 +1266,7 @@ function projectBoardView(raw: BoardView): BoardView | typeof BLOCKED {
     }
     bot = { botId: raw.bot.botId, groups: botGroups };
   }
-  let thread: ThreadView | undefined;
+  let thread: PhoneThreadView | undefined;
   if (raw.thread !== undefined) {
     thread = projectThreadView(raw.thread);
     if (thread === undefined) return BLOCKED;
@@ -1214,6 +1277,7 @@ function projectBoardView(raw: BoardView): BoardView | typeof BLOCKED {
     models,
     groups,
     needsYou: raw.needsYou,
+    topicNeedsYou: [],
     ...(bot !== undefined ? { bot } : {}),
     ...(thread !== undefined ? { thread } : {}),
     busy: raw.busy,
@@ -1221,13 +1285,15 @@ function projectBoardView(raw: BoardView): BoardView | typeof BLOCKED {
   };
 }
 
-type Projector = (result: never) => unknown;
+type PhoneProjectors = {
+  readonly [M in PhoneRemoteMethod]: (raw: BridgeMethods[M]['result']) => PhoneMethodResult<M> | typeof BLOCKED;
+};
 
 /**
  * Exhaustive per-method allowlist projection table, typed against `PHONE_REMOTE_METHODS`
  * (`PhoneRemoteMethod`) so adding a phone method without an explicit projector fails to compile.
  */
-export const PHONE_RESULT_PROJECTORS = {
+export const PHONE_RESULT_PROJECTORS: PhoneProjectors = {
   status: projectHostState,
   'board.view': projectBoardView,
   'thread.report': projectReportRead,
@@ -1241,7 +1307,7 @@ export const PHONE_RESULT_PROJECTORS = {
   'activity.approve': projectNull,
   'activity.reject': projectNull,
   'thread.act': projectThreadAct,
-} as const satisfies Record<PhoneRemoteMethod, Projector>;
+};
 
 /**
  * Closed outbound sanitizer for pushed `RemoteBridgeEvent`s: accepts only the closed
@@ -1280,7 +1346,7 @@ export function sanitizePhoneBridgeEvent(event: unknown): RemoteBridgeEvent | nu
 export function sanitizePhoneCallResult<M extends PhoneRemoteMethod>(
   method: M,
   result: RemoteCallResult<M>,
-): RemoteCallResult<M> {
+): PhoneCallResult<M> {
   if (!result.ok) {
     if (result.code === 'remote_method_forbidden') {
       return {
@@ -1298,9 +1364,9 @@ export function sanitizePhoneCallResult<M extends PhoneRemoteMethod>(
   if (!Object.hasOwn(PHONE_RESULT_PROJECTORS, method)) {
     return { ok: false, code: 'method_failed', message: ERROR_LABELS.method_failed };
   }
-  const projected = PHONE_RESULT_PROJECTORS[method](result.result as never);
+  const projected = PHONE_RESULT_PROJECTORS[method](result.result);
   if (projected === BLOCKED) {
     return { ok: false, code: 'method_failed', message: ERROR_LABELS.method_failed };
   }
-  return { ok: true, result: projected as BridgeMethods[M]['result'] };
+  return { ok: true, result: projected };
 }

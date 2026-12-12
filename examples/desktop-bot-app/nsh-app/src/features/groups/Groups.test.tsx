@@ -11,7 +11,7 @@ const BOTS = [bot("writer", "Writer"), bot("reader", "Reader")];
 const GROUP: GroupSummary = { id: "group-1", name: "Desk", announcement: "Ship on Friday", topics: 2, at: Date.now(), unread: true };
 const topic = (id: string, overrides: Partial<TopicSummary> = {}): TopicSummary => ({
   id, title: `Topic ${id}`, tags: [], pinned: false, archived: false, created: Date.now() - 120_000, at: Date.now() - 60_000,
-  latest: { from: "writer", text: "Markets were calm. More below." }, bots: ["writer"], status: "ready_for_review", replies: 1,
+  latest: { from: "writer", text: "Markets were calm. More below." }, bots: ["writer"], status: "ready_for_review", budget: null, replies: 1,
   unread: false, toMain: true, ...overrides,
 });
 const TOPICS = [
@@ -29,10 +29,12 @@ const topicView = (topicId: string): TopicView => ({
     { kind: "reply", id: "reply:2", botId: "reader", text: "Sources check out.", at: Date.now() - 30_000 },
   ],
   workers: [
-    { botId: "writer", calledBy: "user", status: "ready_for_review", threads: [{ threadId: "thread-w1", title: "Gather news", status: "resolved" }] },
-    { botId: "reader", calledBy: "writer", status: "working", threads: [] },
+    { botId: "writer", calledBy: "user", status: "ready_for_review", lastAt: Date.now() - 60_000, threads: [{ threadId: "thread-w1", title: "Gather news", status: "resolved", lastAt: Date.now() - 60_000 }] },
+    { botId: "reader", calledBy: "writer", status: "working", lastAt: Date.now() - 30_000, threads: [] },
   ],
   mainBotId: "writer",
+  decisions: [],
+  lastSeenAt: null,
 });
 
 /** A started shell whose Host runs and keeps groups in memory: `group.save` adds or edits one, `group.post` posts. */

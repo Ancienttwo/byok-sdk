@@ -22,7 +22,8 @@ import { turnForIntent } from './rules/turn.js';
 import { intentFor, intentKeyFor, stateOf, type CollaborationState, type Thread } from './model.js';
 import type { ThreadRuntimeFacts } from './rules/threads.js';
 import { intentRows } from './intents.js';
-import type { RootBudgetPolicy } from './rules/budget.js';
+import { settleRootBudget, type RootBudgetPolicy } from './rules/budget.js';
+import { usageOfExecution } from './rules/terminal-facts.js';
 import {
   hostIntentCancelAnswer,
   HostIntentError,
@@ -156,6 +157,7 @@ export interface BotOutcomeContext {
   readonly now: () => number;
   readonly rootBudget: RootBudgetPolicy;
   readonly connector: BotOptions['connector'];
+  readonly matchStandingRule?: BotOptions['matchStandingRule'];
   readonly pendingTurnCancels: Set<string>;
   readonly commitCallback: (
     state: CollaborationState,
@@ -180,6 +182,19 @@ export function commitBotOutcomeInHost(
 ): void {
   const committed = ctx.ledger.snapshot();
   const watch = ctx.watchContext();
+  // Settle this execution's observed duration/tokens before applying its outcome so root budget gates see this Turn's spend immediately (idempotent by taskId).
+  const turn = state.turns[key];
+  if (turn) {
+    const usage = usageOfExecution(taskId, true, committed.executions[taskId]?.attempt, tx.terminal.envelope);
+    if (usage) {
+      settleRootBudget(state, turn.root, usage.taskId, {
+        ...(usage.durationMs === undefined ? {} : { durationMs: usage.durationMs }),
+        ...(usage.cost === undefined ? {} : { cost: usage.cost }),
+        ...(usage.tokens === undefined ? {} : { tokens: usage.tokens }),
+        endedAt: usage.endedAt ?? ctx.now(),
+      });
+    }
+  }
   ctx.commitCallback(state, tx.rows, taskId, { kind: 'outcome', turnId: key, taskId, document: document as Json }, {
     publish: tx.publish,
     ...ctx.deliverPort(state, taskId),
@@ -197,6 +212,7 @@ export function commitBotOutcomeInHost(
       }),
       threadRuntime: threadId => state.threads[threadId] && ctx.schedulerFacts(committed, state.threads[threadId]!),
       validateDraft: (action, draft) => ctx.connector.validateDraft?.(action, draft),
+      ...(ctx.matchStandingRule ? { matchStandingRule: ctx.matchStandingRule } : {}),
       ...(watch ? { watch } : {}),
     },
   });
@@ -413,6 +429,7 @@ export async function cancelOneTurnInHost(
 export function askFromTaskInHost(
   task: { taskId: string; turnId: string; botId: string; threadId: string },
   reason: string,
+  now: () => number,
   write: <T>(apply: (state: LedgerState, rows: ApplicationRows) => T) => T,
   deliverPort: (state: CollaborationState, taskId: string) => Pick<CommandPorts, 'deliver' | 'promote'>,
   schedulePass: () => void,
@@ -430,6 +447,7 @@ export function askFromTaskInHost(
     if (previous) return previous.answer === undefined && !previous.closed;
     const { deliver } = deliverPort(state, task.taskId);
     recordAskUser(state, turn, id, { answerKind: 'text', question: reason }, {
+      now,
       publish: (key, value) => project(s, key, value),
       ...(deliver ? { deliver: (owner, key, text) => deliver(owner, key, text, false) } : {}),
     });

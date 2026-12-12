@@ -3,7 +3,7 @@ import { sealDueBatches, projectInputBatches, type CoalescePolicy } from './coal
 import { cleanReplyTokens, withholdStaged, type IntentConclusions } from './delivery-routing.js';
 import { projectInboundDispositions } from './inbound.js';
 import type { Publish } from './rules/turn.js';
-import { expireCardRuns, expireCards } from './rules/commands.js';
+import { expireCardRuns, expireCards, expireQuestions } from './rules/commands.js';
 import { dreamOf } from './dream.js';
 import type { CollaborationState } from './model.js';
 import type { CommandPorts } from './rules/commands.js';
@@ -77,11 +77,12 @@ export function botOutcomePorts({ taskId, routines, manage, providerAvailable, s
   };
 }
 
-/** Seals due batches, expires cards and ends card runs past their deadline before the sync freezes any new ContextPack. */
-export function syncHead(state: CollaborationState, coalesce: CoalescePolicy | undefined, now: number): void {
+/** Seals due batches, expires cards/runs and answers overdue expiring questions before the sync freezes any new ContextPack. */
+export function syncHead(state: CollaborationState, coalesce: CoalescePolicy | undefined, now: number, emit: Publish): boolean {
   sealDueBatches(state, coalesce, now);
   expireCards(state, now);
   expireCardRuns(state, now);
+  return expireQuestions(state, now, emit).length > 0;
 }
 
 /**

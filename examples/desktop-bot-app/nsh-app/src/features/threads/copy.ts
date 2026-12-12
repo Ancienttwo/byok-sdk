@@ -119,6 +119,7 @@ const REFUSAL_KEYS: Readonly<Record<ThreadRefusalCode, string>> = {
   invalid_reason: "threads.refusal.invalid_text",
   invalid_text: "threads.refusal.invalid_text",
   watch_open: "threads.refusal.watch_open",
+  budget_exhausted: "threads.refusal.budget_exhausted",
 };
 
 /** K8's refusal of a thread command or input in words; a code this renderer does not know reads as a failed command. */

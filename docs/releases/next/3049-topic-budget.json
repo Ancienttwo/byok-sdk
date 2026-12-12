@@ -1,0 +1,24 @@
+[
+  {
+    "id": "topic-budget",
+    "impact": "breaking",
+    "summary": "@byok-sdk/bot-collaboration root budgets are token-only: RootBudgetPolicy and Budget count spentTokens, BotCollaboration.setRootLimit(root, policy|null) sets a per-root override (rootBudgetOverride, effectiveRootBudget), ExecutionUsageFact carries token usage, and an exhausted root refuses new work with ThreadErrorCode budget_exhausted. The desktop Host uses it for owner-set per-topic budgets (ADR-0085). Formats stay at the unreleased 0.53.0 numbers; no migration.",
+    "migration": "docs/releases/next/3049-topic-budget.md#per-topic-token-budgets-3049",
+    "items": [
+      "export:@byok-sdk/bot-collaboration/rules#ExecutionUsageFact",
+      "export:@byok-sdk/bot-collaboration/rules#MailboxTurnState",
+      "export:@byok-sdk/bot-collaboration/rules#RootBudgetPolicy",
+      "export:@byok-sdk/bot-collaboration/rules#ThreadErrorCode",
+      "export:@byok-sdk/bot-collaboration/rules#effectiveRootBudget",
+      "export:@byok-sdk/bot-collaboration/rules#flushThreadReports",
+      "export:@byok-sdk/bot-collaboration/rules#mailboxDue",
+      "export:@byok-sdk/bot-collaboration/rules#releaseRootBudget",
+      "export:@byok-sdk/bot-collaboration/rules#reportCardDecisions",
+      "export:@byok-sdk/bot-collaboration/rules#reserveRootBudget",
+      "export:@byok-sdk/bot-collaboration/rules#rootBudgetExhausted",
+      "export:@byok-sdk/bot-collaboration/rules#rootBudgetOverride",
+      "export:@byok-sdk/bot-collaboration/rules#rootBudgetSpent",
+      "export:@byok-sdk/bot-collaboration/rules#settleRootBudget"
+    ]
+  }
+]

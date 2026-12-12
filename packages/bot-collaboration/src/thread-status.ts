@@ -2,7 +2,7 @@ import { occurrenceIntentKey, type LedgerState } from '@byok-sdk/server/executio
 import { intentFor, stateOf } from './model.js';
 import { cardCallDue, cardRunning } from './rules/cards.js';
 import type { BotRoutine } from './routines.js';
-import { routineThreadId, type QueueItem, type ThreadFacts, type ThreadRuntimeFacts } from './rules/threads.js';
+import { cardFact, questionFact, routineThreadId, type QueueItem, type ThreadFacts, type ThreadRuntimeFacts } from './rules/threads.js';
 import { turnForIntent } from './rules/turn.js';
 import { watchThreadFact, type WatchFacts } from './rules/watches.js';
 
@@ -40,6 +40,8 @@ export function threadFacts(ledger: LedgerState, threadId: string, viewer: strin
     ? Object.values(ledger.routines).find(row => row.definition.id === routine.id)?.next?.availableAt : undefined;
   const viewed = state.threadViews[threadId]?.[viewer];
   const watch = thread.origin === 'watch' ? watchThreadFact(state, threadId, watches) : undefined;
+  const threadQuestions = Object.values(state.questions).filter(q => inThread(q.turnId));
+  const threadCards = Object.values(state.cards).filter(card => inThread(card.turnId));
   return {
     turns: turns.map(turn => ({
       id: turn.id, status: turn.status,
@@ -53,9 +55,12 @@ export function threadFacts(ledger: LedgerState, threadId: string, viewer: strin
       ...(turn.memoryWarning === undefined ? {} : { memoryWarning: turn.memoryWarning }),
       ...(turn.sessionReset === undefined ? {} : { sessionReset: turn.sessionReset }),
     })),
-    questions: Object.values(state.questions).filter(q => q.answer === undefined && !q.closed && inThread(q.turnId)).map(q => q.id),
-    cards: Object.values(state.cards).filter(card => card.state === 'pending' && inThread(card.turnId)).map(card => card.id),
-    actions: Object.values(state.cards).filter(card => (cardCallDue(card) || cardRunning(card)) && inThread(card.turnId)).map(card => card.id),
+    questions: threadQuestions.filter(q => q.answer === undefined && !q.closed).map(q => q.id),
+    questionFacts: threadQuestions.map(questionFact),
+    ...(thread.evidence === undefined ? {} : { evidence: thread.evidence }),
+    cards: threadCards.filter(card => card.state === 'pending').map(card => card.id),
+    cardFacts: threadCards.map(cardFact),
+    actions: threadCards.filter(card => cardCallDue(card) || cardRunning(card)).map(card => card.id),
     ...(batch ? { batch: { id: batch.id, sealAt: batch.sealAt } } : {}),
     ...(running ? { running: running.id } : {}),
     ahead,

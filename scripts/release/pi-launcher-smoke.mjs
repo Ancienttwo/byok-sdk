@@ -34,9 +34,11 @@ async function readInstalledManifest(root) {
 
 const piManifest = await readInstalledManifest(piRoot);
 const clientManifest = await readInstalledManifest(clientRoot);
-assert.equal(clientManifest.dependencies['@juicesharp/rpiv-todo'], undefined);
 const clientRequire = createRequire(path.join(clientRoot, 'package.json'));
-assert.throws(() => clientRequire.resolve('@juicesharp/rpiv-todo/package.json'), {code:'MODULE_NOT_FOUND'});
+for (const buildOnlyTodoDep of ['@juicesharp/rpiv-todo', '@juicesharp/rpiv-i18n', '@juicesharp/rpiv-config']) {
+  assert.equal(clientManifest.dependencies[buildOnlyTodoDep], undefined);
+  assert.throws(() => clientRequire.resolve(`${buildOnlyTodoDep}/package.json`), {code:'MODULE_NOT_FOUND'});
+}
 
 const piRuntime = parsePiRuntimeIdentity(clientManifest, '@byok-sdk/client package.json');
 assert.equal(piManifest.name, piRuntime.packageName);

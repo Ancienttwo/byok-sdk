@@ -1,5 +1,6 @@
 import type { MethodHandlers } from '../../bridge/domain.ts';
 import { BRIDGE_VERSION, bridgeCallFailure, type BridgeErrorCode, type BridgeMethods, type HostMethods, type HostState, type RendererMethod } from '../../bridge/protocol.ts';
+import type { PhoneCallResult } from './phone-contract.ts';
 import type { DraftUpdate } from '../conversation/view.ts';
 import { PHONE_RESULT_PROJECTORS, sanitizePhoneBridgeEvent, sanitizePhoneCallResult } from './phone-sanitize.ts';
 
@@ -12,7 +13,8 @@ export const REMOTE_BRIDGE_METHODS = Object.freeze([
   'thread.markViewed', 'thread.forward', 'thread.cancel', 'thread.decideCard', 'thread.cancelCard',
   'thread.act', 'thread.report', 'thread.retryReportBlock',
   'routine.list', 'routine.setLifecycle',
-  'group.list', 'group.view', 'group.save', 'group.archive', 'group.topic', 'group.post', 'group.pinTopic', 'group.archiveTopic',
+  'group.list', 'group.view', 'group.save', 'group.archive', 'group.topic', 'group.post', 'group.pinTopic', 'group.archiveTopic', 'group.similar',
+  'topic.setBudget',
   'activity.cards', 'activity.card', 'activity.approve', 'activity.reject',
   'watch.view', 'watch.setState', 'usage.view',
 ] as const satisfies readonly (keyof HostMethods & RendererMethod)[]);
@@ -51,6 +53,7 @@ const LOCAL_SETUP_HINTS = {
   'effects.settings': 'settings.effects', 'effects.setEnabled': 'settings.effects', 'effects.retryInstall': 'settings.effects',
   'effects.closeSession': 'settings.effects', 'effects.shot': 'settings.effects',
   'permissions.view': 'settings.permissions', 'permissions.setToolDecision': 'settings.permissions',
+  'rules.list': 'settings.permissions', 'rules.add': 'settings.permissions', 'rules.remove': 'settings.permissions',
   'settings.device': 'settings.device', 'settings.get': 'settings', 'settings.setDreaming': 'settings',
   'settings.exportDiagnostics': 'settings.device', 'settings.loginItem': 'settings', 'settings.setLoginItem': 'settings',
   'settings.toolsets': 'settings.tools', 'settings.saveToolset': 'settings.tools', 'settings.removeToolset': 'settings.tools',
@@ -64,7 +67,7 @@ const LOCAL_SETUP_HINTS = {
   'browser.setControl': 'desktop', 'browser.importSources': 'desktop', 'browser.importSites': 'desktop', 'browser.import': 'desktop',
   'browser.dismissImport': 'desktop', 'browser.clearData': 'desktop',
   'shell.openVoiceSettings': 'desktop',
-  'tools.scan': 'settings.tools', 'tools.import': 'settings.tools', 'tools.catalog': 'settings.tools', 'tools.add': 'settings.tools',
+  'tools.scan': 'settings.tools', 'tools.import': 'settings.tools', 'tools.connect': 'settings.tools', 'tools.cancelConnect': 'settings.tools', 'tools.catalog': 'settings.tools', 'tools.add': 'settings.tools',
   'tools.install': 'settings.tools', 'tools.installCancel': 'settings.tools', 'tools.installed': 'settings.tools', 'tools.uninstall': 'settings.tools',
   'google.view': 'settings.connectors', 'google.connect': 'settings.connectors', 'google.cancel': 'settings.connectors',
   'google.disconnect': 'settings.connectors',
@@ -106,6 +109,8 @@ const PHONE_EXCLUDED_SETUP_HINTS = {
   'group.post': 'desktop',
   'group.pinTopic': 'desktop',
   'group.archiveTopic': 'desktop',
+  'topic.setBudget': 'desktop',
+  'group.similar': 'desktop',
   'watch.view': 'settings.connectors',
   'watch.setState': 'settings.connectors',
   'usage.view': 'settings.usage',
@@ -144,8 +149,8 @@ export interface RemoteBridgeHost {
 export interface PhoneRemoteBridgeHost {
   readonly bridgeVersion: number;
   readonly allowedMethods: readonly PhoneRemoteMethod[];
-  call<M extends PhoneRemoteMethod>(method: M, params: BridgeMethods[M]['params'], options?: RemoteCallOptions): Promise<RemoteCallResult<M>>;
-  call(method: string, params: unknown, options?: RemoteCallOptions): Promise<RemoteCallResult>;
+  call<M extends PhoneRemoteMethod>(method: M, params: BridgeMethods[M]['params'], options?: RemoteCallOptions): Promise<PhoneCallResult<M>>;
+  call(method: string, params: unknown, options?: RemoteCallOptions): Promise<PhoneCallResult>;
   subscribe(listener: (event: RemoteBridgeEvent) => void): () => void;
 }
 
@@ -278,7 +283,7 @@ function checkPhoneThreadAct(params: unknown): RemoteCallResult<'thread.act'> | 
  */
 export function createPhoneRemoteBridge(host: RemoteBridgeHost, signal?: AbortSignal): PhoneRemoteBridgeHost {
   const scoped = signal ? scopeRemoteBridgeHost(host, signal) : host;
-  const call = async (method: string, params: unknown, options?: RemoteCallOptions): Promise<RemoteCallResult> => {
+  const call = async (method: string, params: unknown, options?: RemoteCallOptions): Promise<PhoneCallResult> => {
     if (!isPhoneRemoteMethod(method)) {
       if (Object.hasOwn(PHONE_EXCLUDED_SETUP_HINTS, method)) {
         return {

@@ -97,8 +97,9 @@ carries dark labels (`#1a1310`) so the clay passes `4.5:1`.
 - **Fonts (owner 2026-12-07, font B; 2026-12-09 "close to the Claude app")**: bundled with the app (`src/ui/README.md`
   § Fonts). UI text is Geist, then the Chinese sans of the app language's script, set once on the window root by
   `uiFont(appLocale())` and inherited. Display titles (dialogs, sheets, whole-window screens, the first-Bot page) take
-  `SERIF` (`font-serif` = Source Serif 4 + Noto Serif SC, 思源宋体), and the Bot's replies take `SERIF_READING`
-  (serif, `15` pt, relaxed leading) through `MarkdownView serif`, as Claude sets its answers. Title-bar headers and
+  `SERIF` (`font-serif` = Source Serif 4 + Noto Serif SC, 思源宋体). The Bot's replies take `READING` (the UI sans, `15` pt,
+  relaxed leading) through `MarkdownView reading`: an angular 宋体 clashes with the round message bubbles (owner
+  2026-12-12), so nothing in the conversation is serif, its empty-chat line included. Title-bar headers and
   section heads stay in the sans, as the Claude app's chat title does. Serif comes in 500 and 600 only: no faux bold.
   Sizes follow shadcn/ui: `text-sm` body, controls and title-bar headers, `text-xs` captions and badges, `text-lg` and
   up display titles, `font-medium` labels, `font-semibold` section heads.
@@ -865,7 +866,7 @@ threads, and the owner writing into any open thread.
   - **Your Bots**: one pressable row per listed Bot (opens it): avatar, name, role badge and when it last spoke; what it
     does now with its status icon (its `activity`: "Working on X · 2/5", "Needs you: X", "Waiting: X"; else a thread
     ready for review: "Done: X, ready for you to look at"; else Idle); its latest words (its last reply, or "You: …" for
-    the owner's last message) in the reading serif, two lines at most; then its facts on one muted line: threads in
+    the owner's last message) at the reading size, two lines at most; then its facts on one muted line: threads in
     progress, needing the owner, to look at, done today (resolved since local midnight), and its next routine today;
   - **Recent results** (only with any): up to four artifact tiles, each Bot's newest taken in turn (`bot.library` of
     every listed Bot, read while the overview shows), with the Bot's avatar and name; a tile opens the artifact beside the
@@ -885,7 +886,7 @@ threads, and the owner writing into any open thread.
   with the status icon and "Working · title" / "Needs you · title" / "Waiting · title"; none while every thread is idle. It
   is a polite live region and a button that opens that thread (in the right panel). Under the header is always
   `main`'s conversation and composer: there is no Back to Main.
-- **Thread cards**: the threads one Turn opened show as one dispatch receipt after that Turn, §30.
+- **Thread cards**: the threads one Turn opened show as task references under that Turn's reply, §30.
 - **Right panel** (closed by default, `mod+alt+i`; §16's width rule; dragged between 320 and 960 pt, the centre keeping
   400 pt, so it holds a whole conversation, owner 2026-12-08): a browser-style tab strip in the
   title-bar row (owner 2026-12-05: "closable tabs, like a browser; users open several documents"), `TabsList
@@ -1261,7 +1262,7 @@ its anchor entry, its widgets by id, then its report; newest first is the revers
 | Library tile of another thread | The centre swaps to that thread when its read lands (§23), then the panel mounts | Identical |
 | Drag / swipe / throw | None | N/A |
 
-## 30. The inbox on the overview and the dispatch receipt (owner 2026-12-11)
+## 30. The inbox on the overview and the task references (owner 2026-12-11, 2026-12-12)
 
 Written with the code (`threads/Inbox.tsx`, `threads/snooze.ts`, `threads/ThreadCard.tsx`, `BoardScreen.tsx`; Host
 `threads/project.ts`, `conversation/view.ts`). Design boards m1 and m2 in `/mnt/project-files/mira-borrow/`. The owner
@@ -1302,22 +1303,22 @@ answers what the Bots ask without opening each thread, and sees at once what the
   for `main`, and how long ago) with **Open**, which opens the thread and so marks it viewed (§24); **Mark all as
   read** marks each one viewed.
   Empty: one muted line.
-- **Dispatch receipt** (`ThreadReceipt`): the threads one Turn of a conversation opened, delegations included, show as
-  one `Card` (`max-w-xl`) after that Turn (the Host groups them by the Turn, `{kind: "threads"}`; a thread with no Turn
-  is a receipt of one). A header row "Handed out n tasks", then "· n waiting on you" (in `attention`) and "· n done"
-  while any; then one row per thread: the status icon (§27's spinner while working), the Bot's avatar, "Bot · thread"
-  (truncated), the status in words with the reason (the attention colour while it needs the owner), the todo progress
-  (§27), and **Answer** / **Take a look** while it needs the owner, **Open** while ready for review, else a chevron.
-  A row opens its thread (the target Bot's for a delegation). Statuses change in place.
+- **Task references** (`ThreadRefs`, owner 2026-12-12, Claude Projects style; replaces the "Handed out n tasks" card):
+  the threads one Turn of a conversation opened, delegations included, hang under that Turn's reply (the Host places
+  the `{kind: "threads"}` row after the reply; a thread with no Turn is a group of one). One line each, `pl-5`, hung by
+  a hairline `border` elbow (a stem past every line but the last, which ends in a rounded corner): the task's title,
+  its status glyph (§27's spinner while working), the status in words while it needs the owner (`status-attention`)
+  or is done (`status-review`), and the todo progress (§27). Another Bot's task leads with that Bot's avatar and
+  "Bot · task". A line opens its task (the target Bot's for a delegation). Statuses change in place.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
 | Tab chip switch | `TabsList variant="chips"`, `motion.color` | `motion-reduce:transition-none` |
 | An entry answered, allowed, snoozed or batched | It leaves on the next `board.view` read or at once (snooze); the list closes up without animation | Identical |
 | A snoozed entry comes back | It re-enters at its place in the list when its time comes (one timer for the soonest) | Identical |
-| Entry and receipt row hover / press | `Card` / row `hover:bg-accent`, `motion.color`, `active:opacity-80` | `motion-reduce:transition-none` |
+| Entry and task reference hover / press | `Card` / reference `hover:bg-accent`, `motion.color`, `active:opacity-80` | `motion-reduce:transition-none` |
 | `⋯` menu opens / closes | `DropdownMenu` popup (§24); counts as an overlay for Escape | `motion-reduce:transition-none` |
-| Receipt row status change | Icon and words swap in place; fixed row height | Identical; status never relies on colour alone |
+| Task reference status change | Icon and words swap in place; fixed line height | Identical; status never relies on colour alone |
 | Drag / swipe / throw | None | N/A |
 
 ## 31. Starter tasks in an empty chat, and a Bot's job line (owner 2026-12-11)
@@ -1325,7 +1326,7 @@ answers what the Bots ask without opening each thread, and sees at once what the
 Written with the code (`conversation/Starters.tsx`, `Composer.tsx`, `messageActions.ts`, `BotSettingsPane.tsx`,
 `ProfileEditor.tsx`; `brand.config.ts`). Design board m4 in `/mnt/project-files/mira-borrow/`.
 
-- **Starter tasks.** Under the empty chat's serif line, a muted level-3 "Try handing me one of these"
+- **Starter tasks.** Under the empty chat's line, a muted level-3 "Try handing me one of these"
   with a `ghost` `xs` **More ideas** (`refresh-cw`) at its right, then three tasks, one `outline` button each (full
   width, `sparkles` in `primary`, the task as plain text, wrapping). The tasks are the Bot's role preset's `starters`
   (brand copy, one plain sentence each, six per preset); a Bot made without a preset, or from one the brand no longer
@@ -1465,7 +1466,7 @@ replaces the Rooms group chat (archived at tag `archive/rooms`).
 Mocks (light/dark): project files `google-drive-connector/`.
 
 - **Settings › Connections.** One flat row under the Cloudflare one: the Drive mark in a 40 pt tile and "Google Drive"; once connected, the account email under it. Not connected: ghost `Sign in with phone` and primary `Connect` (`Sign in again` when the sign-in expired). Signing in: a card with a spinner and `Cancel` (browser), or Google's code with a QR code, `Open link` and `Cancel` (phone). Connected: a success badge and `⋯` (open folder, use another account, disconnect). No description lines.
-- **Report view.** One icon button with the Drive mark in the header row, after Print (Report tab: a PDF) or Export CSV (Data tab: a Google Sheet), shown only while Drive is connected. Not in Drive at this rev: a press saves it (into the same Drive file when an older rev is there); in Drive at this rev: a small success-colour check on the mark, and a press opens the file in Drive. Tooltip and screen-reader name: `Save to Google Drive` / `Open in Drive`. No second button.
+- **Report view.** Saving to Drive is one entry of the report's 存到… menu (§41).
 - **Marks.** A saved report's card shows cloud-check + "In Google Drive" at the left of its footer (the card keeps its height); its Library row shows the cloud-check icon before the kind.
 - **Per Bot** (owner 2026-12-11). Bot settings › Tools: the Drive mark, "Google Drive" and a switch, no description. On: every report the Bot makes is saved to Drive as a PDF by itself, and saved again into the same file when it changes. Off: the owner saves from the report view.
 
@@ -1496,4 +1497,55 @@ the default browser, where it runs in a sandbox, and the app shows only its titl
 | A failure notice appears or clears | Text swaps in the fixed notice line | Identical |
 | Versions menu opens | Kit `DropdownMenu` popup motion | `motion-reduce:transition-none` |
 | A new version arrives | The card re-renders on the next `board.view` read | Identical |
+| Drag / swipe / throw | None | N/A |
+
+## 41. Microsoft 365, Notion, 飞书 and 钉钉 in Settings › Connections (#3062, owner 2026-12-11)
+
+Mocks (light/dark): project files `more-connectors/`. Each is one flat row like Google Drive's (§39): its mark in a 40 pt
+tile, its name, and once connected a success badge and `⋯`. No description lines.
+
+- **Microsoft 365** (ADR-0078, shown only when the build ships a Microsoft client). Same row as Google Drive, from the
+  one shared OAuth row (`OAuthConnector.tsx`). Connected, the line under the name is the account and the services it
+  holds (`ann@outlook.com · OneDrive · Outlook`). `⋯`: open the OneDrive folder, Add Outlook (only while Outlook is
+  not granted), use another account, disconnect.
+- **Notion** (ADR-0076). Only `Connect`: Notion's sign-in returns to this computer, so there is no phone sign-in.
+  Signing in: a card with a spinner, `Open link` and `Cancel`. `⋯`: disconnect.
+- **飞书 / 钉钉** (ADR-0077). `Connect` installs the vendor CLI if needed (a card with a spinner and `Cancel`), then shows
+  the vendor's page as a QR code with its code, `Open link` and `Cancel`; the page also opens in the browser. 飞书
+  titles its two steps "Step 1 of 2: create the app" / "Step 2 of 2: allow access". A company that has not turned on
+  CLI access: a warning badge "Waiting for your admin" and `Retry`. `⋯`: disconnect.
+- **Marks.** One picture per connector (`ConnectorMark.tsx`), the same in Settings, in Bot settings › Tools and in the
+  存到… menu (bare, at icon size).
+- **存到… in a report's view** (`reports/SaveMenu.tsx`). One `ghost` icon button (`cloud-upload`) in the header row after
+  Print or Export CSV, shown only while a service is connected. Its menu lists each connected service: its mark and
+  its name. The Report tab offers Google Drive and OneDrive (a PDF), Notion (a page), 飞书 and 钉钉 (a document from the
+  report's Markdown); the Data tab offers Google Drive (a Google Sheet) and OneDrive (a spreadsheet). A service that
+  holds this rev shows a `check` at the row's end, and a press opens the copy there; otherwise a press saves, into the
+  same file, page or document when an older rev is there. Notion, 飞书 and 钉钉 keep no rev on the Host, so their check
+  lasts for this run of the app. A failure shows under the header row's end, naming the service.
+
+## 42. The conversation in the Claude Projects style (owner 2026-12-12)
+
+Design boards: [`docs/researches/2026-12-12-main-chat-claude-style/`](../../../docs/researches/2026-12-12-main-chat-claude-style/index.html)
+(desktop and phone, light and dark; the phone boards are the spec for the phone app of ADR-0079). The main chat only
+hands out work and reports on it; each task is one light reference the owner presses to open it.
+
+- **Word.** A thread is a **task** (任务 / 任務) everywhere the owner reads it; `main` is the **main conversation**
+  (主对话 / 主對話). The brand instruction asks the Bot to say "task" and to name each task by its exact title.
+- **Bubbles.** The owner's message on the clay-tinted `bubble-user`, at the trailing edge; the Bot's reply in a `muted`
+  `Bubble tone="bot"` at the leading edge (`max-w-[88%]`), in the UI sans at the reading size (§4). Who speaks reads
+  from the colour alone.
+- **Handed out.** §30's task references under the reply.
+- **Reports.** A `thread_report` request is one muted label hung over the Bot's answer by a hairline elbow: the task's
+  title for one report, "N tasks" for several. A press opens what each task said (title, status, its words and
+  **Open task**), as before. Other requests between threads keep §24's folded line.
+- **Task names in a reply.** Every title of a task the conversation handed out or heard from becomes a link
+  (`taskLinks.ts`, `byok-task:` URLs) where it appears in the reply's plain text (never inside code or a link the Bot
+  wrote); a press opens that task beside the conversation (§23), Cmd/Ctrl changes nothing.
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| A reference or report label hovered / pressed | `hover:bg-accent`, `motion.color`, `active:opacity-80` | `motion-reduce:transition-none` |
+| A task's status changes | Glyph and words swap in place; the line keeps its height | Identical; the spinner holds still (§27) |
+| A report label opens / closes | Body mounts or unmounts below it, no animation | Identical |
 | Drag / swipe / throw | None | N/A |

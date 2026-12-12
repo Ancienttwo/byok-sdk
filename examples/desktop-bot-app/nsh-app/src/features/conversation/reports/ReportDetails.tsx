@@ -1,5 +1,4 @@
-import { effect, ErrorBoundary, Image, Scroll, signal, Text, View, type JSX } from "nsh";
-import driveMark from "../../../../assets/connectors/google-drive.svg";
+import { effect, ErrorBoundary, Scroll, signal, Text, View, type JSX } from "nsh";
 import {
   defaultReportFilterSelection,
   visibleReportElements,
@@ -13,8 +12,6 @@ import type { ReportRead } from "../../../../../src/host/store/types.ts";
 import { appLocale, t } from "../../../i18n.ts";
 import { errorText } from "../../../statusCopy.ts";
 import {
-  driveConnected,
-  driveSavedFor,
   openSettings,
   printReport,
   reportBlockRetry,
@@ -23,17 +20,15 @@ import {
   requestReport,
   retryReportBlock,
   saveFile,
-  saveToDrive,
   type ReportReadKey,
 } from "../../../store.ts";
-import { openAllowedExternalUrl } from "../../../links.ts";
-import { DRIVE_LINK_ORIGINS, type DriveSaveTarget } from "../../../../../src/bridge/domains/drive.ts";
 import { FinanceBody } from "../finance/FinanceBody.tsx";
 import { isFinance, type PanelTab } from "../widgets/catalog.ts";
 import { DataView } from "../widgets/DataTable.tsx";
 import { WidgetBody } from "../widgets/WidgetBody.tsx";
 import { reportCsv } from "./csv.ts";
 import { reportPrintHtml, type PrintHeader } from "./print.ts";
+import { SaveMenu, type SaveService } from "./SaveMenu.tsx";
 import {
   blockAsOf,
   blockTables,
@@ -113,7 +108,7 @@ export function filterSelection(spec: ReportLayoutSpec, chosen: Readonly<Record<
 
 /**
  * A report's full view (ADR-056 D8, DESIGN.md §22): one header row with the title, its subtitle and Data as of under it,
- * and the tab's actions as icons (Print or Export CSV, and Google Drive); then the Report and Data tabs. The payload
+ * and the tab's actions as icons (Print or Export CSV, and 存到…); then the Report and Data tabs. The payload
  * comes from `thread.report`, kept in the store by `(itemKey, rev)`. A payload of an unknown schema version or node type
  * is `upgrade_required`; an unknown block kind is only that block's.
  */
@@ -545,8 +540,8 @@ function exporter(run: () => Promise<{ path: string } | null>) {
 
 /**
  * The header's actions for the shown tab, as icons: Print (the Report tab, ADR-056 D18: the print document in the default
- * browser at the filters shown now) or Export CSV (the Data tab), then Google Drive (ADR-0075). What an action did, or
- * why it failed, shows under the header row's end.
+ * browser at the filters shown now) or Export CSV (the Data tab), then 存到… (Google Drive, OneDrive, Notion, 飞书, 钉钉;
+ * #3062). What an action did, or why it failed, shows under the header row's end.
  */
 function ReportActions(props: {
   botId: string;
@@ -560,10 +555,12 @@ function ReportActions(props: {
     printReport(reportFileName(props.header.title, "html"), reportPrintHtml(props.header, props.read, props.filters())),
   );
   const exporting = exporter(() => saveFile(reportFileName(props.header.title, "csv"), reportCsv(props.header.title, props.read)));
-  const driveFailed = signal<string | null>(null);
+  const saveFailed = signal<{ service: SaveService; reason: string } | null>(null);
   const status = (): { testID: string; text: string } | null => {
-    const failed = driveFailed();
-    if (failed !== null) return { testID: "report-drive-error", text: t("drive.saveFailed", { reason: failed }) };
+    const failed = saveFailed();
+    if (failed !== null) {
+      return { testID: "report-save-error", text: t("save.failed", { service: t(`connectors.${failed.service}Title`), reason: failed.reason }) };
+    }
     const printed = props.tab === "report" ? printing.result() : null;
     if (printed !== null) return { testID: "report-print-status", text: printText(printed) };
     const exported = props.tab === "data" ? exporting.result() : null;
@@ -588,75 +585,24 @@ function ReportActions(props: {
             </Button>
           </Tooltip>
         </If>
-        <DriveButton
-          testID={props.tab === "report" ? "report-drive-pdf" : "report-drive-table"}
+        <SaveMenu
+          testID="report-save"
           botId={props.botId}
           itemKey={props.itemKey}
-          rev={props.read.rev}
-          kind={props.tab === "report" ? "report_pdf" : "report_table"}
+          read={props.read}
+          tab={props.tab === "report" ? "report" : "data"}
           target={() =>
             props.tab === "report"
               ? { kind: "report_pdf", key: props.itemKey, rev: props.read.rev, title: props.header.title, html: reportPrintHtml(props.header, props.read, props.filters()) }
               : { kind: "report_table", key: props.itemKey, rev: props.read.rev, title: props.header.title, csv: reportCsv(props.header.title, props.read) }
           }
-          onFailed={(reason) => driveFailed.set(reason)}
+          onFailed={(failure) => saveFailed.set(failure)}
         />
       </View>
       <If when={status()}>
         {(shown) => <Text testID={shown().testID} class="max-w-60 text-right text-xs text-muted-foreground">{shown().text}</Text>}
       </If>
     </View>
-  );
-}
-
-/**
- * Google Drive (ADR-0075), shown only while Drive is connected: the Drive mark, with a check once Drive holds this rev.
- * Without the check a press saves the report (a PDF of the print document, or the Data tab's tables as a Google Sheet),
- * into the same Drive file when an older rev is there; with it, a press opens the file in Drive.
- */
-function DriveButton(props: {
-  testID: string;
-  botId: string;
-  itemKey: string;
-  rev: number;
-  kind: DriveSaveTarget["kind"];
-  target: () => DriveSaveTarget;
-  onFailed: (reason: string | null) => void;
-}) {
-  const saving = signal(false);
-  const saved = () => {
-    const file = driveSavedFor(props.botId, props.itemKey, props.kind);
-    return file !== undefined && file.rev >= props.rev ? file : null;
-  };
-  const press = async () => {
-    const file = saved();
-    if (file !== null) return void openAllowedExternalUrl(file.url, DRIVE_LINK_ORIGINS);
-    saving.set(true);
-    props.onFailed(null);
-    try {
-      await saveToDrive(props.botId, props.target());
-    } catch (error) {
-      props.onFailed(error instanceof Error ? error.message : String(error));
-    } finally {
-      saving.set(false);
-    }
-  };
-  const label = () => t(saved() === null ? "drive.save" : "drive.openInDrive");
-  return (
-    <If when={driveConnected()}>
-      <Tooltip content={label()}>
-        <Button testID={saved() === null ? props.testID : `${props.testID}-open`} variant="ghost" size="icon-sm" accessibilityLabel={label()} loading={saving()} onPress={() => void press()}>
-          <View class="size-4 items-center justify-center">
-            <Image src={driveMark} accessibilityElementsHidden class="w-4 h-[14px]" />
-            <If when={saved()}>
-              <View class="absolute -right-1 -bottom-1 size-2.5 items-center justify-center rounded-full bg-success">
-                <Icon name="check" class="size-2 text-background" />
-              </View>
-            </If>
-          </View>
-        </Button>
-      </Tooltip>
-    </If>
   );
 }
 

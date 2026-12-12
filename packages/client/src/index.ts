@@ -31,6 +31,10 @@ export type {
   HostReservedToolsetServerConfig,
   HostReservedToolsetConfig,
   McpToolsetConfig,
+  McpRemoteClient,
+  McpToolsetConnection,
+  McpToolsetConnectionRef,
+  McpToolsetConnectionResolver,
   McpToolsetLifecycleState,
   McpToolsetObservation,
   McpToolsetObservedTools,
@@ -681,6 +685,7 @@ export {
   classifyToolCall, createAutoToolAuthorizationGate, parseToolAuthorizationMode,
   parseToolAuthorizationPolicy, SENSITIVE_HOME_PATHS,
 } from './tool-authorization.js';
+export { mcpToolApprovalSummary } from './daemon/task-runner/host-mcp-permissions.js';
 export type {
   ToolAuthorizationDenialCode, ToolAuthorizationGate, ToolAuthorizationHomeAccess, ToolAuthorizationLane,
   ToolAuthorizationMode, ToolAuthorizationTask,
@@ -712,11 +717,11 @@ export {
   type SignInView,
 } from './accounts/account-sign-in.js';
 export {
+  connectMcpStdio,
   McpRemoteOAuth,
   type McpAuthorizationEvent,
   type McpAuthorizationResult,
   type McpAuthorizeOptions,
-  type McpRemoteClient,
   type McpRemoteConnectionState,
   type McpRemoteOAuthOptions,
 } from './daemon/remote-mcp-oauth.js';

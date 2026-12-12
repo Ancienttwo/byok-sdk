@@ -62,6 +62,7 @@ const repeatedField = (outcome: Record<string, unknown>, kind: string, field: st
  *   confirmable_action[*].draft.
  * - `duplicate-option-id`: an option id repeated within ask_user.
  * - `recommended-not-option`: an ask_user single_choice recommended id outside options[].id.
+ * - `default-not-option`: an ask_user single_choice expires.default id outside options[].id.
  * - `duplicate-local-id`: an open_thread localId repeated.
  * - `duplicate-thread-id`: a threadId repeated within message_thread, resolve_thread, retitle_thread, or retarget_thread.
  * - `duplicate-forward`: a forward_to_thread item that repeats the messageRef and threadId of an earlier one.
@@ -82,11 +83,12 @@ export function botTurnOutcomeRuleIssues(outcome: unknown): ResultIssue[] {
     if (Array.isArray(options)) {
       repeats(options.map((option: unknown, index) => [isObject(option) ? option.id : undefined, `/ask_user/options/${index}/id`]),
         'duplicate-option-id', 'Duplicate option id', issues);
-      if (typeof outcome.ask_user.recommended === 'string') {
-        const optionIds = new Set(options.flatMap((option: unknown) => (isObject(option) && typeof option.id === 'string' ? [option.id] : [])));
-        if (!optionIds.has(outcome.ask_user.recommended)) {
-          issues.push({ pointer: '/ask_user/recommended', keyword: 'recommended-not-option', message: 'Recommended must be an option id' });
-        }
+      const optionIds = new Set(options.flatMap((option: unknown) => (isObject(option) && typeof option.id === 'string' ? [option.id] : [])));
+      if (typeof outcome.ask_user.recommended === 'string' && !optionIds.has(outcome.ask_user.recommended)) {
+        issues.push({ pointer: '/ask_user/recommended', keyword: 'recommended-not-option', message: 'Recommended must be an option id' });
+      }
+      if (isObject(outcome.ask_user.expires) && typeof outcome.ask_user.expires.default === 'string' && !optionIds.has(outcome.ask_user.expires.default)) {
+        issues.push({ pointer: '/ask_user/expires/default', keyword: 'default-not-option', message: 'Expiry default must be an option id' });
       }
     }
   }

@@ -196,6 +196,37 @@ describe('McpLoopbackGateway', () => {
     }
   });
 
+  it('closes a late Host client if the connection was revoked during startup', async () => {
+    const lifetime = new AbortController();
+    const started = Promise.withResolvers<AbortSignal>();
+    const ready = Promise.withResolvers<void>();
+    const close = vi.fn(async () => {});
+    const listTools = vi.fn(async () => []);
+    const gateway = await startMcpLoopbackGateway({ servers: {
+      docs: {
+        kind: 'connection', authorize: async () => ({ decision: 'allow' }),
+        connection: {
+          signal: lifetime.signal,
+          async connect(signal) {
+            started.resolve(signal);
+            await ready.promise;
+            return { serverInfo: () => ({ name: 'docs', version: '1' }), listTools,
+              callTool: async () => ({ content: [] }), close };
+          },
+        },
+      },
+    } });
+    gateways.push(gateway);
+    const pending = fetch(gateway.servers.docs!.url);
+    const signal = await started.promise;
+    lifetime.abort();
+    expect(signal.aborted).toBe(true);
+    ready.resolve();
+    expect((await pending).status).toBe(403);
+    expect(listTools).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it('aborts in-flight calls immediately on revokeServer and refuses subsequent requests with 403 CREDENTIAL_ENDED', async () => {
     let signalAborted = false;
     let callStarted!: () => void;

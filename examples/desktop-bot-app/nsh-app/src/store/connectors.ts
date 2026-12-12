@@ -2,8 +2,14 @@ import { batch, resource, signal } from "nsh";
 import type { ConnectView } from "../../../src/bridge/domains/connect.ts";
 import type { DriveSaved, DriveSaveTarget, DriveView } from "../../../src/bridge/domains/drive.ts";
 import type { GoogleLoginEvent, GoogleView } from "../../../src/bridge/domains/google.ts";
+import type { MicrosoftView } from "../../../src/bridge/domains/microsoft.ts";
+import type { NotionAuthEvent, NotionView } from "../../../src/bridge/domains/notion.ts";
+import type { OAuthLoginEvent } from "../../../src/bridge/domains/oauth.ts";
+import type { OneDriveSaved, OneDriveSaveTarget, OneDriveView } from "../../../src/bridge/domains/onedrive.ts";
+import { CLI_CONNECTORS, type CliAuthProgress, type CliConnectorId, type CliConnectorView } from "../../../src/bridge/domains/cli-connectors.ts";
 import type { CloudflareLoginEvent, WatchView } from "../../../src/bridge/domains/watch.ts";
 import { bridge } from "../bridge.ts";
+import { appLocale } from "../i18n.ts";
 import { showOnboarding } from "./board.ts";
 import { hostReady, onHostEvent, stateHintCount } from "./host.ts";
 import { route, selectedBotId } from "./navigation.ts";
@@ -16,10 +22,44 @@ const driveSavedReloadSignal = signal(0);
 /** The latest `google.auth` push of the Google sign-in (ADR-0075); null before one arrived. */
 const googleAuthSignal = signal<GoogleLoginEvent | null>(null);
 const connectReloadSignal = signal(0);
+const microsoftReloadSignal = signal(0);
+/** The latest `microsoft.auth` push of the Microsoft 365 sign-in (ADR-0078); null before one arrived. */
+const microsoftAuthSignal = signal<OAuthLoginEvent | null>(null);
+const notionReloadSignal = signal(0);
+/** The latest `notion.auth` push of the Notion sign-in (ADR-0076); null before one arrived. */
+const notionAuthSignal = signal<NotionAuthEvent["auth"] | null>(null);
+const cliReloadSignal = signal(0);
+/** The latest `feishu.auth` / `dingtalk.auth` push of each CLI sign-in (ADR-0077); null before one arrived. */
+const cliAuthSignals: Readonly<Record<CliConnectorId, ReturnType<typeof signal<CliAuthProgress | null>>>> = {
+  feishu: signal<CliAuthProgress | null>(null),
+  dingtalk: signal<CliAuthProgress | null>(null),
+};
 
 onHostEvent((event) => {
   const push = event as { readonly event?: unknown; readonly auth?: unknown } | null;
   if (push?.auth === undefined) return;
+  if (push.event === "microsoft.auth") {
+    batch(() => {
+      microsoftAuthSignal.set(push.auth as OAuthLoginEvent);
+      microsoftReloadSignal.update((n) => n + 1);
+    });
+    return;
+  }
+  if (push.event === "notion.auth") {
+    batch(() => {
+      notionAuthSignal.set(push.auth as NotionAuthEvent["auth"]);
+      notionReloadSignal.update((n) => n + 1);
+    });
+    return;
+  }
+  const cli = CLI_CONNECTORS.find((id) => push.event === `${id}.auth`);
+  if (cli !== undefined) {
+    batch(() => {
+      cliAuthSignals[cli].set(push.auth as CliAuthProgress);
+      cliReloadSignal.update((n) => n + 1);
+    });
+    return;
+  }
   if (push.event === "watch.auth") {
     batch(() => {
       watchAuthSignal.set(push.auth as CloudflareLoginEvent);
@@ -121,6 +161,154 @@ export const googleAuth = () => googleAuthSignal();
 /** Clears the last Google sign-in push when a new sign-in starts. */
 export function clearGoogleAuth(): void {
   googleAuthSignal.set(null);
+}
+
+/**
+ * The device's Microsoft 365 connection (ADR-0078), read like `googleView`: once the Host runs, after each sign-in push
+ * or change, and on each Host state hint while Settings › Connections shows. `unavailable`: this build ships no
+ * Microsoft client, so nothing Microsoft shows.
+ */
+export const microsoftView = resource(
+  () => (hostReady() ? { tick: microsoftReloadSignal() + (onConnectorsPage() ? stateHintCount() : 0) } : false),
+  async (): Promise<MicrosoftView> => await bridge.call("microsoft.view", undefined),
+);
+
+/** Settings › Connections › Microsoft 365's OneDrive folder, read while OneDrive is granted and the page shows. */
+export const onedriveView = resource(
+  () => {
+    const view = microsoftView();
+    return view?.state === "connected" && view.services.onedrive && onConnectorsPage() ? { tick: microsoftReloadSignal() } : false;
+  },
+  async (): Promise<OneDriveView> => await bridge.call("onedrive.view", undefined),
+);
+
+/** Whether 存到 OneDrive is offered now. */
+export const onedriveConnected = () => {
+  const view = microsoftView();
+  return view?.state === "connected" && view.services.onedrive;
+};
+
+const onedriveSavedReloadSignal = signal(0);
+
+/** The selected Bot's artifacts already in OneDrive (`onedrive.saved`), for the check in a report's 存到 menu. */
+export const onedriveSaved = resource(
+  () => {
+    const botId = selectedBotId();
+    return botId !== null && onedriveConnected() ? { botId, tick: onedriveSavedReloadSignal() } : false;
+  },
+  async (source) => ({ botId: source.botId, saved: await bridge.call("onedrive.saved", { botId: source.botId }) }),
+);
+
+/** The OneDrive copy of one of the selected Bot's artifacts in one form, if it was saved. */
+export function onedriveSavedFor(botId: string, key: string, kind: OneDriveSaved["kind"]): OneDriveSaved | undefined {
+  const value = onedriveSaved();
+  return value?.botId === botId ? value.saved.find((saved) => saved.key === key && saved.kind === kind) : undefined;
+}
+
+/** Saves one artifact to the owner's OneDrive (the same artifact again updates its file) and refreshes the checks. */
+export async function saveToOneDrive(botId: string, target: OneDriveSaveTarget): Promise<OneDriveSaved> {
+  const saved = await bridge.call("onedrive.save", { botId, target });
+  onedriveSavedReloadSignal.update((n) => n + 1);
+  return saved;
+}
+
+/** Reads `microsoft.view` again (after connect, cancel or disconnect). */
+export function reloadMicrosoftView(): void {
+  microsoftReloadSignal.update((n) => n + 1);
+}
+
+/** The latest `microsoft.auth` push (the sign-in's device code, or why it failed). */
+export const microsoftAuth = () => microsoftAuthSignal();
+
+/** Clears the last Microsoft sign-in push when a new sign-in starts. */
+export function clearMicrosoftAuth(): void {
+  microsoftAuthSignal.set(null);
+}
+
+/**
+ * The device's Notion connection (ADR-0076), read once the Host runs, after each sign-in push or change, and on each Host
+ * state hint while Settings › Connections shows. A report offers 存到 Notion while it is connected.
+ */
+export const notionView = resource(
+  () => (hostReady() ? { tick: notionReloadSignal() + (onConnectorsPage() ? stateHintCount() : 0) } : false),
+  async (): Promise<NotionView> => await bridge.call("notion.view", undefined),
+);
+
+/** Reads `notion.view` again (after connect, cancel or disconnect). */
+export function reloadNotionView(): void {
+  notionReloadSignal.update((n) => n + 1);
+}
+
+/** The latest `notion.auth` push (the sign-in page's link, or why it failed). */
+export const notionAuth = () => notionAuthSignal();
+
+/** Clears the last Notion sign-in push when a new sign-in starts. */
+export function clearNotionAuth(): void {
+  notionAuthSignal.set(null);
+}
+
+const cliView = (id: CliConnectorId) => resource(
+  () => (hostReady() ? { tick: cliReloadSignal() + (onConnectorsPage() ? stateHintCount() : 0) } : false),
+  async (): Promise<CliConnectorView> => await bridge.call(`${id}.view`, undefined),
+);
+
+/**
+ * 飞书 and 钉钉 (ADR-0077): each CLI's connection, read like `notionView`. A report offers 存到 飞书 / 钉钉 while connected.
+ */
+export const cliConnectorViews: Readonly<Record<CliConnectorId, ReturnType<typeof cliView>>> = {
+  feishu: cliView("feishu"),
+  dingtalk: cliView("dingtalk"),
+};
+
+/** Reads `feishu.view` and `dingtalk.view` again (after connect, cancel or disconnect). */
+export function reloadCliConnectorViews(): void {
+  cliReloadSignal.update((n) => n + 1);
+}
+
+/** The latest sign-in push of one CLI connector. */
+export const cliConnectorAuth = (id: CliConnectorId) => cliAuthSignals[id]();
+
+/** Clears one CLI connector's last sign-in push when a new sign-in starts. */
+export function clearCliConnectorAuth(id: CliConnectorId): void {
+  cliAuthSignals[id].set(null);
+}
+
+/** Whether 存到 Notion is offered now. */
+export const notionConnected = () => notionView()?.state === "connected";
+
+/** Whether 存到 飞书 / 钉钉 is offered now. */
+export const cliConnectorConnected = (id: CliConnectorId) => cliConnectorViews[id]()?.state === "connected";
+
+/** A copy saved this session where the Host keeps no rev (Notion, 飞书, 钉钉): the rev it holds and where it opens. */
+export interface RemoteCopy {
+  readonly rev: number;
+  readonly url: string | null;
+}
+
+const remoteCopies = signal<ReadonlyMap<string, RemoteCopy>>(new Map());
+const copyId = (service: "notion" | CliConnectorId, botId: string, key: string) => `${service}/${botId}/${key}`;
+
+/** The copy of one artifact saved this session to Notion, 飞书 or 钉钉. Each save updates the same page or document. */
+export function remoteCopyFor(service: "notion" | CliConnectorId, botId: string, key: string): RemoteCopy | undefined {
+  return remoteCopies().get(copyId(service, botId, key));
+}
+
+function keepCopy(service: "notion" | CliConnectorId, botId: string, key: string, copy: RemoteCopy): void {
+  remoteCopies.update((copies) => new Map(copies).set(copyId(service, botId, key), copy));
+}
+
+/** Saves a report to Notion as a page (the Host writes it from the stored report; ADR-0076). */
+export async function saveToNotion(botId: string, key: string, rev: number): Promise<void> {
+  const saved = await bridge.call("notion.save", { botId, artifactKey: key, kind: "report", locale: appLocale() === "en" ? "en" : "zh" });
+  keepCopy("notion", botId, key, { rev, url: saved.url });
+}
+
+/** Saves a report to 飞书 or 钉钉 as a document from its Markdown (ADR-0077). */
+export async function saveToCliConnector(
+  id: CliConnectorId, botId: string, key: string, rev: number, document: { title: string; markdown: string },
+): Promise<void> {
+  const saved = await bridge.call(`${id}.save`, { artifactId: `${botId}/${key}`, format: "markdown", title: document.title, content: document.markdown });
+  keepCopy(id, botId, key, { rev, url: saved.url });
 }
 
 /**

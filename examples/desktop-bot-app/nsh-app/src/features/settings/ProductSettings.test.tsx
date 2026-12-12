@@ -67,9 +67,9 @@ function permissions(overrides: Partial<PermissionRulesView> = {}): PermissionRu
     revision: 0,
     productToolsets: [],
     tools: [
-      { server: "agent-browser", tool: "agent_browser_open", family: "browser", toolsetId: "agent-browser", access: "write", defaultDecision: "allow", decision: "allow" },
-      { server: "agent-browser", tool: "agent_browser_snapshot", family: "browser", toolsetId: "agent-browser", access: "read", defaultDecision: "allow", decision: "deny" },
-      { server: "cua-driver", tool: "kill_app", family: "desktop", toolsetId: "cua-driver", access: "high-risk", defaultDecision: "allow", decision: "allow" },
+      { server: "byok-desktop-browser", tool: "agent_browser_open", family: "browser", toolsetId: "byok-desktop-browser", access: "write", defaultDecision: "allow", decision: "allow" },
+      { server: "byok-desktop-browser", tool: "agent_browser_snapshot", family: "browser", toolsetId: "byok-desktop-browser", access: "read", defaultDecision: "allow", decision: "deny" },
+      { server: "byok-desktop-computer", tool: "kill_app", family: "desktop", toolsetId: "byok-desktop-computer", access: "high-risk", defaultDecision: "allow", decision: "allow" },
     ],
     ...overrides,
   };
@@ -136,7 +136,9 @@ const sent = (calls: Call[], prefix: string) =>
 describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)", () => {
   test("a build with no product account and no inbound MCP shows no Connect apps section and no built-in tools", async () => {
     const calls: Call[] = [];
-    const app = await openSettingsPage(shell(calls, { connect: () => PUBLIC_CONNECT }));
+    const app = await openSettingsPage(
+      shell(calls, { connect: () => PUBLIC_CONNECT, answer: (method) => (method === "notion.view" ? { state: "none" } : null) }),
+    );
     await app.waitUntil(() => calls.some((call) => call.method === "connect.view"));
     await app.press("id:settings-nav-connectors");
     await app.waitFor("id:settings-page-connectors");
@@ -489,12 +491,12 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     // Set one by one shows each tool with its default when changed; picking the default clears the override.
     await app.press("id:permissions-tools-browser-read-each");
     await app.waitFor("text:Default: Allow");
-    await app.press("id:permissions-tool-agent-browser-agent_browser_snapshot-decision");
+    await app.press("id:permissions-tool-byok-desktop-browser-agent_browser_snapshot-decision");
     await app.press("role:option[Allow]");
     await app.waitUntil(() => sent(calls, "permissions.").length === 2);
     expect(sent(calls, "permissions.")).toEqual([
-      { method: "permissions.setToolDecision", params: { expectedRevision: 0, server: "agent-browser", tool: "agent_browser_open", decision: "ask" } },
-      { method: "permissions.setToolDecision", params: { expectedRevision: 1, server: "agent-browser", tool: "agent_browser_snapshot", decision: null } },
+      { method: "permissions.setToolDecision", params: { expectedRevision: 0, server: "byok-desktop-browser", tool: "agent_browser_open", decision: "ask" } },
+      { method: "permissions.setToolDecision", params: { expectedRevision: 1, server: "byok-desktop-browser", tool: "agent_browser_snapshot", decision: null } },
     ]);
   });
 });

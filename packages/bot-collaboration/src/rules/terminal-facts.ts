@@ -1,4 +1,4 @@
-import { readTaskFailure, type Envelope } from '@byok-sdk/protocol';
+import { readTaskFailure, type Envelope, type TerminalInferenceUsage, type TerminalInferenceUsageStep } from '@byok-sdk/protocol';
 import { inactive } from './team.js';
 import type { ExecutionUsageFact } from './sync.js';
 import type { Thread } from './threads.js';
@@ -51,7 +51,45 @@ export function memoryWarningOfTerminal(envelope: TerminalEnvelope | undefined):
   return change?.outcome === 'reader-attributed' ? change.paths : undefined;
 }
 
-/** Budget evidence for one execution generation (ADR-0083). */
+function stepTokens(step: TerminalInferenceUsageStep, runtime: TerminalInferenceUsage['runtime']): number | undefined {
+  if (step.totalTokens !== undefined) return step.totalTokens;
+  if (runtime === 'claude') {
+    if (step.inputTokens === undefined && step.cachedInputTokens === undefined
+      && step.cacheWriteInputTokens === undefined && step.outputTokens === undefined) return undefined;
+    return (step.inputTokens ?? 0) + (step.cachedInputTokens ?? 0) + (step.cacheWriteInputTokens ?? 0) + (step.outputTokens ?? 0);
+  }
+  if (step.inputTokens === undefined && step.outputTokens === undefined) return undefined;
+  return (step.inputTokens ?? 0) + (step.outputTokens ?? 0);
+}
+
+/**
+ * Total token count observed in one terminal usage block, honoring each runtime's native counter semantics
+ * (`docs/spec.md`, ADR-0085): Claude reports uncached input separately from cache read/write tokens, Pi emits
+ * per-call steps whose `inputTokens` already includes cache counters.
+ */
+export function tokensOfTerminalUsage(usage: TerminalInferenceUsage | undefined): number | undefined {
+  if (!usage) return undefined;
+  if (usage.steps?.length) {
+    let total = 0;
+    let found = false;
+    for (const step of usage.steps) {
+      const count = stepTokens(step, usage.runtime);
+      if (count !== undefined) {
+        total += count;
+        found = true;
+      }
+    }
+    if (found) return total;
+  }
+  if (usage.runtime === 'claude') {
+    if (usage.promptTokens === undefined && usage.cachedInputTokens === undefined && usage.completionTokens === undefined) return undefined;
+    return (usage.promptTokens ?? 0) + (usage.cachedInputTokens ?? 0) + (usage.completionTokens ?? 0);
+  }
+  if (usage.promptTokens === undefined && usage.completionTokens === undefined) return undefined;
+  return (usage.promptTokens ?? 0) + (usage.completionTokens ?? 0);
+}
+
+/** Budget evidence for one execution generation (ADR-0083, ADR-0085). */
 export function usageOfExecution(taskId: string, started: boolean, attempt: AttemptTimes | undefined,
   envelope: TerminalEnvelope | undefined): ExecutionUsageFact | undefined {
   const payload = runPayload(envelope);
@@ -59,9 +97,11 @@ export function usageOfExecution(taskId: string, started: boolean, attempt: Atte
   const startedAt = executionStartedAt(attempt), endedAt = parseIsoMs(attempt?.terminalAt);
   const durationMs = payload?.usage?.durationMs
     ?? (startedAt !== undefined && endedAt !== undefined ? Math.max(0, endedAt - startedAt) : undefined);
+  const tokens = tokensOfTerminalUsage(payload?.usage);
   return {
     taskId,
     ...(durationMs === undefined ? {} : { durationMs }),
+    ...(tokens === undefined ? {} : { tokens }),
     ...(startedAt === undefined ? {} : { startedAt }),
     ...(endedAt === undefined ? {} : { endedAt }),
   };
