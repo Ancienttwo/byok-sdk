@@ -2,7 +2,7 @@ import {
   CATALOG_COMPONENTS, FINANCE_NUMBER_UNITS, financeAdapters, subjectCodeExemption, type CatalogComponent, type EvidenceNumber,
 } from '@aimpact-inc/fin-ui-spec/adapters';
 import {
-  createNumberComparator, createPresentationPolicy, createReportNumberCheckHook, snapshotValidatorKey,
+  createNumberComparator, createPresentationPolicy, DEFAULT_LAYOUT_COMPONENTS, createReportNumberCheckHook, snapshotValidatorKey,
   type BindingResolver, type CheckTextHook, type DomainComponentAdapter, type HostItemConfig, type Presentation, type PresentationPolicy,
 } from '@aimpact-inc/gen-ui-host';
 import { redactSecrets } from '@byok-sdk/protocol';
@@ -76,6 +76,9 @@ export const POLICIES: Readonly<Record<Presentation, PresentationPolicy>> = {
     limits: { maxHostBoundBlocks: 1, maxPayloadBytes: WIDGET_LIMITS.itemBytes, maxRevsPerItem: WIDGET_LIMITS.revsPerWidget },
   }),
   report: createPresentationPolicy('report', {
+    // A block whose stored snapshot fin-ui no longer accepts stays in its report as the standard `UpgradeRequired`
+    // (store migration to schema 18); the report translator itself never writes one.
+    reportRoles: { layout: new Set([...DEFAULT_LAYOUT_COMPONENTS, 'UpgradeRequired']) },
     limits: {
       maxHostBoundBlocks: REPORT_LIMITS.maxBlocks,
       maxPayloadBytes: REPORT_LIMITS.maxPayloadBytes,

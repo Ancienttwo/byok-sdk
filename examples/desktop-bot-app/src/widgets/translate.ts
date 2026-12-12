@@ -15,8 +15,14 @@ import type { ActionSpec, BaseModelArgs, Block, FinanceModelArgs, ModelArgs, Sna
  */
 export const widgetBinding = (rev: number) => `d${rev}`;
 
-/** The app-owned facts of an action that the catalog `Action` does not carry: whether it is destructive and its confirm. */
-export type WidgetActionTable = Readonly<Record<string, Pick<ActionSpec, 'destructive' | 'confirm' | 'label'>>>;
+/**
+ * The app-owned facts of an action that the catalog `Action` does not carry: its label, whether it is destructive, its
+ * confirm, and the form fields that must be answered (`required`, by field id).
+ */
+export interface WidgetActionFacts extends Pick<ActionSpec, 'destructive' | 'confirm' | 'label'> {
+  readonly required?: readonly string[];
+}
+export type WidgetActionTable = Readonly<Record<string, WidgetActionFacts>>;
 
 export interface WidgetSubmission {
   readonly components: readonly Record<string, unknown>[];
@@ -109,7 +115,10 @@ function addBlock(tree: Tree, block: Block, id?: string): string {
       return tree.add({ component: 'Column', children: [badge, detail] }, id);
     }
     case 'progress': {
-      const bar = tree.add({ component: 'Progress', label: block.props.label, fraction: block.props.value / 100 });
+      // The live schema requires `value`; only a schema-17 row that the store migration translates lacks it.
+      const bar = block.props.value === undefined
+        ? tree.add({ component: 'Status', state: 'partial', label: block.props.label })
+        : tree.add({ component: 'Progress', label: block.props.label, fraction: block.props.value / 100 });
       if (block.props.detail === undefined) return id === undefined ? bar : tree.add({ component: 'Column', children: [bar] }, id);
       const detail = tree.add({ component: 'Text', variant: 'caption', text: block.props.detail });
       return tree.add({ component: 'Column', children: [bar, detail] }, id);
@@ -145,21 +154,28 @@ function frame(tree: Tree, props: { title?: string | undefined; code?: string | 
 function translateBase(args: BaseModelArgs): WidgetSubmission {
   const tree = new Tree();
   const uiInitial: Record<string, unknown> = {};
-  const actions: Record<string, Pick<ActionSpec, 'destructive' | 'confirm' | 'label'>> = {};
-  const intake = (action: ActionSpec) => {
-    actions[action.actionId] = { label: action.label, ...(action.destructive === undefined ? {} : { destructive: action.destructive }), ...(action.confirm === undefined ? {} : { confirm: action.confirm }) };
+  const actions: Record<string, WidgetActionFacts> = {};
+  const intake = (action: ActionSpec, required: readonly string[] = []) => {
+    actions[action.actionId] = {
+      label: action.label,
+      ...(action.destructive === undefined ? {} : { destructive: action.destructive }),
+      ...(action.confirm === undefined ? {} : { confirm: action.confirm }),
+      ...(required.length === 0 ? {} : { required }),
+    };
   };
   let body: string;
   switch (args.component) {
     case 'choice': {
       const { prompt, mode, options, submit } = args.props;
-      uiInitial.choice = mode === 'single' ? '' : [];
+      // The submitted values keep the shape of today's `thread.act`: `{ choice }` for one pick, `{ choices }` for several.
+      const key = mode === 'single' ? 'choice' : 'choices';
+      uiInitial[key] = mode === 'single' ? '' : [];
       const picker = tree.add({
         component: 'ChoicePicker', label: prompt, selectionMode: mode === 'single' ? 'single' : 'multiple',
-        options: options.map(option => ({ label: option.label, value: option.id })), value: { '@path': '/ui/choice' },
+        options: options.map(option => ({ label: option.label, value: option.id })), value: { '@path': `/ui/${key}` },
       });
       intake(submit);
-      body = tree.add({ component: 'Form', children: [picker], submitLabel: submit.label, action: eventOf(submit, { choice: { '@path': '/ui/choice' } }) });
+      body = tree.add({ component: 'Form', children: [picker], submitLabel: submit.label, action: eventOf(submit, { [key]: { '@path': `/ui/${key}` } }) });
       break;
     }
     case 'form': {
@@ -174,7 +190,7 @@ function translateBase(args: BaseModelArgs): WidgetSubmission {
           options: field.options.map(option => ({ label: option.label, value: option.value })), value: { '@path': path },
         });
       });
-      intake(submit);
+      intake(submit, fields.filter(field => field.required === true).map(field => field.id));
       body = tree.add({ component: 'Form', children, submitLabel: submit.label, action: eventOf(submit, context) });
       break;
     }
@@ -224,3 +240,4 @@ function translateFinance(args: FinanceModelArgs, rev: number): WidgetSubmission
 export function translateWidget(args: ModelArgs, rev: number): WidgetSubmission {
   return 'snapshotRef' in args ? translateFinance(args, rev) : translateBase(args);
 }
+
