@@ -312,7 +312,7 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
     await topics.post({ actionId: 'ret-2', topicId, text: 'Any caveat?', mentions: [WRITER.id] });
     const followTurn = lastInput(fx, WRITER.id).turnId;
     await running(fx, followTurn);
-    const followHistory = JSON.stringify(historyOf(fx, followTurn));
+    const followHistory = historyOf(fx, followTurn).flatMap(entry => entry.lines.map(line => line.text)).join('\n');
     expect(followHistory).toContain('"from":"Reader"');
     expect(followHistory).toContain('Q3 revenue was $42M.');
   }, 90_000);
