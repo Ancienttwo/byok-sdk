@@ -1788,6 +1788,96 @@ describe('group topic P2 follow-ups (#3048)', () => {
     closeSpy.mockRestore();
   }, 90_000);
 
+  it('rejects concurrent posts and mutations while a group or topic is archiving, and releases the guard on close failure', async () => {
+    const fx = await open();
+    await fx.conversation.saveBot(WRITER);
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
+    topics.saveGroup(groupProfile({ id: 'other', name: 'Other board', announcement: '' }));
+
+    const topicA = await topics.post({ actionId: 'race-a', groupId: 'desk', text: 'Topic A', mentions: [] });
+    const turnA = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, turnA)).finish({ open_thread: [
+      { localId: 'new_thread_1', title: 'A work', request: 'Do A', provider: 'default', reason: 'Split' },
+    ] }, true, 'Opened thread for A.');
+    await ended(fx, turnA);
+    const threadA = topics.topic(topicA).workers[0]!.threads[0]!.threadId;
+
+    const otherTopic = await topics.post({ actionId: 'race-other', groupId: 'other', text: 'Other topic', mentions: [] });
+    const otherTurn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, otherTurn)).finish({ open_thread: [
+      { localId: 'new_thread_1', title: 'Other work', request: 'Do other', provider: 'default', reason: 'Split' },
+    ] }, true, 'Opened thread in other group.');
+    await ended(fx, otherTurn);
+    const otherThread = topics.topic(otherTopic).workers[0]!.threads[0]!.threadId;
+
+    const realClose = fx.conversation.closeThread.bind(fx.conversation);
+    let enteredGroupClose!: () => void;
+    const groupCloseEntered = new Promise<void>(resolve => { enteredGroupClose = resolve; });
+    let releaseGroupClose!: (err?: Error) => void;
+    const groupCloseBarrier = new Promise<void>((resolve, reject) => {
+      releaseGroupClose = err => (err ? reject(err) : resolve());
+    });
+    const closeSpy = vi.spyOn(fx.conversation, 'closeThread').mockImplementation(async threadId => {
+      if (threadId === threadA) {
+        enteredGroupClose();
+        await groupCloseBarrier;
+      }
+      return realClose(threadId);
+    });
+
+    const archivingGroup = topics.archiveGroup('desk');
+    const duplicateArchive = topics.archiveGroup('desk');
+    await groupCloseEntered;
+
+    // Concurrent writes to the archiving group and its topic are explicitly rejected; another group stays writable.
+    await expect(topics.post({ actionId: 'race-b', groupId: 'desk', text: 'Sneak topic B', mentions: [] })).rejects.toBeInstanceOf(StoreConflictError);
+    await expect(topics.post({ actionId: 'race-a-fu', topicId: topicA, text: 'Sneak follow-up', mentions: [] })).rejects.toBeInstanceOf(StoreConflictError);
+    expect(() => topics.saveGroup(groupProfile({ id: 'desk', name: 'Renamed mid-archive', announcement: '' }))).toThrow(StoreConflictError);
+    expect(() => topics.pin(topicA, true)).toThrow(StoreConflictError);
+    expect(fx.store.topics('desk').map(topic => topic.id)).toEqual([topicA]);
+    expect(fx.store.topicPosts(topicA).map(post => post.actionId)).toEqual(['race-a']);
+
+    const otherTopic2 = await topics.post({ actionId: 'race-other-2', groupId: 'other', text: 'Still writable', mentions: [] });
+    expect(fx.store.topics('other').map(topic => topic.id)).toEqual([otherTopic, otherTopic2]);
+
+    // Failing the barriered close releases the guard so retrying archiveGroup closes threadA cleanly.
+    releaseGroupClose(new Error('Close barrier failed'));
+    await expect(archivingGroup).rejects.toThrow('Close barrier failed');
+    await expect(duplicateArchive).rejects.toThrow('Close barrier failed');
+    expect(fx.conversation.bot.snapshot().threads[threadA]?.state).toBe('open');
+
+    closeSpy.mockImplementation(realClose);
+    await topics.archiveGroup('desk');
+    expect(fx.conversation.bot.snapshot().threads[threadA]?.state).toBe('closed');
+    expect(fx.store.topics('desk').map(topic => [topic.id, topic.archived])).toEqual([[topicA, true]]);
+
+    // Hold archiveTopic on a barrier as well: follow-up and pin are rejected while archiving, then archive completes cleanly.
+    let enteredTopicClose!: () => void;
+    const topicCloseEntered = new Promise<void>(resolve => { enteredTopicClose = resolve; });
+    let releaseTopicClose!: () => void;
+    const topicCloseBarrier = new Promise<void>(resolve => { releaseTopicClose = resolve; });
+    closeSpy.mockImplementation(async threadId => {
+      if (threadId === otherThread) {
+        enteredTopicClose();
+        await topicCloseBarrier;
+      }
+      return realClose(threadId);
+    });
+
+    const archivingTopic = topics.archiveTopic(otherTopic);
+    await topicCloseEntered;
+    await expect(topics.post({ actionId: 'race-other-fu', topicId: otherTopic, text: 'Blocked follow-up', mentions: [] })).rejects.toBeInstanceOf(StoreConflictError);
+    expect(() => topics.pin(otherTopic, true)).toThrow(StoreConflictError);
+    expect(fx.store.topicPosts(otherTopic).map(post => post.actionId)).toEqual(['race-other']);
+
+    releaseTopicClose();
+    await archivingTopic;
+    expect(fx.conversation.bot.snapshot().threads[otherThread]?.state).toBe('closed');
+    expect(fx.store.topic(otherTopic).archived).toBe(true);
+    closeSpy.mockRestore();
+  }, 90_000);
+
   it('reuses persisted targets when retrying a mention-less topic post after workers or Main Bot change', async () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);

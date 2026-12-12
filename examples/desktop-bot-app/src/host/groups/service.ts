@@ -38,6 +38,8 @@ export class TopicService {
   readonly #changed: () => void;
   #running: Promise<void> | undefined;
   #again = false;
+  readonly #archivingGroups = new Map<string, Promise<void>>();
+  readonly #archivingTopics = new Map<string, Promise<void>>();
 
   constructor(options: TopicServiceOptions) {
     this.#store = options.store;
@@ -98,33 +100,54 @@ export class TopicService {
   }
 
   saveGroup(group: GroupProfile): void {
+    this.#requireNotArchiving(group.id);
     this.#store.saveGroup(group);
     this.#changed();
   }
 
   async archiveGroup(groupId: string): Promise<void> {
     if (!this.#store.groups().some(group => group.id === groupId)) throw new StoreConflictError(`Unknown group ${groupId}`);
-    try {
-      for (const topic of this.#store.topics(groupId)) await this.#closeThreads(topic.id);
-      this.#store.archiveGroup(groupId);
-    } finally {
-      this.#changed();
-    }
+    const active = this.#archivingGroups.get(groupId);
+    if (active) return active;
+    const run = Promise.resolve().then(async () => {
+      try {
+        for (const topic of this.#store.topics(groupId)) {
+          await this.#archivingTopics.get(topic.id)?.catch(() => {});
+          await this.#closeThreads(topic.id);
+        }
+        this.#store.archiveGroup(groupId);
+      } finally {
+        this.#archivingGroups.delete(groupId);
+        this.#changed();
+      }
+    });
+    this.#archivingGroups.set(groupId, run);
+    return run;
   }
 
   pin(topicId: string, pinned: boolean): void {
+    const topic = this.#store.topic(topicId);
+    this.#requireNotArchiving(topic.groupId, topic.id);
     this.#store.pinTopic(topicId, pinned);
     this.#changed();
   }
 
   async archiveTopic(topicId: string): Promise<void> {
-    this.#store.topic(topicId);
-    try {
-      await this.#closeThreads(topicId);
-      this.#store.archiveTopic(topicId);
-    } finally {
-      this.#changed();
-    }
+    const topic = this.#store.topic(topicId);
+    if (this.#archivingGroups.has(topic.groupId)) throw new StoreConflictError(`Group ${topic.groupId} is archiving`);
+    const active = this.#archivingTopics.get(topicId);
+    if (active) return active;
+    const run = Promise.resolve().then(async () => {
+      try {
+        await this.#closeThreads(topicId);
+        this.#store.archiveTopic(topicId);
+      } finally {
+        this.#archivingTopics.delete(topicId);
+        this.#changed();
+      }
+    });
+    this.#archivingTopics.set(topicId, run);
+    return run;
   }
 
   /**
@@ -132,6 +155,12 @@ export class TopicService {
    * writes it with its targets first; then each target's `main` takes it.
    */
   async post(input: { actionId: string; text: string; mentions: string[] } & ({ groupId: string } | { topicId: string })): Promise<string> {
+    if ('groupId' in input) {
+      this.#requireNotArchiving(input.groupId);
+    } else {
+      const topic = this.#store.topic(input.topicId);
+      this.#requireNotArchiving(topic.groupId, topic.id);
+    }
     const prior = this.#store.topicPosts('groupId' in input ? `topic-${input.actionId}` : input.topicId)
       .find(post => post.actionId === input.actionId);
     if (!prior) for (const botId of input.mentions) this.#requireLive(botId);
@@ -158,7 +187,11 @@ export class TopicService {
 
   /** Gives the posts that some target has not taken yet again (Host start), then reads new replies for calls. */
   async recover(): Promise<void> {
-    for (const post of this.#store.undeliveredTopicPosts()) await this.#deliver(post);
+    for (const post of this.#store.undeliveredTopicPosts()) {
+      const topic = this.#store.topic(post.topicId);
+      if (topic.archived || this.#isArchiving(topic.groupId, topic.id)) continue;
+      await this.#deliver(post);
+    }
     await this.#scanOnce();
   }
 
@@ -190,12 +223,14 @@ export class TopicService {
 
   async #scanOnce(): Promise<void> {
     for (const topic of this.#store.liveTopics()) {
+      if (this.#isArchiving(topic.groupId, topic.id)) continue;
       const bots = this.#store.topicBots(topic.id);
       if (!bots.length) continue;
       const roots = this.#topicRoots(topic.id);
       for (const row of bots) {
         const replies = this.#botReplies(row.botId, roots.get(row.botId)).filter(reply => reply.seq > row.scanned);
         for (const reply of replies) {
+          if (this.#store.topic(topic.id).archived || this.#isArchiving(topic.groupId, topic.id)) break;
           const actionId = `${CALL_PREFIX}${reply.seq}`;
           const existing = this.#store.topicPosts(topic.id).find(post => post.actionId === actionId);
           if (existing) {
@@ -245,6 +280,8 @@ export class TopicService {
     const conversation = this.#conversation();
     for (const botId of post.targets) {
       if (!this.#live(botId)) continue;
+      this.#requireNotArchiving(topic.groupId, topic.id);
+      if (this.#store.topic(topic.id).archived) throw new StoreConflictError(`Topic ${topic.id} is archived`);
       this.#store.joinTopic(topic.id, botId, post.author);
       const main = conversation.mainThreadId(botId);
       if (post.author === 'user') {
@@ -431,6 +468,13 @@ export class TopicService {
     }
   }
 
+  #isArchiving(groupId: string, topicId?: string): boolean {
+    return this.#archivingGroups.has(groupId) || (topicId !== undefined && this.#archivingTopics.has(topicId));
+  }
+  #requireNotArchiving(groupId: string, topicId?: string): void {
+    if (this.#archivingGroups.has(groupId)) throw new StoreConflictError(`Group ${groupId} is archiving`);
+    if (topicId !== undefined && this.#archivingTopics.has(topicId)) throw new StoreConflictError(`Topic ${topicId} is archiving`);
+  }
   #bots(): BotRow[] { return this.#store.bots(); }
   #live(botId: string): boolean { return this.#bots().some(bot => bot.id === botId && !bot.archived); }
   #requireLive(botId: string): void {
