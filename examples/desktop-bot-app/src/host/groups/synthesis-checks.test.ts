@@ -180,6 +180,18 @@ function lastInput(fx: Fixture, botId: string) {
   return { turnId: input.turnId, text: input.text };
 }
 
+/**
+ * Waits until the server's activity timeline for the Turn's task records `file`. The Agent egress policy is
+ * `latest-value`, so a `tool_use` followed in the same batch by later events is coalesced away before it reaches the
+ * server; the test lets each touch land before the Turn emits anything else.
+ */
+async function touched(fx: Fixture, turnId: string, file: string) {
+  await vi.waitFor(async () => {
+    const taskId = fx.conversation.bot.core.intent(turnId)!.taskId;
+    expect(filesFromTimeline(await fx.server.tasks.timeline(taskId))).toContain(file);
+  }, { timeout: 10_000 });
+}
+
 function forwardsOf(fx: Fixture, botId: string) {
   return Object.values(fx.conversation.bot.snapshot().turns)
     .filter(row => row.botId === botId && row.forwardedFrom !== undefined);
@@ -461,6 +473,7 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
       const threadATurn = Object.values(fx.conversation.bot.snapshot().turns).find(t => t.threadId === threadA)!;
       const sessionA = await running(fx, threadATurn.id);
       sessionA.emit({ type: 'tool_use', tool: 'edit', toolCallId: 'edit-a', input: { file: 'src/auth.ts' } });
+      await touched(fx, threadATurn.id, 'src/auth.ts');
       sessionA.emit({ type: 'tool_result', tool: 'edit', toolCallId: 'edit-a', output: 'ok', isError: false });
       await sessionA.finish({}, true, 'Edited src/auth.ts.');
       await ended(fx, threadATurn.id, WRITER.id);
@@ -476,6 +489,7 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
       const threadBTurn = Object.values(fx.conversation.bot.snapshot().turns).find(t => t.threadId === threadB)!;
       const sessionB = await running(fx, threadBTurn.id);
       sessionB.emit({ type: 'tool_use', tool: 'edit', toolCallId: 'edit-b', input: { file: 'src/auth.ts' } });
+      await touched(fx, threadBTurn.id, 'src/auth.ts');
       sessionB.emit({ type: 'tool_result', tool: 'edit', toolCallId: 'edit-b', output: 'ok', isError: false });
       await sessionB.finish({}, true, 'Patched src/auth.ts.');
       await ended(fx, threadBTurn.id, WRITER.id);
