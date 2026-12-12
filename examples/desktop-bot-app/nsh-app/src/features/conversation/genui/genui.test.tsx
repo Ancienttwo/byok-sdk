@@ -23,13 +23,14 @@ function shell(calls: Call[]) {
   };
 }
 
-async function launch(options: { width?: number; calls?: Call[]; locale?: string } = {}): Promise<App> {
+async function launch(options: { width?: number; calls?: Call[]; locale?: string; clock?: {} } = {}): Promise<App> {
   return open("./genui.fixture.tsx", {
     platform: "macos",
     width: options.width ?? 1200,
     height: 900,
     locale: options.locale ?? "en-US",
     modules: shell(options.calls ?? []),
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
   });
 }
 
@@ -133,7 +134,9 @@ describe("model text and links (ADR-053 D8)", () => {
     await app.waitFor("id:a2ui-w40-c1-link");
     await app.press("id:a2ui-w40-c1-link");
     // gen-ui's model text has no links: the Markdown link stays literal text, with nothing to press.
-    await app.press("text:See [the filing](https://evil.example/filing) for details.");
+    const literal = "text:See [the filing](https://evil.example/filing) for details.";
+    expect(app.shows(literal)).toBe(true);
+    await expect(app.press(literal)).rejects.toThrow(/no pressable view matches/);
     expect(app.shows("role:link[the filing]")).toBe(false);
     expect(app.openedUrls()).toEqual([]);
   });
@@ -219,7 +222,9 @@ describe("a choice in a recycled List row", () => {
   // gen-ui keeps a surface's `/ui` with the reader state of its item and rev, so the row's next mount reads it back.
   test("a choice in progress survives its row scrolling out of the List and back", async () => {
     const MONTHLY = "id:a2ui-w20-c1-option-monthly";
-    const app = await launch();
+    // A scroll moves 10 pt per display frame; on the real clock each frame waits for wall time, and the macOS runner
+    // took 28-33 s for these two scrolls. The manual clock advances frames without waiting.
+    const app = await launch({ clock: {} });
     await app.press("id:show-choice list");
     await app.waitFor(MONTHLY);
     await app.press(MONTHLY);
