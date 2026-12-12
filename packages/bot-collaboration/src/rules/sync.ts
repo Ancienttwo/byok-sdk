@@ -2,7 +2,7 @@ import { BOT_TURN_OUTCOME_CONTRACT, BotTurnOutcomeSchemaError, type AgentMemoryS
   type TaskOfferSealedPayload, type TaskSealing } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { json, stampTurnEnded, turnIntentKey, type Budget, type SealedRoutineRef, type Turn, type TurnFailure } from './turn.js';
-import { BOT_REPLY_MAX_BYTES, releaseRootBudget, reserveRootBudget, settleRootBudget, type IntentFacts, type Publish } from './delegation.js';
+import { BOT_REPLY_MAX_BYTES, releaseRootBudget, reserveRootBudget, rootBudgetExhausted, settleRootBudget, type IntentFacts, type Publish, type RootBudgetPolicy } from './delegation.js';
 import { CurrentRequestTooLargeError } from './history.js';
 import { outcomeSchema, promptActions, type ContextBot, type ContextRoutine, type ContextState, type CheckedOffer, type DraftChoices, type ProviderSummary } from './schema.js';
 import { botTurnInstruction, type BotHistoryState, type ContextTurn, type InstructionLimits } from './context.js';
@@ -65,11 +65,12 @@ export interface SyncState<E extends FreezeExecution> extends ContextState, BotH
   /** The K8 `sequence` counter. Every terminal path stamps `endSeq` from it (ADR-057 D9). */
   sequence: number;
 }
-/** Observed execution timing/cost of one generation of a Turn's K4 intent (ADR-041 §6.2). */
+/** Observed execution timing/cost/tokens of one generation of a Turn's K4 intent (ADR-041 §6.2, ADR-0085). */
 export interface ExecutionUsageFact {
   readonly taskId: string;
   readonly durationMs?: number;
   readonly cost?: number;
+  readonly tokens?: number;
   readonly startedAt?: number;
   readonly endedAt?: number;
 }
@@ -161,6 +162,8 @@ export interface SyncOptions<R extends ContextRoutine> {
    * account ran out of quota. Absent: a quota failure ends the Turn.
    */
   anotherAccount?(turn: Turn): boolean;
+  /** User-adjustable per-root duration/cost/token budget policy (ADR-041 §6.2, ADR-0085). Absent uses `DEFAULT_ROOT_BUDGET`. */
+  rootBudget?: RootBudgetPolicy;
 }
 /**
  * What the store writes for one Turn:
@@ -176,7 +179,7 @@ export type SyncStep<E> =
   | { kind: 'ended' };
 
 /** Why a Turn is blocked: the class of its reason. */
-type BlockedCode = 'unavailable_model' | 'schema_over_budget' | 'current_request_too_large';
+type BlockedCode = 'unavailable_model' | 'schema_over_budget' | 'current_request_too_large' | 'budget_exhausted';
 /**
  * Blocks a Turn that cannot freeze.
  * The reason carries details that change while the Turn stays blocked, such as a schema size or a model name, so each
@@ -239,6 +242,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
           settleRootBudget(budgetState, turn.root, usage.taskId, {
             ...(usage.durationMs === undefined ? {} : { durationMs: usage.durationMs }),
             ...(usage.cost === undefined ? {} : { cost: usage.cost }),
+            ...(usage.tokens === undefined ? {} : { tokens: usage.tokens }),
             endedAt: usage.endedAt ?? turn.endedAt ?? options.now,
           });
         }
@@ -302,6 +306,12 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
     return undefined;
   }
   delete turn.profileFailure;
+  // ADR-0085: an exhausted root blocks new non-`bot_reply` Turns before freezing (I8 keeps accepted delegation replies runnable).
+  if (turn.source !== 'bot_reply' && state.budgets
+    && rootBudgetExhausted(state as { budgets: Record<string, Budget> }, turn.root, options.rootBudget, options.now)) {
+    blockTurn(turn, 'budget_exhausted', 'Root budget exhausted', publish);
+    return undefined;
+  }
   const selected = resolveExecution?.(turn);
   if (selected && 'reason' in selected) {
     blockTurn(turn, 'unavailable_model', selected.reason, publish);

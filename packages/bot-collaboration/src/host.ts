@@ -5,13 +5,14 @@ import { HostExecutionCore, type ExecutionServer, type HostOptions, type Intent,
   type MessageTransaction } from '@byok-sdk/server/execution-core';
 import type { HostJobHandler, Routine } from '@byok-sdk/server/execution-core';
 import { HostLedger, type Conclusion } from '@byok-sdk/server/execution-core';
-import { hash, type ApplicationRows, type LedgerState } from '@byok-sdk/server/execution-core';
-import { stateOf, type CollaborationState, type MessageRef, type Thread, type ThreadCleanupIntent, type Turn } from './model.js';
+import { canonical, hash, type ApplicationRows, type LedgerState } from '@byok-sdk/server/execution-core';
+import { stateOf, type Budget, type CollaborationState, type MessageRef, type Thread, type ThreadCleanupIntent, type Turn } from './model.js';
+import { newBudget } from './rules/turn.js';
 import { mainThreadId, threadOf, threadStatus, type ThreadRuntimeFacts, type ThreadStatus } from './rules/threads.js';
 import { completeThreadCleanup, readyThreadCleanups } from './rules/thread-actions.js';
 import { threadFacts } from './thread-status.js';
 import { type CheckedOffer, type ContextTurn, type DraftChoices, type OutcomeOffer } from './schema.js';
-import { rootBudgetPolicy, type DelegationTimers, type RootBudgetPolicy } from './delegation.js';
+import { rootBudgetOverride, rootBudgetPolicy, rootBudgetSpent, type DelegationTimers, type RootBudgetPolicy } from './delegation.js';
 import { delegationCancelAnswer, type DelegationCancelResult, type IntentCancelResult, type TurnCancelResult } from './rules/delegation.js';
 import type { Command, CommandPorts, KeylessCommand } from './rules/commands.js';
 import type { OutcomePorts } from './rules/outcome.js';
@@ -426,9 +427,43 @@ export class BotCollaboration {
   setOffer(offer: OutcomeOffer): Promise<void> {
     return this.exclusive(async () => { this.offer = this.checkedOffer(offer); await this.process(); });
   }
-  /** ADR-041 §6.2: replaces the user-adjustable per-root duration/cost budget policy at run time. */
-  setRootBudget(policy: RootBudgetPolicy): Promise<void> {
-    return this.exclusive(async () => { this.rootBudget = rootBudgetPolicy(policy); await this.process(); });
+  /** ADR-041 §6.2: replaces the user-adjustable Host-wide default per-root budget policy at run time. */
+  setRootBudget(policy: RootBudgetPolicy): Promise<void>;
+  /** ADR-0085: sets or clears (`null`) a per-root budget policy override persisted in the ledger. */
+  setRootBudget(root: string, policy: RootBudgetPolicy | null): Promise<void>;
+  setRootBudget(rootOrPolicy: string | RootBudgetPolicy, policy?: RootBudgetPolicy | null): Promise<void> {
+    return this.exclusive(async () => {
+      if (typeof rootOrPolicy === 'string') {
+        if (!rootOrPolicy) throw new Error('Root id must be a non-empty string');
+        if (this.writeRootBudget(rootOrPolicy, policy ?? null)) await this.process();
+        return;
+      }
+      this.rootBudget = rootBudgetPolicy(rootOrPolicy);
+      await this.process();
+    });
+  }
+  /** Cumulative spent + live active duration, cost, and tokens for `root`, including retained roots (ADR-0085). */
+  rootBudgetSpent(root: string): { durationMs: number; cost: number; tokens: number; settledDurationMs: number; settledCost: number; settledTokens: number } {
+    const state = this.snapshot();
+    if (Object.hasOwn(state.budgets, root)) return rootBudgetSpent(state, root, this.now());
+    const archived = this.ledger.transaction((_, rows) => rows.get('budgets', root) as Budget | undefined);
+    if (!archived) return { durationMs: 0, cost: 0, tokens: 0, settledDurationMs: 0, settledCost: 0, settledTokens: 0 };
+    return rootBudgetSpent({ budgets: { [root]: archived } }, root, this.now());
+  }
+  private writeRootBudget(root: string, policy: RootBudgetPolicy | null): boolean {
+    const next = policy === null ? undefined : rootBudgetOverride(policy);
+    return this.write((s, rows) => {
+      if (rows.isRetired('root', root)) return false;
+      const state = stateOf(s.application);
+      const existing = state.budgets[root];
+      if (canonical(existing?.policy ?? null) === canonical(next ?? null)) return false;
+      if (next === undefined) {
+        if (existing) delete existing.policy;
+      } else {
+        (state.budgets[root] ??= newBudget()).policy = next;
+      }
+      return true;
+    });
   }
   private checkedOffer(offer: OutcomeOffer): CheckedOffer {
     return checkedHostOffer(this.options.botId, this.models(), offer, this.watch);
@@ -442,13 +477,16 @@ export class BotCollaboration {
     return next;
   }
   /** Returns the id of the Turn (or coalesced batch) that answers this owner input (ADR-057 D7). */
-  input(key: string, input: string | Pick<InputFields, 'request' | 'images'>, target: { threadId: string }, ...by: PrincipalArg): Promise<string> {
+  input(key: string, input: string | Pick<InputFields, 'request' | 'images'>, target: { threadId: string; rootBudget?: RootBudgetPolicy }, ...by: PrincipalArg): Promise<string> {
     return this.exclusive(async () => {
-      const { threadId } = target, principal = this.ownerOnly(by, 'input', threadId);
+      const { threadId, rootBudget } = target, principal = this.ownerOnly(by, 'input', threadId);
+      const override = rootBudget === undefined ? undefined : rootBudgetOverride(rootBudget);
       const { request, images } = typeof input === 'string' ? { request: input } : input;
       const result = this.commitOwner(inputCommandId(key, threadId), { kind: 'input', threadId, key, request, sender: principal.id, ...(images === undefined ? {} : { images }) });
+      const turnId = turnOf(result);
+      if (override !== undefined) this.writeRootBudget(this.snapshot().turns[turnId]?.root ?? turnId, override);
       await this.process();
-      return turnOf(result);
+      return turnId;
     });
   }
   /** The id of a Bot's `main` thread (ADR-057 D1). Every Bot has one from its creation. */
@@ -484,12 +522,16 @@ export class BotCollaboration {
     return this.exclusive(async () => valueOf<number>(this.commitKeyless({ kind: 'mark_thread_viewed', threadId, viewer: this.ownerOnly(by, 'markThreadViewed', threadId).id })));
   }
   /** ADR-057 D4b: forwards an owner input or a Bot reply to `threadId` of `botId`. */
-  forward(ref: MessageRef, target: { botId: string; threadId: string; note?: string; body?: string }, ...by: PrincipalArg): Promise<string> {
+  forward(ref: MessageRef, target: { botId: string; threadId: string; note?: string; body?: string; rootBudget?: RootBudgetPolicy }, ...by: PrincipalArg): Promise<string> {
     return this.exclusive(async () => {
       this.ownerOnly(by, 'forward', target.threadId);
-      const result = this.commitOwner(hash(['forward', ref.turnId, ref.inputId ?? null, target.threadId]), { kind: 'forward', ref, ...target });
+      const { rootBudget, ...forwardTarget } = target;
+      const override = rootBudget === undefined ? undefined : rootBudgetOverride(rootBudget);
+      const result = this.commitOwner(hash(['forward', ref.turnId, ref.inputId ?? null, forwardTarget.threadId]), { kind: 'forward', ref, ...forwardTarget });
+      const turnId = turnOf(result);
+      if (override !== undefined) this.writeRootBudget(this.snapshot().turns[turnId]?.root ?? turnId, override);
       await this.process();
-      return turnOf(result);
+      return turnId;
     });
   }
   /** ADR-057 D9: the status of one thread, computed from the ledger each time. */
