@@ -22,6 +22,7 @@ import circlePauseSvg from "../../assets/icons/circle-pause.svg";
 import circleXSvg from "../../assets/icons/circle-x.svg";
 import clockSvg from "../../assets/icons/clock.svg";
 import cloudCheckSvg from "../../assets/icons/cloud-check.svg";
+import cloudUploadSvg from "../../assets/icons/cloud-upload.svg";
 import downloadSvg from "../../assets/icons/download.svg";
 import copySvg from "../../assets/icons/copy.svg";
 import ellipsisSvg from "../../assets/icons/ellipsis.svg";
@@ -106,6 +107,7 @@ export type IconName =
   | "circle-x"
   | "clock"
   | "cloud-check"
+  | "cloud-upload"
   | "download"
   | "copy"
   | "ellipsis"
@@ -186,6 +188,7 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "circle-x": circleXSvg,
   "clock": clockSvg,
   "cloud-check": cloudCheckSvg,
+  "cloud-upload": cloudUploadSvg,
   download: downloadSvg,
   "copy": copySvg,
   "ellipsis": ellipsisSvg,

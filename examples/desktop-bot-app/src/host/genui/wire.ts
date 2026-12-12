@@ -1,5 +1,5 @@
 import type { RendererReadEnvelope, SurfaceSummaryEnvelope } from '@aimpact-inc/gen-ui-host';
-import type { ReportLayoutElement } from '@byok-sdk/protocol/report-layout';
+import type { ReportLayoutElement, ReportLayoutSpec } from '@byok-sdk/protocol/report-layout';
 import type { WidgetItemId } from '../../widgets/spec.ts';
 import type { WidgetActionTable } from '../../widgets/translate.ts';
 
@@ -45,12 +45,14 @@ export interface ReportHeader {
 }
 
 /**
- * What `thread.report` answers: the current committed rev projected for the renderer's catalogs, its block counts, and
- * one `<bindingName>@<digest>` reference per Host-bound block whose latest attempt is ready, by binding name.
+ * What `thread.report` answers: the current committed rev projected for the renderer's catalogs, the stored spec it
+ * was translated from (Markdown exports read it), its block counts, and one `<bindingName>@<digest>` reference per
+ * Host-bound block whose latest attempt is ready, by binding name.
  */
 export interface ReportSurfaceRead {
   readonly rev: number;
   readonly surface: RendererReadEnvelope;
+  readonly spec: ReportLayoutSpec;
   readonly summary: Pick<SurfaceSummaryEnvelope, 'blockCount' | 'readyBlockCount' | 'degradedBlockCount' | 'asOf'>;
   readonly items: readonly { readonly ref: string }[];
 }

@@ -133,7 +133,9 @@ describe("model text and links (ADR-053 D8)", () => {
     await app.waitFor("id:a2ui-w40-c1-link");
     await app.press("id:a2ui-w40-c1-link");
     // gen-ui's model text has no links: the Markdown link stays literal text, with nothing to press.
-    await app.press("text:See [the filing](https://evil.example/filing) for details.");
+    const literal = "text:See [the filing](https://evil.example/filing) for details.";
+    expect(app.shows(literal)).toBe(true);
+    await expect(app.press(literal)).rejects.toThrow(/no pressable view matches/);
     expect(app.shows("role:link[the filing]")).toBe(false);
     expect(app.openedUrls()).toEqual([]);
   });

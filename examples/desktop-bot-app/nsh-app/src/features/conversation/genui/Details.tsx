@@ -1,19 +1,14 @@
-import { cleanup, Image, resource, Scroll, signal, Text, View, type JSX } from "nsh";
+import { cleanup, resource, Scroll, signal, Text, View, type JSX } from "nsh";
 import { GenUiItem, type RendererSource } from "gen-ui";
-import driveMark from "../../../../assets/connectors/google-drive.svg";
 import brand from "../../../../../brand.config.ts";
-import { DRIVE_LINK_ORIGINS, type DriveSaveTarget } from "../../../../../src/bridge/domains/drive.ts";
+import type { ReportSurfaceRead } from "../../../../../src/host/genui/wire.ts";
 import { appLocale, priceConventionOverride, t } from "../../../i18n.ts";
-import { openAllowedExternalUrl } from "../../../links.ts";
 import {
   closeWidgetDetail,
-  driveConnected,
-  driveSavedFor,
   noteWidgetDetailFocus,
   printReport,
   retryReportBlock,
   saveFile,
-  saveToDrive,
   setWidgetDetailTab,
   submitAction,
   widgetDetail,
@@ -26,6 +21,7 @@ import { DataView } from "./DataView.tsx";
 import { reportCsv, reportFileName } from "./export.ts";
 import { catalogRegistry, itemAppearance, itemRenderer } from "./renderer.tsx";
 import { readerSelection, readReport, reportCard, reportDocument } from "./reports.ts";
+import { SaveMenu, type SaveService } from "./SaveMenu.tsx";
 import { contentOf, panelTabs, type PanelTab, type ReportShape, type SurfaceContent, type WidgetShape } from "./surface.ts";
 import { widgetSource, WidgetSurface, widgetTitle } from "./WidgetCard.tsx";
 
@@ -131,18 +127,20 @@ function exporter(run: () => Promise<{ path: string } | null>) {
 
 /**
  * The header's actions for the shown tab, as icons: Print (the Report tab, ADR-056 D18: the print document in the
- * default browser at the filters the reader set now) or Export CSV (the Data tab: every block), then Google Drive
- * (ADR-0075). What an action did, or why it failed, shows under the header row's end.
+ * default browser at the filters the reader set now) or Export CSV (the Data tab: every block), then 存到… (Google Drive,
+ * OneDrive, Notion, 飞书, 钉钉; #3062). What an action did, or why it failed, shows under the header row's end.
  */
-function ReportActions(props: { botId: string; itemKey: string; rev: number; content: SurfaceContent; tab: PanelTab }) {
+function ReportActions(props: { botId: string; itemKey: string; read: ReportSurfaceRead; content: SurfaceContent; tab: PanelTab }) {
   const document = () => reportDocument(props.content, readerSelection(props.botId, props.itemKey, props.content));
   const csv = () => reportCsv(document().title, dataBlocks(props.content, appLocale()));
   const printing = exporter(() => printReport(reportFileName(document().title, "html"), document().html));
   const exporting = exporter(() => saveFile(reportFileName(document().title, "csv"), csv()));
-  const driveFailed = signal<string | null>(null);
+  const saveFailed = signal<{ service: SaveService; reason: string } | null>(null);
   const status = (): { testID: string; text: string } | null => {
-    const failed = driveFailed();
-    if (failed !== null) return { testID: "report-drive-error", text: t("drive.saveFailed", { reason: failed }) };
+    const failed = saveFailed();
+    if (failed !== null) {
+      return { testID: "report-save-error", text: t("save.failed", { service: t(`connectors.${failed.service}Title`), reason: failed.reason }) };
+    }
     const printed = props.tab === "report" ? printing.result() : null;
     if (printed !== null) return { testID: "report-print-status", text: printText(printed) };
     const exported = props.tab === "data" ? exporting.result() : null;
@@ -167,75 +165,24 @@ function ReportActions(props: { botId: string; itemKey: string; rev: number; con
             </Button>
           </Tooltip>
         </If>
-        <DriveButton
-          testID={props.tab === "report" ? "report-drive-pdf" : "report-drive-table"}
+        <SaveMenu
+          testID="report-save"
           botId={props.botId}
           itemKey={props.itemKey}
-          rev={props.rev}
-          kind={props.tab === "report" ? "report_pdf" : "report_table"}
+          read={props.read}
+          tab={props.tab === "report" ? "report" : "data"}
           target={() =>
             props.tab === "report"
-              ? { kind: "report_pdf", key: props.itemKey, rev: props.rev, title: document().title, html: document().html }
-              : { kind: "report_table", key: props.itemKey, rev: props.rev, title: document().title, csv: csv() }
+              ? { kind: "report_pdf", key: props.itemKey, rev: props.read.rev, title: document().title, html: document().html }
+              : { kind: "report_table", key: props.itemKey, rev: props.read.rev, title: document().title, csv: csv() }
           }
-          onFailed={(reason) => driveFailed.set(reason)}
+          onFailed={(failure) => saveFailed.set(failure)}
         />
       </View>
       <If when={status()}>
         {(shown) => <Text testID={shown().testID} class="max-w-60 text-right text-xs text-muted-foreground">{shown().text}</Text>}
       </If>
     </View>
-  );
-}
-
-/**
- * Google Drive (ADR-0075), shown only while Drive is connected: the Drive mark, with a check once Drive holds this rev.
- * Without the check a press saves the report (a PDF of the print document, or the Data tab's tables as a Google Sheet),
- * into the same Drive file when an older rev is there; with it, a press opens the file in Drive.
- */
-function DriveButton(props: {
-  testID: string;
-  botId: string;
-  itemKey: string;
-  rev: number;
-  kind: DriveSaveTarget["kind"];
-  target: () => DriveSaveTarget;
-  onFailed: (reason: string | null) => void;
-}) {
-  const saving = signal(false);
-  const saved = () => {
-    const file = driveSavedFor(props.botId, props.itemKey, props.kind);
-    return file !== undefined && file.rev >= props.rev ? file : null;
-  };
-  const press = async () => {
-    const file = saved();
-    if (file !== null) return void openAllowedExternalUrl(file.url, DRIVE_LINK_ORIGINS);
-    saving.set(true);
-    props.onFailed(null);
-    try {
-      await saveToDrive(props.botId, props.target());
-    } catch (error) {
-      props.onFailed(error instanceof Error ? error.message : String(error));
-    } finally {
-      saving.set(false);
-    }
-  };
-  const label = () => t(saved() === null ? "drive.save" : "drive.openInDrive");
-  return (
-    <If when={driveConnected()}>
-      <Tooltip content={label()}>
-        <Button testID={saved() === null ? props.testID : `${props.testID}-open`} variant="ghost" size="icon-sm" accessibilityLabel={label()} loading={saving()} onPress={() => void press()}>
-          <View class="size-4 items-center justify-center">
-            <Image src={driveMark} accessibilityElementsHidden class="w-4 h-[14px]" />
-            <If when={saved()}>
-              <View class="absolute -right-1 -bottom-1 size-2.5 items-center justify-center rounded-full bg-success">
-                <Icon name="check" class="size-2 text-background" />
-              </View>
-            </If>
-          </View>
-        </Button>
-      </Tooltip>
-    </If>
   );
 }
 
@@ -253,6 +200,11 @@ export function ReportDetails(props: { testID: string; botId: string; item: Repo
   const content = () => {
     const current = read();
     return current === undefined ? null : contentOf(current.surface);
+  };
+  const loaded = () => {
+    const current = read();
+    const drawn = content();
+    return current === undefined || drawn === null ? null : { read: current, content: drawn };
   };
   const tab = () => (REPORT_TABS.includes(props.tab) ? props.tab : REPORT_TABS[0]!);
   const source: RendererSource = {
@@ -272,8 +224,8 @@ export function ReportDetails(props: { testID: string; botId: string; item: Repo
             <Text testID="report-as-of" class="text-xs text-muted-foreground">{card().asOf}</Text>
           </If>
         </View>
-        <If when={content()}>
-          {(current) => <ReportActions botId={props.botId} itemKey={props.item.key} rev={props.item.rev} content={current()} tab={tab()} />}
+        <If when={loaded()}>
+          {(current) => <ReportActions botId={props.botId} itemKey={props.item.key} read={current().read} content={current().content} tab={tab()} />}
         </If>
         {props.trailing}
       </View>
