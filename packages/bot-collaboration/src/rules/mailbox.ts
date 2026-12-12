@@ -221,7 +221,7 @@ export function flushThreadReports(
   state: MailboxTurnState,
   hasIntent: (turnId: string) => boolean,
   now: number,
-  canDispatch?: (botId: string) => boolean,
+  canDispatch?: (botId: string, root: string) => boolean,
 ): string[] {
   const mailbox = state.mailbox;
   if (!mailbox) return [];
@@ -238,7 +238,7 @@ export function flushThreadReports(
     const first = group[0]!;
     const mainId = mainThreadId(first.botId);
     if (state.threads[mainId]?.state !== 'open') continue;
-    if (canDispatch && !canDispatch(first.botId)) continue;
+    if (canDispatch && !canDispatch(first.botId, first.root)) continue;
     const existing = findUndispatchedReportTurn(state, first.botId, first.root, hasIntent);
     if (existing) {
       mergeReportsIntoTurn(state, existing, group);
@@ -299,11 +299,11 @@ export function latestThreadReport(
 }
 
 /** Earliest debounce flush time per `(botId, root)` with pending unconsumed reports. */
-export function mailboxDue(state: { readonly mailbox?: MailboxState }, canDispatch?: (botId: string) => boolean): number[] {
+export function mailboxDue(state: { readonly mailbox?: MailboxState }, canDispatch?: (botId: string, root: string) => boolean): number[] {
   const earliest = new Map<string, number>();
   for (const report of Object.values(state.mailbox?.reports ?? {})) {
     if (report.consumedBy !== undefined) continue;
-    if (canDispatch && !canDispatch(report.botId)) continue;
+    if (canDispatch && !canDispatch(report.botId, report.root)) continue;
     const key = `${report.botId}\0${report.root}`;
     const prev = earliest.get(key);
     if (prev === undefined || report.createdAt < prev) earliest.set(key, report.createdAt);

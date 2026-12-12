@@ -14,6 +14,7 @@ import brand from '../../../brand.config.ts';
 import type { BoardMethods } from '../../bridge/domains/board.ts';
 import type { BotMethods } from '../../bridge/domains/bot.ts';
 import type { GroupMethods } from '../../bridge/domains/group.ts';
+import type { TopicMethods } from '../../bridge/domains/topic.ts';
 import type { RoutineMethods } from '../../bridge/domains/routine.ts';
 import type { ThreadMethods } from '../../bridge/domains/thread.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
@@ -34,7 +35,7 @@ import {
   setConnectorParams,
 } from '../connectors/view.ts';
 import { TopicService } from '../groups/service.ts';
-import { groupProfile, idParam, pinParams, topicPost } from '../groups/view.ts';
+import { budgetParams, groupProfile, idParam, pinParams, topicPost } from '../groups/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { BotResources } from '../resources/service.ts';
 import { StoreConflictError } from '../store/store.ts';
@@ -50,7 +51,7 @@ import { Conversation, routineTimeZones } from './conversation.ts';
  * custody receipt (`ProviderProfiles`).
  * Closing first drains the widget calls, then ends the external-operation sessions, then closes the conversation (and its K8 ledger) before domain composition closes the store; the daemon stops after every domain closed.
  */
-export async function createK8Domain(context: HostContext): Promise<HostDomain<BoardMethods & BotMethods & ThreadMethods & RoutineMethods & GroupMethods>> {
+export async function createK8Domain(context: HostContext): Promise<HostDomain<BoardMethods & BotMethods & ThreadMethods & RoutineMethods & GroupMethods & TopicMethods>> {
   const { deviceId } = context.daemon.status();
   if (deviceId === undefined) throw new Error('The daemon has no device id after start');
   const hostDir = path.join(context.hostStorageRoot, 'host');
@@ -171,6 +172,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       ...context.productToolsets.rows.map(row => [row.id, row.label] as const),
     ]),
     skillLabels: () => new Map(skills.verifiedSkills().map(skill => [skill.id, skill.label] as const)),
+    topicNeedsYou: () => topics.needsYou(),
   });
   // ADR-064 D6: each composer's model gets its facts from the runtime's own model list, read in the background
   // (the adapter caches it); until then a model shows no listed facts. A read that fails or finds the runtime signed
@@ -473,6 +475,12 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       },
       'group.archiveTopic': async params => {
         await topics.archiveTopic(idParam(params, 'group.archiveTopic', 'topicId'));
+        service.changed();
+        return null;
+      },
+      'topic.setBudget': async params => {
+        const { topicId, budget } = budgetParams(params);
+        await topics.setBudget(topicId, budget);
         service.changed();
         return null;
       },

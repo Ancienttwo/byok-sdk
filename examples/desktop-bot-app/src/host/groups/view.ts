@@ -6,6 +6,9 @@ import { BridgeError } from '../../bridge/protocol.ts';
 import { GROUP_ANNOUNCEMENT_MAX, GROUP_NAME_MAX, TOPIC_MENTIONS_MAX, TOPIC_TAGS_MAX } from '../../bridge/domains/group.ts';
 import { THREAD_STATUSES, type ThreadStatus } from '../threads/project.ts';
 import type { GroupProfile } from '../store/types.ts';
+import type { TopicBudget, TopicReason } from './budget.ts';
+
+export { budgetParams, type TopicBudget, type TopicNeedsYou, type TopicReason } from './budget.ts';
 
 /** One group in the rail. */
 export interface GroupSummary {
@@ -36,6 +39,10 @@ export interface TopicSummary {
   readonly bots: readonly string[];
   /** The most pressing status of their threads, in {@link THREAD_STATUSES} order. */
   readonly status: ThreadStatus;
+  /** Present when the topic itself needs the owner (e.g. spend reached 80 % of its budget). */
+  readonly reason?: TopicReason;
+  /** Token budget and spend summed across the topic's roots, or null when no budget is set. */
+  readonly budget: TopicBudget | null;
   readonly replies: number;
   readonly unread: boolean;
   /** The first post called nobody, so it went to the Main Bot. */

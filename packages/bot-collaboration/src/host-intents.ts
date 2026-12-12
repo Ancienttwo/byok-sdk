@@ -21,7 +21,8 @@ import { inactive } from './rules/team.js';
 import { turnForIntent } from './rules/turn.js';
 import { intentFor, intentKeyFor, stateOf, type CollaborationState, type Thread } from './model.js';
 import type { ThreadRuntimeFacts } from './rules/threads.js';
-import { intentRows, type RootBudgetPolicy } from './delegation.js';
+import { intentRows, settleRootBudget, type RootBudgetPolicy } from './delegation.js';
+import { usageOfExecution } from './rules/terminal-facts.js';
 import {
   hostIntentCancelAnswer,
   HostIntentError,
@@ -181,6 +182,19 @@ export function commitBotOutcomeInHost(
 ): void {
   const committed = ctx.ledger.snapshot();
   const watch = ctx.watchContext();
+  // Settle this execution's observed duration/tokens before applying its outcome so root budget gates see this Turn's spend immediately (idempotent by taskId).
+  const turn = state.turns[key];
+  if (turn) {
+    const usage = usageOfExecution(taskId, true, committed.executions[taskId]?.attempt, tx.terminal.envelope);
+    if (usage) {
+      settleRootBudget(state, turn.root, usage.taskId, {
+        ...(usage.durationMs === undefined ? {} : { durationMs: usage.durationMs }),
+        ...(usage.cost === undefined ? {} : { cost: usage.cost }),
+        ...(usage.tokens === undefined ? {} : { tokens: usage.tokens }),
+        endedAt: usage.endedAt ?? ctx.now(),
+      });
+    }
+  }
   ctx.commitCallback(state, tx.rows, taskId, { kind: 'outcome', turnId: key, taskId, document: document as Json }, {
     publish: tx.publish,
     ...ctx.deliverPort(state, taskId),

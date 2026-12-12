@@ -10,8 +10,8 @@ export { compactVeto } from './compaction.js';
 export { CROSS_BOT_RESOURCE_POLICIES, DEFAULT_CROSS_BOT_RESOURCE_POLICY, assertCrossBotResourcePolicy, projectPeerResources, projectRosterEntry,
   type ContextBotResource, type ContextBotWorkspace, type CrossBotResourcePolicy, type PeerResourceSummary, type RosterBotInput, type RosterEntry,
   type SelfResourceSummary } from './context-scope.js';
-export { checkReply, DEFAULT_ROOT_BUDGET, DEFAULT_ROOT_MAX_DURATION_MS, delegationCancelAnswer, hostIntentCancelAnswer, observeDevices, releaseRootBudget,
-  replyCheckDue, reserveRootBudget, ROOT_CONTINUATION_LIMIT, rootBudgetExhausted, rootBudgetPolicy, rootBudgetSpent, settleDelegations, settleRootBudget,
+export { checkReply, DEFAULT_ROOT_BUDGET, DEFAULT_ROOT_MAX_DURATION_MS, delegationCancelAnswer, effectiveRootBudget, hostIntentCancelAnswer, observeDevices, releaseRootBudget,
+  replyCheckDue, reserveRootBudget, ROOT_CONTINUATION_LIMIT, rootBudgetExhausted, rootBudgetOverride, rootBudgetPolicy, rootBudgetSpent, settleDelegations, settleRootBudget,
   THREAD_CONTINUATION_LIMIT, turnCancelAnswer, type DelegationTimers, type IntentCancelResult, type ReplyCheck, type ReplyReadback,
   type RootBudgetPolicy } from './delegation.js';
 export { collaborationDue } from './due.js';
