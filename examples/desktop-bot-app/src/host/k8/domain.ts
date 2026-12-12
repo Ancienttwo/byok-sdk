@@ -115,6 +115,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         closed: () => closed,
         newBotId: randomUUID,
       }, port, live),
+      standingRules: context.standingRules,
       ...(watches ? { watches: {
         options: watchOptions!, connected: () => watches.connected(), confirmable: () => watches.confirmable(),
         connector: port => watches.connector(port),
@@ -173,6 +174,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     ]),
     skillLabels: () => new Map(skills.verifiedSkills().map(skill => [skill.id, skill.label] as const)),
     topicNeedsYou: () => topics.needsYou(),
+    standingRules: context.standingRules,
   });
   // ADR-064 D6: each composer's model gets its facts from the runtime's own model list, read in the background
   // (the adapter caches it); until then a model shows no listed facts. A read that fails or finds the runtime signed

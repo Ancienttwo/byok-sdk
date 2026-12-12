@@ -11,6 +11,7 @@ import type { ByokServer, DueWake } from '@byok-sdk/server';
 import { HostLedger, type Json } from '@byok-sdk/server/execution-core';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { CREATE_BOT_BRANCH } from '../conversation/create-bot.ts';
+import { standingRuleConnector, StandingRulesService } from '../rules/service.ts';
 import type { HostStore } from '../store/store.ts';
 import type { TurnUsageSink } from '../usage/types.ts';
 import type { TaskOwner } from '../task-links.ts';
@@ -38,7 +39,7 @@ export const k8LedgerTenant = (productId: string): string => `product:${productI
 
 /** All Bot Turn actions offered on this Host (K8 places `confirmable_action` on executor thread Turns only). */
 const TURN_ACTIONS = [
-  'delegate', 'cancel_delegation', 'ask_user', 'confirmable_action', 'create_routine', 'update_routine', 'cancel_routine',
+  'delegate', 'cancel_delegation', 'ask_user', 'confirmable_action', 'propose_rule', 'create_routine', 'update_routine', 'cancel_routine',
   'open_thread', 'message_thread', 'forward_to_thread', 'resolve_thread', 'retitle_thread', 'retarget_thread', 'react',
 ] as const satisfies readonly NonNullable<NonNullable<OutcomeOffer['actions']>['turn']>[number][];
 
@@ -89,6 +90,8 @@ export interface ConversationOptions {
   readonly draftChoices: (botId: string) => DraftChoices;
   /** Bot-roster connector chained after the watch connector to handle confirmed `create_bot` cards. */
   readonly botCreator: (port: CardPort, conversation: () => Conversation) => (card: CardStart, signal: AbortSignal) => boolean;
+  /** Standing auto-confirm rules service (ADR-0084); defaults to a service over `store`. */
+  readonly standingRules?: StandingRulesService;
   /** Signalled after outbox projections reach the store, so views reading it refresh. */
   readonly changed?: () => void;
   readonly now?: () => number;
@@ -156,6 +159,7 @@ export class Conversation {
   readonly bot: BotCollaboration;
   /** K8's current `models`: `options.models` until {@link setModels} replaces them. */
   private models: Readonly<Record<string, BotExecutionTemplate>>;
+  private closed = false;
   private constructor(options: ConversationOptions, bot: BotCollaboration) {
     this.options = options;
     this.bot = bot;
@@ -170,6 +174,7 @@ export class Conversation {
       return conversation;
     };
     const offer = hostOffer(options);
+    const rules = options.standingRules ?? new StandingRulesService(options.store, options.changed ?? (() => {}));
     const ledger = new HostLedger(options.ledgerFile, k8LedgerTenant(options.productId), botLedgerOptions);
     let bot: BotCollaboration;
     try {
@@ -184,6 +189,7 @@ export class Conversation {
         instructionMaxBytes: DEFAULT_INSTRUCTION_MAX_BYTES + HOST_INSTRUCTION_ALLOWANCE_BYTES,
         outcome: offer,
         draftChoices: options.draftChoices,
+        matchStandingRule: (botId, action) => rules.match(botId, action),
         connector: (() => {
           const port: CardPort = {
             owner: cardId => cardOwner(bound().bot, cardId),
@@ -192,6 +198,7 @@ export class Conversation {
           const chain = [
             ...(options.watches ? [options.watches.connector(port)] : []),
             options.botCreator(port, bound),
+            standingRuleConnector({ rules, changed: () => options.changed?.(), closed: () => conversation?.closed ?? true }, port),
           ];
           return {
             start: (card, signal) => {
@@ -425,6 +432,7 @@ export class Conversation {
   mainThreadId(botId: string): string { return this.bot.mainThreadId(botId); }
 
   async close(): Promise<void> {
+    this.closed = true;
     try {
       await this.bot.close();
     } finally {

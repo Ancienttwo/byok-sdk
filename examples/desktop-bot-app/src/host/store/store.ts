@@ -23,7 +23,7 @@ import type { SavedRemote } from '../cli-connectors/vendors.ts';
 import type {
   BotConnector, BotProfile, BotResource, BotRow, EffectShot, EffectShotOwner, InputEntry, PageCaller, PageRecord,
   ReportItemCopy, ReportItemId, ReportRecord, GroupProfile, GroupRow, Roster, TopicPostRecord, TopicRow, TopicBotRow,
-  StagedReport, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission, ReportWriteResult, WidgetCaller,
+  StagedReport, StandingRule, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission, ReportWriteResult, WidgetCaller,
   WidgetRecord, WidgetSource,
 } from './types.ts';
 
@@ -170,6 +170,14 @@ CREATE TABLE inbound_mcp_calls (
   CHECK ((tool_name IS NULL) = (scope IS NULL)),
   CHECK (method = 'tools/call' OR tool_name IS NULL)
 ) STRICT;
+CREATE TABLE standing_rules (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT REFERENCES bots (id) CHECK (bot_id IS NULL OR bot_id <> ''),
+  action TEXT NOT NULL CHECK (action <> ''),
+  created_at INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX standing_rules_bot_action ON standing_rules (bot_id, action) WHERE bot_id IS NOT NULL;
+CREATE UNIQUE INDEX standing_rules_all_action ON standing_rules (action) WHERE bot_id IS NULL;
 `;
 
 /** The newest screenshots a Bot keeps; an older one is deleted when a newer one is written, so the store stays bounded. */
@@ -324,6 +332,12 @@ interface ResourceRecord { id: string; bot_id: string; kind: BotResource['kind']
 
 function resourceOf(row: ResourceRecord): BotResource {
   return { id: row.id, kind: row.kind, name: row.name, path: row.path, access: row.access, added: row.added };
+}
+
+interface StandingRuleRecord { id: string; bot_id: string | null; action: string; created_at: number }
+
+function standingRuleOf(row: StandingRuleRecord): StandingRule {
+  return { id: row.id, botId: row.bot_id, action: row.action, createdAt: row.created_at };
 }
 
 interface GroupRecord { id: string; name: string; announcement: string; archived: number; created: number }
@@ -1646,6 +1660,49 @@ export class HostStore {
       JOIN bot_connectors c ON c.bot_id = r.bot_id AND c.connector = 'google_drive'
       LEFT JOIN artifact_saves d ON d.service = 'drive' AND d.bot_id = r.bot_id AND d.artifact_key = 'r' || r.id AND d.kind = 'report_pdf'
       WHERE d.rev IS NULL OR d.rev < r.rev ORDER BY r.id`).all() as unknown as DrivePending[];
+  }
+
+  /** Every standing auto-confirm rule, oldest first (ADR-0084). */
+  standingRules(): StandingRule[] {
+    const rows = this.db.prepare(`SELECT id, bot_id, action, created_at FROM standing_rules ORDER BY created_at ASC, id ASC`)
+      .all() as unknown as StandingRuleRecord[];
+    return rows.map(standingRuleOf);
+  }
+
+  /**
+   * Adds a standing auto-confirm rule for `(botId, action)` (`botId: null` = every Bot).
+   * Idempotent: returns the existing row unchanged when `(botId, action)` already exists.
+   */
+  addStandingRule(input: { readonly botId: string | null; readonly action: string }): StandingRule {
+    return this.transaction(() => {
+      if (input.botId !== null) this.requireBot(input.botId);
+      const existing = (input.botId === null
+        ? this.db.prepare(`SELECT id, bot_id, action, created_at FROM standing_rules WHERE bot_id IS NULL AND action = ?`).get(input.action)
+        : this.db.prepare(`SELECT id, bot_id, action, created_at FROM standing_rules WHERE bot_id = ? AND action = ?`).get(input.botId, input.action)
+      ) as StandingRuleRecord | undefined;
+      if (existing) return standingRuleOf(existing);
+      const id = `rule-${randomBytes(16).toString('hex')}`;
+      const createdAt = this.now();
+      this.db.prepare(`INSERT INTO standing_rules (id, bot_id, action, created_at) VALUES (?, ?, ?, ?)`)
+        .run(id, input.botId, input.action, createdAt);
+      return { id, botId: input.botId, action: input.action, createdAt };
+    });
+  }
+
+  /** Removes one standing rule by id; never alters already-confirmed cards. */
+  removeStandingRule(id: string): boolean {
+    const { changes } = this.db.prepare(`DELETE FROM standing_rules WHERE id = ?`).run(id);
+    return Number(changes) > 0;
+  }
+
+  /** Returns the matching standing rule for `(botId, action)`, preferring a Bot-specific rule over `botId: null`. */
+  matchingStandingRule(botId: string, action: string): StandingRule | undefined {
+    const row = this.db.prepare(
+      `SELECT id, bot_id, action, created_at FROM standing_rules
+        WHERE action = ? AND (bot_id = ? OR bot_id IS NULL)
+        ORDER BY (bot_id IS NULL) ASC, created_at ASC, id ASC LIMIT 1`,
+    ).get(action, botId) as StandingRuleRecord | undefined;
+    return row ? standingRuleOf(row) : undefined;
   }
 
   private connectorRows(botId: string): BotConnector[] {

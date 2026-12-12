@@ -158,6 +158,7 @@ export interface BotOutcomeContext {
   readonly now: () => number;
   readonly rootBudget: RootBudgetPolicy;
   readonly connector: BotOptions['connector'];
+  readonly matchStandingRule?: BotOptions['matchStandingRule'];
   readonly pendingTurnCancels: Set<string>;
   readonly commitCallback: (
     state: CollaborationState,
@@ -212,6 +213,7 @@ export function commitBotOutcomeInHost(
       }),
       threadRuntime: threadId => state.threads[threadId] && ctx.schedulerFacts(committed, state.threads[threadId]!),
       validateDraft: (action, draft) => ctx.connector.validateDraft?.(action, draft),
+      ...(ctx.matchStandingRule ? { matchStandingRule: ctx.matchStandingRule } : {}),
       ...(watch ? { watch } : {}),
     },
   });

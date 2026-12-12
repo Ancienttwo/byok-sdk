@@ -66,6 +66,8 @@ export const BOT_TURN_OUTCOME_LIMITS = Object.freeze({
   confirmableActionMaxItems: 1,
   confirmableSummaryMaxLength: 300,
   confirmableDraftMaxBytes: 16_384,
+  /** Maximum code points of `propose_rule.reason`. */
+  proposeRuleReasonMaxLength: 200,
   createRoutineMaxItems: 1,
   updateRoutineMaxItems: 1,
   cancelRoutineMaxItems: 2,
@@ -258,6 +260,13 @@ export const botTurnOutcomeFragments = {
       closed({ action: { const: action }, summary: text(L.confirmableSummaryMaxLength), draft }, ['action', 'summary', 'draft']));
     return list(branches.length === 1 ? branches[0]! : { oneOf: branches }, L.confirmableActionMaxItems);
   },
+  /** Bot proposal for a standing auto-confirm rule on a Host confirmable action; only the owner can add it. */
+  proposeRule(o: { actions: NonEmptyIds }): ResultSchema {
+    return {
+      description: 'Propose a standing rule so future instances of this confirmable action auto-confirm without asking. Propose only after the owner confirmed the same action at least twice.',
+      ...closed({ action: oneOfIds(o.actions), reason: text(L.proposeRuleReasonMaxLength) }, ['action', 'reason']),
+    };
+  },
   /** `targets` only for a Main Bot: the Bot itself first, then team Bots. Omitted means the Bot itself. */
   createRoutine(o: { localIds: NonEmptyIds; timeZones: NonEmptyIds; targets?: NonEmptyIds }): ResultSchema {
     return list(closed({
@@ -280,7 +289,7 @@ export const botTurnOutcomeFragments = {
 };
 
 export type BotTurnOutcomeKind =
-  | 'delegate' | 'cancel_delegation' | 'ask_user' | 'confirmable_action' | 'create_routine' | 'update_routine' | 'cancel_routine'
+  | 'delegate' | 'cancel_delegation' | 'ask_user' | 'confirmable_action' | 'propose_rule' | 'create_routine' | 'update_routine' | 'cancel_routine'
   | 'team_note'
   | 'open_thread' | 'message_thread' | 'forward_to_thread' | 'resolve_thread' | 'retitle_thread' | 'retarget_thread'
   | 'react' | 'status_note';
@@ -336,6 +345,7 @@ export type AskUserAction =
   | { readonly question: string; readonly answerKind: 'single_choice';
       readonly options: readonly AskUserOption[]; readonly recommended: string; readonly undoable: boolean; readonly expires?: AskUserExpiry };
 export interface ConfirmableAction<Draft = unknown> { readonly action: string; readonly summary: string; readonly draft: Draft }
+export interface ProposeRuleAction { readonly action: string; readonly reason: string }
 /**
  * No day field: every day. daysOfWeek and dayOfMonth never appear together;
  * month needs dayOfMonth. The bot-turn-outcome.v4 contract enforces this, so
@@ -356,6 +366,7 @@ export interface BotTurnOutcome {
   readonly cancel_delegation?: readonly CancelDelegationAction[];
   readonly ask_user?: AskUserAction;
   readonly confirmable_action?: readonly ConfirmableAction[];
+  readonly propose_rule?: ProposeRuleAction;
   readonly create_routine?: readonly CreateRoutineAction[];
   readonly update_routine?: readonly UpdateRoutineAction[];
   readonly cancel_routine?: readonly CancelRoutineAction[];

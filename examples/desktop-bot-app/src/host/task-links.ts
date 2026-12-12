@@ -20,6 +20,8 @@ export interface InlineApproval {
   readonly undoability: Undoability;
   /** The request's own summary, such as the command or tool it asks to run. Absent when the runtime gave none. */
   readonly summary?: string;
+  /** Host MCP tool governed by Settings › Permissions when approving with `always: true` can write a per-tool allow rule. */
+  readonly tool?: { readonly server: string; readonly tool: string };
 }
 
 /**

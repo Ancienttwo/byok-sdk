@@ -10,8 +10,11 @@ export interface ActivityMethods {
   'activity.cards': { params: undefined; result: ActivityCard[] };
   /** One task's card, such as a conversation Turn's. */
   'activity.card': { params: { taskId: string }; result: ActivityCard };
-  /** Approves exactly this pending approval; a superseded one is refused (`StaleApprovalError`). */
-  'activity.approve': { params: { taskId: string; approvalId: string }; result: null };
+  /**
+   * Approves exactly this pending approval; a superseded one is refused (`StaleApprovalError`).
+   * When `always: true`, also writes the existing per-tool `allow` rule in Settings › Permissions.
+   */
+  'activity.approve': { params: { taskId: string; approvalId: string; always?: boolean }; result: null };
   'activity.reject': { params: { taskId: string; approvalId: string; reason?: string }; result: null };
 }
 

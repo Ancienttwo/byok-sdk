@@ -8,6 +8,7 @@ import { isMainThread, ThreadError, type ThreadRuntimeFacts, type ThreadsState }
 import { addRoutineThread, applyBotForward, applyBotReact, applyMessageThread, applyOpenThread, applyResolveThread, applyRetargetThread,
   applyRetitleThread, refuseClosedThread, type ProviderAvailable } from './thread-actions.js';
 import { isWatchAction, proposeWatch, WatchError, type WatchContext, type WatchesState } from './watches.js';
+import { applyStandingRule, PROPOSE_RULE_ACTION, type MatchStandingRule } from './standing-rules.js';
 
 /**
  * The outcome of one Bot Turn as pure rules (#739 D1): the frozen-schema check, the audit-only cases,
@@ -54,6 +55,12 @@ export interface OutcomePorts {
   onCloseCancel?(turnIds: readonly string[]): void;
   /** User-adjustable per-root duration/cost budget policy (ADR-041 §6.2). Absent uses `DEFAULT_ROOT_BUDGET`. */
   rootBudget?: RootBudgetPolicy;
+  /**
+   * Synchronous standing-rule lookup (ADR-0084). When it returns a rule id for `(botId, action)`, the newly staged
+   * `confirmable_action` card is confirmed immediately with `confirmedBy: 'rule'` and `confirmedRuleId`.
+   * Never invoked for `propose_rule` cards.
+   */
+  matchStandingRule?: MatchStandingRule;
 }
 /** Formats an `ask_user` prompt for delivery, preserving `recommended`, `consequence`, `undoable` and `expires` on `single_choice` (ADR-057 D5/D10, ADR-0082). */
 function formatAskUser(question: AskUserAction): string {
@@ -180,8 +187,8 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
     if (isWatchAction(action.action)) {
       accept('confirmable_action', () => {
         const card = proposeWatch(state, turn, taskId, index, { action: action.action, summary: action.summary, draft }, ports.watch,
-          ports.now(), ports.publish);
-        if (card) ports.deliver?.(turn, `card:${card.id}`, action.summary);
+          ports.now(), ports.publish, ports.matchStandingRule);
+        if (card && card.state === 'pending') ports.deliver?.(turn, `card:${card.id}`, action.summary);
       });
       return;
     }
@@ -191,11 +198,30 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
       return;
     }
     const id = hash([taskId, 'confirmable_action', index]);
-    state.cards[id] = { id, turnId: turn.id, action: { action: action.action, summary: action.summary, draft },
+    const card: Card = { id, turnId: turn.id, action: { action: action.action, summary: action.summary, draft },
       state: 'pending', expiresAt: ports.now() + 86_400_000 };
-    ports.publish(`card:${id}`, json(state.cards[id]));
-    ports.deliver?.(turn, `card:${id}`, action.summary);
+    applyStandingRule(card, turn.botId, ports.matchStandingRule);
+    state.cards[id] = card;
+    ports.publish(`card:${id}`, json(card));
+    if (card.state === 'pending') ports.deliver?.(turn, `card:${id}`, action.summary);
   });
+  if (outcome.propose_rule) {
+    if (main || turn.source === 'watch') {
+      accept('propose_rule', () => {
+        throw new Error(main ? 'Coordinator main Turn cannot propose a standing rule' : 'This Turn cannot propose a standing rule');
+      });
+    } else if (!closed('propose_rule')) {
+      const proposal = outcome.propose_rule;
+      const id = hash([taskId, 'propose_rule']);
+      const draft = json({ botId: turn.botId, action: proposal.action, reason: proposal.reason });
+      // Standing-rule proposals always require owner confirmation; never call matchStandingRule.
+      const card: Card = { id, turnId: turn.id, action: { action: PROPOSE_RULE_ACTION, summary: proposal.reason, draft },
+        state: 'pending', expiresAt: ports.now() + 86_400_000 };
+      state.cards[id] = card;
+      ports.publish(`card:${id}`, json(card));
+      ports.deliver?.(turn, `card:${id}`, proposal.reason);
+    }
+  }
   if (outcome.ask_user && !closed('ask_user')) {
     recordAskUser(state, turn, hash([taskId, 'ask_user']), outcome.ask_user, ports);
   }

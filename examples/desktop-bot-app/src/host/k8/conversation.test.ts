@@ -32,7 +32,8 @@ import { TopicService } from '../groups/service.ts';
 import { groupProfile, hashtags, topicTitle } from '../groups/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
-import { autonomyOf, retainInLedger, stateOf, watchThreadId, wouldDoRows, type ConfirmableSpec, type Watch, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
+import { autonomyOf, PROPOSE_RULE_ACTION, retainInLedger, stateOf, watchThreadId, wouldDoRows, type ConfirmableSpec, type Watch, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
+import { StandingRulesService } from '../rules/service.ts';
 import { Conversation, hostOffer, type ConversationWatches } from './conversation.ts';
 import { waitForTurnEnd } from '../../../../../scripts/testing/host-turn.ts';
 
@@ -2377,4 +2378,119 @@ describe('create_bot confirmation card & #3019 autonomy', () => {
       expect(fx.store.roster().bots).toEqual([]);
     }
   }, 30_000);
+
+  it('standing rules: Bot proposes -> owner card -> rule auto-confirms -> removal preserves confirmed cards -> always: true adds rule (ADR-0084)', async () => {
+    let createdCount = 0;
+    const models = [{ id: 'default', label: 'Pi Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }];
+    const fx = await open(false, {
+      draftChoices: () => createBotDraftChoices({ models: ['default'], tools: [], skills: [] }),
+      botCreator: store => (port, live) => createBotConnector({
+        store,
+        models: () => models,
+        toolsets: { exclusive: async run => await run(), checkBotToolsets: () => undefined },
+        skills: { exclusive: async run => await run(() => undefined) },
+        hasResources: () => false,
+        changed: () => {},
+        closed: () => false,
+        newBotId: () => `auto-bot-${++createdCount}`,
+      }, port, live),
+    });
+    const changed = vi.fn();
+    const standingRules = new StandingRulesService(fx.store, changed);
+    const service = new ConversationService({
+      deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive,
+      checkToolsets: () => undefined, conversation: fx.conversation, store: fx.store, server: fx.server,
+      brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }),
+      models: () => models, changed, toolLabels: noLabels, skillLabels: noLabels, standingRules,
+    });
+    const drainActionResult = async (threadId: string, seen: Set<string>) => {
+      const turnId = await vi.waitFor(async () => {
+        await fx.conversation.bot.drain();
+        const turn = Object.values(fx.conversation.bot.snapshot().turns)
+          .find(row => row.threadId === threadId && row.source === 'action_result' && !seen.has(row.id));
+        if (!turn) throw new Error('Expected action_result Turn');
+        return turn.id;
+      }, { timeout: 10_000 });
+      seen.add(turnId);
+      await (await running(fx, turnId)).finish({}, true, 'Noted.');
+      await ended(fx, turnId);
+    };
+    const seenResults = new Set<string>();
+    try {
+      await fx.conversation.saveBot(WRITER);
+      const { threadId } = await service.openThread({ requestId: 'rules-flow', botId: WRITER.id, title: 'Rules' });
+
+      // 1. Bot emits propose_rule -> always pending owner card; Bot never writes a rule directly.
+      const t1 = (await service.send({ actionId: 'sr-1', botId: WRITER.id, threadId, text: 'Propose rule' })).turnId;
+      await (await running(fx, t1)).finish({
+        propose_rule: { action: CREATE_BOT_ACTION, reason: 'Owner confirmed create_bot twice' },
+      }, true, 'Should I auto-confirm future create_bot cards?');
+      await ended(fx, t1);
+      expect(standingRules.list()).toEqual([]);
+      const propCard = Object.values(fx.conversation.bot.snapshot().cards).find(c => c.action.action === PROPOSE_RULE_ACTION)!;
+      expect(propCard.state).toBe('pending');
+      const view1 = await service.view({ botId: WRITER.id, threadId });
+      expect(view1.thread!.items.find(item => item.kind === 'card' && item.id === propCard.id)).toMatchObject({
+        subject: { kind: 'rule_proposal', botId: WRITER.id, action: CREATE_BOT_ACTION, reason: 'Owner confirmed create_bot twice' },
+        undoability: 'undoable',
+      });
+      await expect(service.decideCard({ cardId: propCard.id, decision: 'confirmed', always: true }))
+        .rejects.toMatchObject({ code: 'invalid_params' });
+
+      // Owner confirms the proposal card -> standing rule added for (WRITER, create_bot).
+      await service.decideCard({ cardId: propCard.id, decision: 'confirmed' });
+      await vi.waitFor(() => expect(fx.conversation.bot.snapshot().cards[propCard.id]?.conclusion).toBe('succeeded'));
+      expect(fx.conversation.bot.snapshot().cards[propCard.id]?.confirmedBy).toBe('owner');
+      const addedRules = standingRules.list();
+      expect(addedRules).toHaveLength(1);
+      const rule = addedRules[0]!;
+      expect(rule).toMatchObject({ botId: WRITER.id, action: CREATE_BOT_ACTION });
+      await drainActionResult(threadId, seenResults);
+
+      // 2. Next matching confirmable_action auto-confirms immediately with confirmedBy: 'rule' + confirmedRuleId.
+      const draft = { name: 'AutoBot', role: 'Helper', persona: 'Concise.', model: 'default', tools: [], skills: [], autonomy: 'observe' as const };
+      const t2 = (await service.send({ actionId: 'sr-2', botId: WRITER.id, threadId, text: 'Create AutoBot' })).turnId;
+      await (await running(fx, t2)).finish({
+        confirmable_action: [{ action: CREATE_BOT_ACTION, summary: 'Create AutoBot', draft }],
+      }, true, 'Creating AutoBot.');
+      await ended(fx, t2);
+      const autoCard = Object.values(fx.conversation.bot.snapshot().cards).find(c => c.action.action === CREATE_BOT_ACTION)!;
+      await vi.waitFor(() => expect(fx.conversation.bot.snapshot().cards[autoCard.id]?.conclusion).toBe('succeeded'));
+      expect(fx.conversation.bot.snapshot().cards[autoCard.id]).toMatchObject({
+        state: 'confirmed', confirmedBy: 'rule', confirmedRuleId: rule.id, result: { botId: 'auto-bot-1' },
+      });
+      const view2 = await service.view({ botId: WRITER.id, threadId });
+      expect(view2.thread!.items.find(item => item.kind === 'card' && item.id === autoCard.id)).toMatchObject({
+        confirmedBy: 'rule', confirmedRuleId: rule.id, phase: 'succeeded',
+      });
+      await drainActionResult(threadId, seenResults);
+
+      // 3. Removing the rule leaves already-confirmed cards intact; next matching card stays pending.
+      expect(standingRules.remove(rule.id)).toBe(true);
+      expect(standingRules.list()).toEqual([]);
+      expect(fx.conversation.bot.snapshot().cards[autoCard.id]).toMatchObject({
+        state: 'confirmed', confirmedBy: 'rule', confirmedRuleId: rule.id, conclusion: 'succeeded',
+      });
+      const t3 = (await service.send({ actionId: 'sr-3', botId: WRITER.id, threadId, text: 'Create SecondBot' })).turnId;
+      await (await running(fx, t3)).finish({
+        confirmable_action: [{ action: CREATE_BOT_ACTION, summary: 'Create SecondBot', draft: { ...draft, name: 'SecondBot' } }],
+      }, true, 'Confirm to create SecondBot.');
+      await ended(fx, t3);
+      const manualCard = Object.values(fx.conversation.bot.snapshot().cards)
+        .find(c => c.action.action === CREATE_BOT_ACTION && c.id !== autoCard.id)!;
+      expect(manualCard.state).toBe('pending');
+      await expect(service.decideCard({ cardId: manualCard.id, decision: 'rejected', always: true }))
+        .rejects.toMatchObject({ code: 'invalid_params' });
+      expect(fx.conversation.bot.snapshot().cards[manualCard.id]?.state).toBe('pending');
+
+      // 4. Confirming with always: true confirms the card (confirmedBy: 'owner') AND adds a standing rule.
+      await service.decideCard({ cardId: manualCard.id, decision: 'confirmed', always: true });
+      await vi.waitFor(() => expect(fx.conversation.bot.snapshot().cards[manualCard.id]?.conclusion).toBe('succeeded'));
+      expect(fx.conversation.bot.snapshot().cards[manualCard.id]?.confirmedBy).toBe('owner');
+      expect(fx.conversation.bot.snapshot().cards[manualCard.id]?.confirmedRuleId).toBeUndefined();
+      expect(standingRules.list()).toEqual([expect.objectContaining({ botId: WRITER.id, action: CREATE_BOT_ACTION })]);
+    } finally {
+      service.close();
+    }
+  }, 60_000);
 });
