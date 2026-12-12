@@ -943,7 +943,7 @@ it.each([
     const file = path.join(root, 'store.sqlite');
     await write(file);
     const before = await readFile(file);
-    expect(() => HostStore.open(file)).toThrow(/reads only schema 17\. Start fresh/);
+    expect(() => HostStore.open(file)).toThrow(/reads schema 18 and migrates schema 17\. Start fresh/);
     expect(await readFile(file)).toEqual(before);
   } finally {
     await rm(root, { recursive: true, force: true });
