@@ -6271,7 +6271,7 @@ product meter. Downstream Hosts supply those extensions through
 - Reserved product toolsets are read-only bridge rows. `permissions.view`
   returns the revision, locked product toolsets and current per-tool decisions.
   `permissions.setToolDecision` atomically stores owner overrides in
-  `host/permissions.json` (schema 2). The daemon resolves MCP tool rules for
+  `host/permissions.json` (schema 3). The daemon resolves MCP tool rules for
   each offer using those decisions and the Bot's selected toolsets. Tool
   approvals use the ordinary owner approval path.
 - [#2938](https://github.com/aimpact-inc/byok-sdk/issues/2938) removed request

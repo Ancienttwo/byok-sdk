@@ -69,6 +69,7 @@ On macOS, desktop control requires Accessibility and Screen Recording permission
 | agent-browser | `agent-browser` | [`cli/src/mcp.rs` at v0.45.0](https://github.com/vercel-labs/agent-browser/blob/v0.45.0/cli/src/mcp.rs) |
 | agent-desktop (legacy) | `agent-desktop` | [`src/mcp/mod.rs` at v1.4.0](https://github.com/vercel-labs/agent-desktop/blob/v1.4.0/src/mcp/mod.rs) |
 | Cua Driver | `cua-driver` | [`initialize_result()` in `cua-driver-core/src/protocol.rs` at `cua-driver-rs-v0.73.0`](https://github.com/trycua/cua/blob/cua-driver-rs-v0.73.0/libs/cua-driver/rust/crates/cua-driver-core/src/protocol.rs) |
+| Host effects proxy | `byok-desktop-browser` / `byok-desktop-computer` | `runEffectsMcpProxy` in `examples/desktop-bot-app/src/effects/runner/mcp-proxy.ts` |
 
 - The probe identifies the server rather than testing its health: a server that fails to start, exits or does not answer within `IDENTIFY_TIMEOUT_MS` (10 seconds) is not identified and is checked again on the next save, reload or Host start.
 - At Host start, an external-effect server found in a hand-edited registry file prevents startup with the refusal error and file path until removed.

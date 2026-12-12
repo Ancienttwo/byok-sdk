@@ -21,7 +21,7 @@ const disk = z.strictObject({ schemaVersion: z.literal(SCHEMA_VERSION), revision
  * that. Remove this path under the condition in #3135.
  */
 const diskV2 = z.strictObject({ schemaVersion: z.literal(2), revision: expectedRevision, tools: tools.optional() });
-const V2_SERVER_NAMES: Readonly<Record<string, string>> = { 'agent-browser': BROWSER_TOOLSET_ID, 'cua-driver': DESKTOP_TOOLSET_ID };
+const V2_SERVER_NAMES: ReadonlyMap<string, string> = new Map([['agent-browser', BROWSER_TOOLSET_ID], ['cua-driver', DESKTOP_TOOLSET_ID]]);
 const setTool = z.strictObject({ expectedRevision, server: toolName, tool: toolName, decision: decision.nullable() });
 export type PermissionsFile = z.infer<typeof disk>;
 
@@ -55,20 +55,22 @@ export async function readPermissions(file: string): Promise<PermissionsFile> {
   if (current.success) return current.data;
   const v2 = diskV2.safeParse(raw);
   if (!v2.success) throw damaged();
-  const migrated: PermissionsFile = { schemaVersion: SCHEMA_VERSION, revision: v2.data.revision };
+  let tools: Record<string, z.infer<typeof decision>> | undefined;
   if (v2.data.tools !== undefined) {
-    const renamed: Record<string, z.infer<typeof decision>> = {};
+    tools = Object.create(null) as Record<string, z.infer<typeof decision>>;
     for (const [key, value] of Object.entries(v2.data.tools)) {
       const slash = key.indexOf('/');
-      const server = V2_SERVER_NAMES[key.slice(0, slash)];
-      const next = slash > 0 && server !== undefined ? `${server}${key.slice(slash)}` : key;
-      if (Object.hasOwn(renamed, next)) throw damaged();
-      renamed[next] = value;
+      const server = slash > 0 ? V2_SERVER_NAMES.get(key.slice(0, slash)) : undefined;
+      const next = server === undefined ? key : `${server}${key.slice(slash)}`;
+      if (Object.hasOwn(tools, next)) throw damaged();
+      tools[next] = value;
     }
-    migrated.tools = renamed;
   }
-  await writeJsonAtomically(file, migrated);
-  return migrated;
+  // A renamed key can outgrow the schema; refuse it now rather than write a file the next start rejects.
+  const migrated = disk.safeParse({ schemaVersion: SCHEMA_VERSION, revision: v2.data.revision, ...(tools === undefined ? {} : { tools }) });
+  if (!migrated.success) throw damaged();
+  await writeJsonAtomically(file, migrated.data);
+  return migrated.data;
 }
 
 function params<T>(schema: z.ZodType<T>, raw: unknown): T {

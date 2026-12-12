@@ -2426,6 +2426,14 @@ describe('ADR-065 Host bridge', () => {
     expect(catalog.find(row => row.tool === 'kill_app')).toMatchObject({ server: 'byok-desktop-computer', access: 'high-risk', decision: 'deny' });
   });
 
+  it('keeps a version 2 key whose server is an Object.prototype name as it is', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'permissions-v2-'));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'permissions.json');
+    await writeFile(file, JSON.stringify({ schemaVersion: 2, revision: 0, tools: { 'constructor/x': 'deny', 'toString/y': 'ask' } }));
+    await expect(readPermissions(file)).resolves.toEqual({ schemaVersion: 3, revision: 0, tools: { 'constructor/x': 'deny', 'toString/y': 'ask' } });
+  });
+
   it('refuses a version 2 permissions file whose renamed key already exists, without writing to it', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'permissions-v2-'));
     onTestFinished(() => rm(dir, { recursive: true, force: true }));

@@ -322,7 +322,7 @@ it('refuses a tool call waiting on installation when switched off, even after sw
 it('registers assertion-enabled toolsets and keeps approval prompts in the runner', () => {
   const reserved = effectsReservedToolsets({ command: '/app/host', args: ['byok-effects-runner'] }, SERVER_URL);
   expect(Object.keys(reserved).sort()).toEqual([BROWSER_TOOLSET_ID, DESKTOP_TOOLSET_ID]);
-  // A user's own codex server under a vendor name must not share a task server's name, or codex refuses the start (#3134).
+  // A user's own codex server under a vendor name must not share a task server's name, or codex refuses the start.
   const taskServers = Object.values(reserved).flatMap(toolset => Object.keys(toolset.mcpServers));
   expect(taskServers.filter(name => ['agent-browser', 'agent-desktop', 'cua-driver'].includes(name))).toEqual([]);
   expect(reserved[BROWSER_TOOLSET_ID]).toEqual({
