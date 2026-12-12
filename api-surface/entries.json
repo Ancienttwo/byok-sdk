@@ -2274,6 +2274,7 @@
   "@byok-sdk/core": {
     "kind": "exports",
     "policy": {
+      "portableQuickJS": true,
       "purpose": "Shared contracts and validation",
       "budgetBytes": 107783,
       "zod": true,
@@ -2330,6 +2331,7 @@
   "@byok-sdk/core/crypto": {
     "kind": "exports",
     "policy": {
+      "portableQuickJS": true,
       "purpose": "Single portable WebCrypto entry: one-shot HPKE, Ed25519, P-256 ECDSA/ECDH, HMAC",
       "budgetBytes": 20500,
       "zod": false,
@@ -2394,6 +2396,7 @@
   "@byok-sdk/core/provider-model": {
     "kind": "exports",
     "policy": {
+      "portableQuickJS": true,
       "purpose": "Shared provider model validation and failure classification",
       "budgetBytes": 1533,
       "zod": false,
@@ -2427,6 +2430,7 @@
   "@byok-sdk/core/sealed-payload": {
     "kind": "exports",
     "policy": {
+      "portableQuickJS": true,
       "purpose": "Sealed payload v1 byte rules",
       "budgetBytes": 173018,
       "zod": true,
@@ -2663,6 +2667,7 @@
   "@byok-sdk/keys/model-route": {
     "kind": "exports",
     "policy": {
+      "portableQuickJS": true,
       "purpose": "Headless Pi model route: choices, linkage, field errors and submission",
       "budgetBytes": 357535,
       "zod": true,
@@ -2747,6 +2752,7 @@
   "@byok-sdk/keys/pi-catalog": {
     "kind": "exports",
     "policy": {
+      "portableQuickJS": true,
       "purpose": "Pinned pi-ai catalog lookup for pi_model",
       "budgetBytes": 326782,
       "zod": true,
@@ -2950,6 +2956,7 @@
   "@byok-sdk/protocol/agent-memory": {
     "kind": "exports",
     "policy": {
+      "portableQuickJS": true,
       "purpose": "Agent memory Host contract; schema-free",
       "budgetBytes": 1560,
       "zod": false,
@@ -2983,6 +2990,7 @@
   "@byok-sdk/protocol/constants": {
     "kind": "exports",
     "policy": {
+      "portableQuickJS": true,
       "purpose": "Schema-free protocol values",
       "budgetBytes": 11118,
       "zod": false,
@@ -3045,6 +3053,7 @@
   "@byok-sdk/protocol/report-layout": {
     "kind": "exports",
     "policy": {
+      "portableQuickJS": true,
       "purpose": "Report layout layer (dynamic_report.v1): spec, limits, validator, patches, retry, envelope",
       "budgetBytes": 33303,
       "zod": true,
@@ -3133,6 +3142,7 @@
   "@byok-sdk/protocol/watch": {
     "kind": "exports",
     "policy": {
+      "portableQuickJS": true,
       "purpose": "Watch catalog and ingress channels, numeric conditions, schedule, usage and watch-inbox.v1 contract",
       "budgetBytes": 39724,
       "zod": false,
