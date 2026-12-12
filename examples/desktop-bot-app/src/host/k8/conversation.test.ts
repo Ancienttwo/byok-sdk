@@ -346,6 +346,13 @@ it('sends a new action on a folded widget and projects acceptance only after bin
   expect(fx.conversation.bot.snapshot().turns[turnId]?.request).toBe(choiceText);
   expect(fx.store.transcript(mainThreadId(WRITER.id)).at(-1)).toMatchObject({ kind: 'input', actionId: 'choice-1', turnId, text: choiceText });
   expect(fx.store.widgets(WRITER.id)[0]).toMatchObject({ id: submission.widgetId, record: { rev: 1 }, acceptedActions: ['choose'] });
+  // The same submission again replays the first acceptance at the same rev.
+  const input = vi.spyOn(fx.conversation.bot, 'input');
+  try {
+    await expect(fx.conversation.submitWidgetAction(submission)).resolves.toBe(turnId);
+    expect(input).not.toHaveBeenCalled();
+    expect(fx.store.widgets(WRITER.id)[0]).toMatchObject({ record: { rev: 1 }, acceptedActions: ['choose'] });
+  } finally { input.mockRestore(); }
 });
 
 it('replays the original input after a revision removes the action and option', async () => {
