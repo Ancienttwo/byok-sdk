@@ -56,7 +56,7 @@ Gate 1 counts a Turn as formed when it creates a report or raises an existing re
 | pi | en | 8 / 8 | 8 / 8 | 8 / 8 | 6 / 48 = 0.13 | ≤ 0.25 |
 | pi | zh-Hans | 8 / 8 | 8 / 8 | 8 / 8 | 4 / 46 = 0.09 | ≤ 0.25 |
 
-The fresh-session variant runs only `dashboard-extension`, which has more patching than the other scenarios, so its ratios are not directly comparable with the thresholds: claude formed 8 / 8 and was refused 7 / 42 = 0.17, codex 7 / 8 and 0.21, Pi 8 / 8 and 0.10. The main dataset's own `dashboard-extension` runs, resumed and fresh together, were refused at claude 0.13, codex 0.25 and Pi 0.12.
+The fresh-session variant runs only `dashboard-extension`, which has more patching than the other scenarios, so its ratios are not directly comparable with the thresholds: claude formed 8 / 8 and was refused 7 / 42 = 0.17, codex 7 / 8 and 0.21, Pi 8 / 8 and 0.10. The main dataset's own `dashboard-extension` runs, resumed and fresh together, were refused at claude 0.13, codex 0.25 and Pi 0.12. The baseline's `dashboard-extension` runs (§15.2) were refused at claude 3 / 20 = 0.15, codex 5 / 23 = 0.22 and Pi 3 / 22 = 0.14.
 
 Gates 3–6 over the same runs:
 
@@ -86,7 +86,12 @@ All datasets together (main, fresh-session, targeted rerun). The rate is over th
 | pi | `WIDGET_INVALID` (`unsupported_number`) | 16 | 16 / 120 `render_widget` = 0.13 |
 | pi | `REPORT_SPEC_INVALID` (`schema`) on `patch_report` | 2 | 2 / 15 |
 
-**Figure refusals (`evidence_unsupported`).** 35 in all: claude 15, codex 4, Pi 16. The next attempt at the same surface was accepted in 35 of 35, so every figure refusal was fixed in one retry.
+**Figure refusals (`evidence_unsupported`).** 35 in all: claude 15, codex 4, Pi 16. Two pairings were scored over the same records:
+
+- The next call of the same tool in the Turn (the rule published before the runs): accepted in 35 of 35.
+- The next attempt at the same surface: the next `render_widget` of the same component, the next `compose_report`, or the next `patch_report` of the same report. Accepted in 35 of 35.
+
+The second is the measure of a one-retry fix, because a Turn renders several cards and the next `render_widget` is often another card. Both agree, so every figure refusal was fixed in one retry.
 
 - All 33 card refusals (`WIDGET_INVALID`, `unsupported_number`, at `/props`) were a period count in a card title: "近 60 個交易日", "Last 60 Sessions", "60-Session ...". The retry dropped the count ("近期", "Daily closing price").
 - claude's two report refusals were a rescaled figure in a narrative: "約 139 億港元" for revenue the block shows as 13,900 HKD million.
@@ -153,9 +158,9 @@ No raw-value key; all cited texts resolved; every driven retry unchanged; the de
 
 ## 6. Follow-ups
 
-- **Executor self-resolve.** An executor thread that resolves itself after one Turn turns a natural follow-up into a refused send until the user reopens it (§4.1). Whether the guidance should hold off when the Turn produced an editable artifact (a report or widget) is a K8 decision, not gen-ui.
-- **Card title period counts.** Every engine wrote "last 60 sessions" into a price or relative-performance card title and was refused once (§3.1). A steer in the `render_widget` description, or an exemption for a period count that matches the bound series length, would remove the most common figure refusal.
-- **codex snapshot ambiguity.** codex fetches the same dataset twice and then cannot reference either result unambiguously (§4.3).
+- **Executor self-resolve, #3144.** An executor thread that resolves itself after one Turn turns a natural follow-up into a refused send until the user reopens it (§4.1). #3144's post-merge real-model check re-scores gate 1 and the in-place Turn 2 edit on the resumed path for claude and codex.
+- **Card title period counts, #3148.** Every engine wrote "last 60 sessions" into a price or relative-performance card title and was refused once (§3.1). A steer in the `render_widget` description, or an exemption for a period count that matches the bound series length, would remove the most common figure refusal.
+- **codex snapshot ambiguity, #3147.** codex fetches the same dataset twice and then cannot reference either result unambiguously (§4.3). The rate is 2 of 20 Turn 1s here and 1 of 24 codex Turns in the baseline. The `snapshotRef` schema, its description and the ambiguity rule are unchanged since §13.
 - **`cua-driver` name collision** with a user's own codex MCP server: #3134 / PR #3136.
 
 ## 7. Reproduce
