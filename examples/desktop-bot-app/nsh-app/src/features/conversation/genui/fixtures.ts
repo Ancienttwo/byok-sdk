@@ -227,22 +227,31 @@ export const REPORT_COMPONENTS: readonly Component[] = [
   },
 ];
 
-const reportSurface = (rev: number) =>
-  surfaceOf("r1", rev, REPORT_COMPONENTS, {
-    bindings: { b_compare: COMPARE_SNAPSHOT, b_statement: STATEMENT_SNAPSHOT },
-    status: { compare: "ready", statement: "ready" },
+const reportSurface = (key: string, rev: number, statement: BlockStatus) =>
+  surfaceOf(key, rev, REPORT_COMPONENTS, {
+    bindings: statement === "failed" ? { b_compare: COMPARE_SNAPSHOT } : { b_compare: COMPARE_SNAPSHOT, b_statement: STATEMENT_SNAPSHOT },
+    status: { compare: "ready", statement },
   });
 
-export const READY: { readonly item: Omit<ReportViewItem, "folded">; readonly read: ReportSurfaceRead } = {
+type ReportFixture = { readonly item: Omit<ReportViewItem, "folded">; readonly read: ReportSurfaceRead };
+
+const report = (key: `r${number}`, statement: BlockStatus): ReportFixture => ({
   item: {
     kind: "report",
-    key: "r1",
+    key,
     rev: 1,
     title: TEXT.title,
-    envelope: { itemId: "r1", presentation: "report", rev: 1, digest: "d".repeat(64), blockCount: 2, readyBlockCount: 2, degradedBlockCount: 0, asOf: "2026-03-27" },
+    envelope: {
+      itemId: key, presentation: "report", rev: 1, digest: "d".repeat(64),
+      blockCount: 2, readyBlockCount: statement === "ready" ? 2 : 1, degradedBlockCount: statement === "ready" ? 0 : 1, asOf: "2026-03-27",
+    },
   },
-  read: { rev: 1, surface: reportSurface(1) },
-};
+  read: { rev: 1, surface: reportSurface(key, 1, statement) },
+});
+
+export const READY = report("r1", "ready");
+/** r2: the statement block failed, so it offers Retry. */
+export const FAILED = report("r2", "failed");
 
 /** What `thread.report` answers for `itemKey`. */
-export const readOf = (itemKey: string): ReportSurfaceRead | undefined => (itemKey === "r1" ? READY.read : undefined);
+export const readOf = (itemKey: string): ReportSurfaceRead | undefined => [READY, FAILED].find((fixture) => fixture.item.key === itemKey)?.read;

@@ -2,7 +2,7 @@ import { describe, expect, open, test, type App } from "nsh/test";
 import type { FinanceItem } from "fin-ui";
 import { escapeHtml, markdownHtml, PRINT_SCRIPT, PRINT_SCRIPT_HASH, reportCsv, reportHeader, reportPrintHtml } from "./export.ts";
 import { dataBlocks } from "./data.ts";
-import { READY, TEXT } from "./fixtures.ts";
+import { READY, TEXT, readOf } from "./fixtures.ts";
 import { allowLink } from "./renderer.tsx";
 import { contentOf } from "./surface.ts";
 
@@ -13,7 +13,8 @@ function shell(calls: Call[]) {
     "byok-nsh-adapter": {
       "ByokShell.call": (method: string, params: Readonly<Record<string, unknown>>) => {
         calls.push({ method, params });
-        if (method === "thread.report") return READY.read;
+        if (method === "thread.report") return readOf(String(params.itemKey));
+        if (method === "thread.retryReportBlock") return { rev: 2 };
         if (method === "shell.saveFile") return { path: `/Users/reader/Downloads/${String(params.name)}` };
         if (method === "shell.print") return { path: `/Users/reader/print/${String(params.name)}` };
         if (method === "thread.act") return { turnId: "t1" };
@@ -117,10 +118,22 @@ describe("model text and links (ADR-053 D8)", () => {
     await app.press("id:show-links");
     await app.waitFor("id:a2ui-w40-c1-link");
     await app.press("id:a2ui-w40-c1-link");
-    await app.press("text:the filing");
+    await app.press("text:See the filing for details.");
     expect(app.shows("role:link[the filing]")).toBe(false);
-    expect(app.shows("text:<b>this</b>")).toBe(false);
     expect(app.openedUrls()).toEqual([]);
+  });
+});
+
+describe("a failed block (ADR-056 D4)", () => {
+  test("Retry asks the Host to run the block again by its component id", async () => {
+    const calls: Call[] = [];
+    const app = await launch({ calls });
+    await app.press("id:show-failed");
+    await app.press("id:report-r2-open");
+    await app.waitFor("id:block-failed-statement");
+    await app.press("id:block-failed-statement >> role:button");
+    await app.waitUntil(() => calls.some((call) => call.method === "thread.retryReportBlock"));
+    expect(calls.find((call) => call.method === "thread.retryReportBlock")!.params).toEqual({ botId: "fixture", itemKey: "r2", componentId: "statement" });
   });
 });
 

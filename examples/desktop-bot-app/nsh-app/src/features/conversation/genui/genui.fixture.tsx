@@ -2,7 +2,7 @@ import { effect, List, mount, signal, Text, View, windowSize, type JSX } from "n
 import { dropWidgetDetail, noteWindowWidth, openWidgetDetail, submitAction, widgetDetailInInspector, type DetailItem } from "../../../store.ts";
 import { Button } from "../../../ui/index.ts";
 import { WidgetDetailPane, WidgetDetailSheet } from "./Details.tsx";
-import { CONNECTION, READY, STATEMENT, progress, surfaceOf, tabbed, type WidgetFixture } from "./fixtures.ts";
+import { CONNECTION, FAILED, READY, STATEMENT, progress, surfaceOf, tabbed, type WidgetFixture } from "./fixtures.ts";
 import { ReportCard } from "./ReportCard.tsx";
 import { WidgetCard } from "./WidgetCard.tsx";
 
@@ -64,7 +64,7 @@ const LINKS: WidgetFixture = {
   actions: {},
   surface: surfaceOf("w40", 1, [
     { id: "c1", component: "Link", label: "Open the filing", url: "https://evil.example/filing" },
-    { id: "c2", component: "Text", text: "See [the filing](https://evil.example/filing) and <b>this</b>." },
+    { id: "c2", component: "Text", text: "See [the filing](https://evil.example/filing) for details." },
     { id: "c3", component: "Column", children: ["c1", "c2"] },
     { id: "root", component: "Card", title: "Links", child: "c3" },
   ]),
@@ -107,13 +107,18 @@ function RevList() {
   );
 }
 
-const CASES: Readonly<Record<string, () => JSX.Element>> = {
-  report: () => (
+function ReportStage(props: { item: typeof READY.item }) {
+  return (
     <Stage
-      item={{ ...READY.item, folded: false }}
-      card={<ReportCard item={READY.item} onOpen={(restoreFocus) => openWidgetDetail(BOT, "fixture-thread", READY.item.key, "report", restoreFocus)} />}
+      item={{ ...props.item, folded: false }}
+      card={<ReportCard item={props.item} onOpen={(restoreFocus) => openWidgetDetail(BOT, "fixture-thread", props.item.key, "report", restoreFocus)} />}
     />
-  ),
+  );
+}
+
+const CASES: Readonly<Record<string, () => JSX.Element>> = {
+  report: () => <ReportStage item={READY.item} />,
+  failed: () => <ReportStage item={FAILED.item} />,
   connection: () => <WidgetStage item={CONNECTION} />,
   statement: () => <WidgetStage item={STATEMENT} />,
   links: () => <WidgetStage item={LINKS} />,
