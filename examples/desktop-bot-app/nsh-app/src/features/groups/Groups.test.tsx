@@ -29,10 +29,12 @@ const topicView = (topicId: string): TopicView => ({
     { kind: "reply", id: "reply:2", botId: "reader", text: "Sources check out.", at: Date.now() - 30_000 },
   ],
   workers: [
-    { botId: "writer", calledBy: "user", status: "ready_for_review", threads: [{ threadId: "thread-w1", title: "Gather news", status: "resolved" }] },
-    { botId: "reader", calledBy: "writer", status: "working", threads: [] },
+    { botId: "writer", calledBy: "user", status: "ready_for_review", threads: [{ threadId: "thread-w1", title: "Gather news", status: "resolved", lastAt: Date.now() - 60_000 }], lastAt: Date.now() - 60_000 },
+    { botId: "reader", calledBy: "writer", status: "working", threads: [], lastAt: Date.now() - 30_000 },
   ],
   mainBotId: "writer",
+  decisions: [],
+  lastSeenAt: null,
 });
 
 /** A started shell whose Host runs and keeps groups in memory: `group.save` adds or edits one, `group.post` posts. */

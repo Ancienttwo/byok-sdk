@@ -1,5 +1,5 @@
-import { formatListTime, formatNames, t, tCount } from "../../i18n.ts";
-import { cleanup, Scroll, signal, Text, View } from "nsh";
+import { formatAgo, formatListTime, formatNames, t, tCount } from "../../i18n.ts";
+import { cleanup, effect, Scroll, signal, Text, View } from "nsh";
 import { shortcutLabel } from "../../desktop.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import {
@@ -21,9 +21,11 @@ import {
   selectedGroupView,
   selectedTopicId,
   selectedTopicView,
+  similarTopics,
   topicRead,
 } from "../../store.ts";
-import type { GroupView, TopicItem, TopicSummary, TopicView, TopicWorker } from "../../../../src/host/groups/view.ts";
+import type { GroupView, SimilarTopic, TopicDecision, TopicItem, TopicSummary, TopicView, TopicWorker } from "../../../../src/host/groups/view.ts";
+import { STALL_MS } from "../threads/Inbox.tsx";
 import { createCommand } from "../conversation/command.ts";
 import { statusText } from "../threads/copy.ts";
 import { StatusGlyph } from "../threads/StatusGlyph.tsx";
@@ -34,7 +36,7 @@ import { InspectorShowButton } from "../shell/InspectorToggle.tsx";
 import { SidebarToggle } from "../shell/SidebarToggle.tsx";
 import {
   Badge, Button, Collapsible, CollapsibleTrigger, DropdownMenu, DropdownMenuItem, Icon, InputGroup, InputGroupAddon,
-  InputGroupTextarea, Spinner, showAlertDialog,
+  InputGroupTextarea, Spinner, showAlertDialog, type IconName,
 } from "../../ui/index.ts";
 import { BotAvatar, MarkdownView } from "../../components/index.ts";
 import { cn } from "../../ui/utils.tsx";
@@ -304,8 +306,9 @@ function TopicScreen() {
           {(view) => (
             <View class="gap-5">
               <Workers view={view()} />
+              <Decisions decisions={view().decisions} />
               <View role="list" accessibilityLabel={t("groups.items")} class="gap-0 pt-2">
-                <Each of={speakerRuns(view().items)} key={(run) => run.key}>
+                <Each of={speakerRuns(view().items, view().lastSeenAt)} key={(run) => run.key}>
                   {(run) => <SpeakerRun run={run()} />}
                 </Each>
               </View>
@@ -413,6 +416,9 @@ function Workers(props: { view: TopicView }) {
   );
 }
 
+/** Working with no new row for {@link STALL_MS}: the same "may be stuck" the overview's inbox shows. */
+const stalled = (status: string, lastAt: number) => status === "working" && Date.now() - lastAt >= STALL_MS;
+
 function WorkerRow(props: { worker: TopicWorker }) {
   return (
     <View testID={`topic-worker-${props.worker.botId}`} class="gap-1.5">
@@ -420,6 +426,9 @@ function WorkerRow(props: { worker: TopicWorker }) {
         <BotAvatar size="xs" bot={botById(props.worker.botId) ?? { name: props.worker.botId }} />
         <Text class="text-sm font-medium text-foreground">{nameOf(props.worker.botId)}</Text>
         <View class="flex-1" />
+        <If when={stalled(props.worker.status, props.worker.lastAt)}>
+          <StalledMark testID={`topic-worker-${props.worker.botId}-stalled`} lastAt={props.worker.lastAt} />
+        </If>
         <StatusGlyph status={props.worker.status} />
         <Text testID={`topic-worker-${props.worker.botId}-status`} class="text-xs text-muted-foreground">{statusText(props.worker.status)}</Text>
       </View>
@@ -437,6 +446,11 @@ function WorkerRow(props: { worker: TopicWorker }) {
               >
                 <StatusGlyph status={thread().status} />
                 <Text class="text-xs text-foreground line-clamp-1">{thread().title}</Text>
+                <If when={stalled(thread().status, thread().lastAt)}>
+                  <View testID={`topic-thread-${thread().threadId}-stalled`}>
+                    <Icon name="clock" class="size-3.5 text-warning" />
+                  </View>
+                </If>
               </Button>
             )}
           </Each>
@@ -444,6 +458,74 @@ function WorkerRow(props: { worker: TopicWorker }) {
       </If>
     </View>
   );
+}
+
+/** "Quiet for 40 min": a clock and the time since the last row, in the warning colour. */
+function StalledMark(props: { testID: string; lastAt: number }) {
+  return (
+    <View testID={props.testID} accessible accessibilityLabel={t("groups.stalled", { time: formatAgo(props.lastAt) })} class="flex-row items-center gap-1">
+      <Icon name="clock" class="size-3.5 text-warning" />
+      <Text class="text-xs text-warning tabular-nums">{formatAgo(props.lastAt)}</Text>
+    </View>
+  );
+}
+
+const DECISION_ICON: Readonly<Record<TopicDecision["kind"], IconName>> = {
+  choice: "circle-check",
+  text: "message-square",
+  approve: "check",
+  decline: "x",
+};
+
+/**
+ * What was decided in this topic, oldest first (#3049): the question muted, the answer beside it, a clock when the
+ * question expired into its default and a shield when a standing rule approved it.
+ */
+function Decisions(props: { decisions: readonly TopicDecision[] }) {
+  const open = signal(true);
+  return (
+    <If when={props.decisions.length > 0}>
+      <Collapsible
+        testID="topic-decisions"
+        open={open()}
+        trigger={
+          <CollapsibleTrigger look="heading" testID="topic-decisions-toggle" open={open()} onOpenChange={(next) => open.set(next)}>
+            {tCount("groups.decisions", props.decisions.length)}
+          </CollapsibleTrigger>
+        }
+      >
+        <View role="list" accessibilityLabel={t("groups.decisionsTitle")} class="gap-1.5 pt-2">
+          <Each of={[...props.decisions]} key={(decision) => `${decision.at}:${decision.botId}:${decision.question}`}>
+            {(decision, index) => (
+              <View
+                testID={`topic-decision-${index()}`}
+                accessible
+                accessibilityLabel={t("groups.decisionLabel", {
+                  question: decision().question,
+                  answer: decisionAnswer(decision()),
+                  by: t(`groups.decisionBy.${decision().by}`),
+                })}
+                class="flex-row items-start gap-2"
+              >
+                <Icon name={DECISION_ICON[decision().kind]} class="mt-0.5 size-3.5 text-muted-foreground" />
+                <Text class="min-w-0 flex-1 text-sm text-muted-foreground line-clamp-2">{decision().question}</Text>
+                <Text class="max-w-[40%] text-sm font-medium text-foreground line-clamp-2">{decisionAnswer(decision())}</Text>
+                <If when={decision().by !== "owner"}>
+                  <Icon name={decision().by === "expiry" ? "clock" : "shield"} class="mt-0.5 size-3.5 text-muted-foreground" />
+                </If>
+                <Text class="w-12 text-right text-xs text-muted-foreground">{formatListTime(decision().at)}</Text>
+              </View>
+            )}
+          </Each>
+        </View>
+      </Collapsible>
+    </If>
+  );
+}
+
+/** A decision's answer in words: the option or text, or Approved / Declined. */
+function decisionAnswer(decision: TopicDecision): string {
+  return decision.kind === "approve" ? t("groups.approved") : decision.kind === "decline" ? t("groups.declined") : decision.answer;
 }
 
 /** One speaker's consecutive items: the owner's posts, or one Bot's replies with the calls it made. */
@@ -455,6 +537,8 @@ interface Run {
   readonly items: readonly TopicItem[];
   /** The run at the foot of the timeline, where the rail stops. */
   readonly last: boolean;
+  /** The first run the owner has not seen: a line marks where they left off. */
+  readonly fresh: boolean;
 }
 
 /** How long one speaker's items stay one run; a later item starts a run with its own header and time. */
@@ -464,13 +548,17 @@ const RUN_WINDOW_MS = 10 * 60_000;
  * Items in time order, cut where the speaker changes or the speaker paused longer than `RUN_WINDOW_MS`; a call joins
  * the run of the Bot whose reply made it.
  */
-function speakerRuns(items: readonly TopicItem[]): Run[] {
-  const runs: { key: string; speaker: string; index: number; items: TopicItem[] }[] = [];
+function speakerRuns(items: readonly TopicItem[], lastSeenAt: number | null = null): Run[] {
+  const runs: { key: string; speaker: string; index: number; items: TopicItem[]; fresh: boolean }[] = [];
+  let marked = false;
   for (const item of items) {
-    const speaker = item.kind === "post" ? "user" : item.botId;
     const last = runs.at(-1);
-    if (last !== undefined && last.speaker === speaker && item.at - last.items.at(-1)!.at <= RUN_WINDOW_MS) last.items.push(item);
-    else runs.push({ key: item.id, speaker, index: runs.length, items: [item] });
+    // The Host's own asks (a summary, a check) join the run before them, as a call joins its reply's run.
+    const speaker = item.kind === "post" ? "user" : item.kind === "synthesis" || item.kind === "verify" ? last?.speaker ?? "user" : item.botId;
+    const fresh = !marked && lastSeenAt !== null && item.at > lastSeenAt;
+    if (fresh) marked = true;
+    if (!fresh && last !== undefined && last.speaker === speaker && item.at - last.items.at(-1)!.at <= RUN_WINDOW_MS) last.items.push(item);
+    else runs.push({ key: item.id, speaker, index: runs.length, items: [item], fresh });
   }
   return runs.map((run) => ({ ...run, last: run.index === runs.length - 1 }));
 }
@@ -484,8 +572,16 @@ function speakerRuns(items: readonly TopicItem[]): Run[] {
 function SpeakerRun(props: { run: Run }) {
   const id = () => `topic-run-${props.run.key}`;
   const owner = () => props.run.speaker === "user";
-  const replies = () => props.run.items.filter((item) => item.kind !== "call").length;
+  const replies = () => props.run.items.filter((item) => item.kind === "post" || item.kind === "reply").length;
   return (
+    <>
+    <If when={props.run.fresh}>
+      <View testID="topic-last-seen" accessible accessibilityLabel={t("groups.lastSeen")} class="flex-row items-center gap-2 pb-4">
+        <View class="h-px flex-1 bg-primary/60" />
+        <Text class="text-xs font-medium text-primary">{t("groups.newSince")}</Text>
+        <View class="h-px flex-1 bg-primary/60" />
+      </View>
+    </If>
     <View
       testID={id()}
       role="group"
@@ -521,12 +617,26 @@ function SpeakerRun(props: { run: Run }) {
         </Each>
       </View>
     </View>
+    </>
   );
 }
 
 /** One item of a run: a post or a reply as text, then whom a post went to; a call is a small arrow to the called Bots. */
 function RunItem(props: { item: TopicItem }) {
   const item = props.item;
+  if (item.kind === "synthesis" || item.kind === "verify") {
+    return (
+      <View
+        testID={`topic-item-${item.id}`}
+        accessible
+        accessibilityLabel={t(item.kind === "synthesis" ? "groups.synthesis" : "groups.verify", { targets: formatNames(item.targets.map(nameOf)) })}
+        class="flex-row items-center gap-1.5"
+      >
+        <Icon name={item.kind === "synthesis" ? "sparkles" : "badge-check"} class="size-3.5 text-muted-foreground" />
+        <Recipients bots={item.targets} names />
+      </View>
+    );
+  }
   if (item.kind === "call") {
     return (
       <View
@@ -665,6 +775,9 @@ function PostComposer(props: { target: { groupId: string } | { topicId: string }
           </Button>
         </InputGroupAddon>
       </InputGroup>
+      <If when={fresh ? (props.target as { groupId: string }).groupId : undefined}>
+        {(groupId) => <SimilarTopics groupId={groupId()} text={text()} />}
+      </If>
       <If when={command.error()}>
         <View role="alert" testID="group-composer-error" class="px-4">
           <Text class="text-xs text-destructive">{command.error()}</Text>
@@ -674,3 +787,49 @@ function PostComposer(props: { target: { groupId: string } | { topicId: string }
   );
 }
 
+/** How long the draft rests before the Host is asked for look-alike topics. */
+const SIMILAR_DELAY_MS = 400;
+
+/**
+ * Topics that read like the new topic's draft (#3049): up to three, each opening the topic. An archived one shows the
+ * archive icon. Nothing shows until the Host finds one.
+ */
+function SimilarTopics(props: { groupId: string; text: string }) {
+  const found = signal<readonly SimilarTopic[]>([]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let asked = 0;
+  effect(() => {
+    const draft = props.text;
+    const groupId = props.groupId;
+    clearTimeout(timer);
+    const ask = ++asked;
+    timer = setTimeout(() => {
+      void similarTopics(groupId, draft).then((topics) => {
+        if (ask === asked) found.set(topics);
+      }, () => undefined);
+    }, SIMILAR_DELAY_MS);
+  });
+  cleanup(() => clearTimeout(timer));
+  return (
+    <If when={found().length > 0}>
+      <View testID="group-similar" role="list" accessibilityLabel={t("groups.similar")} class="flex-row flex-wrap items-center gap-1.5 px-1">
+        <Icon name="search" class="size-3.5 text-muted-foreground" />
+        <Each of={[...found()]} key={(topic) => topic.topicId}>
+          {(topic) => (
+            <Button
+              testID={`group-similar-${topic().topicId}`}
+              size="xs"
+              variant="outline"
+              class="max-w-64 rounded-full"
+              accessibilityLabel={t("groups.similarTopic", { title: topic().title })}
+              onPress={() => openTopic(topic().topicId)}
+            >
+              <Icon name={topic().archived ? "archive" : "message-square"} />
+              <Text class="min-w-0 shrink text-xs text-foreground truncate">{topic().title}</Text>
+            </Button>
+          )}
+        </Each>
+      </View>
+    </If>
+  );
+}

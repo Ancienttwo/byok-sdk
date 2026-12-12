@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 import type { ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { batchableAskEntries, INBOX_LIMIT, inboxEntries, STALL_MS, visibleAskEntries } from "./Inbox.tsx";
 import { starterPage } from "../conversation/Starters.tsx";
-import { inQuietHours, noticeOptions, type NotifyPrefs } from "../../notifyPrefs.ts";
+import { inQuietHours, nextDigestAt, noticeOptions, type NotifyPrefs } from "../../notifyPrefs.ts";
 import { askNotices } from "./notices.ts";
 
 const working = (id: string, at: number, extra: Partial<ThreadSummary> = {}): ThreadSummary => ({
@@ -57,7 +57,39 @@ test("a notification names the Bot, the thread and the kind of ask, never what t
     reason: { kind: "question", questionId: "q9", question: "Use the secret Q3 numbers?" },
   };
   const [notice] = askNotices([asking], 2);
-  expect(notice).toEqual({ key: "qq9", botId: "w", threadId: "t1", title: "w · Weekly report", body: "Has a question for you" });
+  expect(notice).toEqual({ key: "qq9", botId: "w", threadId: "t1", title: "w · Weekly report", body: "Has a question for you", urgent: false });
+});
+
+test("an ask is urgent when it holds up two threads or expires; the rest wait for the digest (ADR-0069 D6)", () => {
+  const ask = (id: string, extra: Partial<ThreadSummary> = {}): ThreadSummary => ({
+    id, botId: "w", origin: "owner", title: id, state: "open", status: "needs_you",
+    reason: { kind: "question", questionId: `q-${id}`, question: "Which?", choice: { options: [{ id: "a", label: "A" }], recommended: "a", undoable: true } },
+    approvals: [], at: 1, ...extra,
+  });
+  const waitingChild = working("child", 1, { status: "waiting", parent: { threadId: "blocking", title: "blocking" } });
+  const notices = askNotices([
+    ask("alone"),
+    ask("blocking"),
+    waitingChild,
+    ask("expiring", { reason: { kind: "question", questionId: "q-expiring", question: "Which?", choice: { options: [{ id: "a", label: "A" }], recommended: "a", undoable: true, expiresAt: 5_000, default: "a" } } }),
+  ], 2);
+  expect(notices.map((notice) => [notice.threadId, notice.urgent])).toEqual([["alone", false], ["blocking", true], ["expiring", true]]);
+});
+
+test("the digest goes out at 9:00 and 18:00 local time, the next one after now", () => {
+  const at = (hours: number, minutes = 0) => new Date(2026, 11, 12, hours, minutes);
+  expect(nextDigestAt(at(8, 59)).getTime()).toBe(at(9).getTime());
+  expect(nextDigestAt(at(9)).getTime()).toBe(at(18).getTime());
+  expect(nextDigestAt(at(18, 30)).getTime()).toBe(new Date(2026, 11, 13, 9).getTime());
+});
+
+test("a question that cannot be undone is marked and stays out of the batch, like a card that cannot", () => {
+  const final: ThreadSummary = {
+    id: "f", botId: "w", origin: "owner", title: "Send it", state: "open", status: "needs_you",
+    reason: { kind: "question", questionId: "qf", question: "Send now?", choice: { options: [{ id: "y", label: "Yes" }], recommended: "y", undoable: false } },
+    approvals: [], at: 1,
+  };
+  expect(batchableAskEntries(inboxEntries([final], 2))).toEqual([]);
 });
 
 test("a notification plays the system's sound unless the owner turned it off, and still carries no Bot text", () => {

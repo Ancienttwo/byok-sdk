@@ -430,6 +430,10 @@ function ApprovalActions(props: { entry: Extract<InboxEntry, { kind: "approval" 
         onPress={() => void control.decide("approve")}>
         {t("conversation.approval.approve.other")}
       </Button>
+      <Button testID={`inbox-item-${props.entry.key}-always`} size="sm" variant="outline" disabled={control.running() !== null}
+        onPress={() => void control.decide("approve", true)}>
+        {t("conversation.approval.always")}
+      </Button>
       <Button testID={`inbox-item-${props.entry.key}-reject`} size="sm" variant="outline" loading={control.running() === "reject"} disabled={control.running() !== null}
         onPress={() => void control.decide("reject")}>
         {t("conversation.approval.reject.other")}
