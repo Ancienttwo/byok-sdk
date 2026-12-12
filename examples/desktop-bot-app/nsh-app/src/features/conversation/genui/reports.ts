@@ -32,6 +32,8 @@ export interface ReportCardModel {
   /** `unavailable`: the Host placed the report but cannot restore it (envelope `null`); it cannot be opened. */
   readonly state: "ready" | "unavailable";
   readonly title: string;
+  /** The report's layout and the codes of its subjects: `Report · HBLH`. */
+  readonly subtitle: string;
   /** Each count with its symbol, as shown. */
   readonly counts: string;
   /** The same counts in words, as a screen reader reads them. */
@@ -43,7 +45,7 @@ export interface ReportCardModel {
 export function reportCard(item: ReportShape): ReportCardModel {
   const title = item.title === "" ? t("report.untitled") : item.title;
   const envelope = item.envelope;
-  if (envelope === null) return { state: "unavailable", title, counts: "", countsLabel: "", asOf: "", hint: "" };
+  if (envelope === null) return { state: "unavailable", title, subtitle: "", counts: "", countsLabel: "", asOf: "", hint: "" };
   const notLoaded = envelope.blockCount - envelope.readyBlockCount;
   const counts = [
     ["▤", tCount("report.count.blocks", envelope.blockCount)],
@@ -53,6 +55,7 @@ export function reportCard(item: ReportShape): ReportCardModel {
   return {
     state: "ready",
     title,
+    subtitle: [t(`report.layout.${item.layout}`), ...item.subjects].join(" · "),
     counts: counts.map(([symbol, text]) => `${symbol} ${text}`).join(" · "),
     countsLabel: counts.map(([, text]) => text).join(", "),
     asOf: envelope.asOf === null ? "" : t("report.dataAsOf", { date: envelope.asOf }),

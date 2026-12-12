@@ -34,6 +34,9 @@ export function ReportCard(props: { item: ReportShape; onOpen: OpenReport }) {
             {model().title}
           </Text>
         </View>
+        <View class="h-4">
+          <Text testID={`report-${key()}-subtitle`} class="text-xs text-muted-foreground truncate">{model().subtitle}</Text>
+        </View>
       </CardHeader>
       <View testID={`report-${key()}-body`} class="h-9 gap-1">
         <If

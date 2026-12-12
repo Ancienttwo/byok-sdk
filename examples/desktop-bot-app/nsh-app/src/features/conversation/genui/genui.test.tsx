@@ -37,6 +37,23 @@ const content = contentOf(READY.read.surface)!;
 const html = (selection: Readonly<Record<string, string>>, chartSvg?: (item: FinanceItem) => string) =>
   reportPrintHtml(reportHeader(content), content, selection, { locale: "en", ...(chartSvg === undefined ? {} : { chartSvg }) });
 
+describe("the report summary card (ADR-056 D8)", () => {
+  test("it shows the title, kind and subjects, counts in symbols and words, and the report's Data as of, and no narrative", async () => {
+    const app = await launch();
+    await app.press("id:show-report");
+    await app.waitFor("id:report-r1");
+    expect(app.shows(`id:report-r1 >> text:${TEXT.title}`)).toBe(true);
+    expect(app.shows("id:report-r1 >> text:Report · HBLH")).toBe(true);
+    expect(app.shows("id:report-r1-body >> text:▤ 3 blocks · ✓ 3 ready")).toBe(true);
+    expect(app.accessibility("id:report-r1-counts")?.label).toBe("3 blocks, 3 ready");
+    expect(app.accessibility("id:report-r1-as-of")?.name).toBe(`Data as of ${READY.item.envelope!.asOf}`);
+    expect(app.accessibility("id:report-r1-notice")?.name ?? "").toBe("");
+    expect(app.shows(`text:${TEXT.reading}`)).toBe(false);
+    expect(app.count("id:report-r1 >> role:image")).toBe(0);
+    expect(app.shows("role:button[Open report Harbourline results review]")).toBe(true);
+  });
+});
+
 describe("Data and CSV (ADR-056 D17)", () => {
   test("every block is in the Data view and the CSV, also one a filter or a tab hides, with numbers kept and formulas guarded", () => {
     const blocks = dataBlocks(content, "en");

@@ -304,6 +304,8 @@ const report = (key: `r${number}`, statement: BlockStatus): ReportFixture => ({
     key,
     rev: 1,
     title: TEXT.title,
+    layout: "report",
+    subjects: ["HBLH"],
     envelope: {
       itemId: key, presentation: "report", rev: 1, digest: "d".repeat(64),
       blockCount: 3, readyBlockCount: statement === "ready" ? 3 : 2, degradedBlockCount: statement === "ready" ? 0 : 1, asOf: "2026-03-27",
