@@ -66,6 +66,10 @@ export interface ThreadCleanupIntent {
   status: 'waiting_turn' | 'ready';
   readyAt?: number;
 }
+/** ADR-057 D7: the `waiting_turn` cleanup of the close that still waits on `turnId`, if there is one. */
+export function closeWaitingOn(state: Pick<ThreadsState, 'threadCleanups'>, turnId: string): ThreadCleanupIntent | undefined {
+  return Object.values(state.threadCleanups ?? {}).find(row => row.status === 'waiting_turn' && row.waitingTurnIds.includes(turnId));
+}
 /**
  * The thread rows. Each Bot has its `main` thread from creation, each Bot routine its `routine` thread (D8), and each watch
  * its `watch` thread (ADR-059 D1).

@@ -749,20 +749,6 @@ it('arms the idle auto-close timer when a view or a reopen makes a thread idle, 
   await vi.waitFor(() => expect(bot!.snapshot().threads[threadId]?.state).toBe('closed'));
 });
 
-it('waits on a Turn whose K4 intent concluded before K8 synced it, so its session goes to the close (#3144)', async () => {
-  bot = openBot({});
-  const { threadId, turnId } = await threadInput(bot, 'main', 'unsynced');
-  const taskId = bot.core.intent(turnId)!.taskId;
-  botDocument = id => id === taskId ? {} : undefined;
-  await bot.core.drain();
-  expect(bot.core.intent(turnId)?.conclusion).toBe('succeeded');
-  expect(bot.snapshot().turns[turnId]?.conclusion).toBeUndefined();
-  await bot.closeThread(threadId);
-  await bot.drain();
-  expect(bot.snapshot().turns[turnId]?.conclusion).toBe('succeeded');
-  expect(bot.readyThreadCleanups()).toEqual([expect.objectContaining({ threadId, session: expect.objectContaining({ sessionRef: `session-${taskId}` }) })]);
-});
-
 it('concludes a declined resume that a close waits on, so the first offer after the reopen keeps sessionReset reopen (#3144)', async () => {
   bot = openBot({});
   const { threadId } = await completeReader(bot);

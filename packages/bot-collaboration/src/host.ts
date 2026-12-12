@@ -511,7 +511,7 @@ export class BotCollaboration {
   }
   /** ADR-057 D4a: reopens a closed thread. Nothing that the close disposed of comes back. */
   reopenThread(threadId: string, ...by: PrincipalArg): Promise<void> {
-    return this.exclusive(async () => { this.ownerOnly(by, 'reopenThread', threadId); this.commitKeyless({ kind: 'reopen_thread', threadId }); this.pinThreadSessions(); });
+    return this.exclusive(async () => { this.ownerOnly(by, 'reopenThread', threadId); this.commitKeyless({ kind: 'reopen_thread', threadId }); this.pinThreadSessions(); this.armTimer(); });
   }
   /** ADR-057 D9 / D11: owner command renaming any non-`main` thread. */
   renameThread(threadId: string, title: string, ...by: PrincipalArg): Promise<void> {
@@ -525,7 +525,12 @@ export class BotCollaboration {
   }
   /** ADR-057 D6: records the caller's last viewed position of a thread. Returns it, a `sequence` value. */
   markThreadViewed(threadId: string, ...by: PrincipalArg): Promise<number> {
-    return this.exclusive(async () => valueOf<number>(this.commitKeyless({ kind: 'mark_thread_viewed', threadId, viewer: this.ownerOnly(by, 'markThreadViewed', threadId).id })));
+    return this.exclusive(async () => {
+      const position = valueOf<number>(this.commitKeyless({ kind: 'mark_thread_viewed', threadId, viewer: this.ownerOnly(by, 'markThreadViewed', threadId).id }));
+      // A view or a reopen can start the idle clock (D9) without a pass, so the auto-close timer re-arms here.
+      this.armTimer();
+      return position;
+    });
   }
   /** ADR-057 D4b: forwards an owner input or a Bot reply to `threadId` of `botId`. */
   forward(ref: MessageRef, target: { botId: string; threadId: string; note?: string; body?: string; rootBudget?: RootBudgetPolicy }, ...by: PrincipalArg): Promise<string> {
