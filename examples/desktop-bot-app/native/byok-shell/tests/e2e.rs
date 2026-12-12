@@ -1669,6 +1669,7 @@ rl.on('line', line => {
     process.stdout.write(JSON.stringify({ id: msg.id, result: null }) + '\n');
   } else if (msg.method === 'notion.connect') {
     process.stdout.write(JSON.stringify({ event: 'notion.auth', auth: { state: 'challenge', authorizationUrl: 'https://mcp.notion.com/authorize' } }) + '\n');
+    process.stdout.write(JSON.stringify({ event: 'wechat.auth', auth: { state: 'challenge', qrUrl: 'https://liteapp.weixin.qq.com/q/1' } }) + '\n');
     process.stdout.write(JSON.stringify({ id: msg.id, result: { state: 'signing_in' } }) + '\n');
   } else if (msg.method === 'microsoft.cancel') {
     process.stdout.write(JSON.stringify({ event: 'microsoft.auth', auth: 'cancelled' }) + '\n');
@@ -1700,7 +1701,7 @@ rl.on('line', line => {
     supervisor
         .call_renderer_forwarded("notion.connect", Value::Null)
         .expect("notion.connect answers");
-    assert!(wait_until(Duration::from_secs(3), || events.lock().unwrap().len() == 7));
+    assert!(wait_until(Duration::from_secs(3), || events.lock().unwrap().len() == 8));
     let seen = events.lock().unwrap().clone();
     assert_eq!(seen[0], json!({ "event": "watch.auth", "auth": { "state": "starting", "mode": "device-code" } }));
     assert_eq!(seen[1]["auth"]["userCode"], json!("ABCD-1234"));
@@ -1716,6 +1717,9 @@ rl.on('line', line => {
     assert_eq!(seen[6], json!({ "event": "notion.auth", "auth": {
         "state": "challenge", "authorizationUrl": "https://mcp.notion.com/authorize"
     } }));
+    assert_eq!(seen[7], json!({ "event": "wechat.auth", "auth": {
+        "state": "challenge", "qrUrl": "https://liteapp.weixin.qq.com/q/1"
+    } }));
 
     // An event whose `auth` is not an object with a string `state` is a framing failure, like any unknown event.
     let _ = supervisor.call_renderer_forwarded("microsoft.cancel", Value::Null);
@@ -1723,7 +1727,7 @@ rl.on('line', line => {
         supervisor.last_state(),
         Some(SupervisedHostState::Running { .. })
     )));
-    assert_eq!(events.lock().unwrap().len(), 7);
+    assert_eq!(events.lock().unwrap().len(), 8);
     let _ = supervisor.stop();
 }
 

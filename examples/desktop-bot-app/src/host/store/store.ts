@@ -52,6 +52,13 @@ export interface StoredCliArtifactSave extends SavedRemote {
   readonly rev: number;
 }
 
+export interface WechatAccount {
+  readonly contextToken: string | null;
+  readonly cursor: string | null;
+  readonly helloAt: number | null;
+  readonly expired: boolean;
+}
+
 const sqlEnum = (values: readonly string[]) => values.map(value => `'${value}'`).join(', ');
 
 // Stores from other versions are refused under the start-fresh rule (ADR-057 D9).
@@ -169,6 +176,14 @@ CREATE TABLE notion_saves (
   page_id TEXT NOT NULL, url TEXT NOT NULL, saved_at INTEGER NOT NULL,
   rev INTEGER NOT NULL CHECK (rev >= 1),
   PRIMARY KEY (bot_id, artifact_key, kind)
+) STRICT;
+CREATE TABLE wechat_account (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  context_token TEXT CHECK (context_token IS NULL OR context_token <> ''),
+  cursor TEXT,
+  hello_at INTEGER,
+  expired INTEGER NOT NULL DEFAULT 0 CHECK (expired IN (0, 1)),
+  CHECK ((context_token IS NULL) = (hello_at IS NULL))
 ) STRICT;
 CREATE TABLE effect_shots (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL, card_id TEXT NOT NULL,
   step INTEGER NOT NULL CHECK (step >= 0), png BLOB NOT NULL, width INTEGER NOT NULL CHECK (width > 0),
@@ -1729,6 +1744,44 @@ export class HostStore {
     this.transaction(() => {
       this.db.exec("DELETE FROM notion_saves; DELETE FROM notion_bot_pages; DELETE FROM notion_root; DELETE FROM notion_account; DELETE FROM bot_connectors WHERE connector = 'notion'");
     });
+  }
+
+  wechatAccount(): WechatAccount | undefined {
+    const row = this.db.prepare(
+      'SELECT context_token, cursor, hello_at, expired FROM wechat_account WHERE singleton = 1',
+    ).get() as { context_token: string | null; cursor: string | null; hello_at: number | null; expired: number } | undefined;
+    if (row === undefined) return undefined;
+    return {
+      contextToken: row.context_token,
+      cursor: row.cursor,
+      helloAt: row.hello_at,
+      expired: row.expired === 1,
+    };
+  }
+
+  setWechatAccount(): void {
+    this.db.prepare(
+      'INSERT OR REPLACE INTO wechat_account (singleton, context_token, cursor, hello_at, expired) VALUES (1, NULL, NULL, NULL, 0)',
+    ).run();
+  }
+
+  updateWechatPoll(
+    update: { readonly cursor: string; readonly contextToken?: undefined } | { readonly cursor?: string; readonly contextToken: string },
+  ): boolean {
+    const result = update.contextToken === undefined
+      ? this.db.prepare('UPDATE wechat_account SET cursor = ? WHERE singleton = 1').run(update.cursor)
+      : this.db.prepare(
+        'UPDATE wechat_account SET context_token = ?, hello_at = ?, cursor = coalesce(?, cursor) WHERE singleton = 1',
+      ).run(update.contextToken, this.now(), update.cursor ?? null);
+    return Number(result.changes) > 0;
+  }
+
+  expireWechatAccount(): void {
+    this.db.prepare('UPDATE wechat_account SET expired = 1 WHERE singleton = 1').run();
+  }
+
+  clearWechatAccount(): void {
+    this.db.prepare('DELETE FROM wechat_account').run();
   }
 
   private reportPdfPending(service: keyof ArtifactReceipts, connector: BotConnector): DrivePending[] {

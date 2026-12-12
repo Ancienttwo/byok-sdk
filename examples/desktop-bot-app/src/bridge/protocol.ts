@@ -30,6 +30,7 @@ import { MICROSOFT_DOMAIN, type MicrosoftMethods } from './domains/microsoft.ts'
 import { ONEDRIVE_DOMAIN, type OneDriveMethods } from './domains/onedrive.ts';
 import type { OAuthLoginEvent } from './domains/oauth.ts';
 import { NOTION_DOMAIN, type NotionAuthEvent, type NotionMethods } from './domains/notion.ts';
+import { WECHAT_DOMAIN, type WechatAuthEvent, type WechatMethods } from './domains/wechat.ts';
 import { WATCH_DOMAIN, type CloudflareLoginEvent, type WatchMethods } from './domains/watch.ts';
 import { KEYS_DOMAIN, type KeysMethods } from './domains/keys.ts';
 import { GROUP_DOMAIN, type GroupMethods } from './domains/group.ts';
@@ -72,7 +73,7 @@ export interface GoogleAuthEvent { readonly event: 'google.auth'; readonly auth:
 export interface MicrosoftAuthEvent { readonly event: 'microsoft.auth'; readonly auth: OAuthLoginEvent }
 
 /** Every push event sent by the Host without a request id. */
-export type HostBridgeEvent = HostStateEvent | CloudflareAuthEvent | GoogleAuthEvent | MicrosoftAuthEvent | NotionAuthEvent
+export type HostBridgeEvent = HostStateEvent | CloudflareAuthEvent | GoogleAuthEvent | MicrosoftAuthEvent | NotionAuthEvent | WechatAuthEvent
   | { readonly event: 'feishu.auth' | 'dingtalk.auth'; readonly auth: CliAuthProgress };
 
 /** The bridge's own methods. `hello` and `shutdown` belong to the shell alone. */
@@ -94,10 +95,10 @@ export interface BridgeMethods extends CoreMethods, CliConnectorMethods, Prefixe
   Prefixed<SettingsMethods, 'settings'>, Prefixed<KeysMethods, 'keys'>, Prefixed<ShellMethods, 'shell'>,
   Prefixed<EffectsMethods, 'effects'>,
   Prefixed<WatchMethods, 'watch'>, Prefixed<GoogleMethods, 'google'>, Prefixed<DriveMethods, 'drive'>, Prefixed<ConnectMethods, 'connect'>, Prefixed<UsageMethods, 'usage'>, Prefixed<PermissionsMethods, 'permissions'>, Prefixed<RulesMethods, 'rules'>, Prefixed<AgentsMethods, 'agents'>, Prefixed<ToolsMethods, 'tools'>,
-  Prefixed<BrowserMethods, 'browser'>, Prefixed<MicrosoftMethods, 'microsoft'>, Prefixed<OneDriveMethods, 'onedrive'>, Prefixed<NotionMethods, 'notion'> {}
+  Prefixed<BrowserMethods, 'browser'>, Prefixed<MicrosoftMethods, 'microsoft'>, Prefixed<OneDriveMethods, 'onedrive'>, Prefixed<NotionMethods, 'notion'>, Prefixed<WechatMethods, 'wechat'> {}
 export type BridgeMethod = keyof BridgeMethods;
 
-const DOMAINS = [BOARD_DOMAIN, BOT_DOMAIN, THREAD_DOMAIN, ROUTINE_DOMAIN, GROUP_DOMAIN, TOPIC_DOMAIN, ACTIVITY_DOMAIN, SETTINGS_DOMAIN, KEYS_DOMAIN, SHELL_DOMAIN, EFFECTS_DOMAIN, WATCH_DOMAIN, GOOGLE_DOMAIN, DRIVE_DOMAIN, CONNECT_DOMAIN, USAGE_DOMAIN, PERMISSIONS_DOMAIN, RULES_DOMAIN, AGENTS_DOMAIN, TOOLS_DOMAIN, BROWSER_DOMAIN, MICROSOFT_DOMAIN, ONEDRIVE_DOMAIN, FEISHU_DOMAIN, DINGTALK_DOMAIN, NOTION_DOMAIN] as const;
+const DOMAINS = [BOARD_DOMAIN, BOT_DOMAIN, THREAD_DOMAIN, ROUTINE_DOMAIN, GROUP_DOMAIN, TOPIC_DOMAIN, ACTIVITY_DOMAIN, SETTINGS_DOMAIN, KEYS_DOMAIN, SHELL_DOMAIN, EFFECTS_DOMAIN, WATCH_DOMAIN, GOOGLE_DOMAIN, DRIVE_DOMAIN, CONNECT_DOMAIN, USAGE_DOMAIN, PERMISSIONS_DOMAIN, RULES_DOMAIN, AGENTS_DOMAIN, TOOLS_DOMAIN, BROWSER_DOMAIN, MICROSOFT_DOMAIN, ONEDRIVE_DOMAIN, FEISHU_DOMAIN, DINGTALK_DOMAIN, NOTION_DOMAIN, WECHAT_DOMAIN] as const;
 
 /** The methods the UI (renderer) may call. The shell answers {@link MAIN_METHODS} itself and forwards the rest to the Host. */
 export const RENDERER_METHODS = ['status', ...DOMAINS.flatMap(domain => domain.renderer), ...DOMAINS.flatMap(domain => domain.main)] as const satisfies readonly BridgeMethod[];
@@ -170,7 +171,8 @@ export function buildBridgeContract(): BridgeContract {
  */
 export type BridgeErrorCode = 'bridge_version_mismatch' | 'hello_required' | 'unknown_method' | 'invalid_message' | 'host_exited'
   | 'invalid_params' | 'method_failed' | 'google_expired' | 'drive_not_connected' | 'drive_failed'
-  | 'microsoft_expired' | 'onedrive_not_connected' | 'onedrive_failed';
+  | 'microsoft_expired' | 'onedrive_not_connected' | 'onedrive_failed'
+  | 'wechat_not_connected' | 'wechat_waiting_hello';
 
 export class BridgeError extends Error {
   readonly code: BridgeErrorCode;
@@ -184,7 +186,8 @@ export class BridgeError extends Error {
 /** A handler failure answers its call only; the bridge keeps serving. */
 export const bridgeCallFailure = (error: unknown): BridgeError => error instanceof BridgeError
   && (error.code === 'invalid_params' || error.code === 'google_expired' || error.code === 'drive_not_connected' || error.code === 'drive_failed'
-    || error.code === 'microsoft_expired' || error.code === 'onedrive_not_connected' || error.code === 'onedrive_failed')
+    || error.code === 'microsoft_expired' || error.code === 'onedrive_not_connected' || error.code === 'onedrive_failed'
+    || error.code === 'wechat_not_connected' || error.code === 'wechat_waiting_hello')
   ? error
   : new BridgeError('method_failed', error instanceof Error ? error.message : String(error));
 
@@ -235,6 +238,14 @@ export function decodeHostMessage(line: string): HostBridgeEvent | (Record<strin
       || (state === 'challenge' && typeof authorizationUrl === 'string')
       || (state === 'failed' && typeof code === 'string' && typeof message === 'string')) {
       return value as unknown as NotionAuthEvent;
+    }
+  }
+  if (value.event === 'wechat.auth' && isRecord(value.auth)) {
+    const { state, qrUrl, code } = value.auth;
+    if (state === 'scanned' || state === 'succeeded'
+      || (state === 'challenge' && typeof qrUrl === 'string')
+      || (state === 'failed' && (code === 'sign_in_expired' || code === 'sign_in_failed'))) {
+      return value as unknown as WechatAuthEvent;
     }
   }
   throw new BridgeError('invalid_message', 'Bridge event is not a valid Host event');
