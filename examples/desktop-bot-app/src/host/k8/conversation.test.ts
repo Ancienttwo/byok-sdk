@@ -1697,6 +1697,11 @@ it('works a group topic from the called Bots\' main, and a Bot calls another by 
   await topics.recover();
   expect(lastCall(fx, READER.id).turnId).toBe(called.turnId);
   expect(topics.view('desk').topics[0]!.unread).toBe(true);
+  // Once all workers settle after a non-lead reply, synthesis forwards once to the lead's main.
+  const synth = lastCall(fx, WRITER.id);
+  expect(synth.turnId).not.toBe(back.turnId);
+  await (await running(fx, synth.turnId)).finish({}, true, 'Summary: markets were calm and sources check out.');
+  await ended(fx, synth.turnId);
 
   const later = await fx.conversation.send('c2', WRITER.id, mainThreadId(WRITER.id), 'Plain chat after');
   const plain = JSON.stringify(historyOf(fx, later));

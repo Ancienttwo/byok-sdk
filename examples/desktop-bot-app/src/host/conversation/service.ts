@@ -209,7 +209,14 @@ export class ConversationService {
     const shown = selected ? index.thread(threadId ?? selected.mainThreadId) : undefined;
     const thread = shown?.botId === selected?.id ? shown : undefined;
     const open = thread ? Object.values(state.turns).filter(turn => turn.threadId === thread.id && turn.conclusion === undefined) : [];
+    const hiddenActionIds = selected && thread && thread.id === selected.mainThreadId
+      ? new Set(this.#store.botHiddenInputs(selected.id).map(row => row.actionId))
+      : undefined;
+    const hiddenRootSet = selected && thread && thread.id === selected.mainThreadId
+      ? new Set(this.#conversation.hiddenRoots(selected.id).keys())
+      : undefined;
     const intents = open.flatMap(turn => {
+      if (hiddenRootSet?.has(turn.root)) return [];
       const intent = this.#conversation.bot.core.intent(turn.id);
       return intent ? [{ turn, intent }] : [];
     });
@@ -223,7 +230,19 @@ export class ConversationService {
     let view: ThreadView | undefined;
     if (selected && thread) {
       const mine = (turnId: string) => index.threadOf(turnId) === thread.id;
+      const entries = this.#store.transcript(thread.id);
       const ended = (records.get(selected.id) ?? []).filter(turn => turn.threadId === thread.id);
+      const hiddenTurnIds = hiddenRootSet && (hiddenRootSet.size > 0 || (hiddenActionIds?.size ?? 0) > 0)
+        ? (() => {
+          const ids = new Set<string>();
+          for (const record of ended) if (hiddenRootSet.has(record.root)) ids.add(record.turnId);
+          for (const turn of open) if (hiddenRootSet.has(turn.root)) ids.add(turn.id);
+          for (const entry of entries) {
+            if (entry.kind === 'input' && entry.turnId !== undefined && hiddenActionIds?.has(entry.actionId)) ids.add(entry.turnId);
+          }
+          return ids;
+        })()
+        : undefined;
       const taskReasons = new Map<string, string>();
       for (const { turnId } of ended.filter(turn => turn.projection.conclusion !== 'succeeded')) {
         const reason = (await this.#terminal(turnId))?.reason;
@@ -242,7 +261,7 @@ export class ConversationService {
         if (emoji.length > 0) reactions.set(key, [...emoji]);
       }
       view = conversationItems(thread, {
-        entries: this.#store.transcript(thread.id), ended, open,
+        entries, ended, open,
         widgets: this.#store.widgets(selected.id).filter(widget => widget.threadId === thread.id),
         reports: (await this.#placeReports(selected.id, this.#store.reports(selected.id).filter(report => report.threadId === thread.id))).map(({ placement }) => placement),
         pages: this.#store.pages(selected.id).filter(page => page.threadId === thread.id).map(page => ({
@@ -264,6 +283,8 @@ export class ConversationService {
         forwardTargets: forwardTargets(index, thread.id, selected.id, listed),
         liveTurns: new Set(Object.keys(state.turns)),
         reactions,
+        ...(hiddenActionIds?.size ? { hiddenActionIds } : {}),
+        ...(hiddenTurnIds?.size ? { hiddenTurnIds } : {}),
       });
     }
     const topicNeedsYou = this.#topicNeedsYou?.() ?? [];

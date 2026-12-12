@@ -73,7 +73,9 @@ export interface GroupView {
 export type TopicItem =
   | { readonly kind: 'post'; readonly id: string; readonly text: string; readonly at: number; readonly targets: readonly string[]; readonly mentioned: boolean }
   | { readonly kind: 'reply'; readonly id: string; readonly botId: string; readonly text: string; readonly at: number }
-  | { readonly kind: 'call'; readonly id: string; readonly botId: string; readonly targets: readonly string[]; readonly at: number };
+  | { readonly kind: 'call'; readonly id: string; readonly botId: string; readonly targets: readonly string[]; readonly at: number }
+  | { readonly kind: 'synthesis'; readonly id: string; readonly targets: readonly string[]; readonly at: number }
+  | { readonly kind: 'verify'; readonly id: string; readonly targets: readonly string[]; readonly at: number };
 
 /** One thread a called Bot opened for the topic. */
 export interface TopicThread {
@@ -90,7 +92,7 @@ export interface TopicThread {
  */
 export interface TopicWorker {
   readonly botId: string;
-  /** Who called it in first: `user` for the owner (or the Main Bot default), else the calling Bot's id. */
+  /** Who called it in first: `user` for the owner (or the Main Bot default), `host` for Host-dispatched checks, else the calling Bot's id. */
   readonly calledBy: string;
   readonly status: ThreadStatus;
   /** Newest row of the Bot's `main` under the topic roots (or its latest call/join time), epoch ms. */
