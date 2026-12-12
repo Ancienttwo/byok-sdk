@@ -46,3 +46,14 @@ export async function openShownPageInDefaultBrowser(target: string): Promise<boo
   if (!URL.canParse(target) || new URL(target).protocol !== "https:") return false;
   return (await openUrl(new URL(target).href)).opened;
 }
+
+/**
+ * The same gate for a saved file's own page, whose host depends on the owner's account (a company's
+ * `acme.feishu.cn`, a work OneDrive on `acme-my.sharepoint.com`): `https:` and a host that is one of `domains` or under one.
+ */
+export async function openExternalUrlOnDomains(target: string, domains: readonly string[]): Promise<boolean> {
+  if (!URL.canParse(target)) return false;
+  const url = new URL(target);
+  const allowed = url.protocol === "https:" && domains.some((domain) => url.hostname === domain || url.hostname.endsWith(`.${domain}`));
+  return allowed ? await openAllowedExternalUrl(url.href, [url.origin]) : false;
+}
