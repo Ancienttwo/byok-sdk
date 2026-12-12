@@ -990,6 +990,7 @@
   "threads.reason.watchPaused": "監察已暫停",
   "threads.reason.watching": "監察中",
   "threads.refusal.bot_active_thread_limit": "這個 Bot 同時在做的事已滿。等一件做完，或先關掉一個。",
+  "threads.refusal.budget_exhausted": "這個帖子的預算用完了。",
   "threads.refusal.forward_limit": "這則訊息轉交的次數已經到上限了。",
   "threads.refusal.invalid_text": "這段文字用不了：是空的或者太長。",
   "threads.refusal.invalid_title": "任務標題需要 1 到 80 個字元。",

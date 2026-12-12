@@ -31,19 +31,21 @@ it('keeps replay idempotent and tracks reserve -> settle / release against root 
   expect(state).toEqual(saved);
   expect(events).toEqual(published);
   const id = hash(['task', 'delegate', 0]);
-  expect(state.budgets.root).toEqual({ continuation: 0, thread: 0, threadMessage: 0, spentDurationMs: 0, spentCost: 0 });
+  expect(state.budgets.root).toEqual({ continuation: 0, thread: 0, threadMessage: 0, spentDurationMs: 0, spentCost: 0, spentTokens: 0 });
 
   reserveRootBudget(state, 'root', 'b-task', 100);
   reserveRootBudget(state, 'root', 'b-task', 200); // idempotent
-  expect(rootBudgetSpent(state, 'root', 600)).toEqual({ durationMs: 500, cost: 0, settledDurationMs: 0, settledCost: 0 });
-  settleRootBudget(state, 'root', 'b-task', { durationMs: 450, cost: 0.25 });
-  settleRootBudget(state, 'root', 'b-task', { durationMs: 999, cost: 9 }); // idempotent once settled
+  expect(rootBudgetSpent(state, 'root', 600)).toEqual({ durationMs: 500, cost: 0, tokens: 0, settledDurationMs: 0, settledCost: 0, settledTokens: 0 });
+  settleRootBudget(state, 'root', 'b-task', { durationMs: 450, cost: 0.25, tokens: 300 });
+  settleRootBudget(state, 'root', 'b-task', { durationMs: 999, cost: 9, tokens: 999 }); // idempotent once settled
   releaseRootBudget(state, 'root', 'b-task'); // no-op once settled
-  expect(state.budgets.root).toMatchObject({ spentDurationMs: 450, spentCost: 0.25 });
+  expect(state.budgets.root).toMatchObject({ spentDurationMs: 450, spentCost: 0.25, spentTokens: 300 });
   expect(state.budgets.root!.active).toBeUndefined();
   expect(rootBudgetExhausted(state, 'root', DEFAULT_ROOT_BUDGET, 600)).toBe(false);
   expect(rootBudgetExhausted(state, 'root', { maxDurationMs: 450 }, 600)).toBe(true);
   expect(rootBudgetExhausted(state, 'root', { maxCost: 0.25 }, 600)).toBe(true);
+  expect(rootBudgetExhausted(state, 'root', { maxTokens: 300 }, 600)).toBe(true);
+  expect(rootBudgetExhausted(state, 'root', { maxTokens: 301 }, 600)).toBe(false);
 
   const d = state.delegations[id]!;
   expect(resolveDelegation(state, d, 'answered', 1, emit, undefined, 'b-task')).toBe(true);

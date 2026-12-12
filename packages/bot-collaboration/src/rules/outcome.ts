@@ -186,9 +186,9 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
     recordAskUser(state, turn, hash([taskId, 'ask_user']), outcome.ask_user, ports);
   }
   // D5 / D7 / #2751: thread actions, reactions, resolve_thread, then delegation.
-  applyOpenThread(state, turn, taskId, outcome, ports.now(), accept, gate, ports.providerAvailable, ports.threadRuntime);
-  applyMessageThread(state, turn, taskId, outcome, accept);
-  applyBotForward(state, turn, outcome, accept);
+  applyOpenThread(state, turn, taskId, outcome, ports.now(), accept, gate, ports.providerAvailable, ports.threadRuntime, ports.rootBudget);
+  applyMessageThread(state, turn, taskId, outcome, accept, ports.now(), ports.rootBudget);
+  applyBotForward(state, turn, outcome, accept, ports.now(), ports.rootBudget);
   applyRetitleThread(state, turn, outcome, accept);
   applyRetargetThread(state, turn, outcome, accept, ports.providerAvailable);
   applyBotReact(state, turn, outcome, accept);

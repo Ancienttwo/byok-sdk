@@ -86,6 +86,8 @@ export interface TopicRow {
   readonly archived: boolean;
   /** The transcript `seq` up to which the owner read the topic's replies. */
   readonly viewed: number;
+  /** Optional token limit for the topic; null means no budget. */
+  readonly budget: number | null;
 }
 
 /**

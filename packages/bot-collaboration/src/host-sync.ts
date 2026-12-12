@@ -23,7 +23,7 @@ import { autoCloseIdleThreads, settleThreadCleanups } from './rules/thread-actio
 import { consumeRootReports, defaultReportSummary, flushThreadReports, latestThreadReport, recordThreadTurnReport } from './rules/mailbox.js';
 import { threadFacts } from './thread-status.js';
 import { backgroundThread, contextTurns, type CheckedOffer, type ContextTurn } from './schema.js';
-import { intentRows, settleDelegations, type DelegationTimers, type RootBudgetPolicy } from './delegation.js';
+import { intentRows, rootBudgetExhausted, settleDelegations, type DelegationTimers, type RootBudgetPolicy } from './delegation.js';
 import { collaborationDue, reportCardDecisions } from './rules/commands.js';
 import { supersedeWaitingRoutine, syncTurnInLedger, terminalFailure } from './commit.js';
 import { botRoutines } from './routines.js';
@@ -233,6 +233,7 @@ export async function readExternalHistory(ctx: HostSyncContext): Promise<Injecte
   };
   for (const turn of Object.values(state.turns)) {
     if (!awaitsOffer(ledger, state, turn) || !mayFreezeTurn(ctx, ledger, state, turn) || ctx.unread.has(turn.id)) continue;
+    if (turn.source !== 'bot_reply' && rootBudgetExhausted(state, turn.root, ctx.rootBudget(), ctx.now())) continue;
     try {
       // ADR-057 D4: the read names the Turn's thread, and a row of another thread refuses the whole history. A `bot`
       // thread's first Turn also reads its parent thread as background, from the same authority.
@@ -271,7 +272,11 @@ export function syncCollaborationLedger(
   const routines = botRoutines(Object.values(s.routines));
   const watch = ctx.watchContext();
   const hasIntent = (turnId: string) => !!intentFor(s, turnId);
-  const canDispatch = (botId: string) => { const bot = state.team.bots[botId]; return !!bot && !inactive(bot) && botDeviceRefusal(state, botId) === undefined; };
+  const canDispatch = (botId: string, root: string) => {
+    const bot = state.team.bots[botId];
+    return !!bot && !inactive(bot) && botDeviceRefusal(state, botId) === undefined
+      && !rootBudgetExhausted(state, root, ctx.rootBudget(), now);
+  };
   // ADR-059 D7: hits that waited for their watch's open Turn to end join a new one, before the Turn steps freeze it.
   if (watch) materializeWatchTurns(state, { hasIntent, catalog: watch.catalog }, emit);
   // ADR-057 D6: same-root owner input Turns on `main` consume their own root's pending reports; due per-root reports flush.
@@ -331,6 +336,7 @@ export function syncCollaborationLedger(
       ...(watch ? { watch } : {}),
       anotherAccount: failed => main ? coordinatorAccounts(state, failed.botId, models, runtime, now).length > 0
         : failed.provider !== undefined && providersFor(failed.botId).some(provider => provider.key === failed.provider),
+      rootBudget: ctx.rootBudget(),
     }, candidate => resolveTurnExecution(state, candidate, models, runtime, providersFor, now)) || materialized;
   }
   // After the Turns of this pass, so a dream queues behind them.
@@ -380,7 +386,9 @@ export function computeNextTimerDelayMs(ctx: HostSyncContext): number | undefine
   const ledger = ctx.ledger.snapshot(), state = stateOf(ledger.application);
   const routines = botRoutines(Object.values(ledger.routines)), watchFacts = ctx.watch?.facts();
   const statusOfThread = (thread: Thread) => threadStatus(thread, threadFacts(ledger, thread.id, ctx.owner.id, routines, watchFacts, schedulerFactsForThread(ctx, ledger, thread)));
-  const canDispatch = (botId: string) => !inactive(state.team.bots[botId]) && botDeviceRefusal(state, botId) === undefined;
+  const canDispatch = (botId: string, root: string) =>
+    !inactive(state.team.bots[botId]) && botDeviceRefusal(state, botId) === undefined
+    && !rootBudgetExhausted(state, root, ctx.rootBudget(), ctx.now());
   // K4 retries a failed wake call from its own timer.
   const due = [
     ...(ctx.options.channel ? Object.values(state.channel?.deliveries ?? {}).filter(row => row.state === 'pending').map(row => row.nextAttemptAt ?? ctx.now()) : []),
