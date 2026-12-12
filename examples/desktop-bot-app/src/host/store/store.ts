@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { statSync, type Stats } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { StoreCompatibilityVerdict } from '@byok-sdk/core';
+import type { JsonValue, StoreCompatibilityVerdict } from '@byok-sdk/core';
 import { NOTION_ARTIFACT_KINDS, type NotionArtifactRef, type NotionSaved } from '../../bridge/domains/notion.ts';
 import { BOT_CONNECTORS } from './types.ts';
 import { readSqliteSnapshot, SQLITE_USER_OBJECT, sqliteOpenPath, SqliteSnapshotError } from '@byok-sdk/core/sqlite-node';
@@ -16,7 +16,7 @@ import { ONEDRIVE_SAVE_KINDS, type OneDriveSaved } from '../../bridge/domains/on
 import type { AccountStore, OAuthAccount } from '../oauth/connection.ts';
 import { checkWidgetAction } from '../../widgets/actions.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
-import { isPlainObject, type WidgetItemId } from '../../widgets/spec.ts';
+import { isPlainObject, type SnapshotRef, type WidgetItemId } from '../../widgets/spec.ts';
 import type { RenderWidgetResult, ReportToolOutcome, ToolFailure, WidgetOutcome } from '../../widgets/types.ts';
 import type { WidgetActionTable } from '../../widgets/translate.ts';
 import { CLI_ARTIFACT_FORMATS, CLI_CONNECTORS, type CliConnectorId, type CliSaveParams } from '../../bridge/domains/cli-connectors.ts';
@@ -78,7 +78,7 @@ CREATE TABLE turns (turn_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TE
 CREATE INDEX turns_bot ON turns (bot_id, seq);
 INSERT INTO meta (key, value) VALUES ('schema', ${SCHEMA_VERSION}), ('team_revision', 0), ('widget_seq', 0), ('report_seq', 0), ('page_seq', 0), ('inbound_mcp_enabled', 0);
 CREATE TABLE widgets (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TEXT NOT NULL, turn_id TEXT NOT NULL,
-  anchor INTEGER NOT NULL CHECK (anchor >= 0), component TEXT NOT NULL, record TEXT NOT NULL, actions TEXT NOT NULL) STRICT;
+  anchor INTEGER NOT NULL CHECK (anchor >= 0), component TEXT NOT NULL, record TEXT NOT NULL, actions TEXT NOT NULL, request TEXT) STRICT;
 CREATE INDEX widgets_bot ON widgets (bot_id, id);
 CREATE INDEX widgets_turn ON widgets (turn_id);
 CREATE TABLE widget_actions (
@@ -87,7 +87,7 @@ CREATE TABLE widget_actions (
   PRIMARY KEY (widget_id, action)
 ) STRICT;
 CREATE TABLE reports (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TEXT NOT NULL, turn_id TEXT NOT NULL,
-  anchor INTEGER NOT NULL CHECK (anchor >= 0), spec TEXT NOT NULL, record TEXT NOT NULL) STRICT;
+  anchor INTEGER NOT NULL CHECK (anchor >= 0), spec TEXT NOT NULL, record TEXT NOT NULL, requests TEXT NOT NULL DEFAULT '{}') STRICT;
 CREATE INDEX reports_bot ON reports (bot_id, id);
 CREATE INDEX reports_turn ON reports (turn_id);
 CREATE TABLE report_turn_patches (turn_id TEXT PRIMARY KEY, patches INTEGER NOT NULL CHECK (patches >= 1)) STRICT;
@@ -388,7 +388,7 @@ function turnOf(row: TurnRow): TurnRecord {
     ...(row.reply === null ? {} : { reply: row.reply }) };
 }
 
-interface WidgetRow { id: number; bot_id: string; thread_id: string; turn_id: string; anchor: number; component: string; record: string; actions: string }
+interface WidgetRow { id: number; bot_id: string; thread_id: string; turn_id: string; anchor: number; component: string; record: string; actions: string; request: string | null }
 
 function parsed(json: string, what: string): unknown {
   try {
@@ -413,21 +413,31 @@ function widgetOf(row: WidgetRow, acceptedActions: readonly string[] = []): Widg
   const id: WidgetItemId = `w${row.id}`;
   const actions = parsed(row.actions, id);
   if (!isPlainObject(actions)) throw new StoreFormatError(`Invalid actions for widget ${row.id}`);
+  const request = row.request === null ? null : parsed(row.request, id);
+  if (request !== null && !isPlainObject(request)) throw new StoreFormatError(`Invalid request for widget ${row.id}`);
   return {
     id, anchor: row.anchor, threadId: row.thread_id, turnId: row.turn_id, component: row.component,
     // SAFETY: only the widget translator makes the action tables that this store writes.
     record: itemRecord(row.record, id, 'card'), actions: actions as WidgetActionTable, acceptedActions,
+    // SAFETY: only `render_widget`'s validated `snapshotRef` is written here.
+    request: request as SnapshotRef | null,
   };
 }
 
-interface ReportRow { id: number; bot_id: string; thread_id: string; turn_id: string; anchor: number; spec: string; record: string }
+interface ReportRow { id: number; bot_id: string; thread_id: string; turn_id: string; anchor: number; spec: string; record: string; requests: string }
 const VISIBLE_REPORT = 'bot_id = ? AND thread_id = ? AND anchor >= ?';
 
 function reportOf(row: ReportRow): ReportRecord {
   const id: ReportItemId = `r${row.id}`;
   const spec = reportLayoutSpec.safeParse(parsed(row.spec, id));
   if (!spec.success) throw new StoreFormatError(`Invalid spec for report ${row.id}`);
-  return { id, botId: row.bot_id, threadId: row.thread_id, turnId: row.turn_id, anchor: row.anchor, spec: spec.data, record: itemRecord(row.record, id, 'report') };
+  const requests = parsed(row.requests, id);
+  if (!isPlainObject(requests)) throw new StoreFormatError(`Invalid requests for report ${row.id}`);
+  return {
+    id, botId: row.bot_id, threadId: row.thread_id, turnId: row.turn_id, anchor: row.anchor, spec: spec.data,
+    // SAFETY: only an admitted report's `requests` is written here.
+    record: itemRecord(row.record, id, 'report'), requests: requests as Record<string, JsonValue>,
+  };
 }
 
 /** The row id of a well-formed `r<n>` key, or undefined. */
@@ -902,9 +912,10 @@ export class HostStore {
     const admitted = admit(`w${id}`, undefined);
     if (!admitted.ok) return admitted;
     this.db.prepare(`UPDATE meta SET value = ? WHERE key = 'widget_seq'`).run(id);
-    this.db.prepare(`INSERT INTO widgets (id, bot_id, thread_id, turn_id, anchor, component, record, actions) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    const { record, actions, request } = admitted.value;
+    this.db.prepare(`INSERT INTO widgets (id, bot_id, thread_id, turn_id, anchor, component, record, actions, request) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(id, turn.botId, turn.threadId, turn.id, this.turnAnchor(turn, unboundSeq), component,
-        JSON.stringify(admitted.value.record), JSON.stringify(admitted.value.actions));
+        JSON.stringify(record), JSON.stringify(actions), request === null ? null : JSON.stringify(request));
     return { ok: true, value: { id: `w${id}`, rev: admitted.value.record.rev } };
   }
 
@@ -921,8 +932,9 @@ export class HostStore {
     }
     const admitted = admit(current.id, current.record);
     if (!admitted.ok) return admitted;
-    this.db.prepare(`UPDATE widgets SET record = ?, actions = ? WHERE id = ?`)
-      .run(JSON.stringify(admitted.value.record), JSON.stringify(admitted.value.actions), id);
+    const { record, actions, request } = admitted.value;
+    this.db.prepare(`UPDATE widgets SET record = ?, actions = ?, request = ? WHERE id = ?`)
+      .run(JSON.stringify(record), JSON.stringify(actions), request === null ? null : JSON.stringify(request), id);
     return { ok: true, value: { id: current.id, rev: admitted.value.record.rev } };
   }
 
@@ -945,8 +957,8 @@ export class HostStore {
     if (!widgetId.startsWith('w') || !Number.isSafeInteger(id) || `w${id}` !== widgetId) return undefined;
     const row = this.db.prepare(`SELECT * FROM widgets WHERE id = ? AND bot_id = ?`).get(id, botId) as WidgetRow | undefined;
     if (!row) return undefined;
-    const { turnId, component, record } = widgetOf(row);
-    return { turnId, folded: row.anchor < this.clearSeq(row.thread_id), component, record };
+    const { turnId, component, record, request } = widgetOf(row);
+    return { turnId, folded: row.anchor < this.clearSeq(row.thread_id), component, record, request };
   }
 
   /**
@@ -967,11 +979,12 @@ export class HostStore {
       const id: ReportItemId = `r${value + 1}`;
       const admitted = admit(id, turn.id);
       if (!admitted.ok) return admitted;
-      const { spec, record } = admitted.value;
+      const { spec, record, requests } = admitted.value;
       if (record.itemId !== id) throw new Error(`An admitted report must carry its id ${id}`);
       this.db.prepare(`UPDATE meta SET value = ? WHERE key = 'report_seq'`).run(value + 1);
-      this.db.prepare(`INSERT INTO reports (id, bot_id, thread_id, turn_id, anchor, spec, record) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .run(value + 1, turn.botId, turn.threadId, turn.id, this.turnAnchor(turn, unboundSeq), JSON.stringify(spec), JSON.stringify(record));
+      this.db.prepare(`INSERT INTO reports (id, bot_id, thread_id, turn_id, anchor, spec, record, requests) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(value + 1, turn.botId, turn.threadId, turn.id, this.turnAnchor(turn, unboundSeq), JSON.stringify(spec), JSON.stringify(record),
+          JSON.stringify(requests));
       return { ok: true, value: { id, rev: record.rev } };
     });
   }
@@ -1162,9 +1175,10 @@ export class HostStore {
     });
   }
 
-  private replaceReport(stored: ReportRecord, { spec, record }: AdmittedReport): number {
+  private replaceReport(stored: ReportRecord, { spec, record, requests }: AdmittedReport): number {
     if (record.itemId !== stored.id || record.rev <= stored.record.rev) throw new Error(`An admitted report must keep its id ${stored.id} and move its rev`);
-    this.db.prepare(`UPDATE reports SET spec = ?, record = ? WHERE id = ?`).run(JSON.stringify(spec), JSON.stringify(record), reportRowId(stored.id)!);
+    this.db.prepare(`UPDATE reports SET spec = ?, record = ?, requests = ? WHERE id = ?`)
+      .run(JSON.stringify(spec), JSON.stringify(record), JSON.stringify(requests), reportRowId(stored.id)!);
     return record.rev;
   }
 

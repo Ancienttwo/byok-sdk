@@ -88,6 +88,7 @@ function drawn(args: FinanceModelArgs, payload: unknown): Omit<ResolvedReportBlo
     component: component.component,
     props: Object.fromEntries(Object.entries(component).filter(([key]) => !WIDGET_OWN.has(key))),
     snapshot: record.bindings[bound.bindingName]!.snapshotRoot,
+    request: null,
   };
 }
 
