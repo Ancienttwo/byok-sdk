@@ -238,7 +238,8 @@ describe('conflictCheckPrompt bounded topic content (#3049)', () => {
     const decisions: TopicDecision[] = Array.from({ length: 7 }, (_, i) => ({
       at: 1_000 + i,
       botId: 'writer',
-      kind: i % 2 === 0 ? 'choice' : 'approve',
+      // A standing rule confirms a card (approve); an expiry answers a question (choice).
+      kind: i === 6 ? 'approve' : i === 5 ? 'choice' : i % 2 === 0 ? 'choice' : 'approve',
       question: `Decision Q${i + 1}`,
       answer: `Answer ${i + 1}`,
       by: i === 6 ? 'rule' : i === 5 ? 'expiry' : 'owner',
