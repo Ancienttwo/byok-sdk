@@ -115,6 +115,50 @@ const threadRead = (calls: Call[]) => calls.filter((call) => call.method === "bo
 const TAB_INPUT = "id:inspector-thread >> id:conv-composer-input";
 
 describe("Threads (#2711, DESIGN.md §23)", () => {
+  test("a quiet overview wakes for the first reminder and again after Later without a state hint (#3144)", async () => {
+    const start = Date.UTC(2026, 0, 1), day = 86_400_000;
+    const calls: Call[] = [];
+    const modules = shell(calls);
+    const invoke = modules["byok-nsh-adapter"]["ByokShell.call"];
+    const row = { threadId: "quiet", title: "Quiet result", botId: "w", endSeq: 23, parked: false };
+    let nextReviewAt = start + 3 * day;
+    let due = false;
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1280, height: 900, clock: { time: start },
+      modules: {
+        "byok-nsh-adapter": {
+          ...modules["byok-nsh-adapter"],
+          "ByokShell.call": (method: string, params: any) => {
+            if (method === "board.view") {
+              return { ...view(params), busy: false, ...(due ? { reviews: [row] } : { nextReviewAt }) };
+            }
+            if (method === "thread.review") {
+              calls.push({ method, params });
+              due = false;
+              nextReviewAt = start + 4 * day;
+              return true;
+            }
+            return invoke(method, params);
+          },
+        },
+      },
+    });
+    await app.waitFor("id:overview");
+    await app.clock.fastForward(3 * day - 60_000);
+    expect(app.shows("id:inbox-review")).toBe(false);
+    due = true;
+    await app.clock.fastForward(60_000);
+    await app.waitFor("id:review-later-quiet");
+    await app.press("id:review-later-quiet");
+    await app.waitFor("id:inbox-review", { state: "gone" });
+    expect(commands(calls, "thread.review")).toEqual([{ threadId: "quiet", endSeq: 23, action: "later" }]);
+    await app.clock.fastForward(day - 60_000);
+    expect(app.shows("id:inbox-review")).toBe(false);
+    due = true;
+    await app.clock.fastForward(60_000);
+    await app.waitFor("id:review-later-quiet");
+  });
+
   test("one reminder reaches results beyond 16 and parks the selected result without hiding approvals (#3144)", async () => {
     const calls: Call[] = [];
     const modules = shell(calls);
