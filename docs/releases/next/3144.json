@@ -1,0 +1,21 @@
+[
+  {
+    "id": "remove-model-resolve-thread",
+    "impact": "breaking",
+    "summary": "@byok-sdk/bot-collaboration host-kit TurnAction drops 'resolve_thread': no model role closes a thread, and K8 refuses a returned resolve_thread item with not_own_thread. Remove Host code that matches on 'resolve_thread'.",
+    "migration": "docs/releases/next/3144.md#only-the-owner-and-idle-expiry-close-bot-threads-3144",
+    "items": [
+      "export:@byok-sdk/bot-collaboration/host-kit#TurnAction"
+    ]
+  },
+  {
+    "id": "thread-idle-clock-and-reopen-session",
+    "impact": "additive",
+    "summary": "@byok-sdk/bot-collaboration host-kit Thread gains optional idleFrom and reopened, and rules exports recordThreadSession, which records a terminal session on the waiting close cleanup or the open thread. Hosts that write Thread.session from terminals call recordThreadSession.",
+    "migration": "docs/releases/next/3144.md#only-the-owner-and-idle-expiry-close-bot-threads-3144",
+    "items": [
+      "export:@byok-sdk/bot-collaboration/host-kit#Thread",
+      "export:@byok-sdk/bot-collaboration/rules#recordThreadSession"
+    ]
+  }
+]
