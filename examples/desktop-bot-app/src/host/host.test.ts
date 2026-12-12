@@ -37,6 +37,8 @@ import { runDesktopHost, superviseHost, type DesktopHostExtensions, type HostArg
 import brand from '../../brand.config.ts';
 import hostExtension from '../../extensions/host.ts';
 import { defaultReportExtensions } from './reports/defaults.ts';
+import { PermissionsDamagedError, readPermissions } from './permissions/domain.ts';
+import { hostToolCatalog } from './permissions/tool-rules.ts';
 import { McpToolsetsController } from './settings/domain.ts';
 import { mcpToolsetsFile } from './settings/mcp-store.ts';
 import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
@@ -1013,24 +1015,24 @@ describe('desktop Host composition', () => {
         // The owner's per-tool decision reaches the next offer without a restart, and survives a reopen of the file.
         const before = await handlers['permissions.view'](undefined);
         expect(before.tools.find(row => row.tool === 'agent_browser_open')).toMatchObject({
-          server: 'agent-browser', family: 'browser', access: 'write', defaultDecision: 'allow', decision: 'allow',
+          server: 'byok-desktop-browser', family: 'browser', access: 'write', defaultDecision: 'allow', decision: 'allow',
         });
         const set = await handlers['permissions.setToolDecision']({
-          expectedRevision: before.revision, server: 'agent-browser', tool: 'agent_browser_open', decision: 'deny',
+          expectedRevision: before.revision, server: 'byok-desktop-browser', tool: 'agent_browser_open', decision: 'deny',
         });
         expect(set).toMatchObject({ ok: true });
         expect(resolveOfferOptions!({ taskId: intent.taskId, agentRef: intent.execution.payload.agentRef })?.mcpToolRules)
-          .toEqual(effectsMcpToolRules({ 'agent-browser/agent_browser_open': 'deny' }));
+          .toEqual(effectsMcpToolRules({ 'byok-desktop-browser/agent_browser_open': 'deny' }));
         await expect(handlers['permissions.setToolDecision']({
-          expectedRevision: before.revision, server: 'agent-browser', tool: 'agent_browser_open', decision: null,
+          expectedRevision: before.revision, server: 'byok-desktop-browser', tool: 'agent_browser_open', decision: null,
         })).resolves.toMatchObject({ ok: false, code: 'permission_revision_conflict' });
         const after = await handlers['permissions.view'](undefined);
         await expect(handlers['permissions.setToolDecision']({
-          expectedRevision: after.revision, server: 'agent-browser', tool: 'no_such_tool', decision: 'ask',
+          expectedRevision: after.revision, server: 'byok-desktop-browser', tool: 'no_such_tool', decision: 'ask',
         })).resolves.toMatchObject({ ok: false, code: 'permission_tool_unknown' });
         expect(JSON.parse(await readFile(path.join(config.hostStorageRoot, 'host', 'permissions.json'), 'utf8')).tools)
-          .toEqual({ 'agent-browser/agent_browser_open': 'deny' });
-        await handlers['permissions.setToolDecision']({ expectedRevision: after.revision, server: 'agent-browser', tool: 'agent_browser_open', decision: null });
+          .toEqual({ 'byok-desktop-browser/agent_browser_open': 'deny' });
+        await handlers['permissions.setToolDecision']({ expectedRevision: after.revision, server: 'byok-desktop-browser', tool: 'agent_browser_open', decision: null });
         expect(resolveOfferOptions!({ taskId: intent.taskId, agentRef: intent.execution.payload.agentRef })?.mcpToolRules)
           .toEqual(effectsMcpToolRules());
       } finally {
@@ -2406,6 +2408,31 @@ describe('ADR-065 Host bridge', () => {
     await expect(composeHost(config)).rejects.toMatchObject({
       name: 'HostStoppedError', message: expect.stringContaining('unsupported format'),
     });
+    expect(await readFile(file, 'utf8')).toBe(previous);
+  });
+
+  it('rewrites a version 2 permissions file once, keeping the owner\'s decisions under the Host-owned server names', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'permissions-v2-'));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'permissions.json');
+    await writeFile(file, JSON.stringify({ schemaVersion: 2, revision: 4, tools: {
+      'cua-driver/kill_app': 'deny', 'agent-browser/agent_browser_open': 'ask', 'docs/search': 'allow',
+    } }));
+    const tools = { 'byok-desktop-computer/kill_app': 'deny', 'byok-desktop-browser/agent_browser_open': 'ask', 'docs/search': 'allow' } as const;
+    const migrated = { schemaVersion: 3, revision: 4, tools };
+    await expect(readPermissions(file)).resolves.toEqual(migrated);
+    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual(migrated);
+    const catalog = hostToolCatalog({ rows: [], mcpToolRules: [] }, tools);
+    expect(catalog.find(row => row.tool === 'kill_app')).toMatchObject({ server: 'byok-desktop-computer', access: 'high-risk', decision: 'deny' });
+  });
+
+  it('refuses a version 2 permissions file whose renamed key already exists, without writing to it', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'permissions-v2-'));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'permissions.json');
+    const previous = JSON.stringify({ schemaVersion: 2, revision: 0, tools: { 'cua-driver/kill_app': 'deny', 'byok-desktop-computer/kill_app': 'allow' } });
+    await writeFile(file, previous);
+    await expect(readPermissions(file)).rejects.toBeInstanceOf(PermissionsDamagedError);
     expect(await readFile(file, 'utf8')).toBe(previous);
   });
 

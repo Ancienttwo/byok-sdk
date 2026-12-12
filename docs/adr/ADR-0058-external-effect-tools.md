@@ -14,6 +14,7 @@ appliesTo:
 > **承接**：[ADR-052](./ADR-0052-desktop-native-ui-nsh-mixed.md)（禁止 WebView；Host 与 custody 是独立 OS 进程；凭据方案 A）、[ADR-057](./ADR-0057-bot-threads.md)（线程、`threadStatus`）。[ADR-053](./ADR-0053-chat-dynamic-widgets.md) D8 和 [ADR-056](./ADR-0056-desktop-dynamic-reports.md) 的 `images: false` 不变。
 > **修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）**：依据 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（R1、R2c 及 Owner 2026-12-07 决定）更新外部工具接入方式、单层按工具权限模型、Cua Driver 唯一桌面后端、原生 CLI 登录与 device-code 优先原则，以及 Cloudflare `cf` CLI 登录流程。
 > **被 [ADR-0073](./ADR-0073-desktop-in-app-browser.md) 修订（2026-12-11）**：D4 的「浏览器按 Bot 隔离」改为所有 Bot 共用一份浏览器资料，可以从用户的常用浏览器导入登录（ADR-0073 D1、D6）。D6「不启用浏览器实时推流」与「不采用的方案」中的「实时推流」不再成立：Bot 正在用的页面以实时画面显示在右侧面板的网页页签里（ADR-0073 D2）。D6 的规范 PNG 与保护的不变量不变。
+> **修订 2026-12-12（[#3134](https://github.com/aimpact-inc/byok-sdk/issues/3134)）**：D1 中 Host 注入的两个任务 MCP server 改用 Host 自有名 `byok-desktop-browser`、`byok-desktop-computer`，不再沿用厂商名 `agent-browser`、`cua-driver`；`Settings › MCP` 的拒绝名单加上这两个新名；`host/permissions.json` 升到 `schemaVersion: 3`，Host 启动时把 v2 文件里旧名下的逐工具决定一次性改写到新名，v2 读取路径的移除条件见 [#3135](https://github.com/aimpact-inc/byok-sdk/issues/3135)。后端身份（`serverInfo.name`、`backend`、最低版本、安装文件名）仍是厂商名。
 > **补充说明**：D6 对 ADR-052 D2 的截图解码修订保持生效（已记入 ADR-052 修订一节）。
 
 ## 1. 背景
@@ -31,11 +32,14 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
 **D1. 默认工具接入与单层按工具权限模型。**
 
 - **三类内置外部工具直接挂给执行者线程 Turn**：
-  - **浏览器**：`agent-browser`（配合 Chrome for Testing），作为 MCP server 注入每个 runtime（Claude Code、Codex、agy、Pi）的任务 MCP 配置。
-  - **桌面控制**：Cua Driver（通过 `cua-driver mcp` 走 stdio，覆盖 macOS、Windows、Linux），作为 MCP server 注入每个 runtime 的任务 MCP 配置。
+  - **浏览器**：`agent-browser`（配合 Chrome for Testing），以任务 MCP server `byok-desktop-browser` 注入每个 runtime（Claude Code、Codex、agy、Pi）的任务 MCP 配置。
+  - **桌面控制**：Cua Driver（通过 `cua-driver mcp` 走 stdio，覆盖 macOS、Windows、Linux），以任务 MCP server `byok-desktop-computer` 注入每个 runtime 的任务 MCP 配置。
   - **Cloudflare**：`cf` CLI 预装在 `PATH` 上，并附一份简短的技能/工具说明（写入各 runtime 原生技能目录或任务提示），让每个 runtime 知道何时与如何使用。
 - **默认配置就绪。** `cf` CLI、`agent-browser` 和 Cua Driver 在 Claude Code、Codex、agy、Pi 上默认配置好，用户无需手动开启或逐个登记；浏览器与电脑操作各有一个默认打开的开关，程序由 Host 自己安装（D7）。
-- **用户启用的 MCP 工具集直接可用。** 用户为 Bot 启用的 MCP 连接器工具集均可由线程 Turn 使用，统一走下文的按工具权限；`Settings › MCP` 管理用户 MCP 连接器，并拒绝未受控的 `agent-browser`、`cua-driver` 与旧 `agent-desktop`（`mcp_toolset_external_effect_server`），引导在 `Settings › Browser and computer` 配置内置浏览器与桌面后端。
+- **用户启用的 MCP 工具集直接可用。** 用户为 Bot 启用的 MCP 连接器工具集均可由线程 Turn 使用，统一走下文的按工具权限；`Settings › MCP` 管理用户 MCP 连接器，并拒绝未受控的 `agent-browser`、`cua-driver`、旧 `agent-desktop`，以及在 Host 之外运行、报出 `byok-desktop-browser` 或 `byok-desktop-computer` 的 Host 自家代理（`mcp_toolset_external_effect_server`），引导在 `Settings › Browser and computer` 配置内置浏览器与桌面后端。
+- **任务 MCP server 名归 Host 所有（[#3134](https://github.com/aimpact-inc/byok-sdk/issues/3134)）。** 两个受控代理的 toolset id 与 server 名是 `byok-desktop-browser`、`byok-desktop-computer`，任何厂商都不用这两个名字；按工具权限的键 `<server>/<tool>` 也用这两个名字。
+  - **保护的不变量**：运行时看到的同名 MCP server 只有 Host 的受控代理一个。Codex 会把各配置层里同名的 `mcp_servers` 表深度合并，用户自己的 `command`/`env` 会混进受控代理，codex 适配器因此拒绝启动；Claude Code、agy 在 `inherit` 下同时加载用户自己的 MCP server，同名时哪个生效没有保证，用户那一份不经过 Host 网关与 runner，逐工具决定和高风险确认都管不到它。
+  - **下游如何在此限制内完成同样的事**：用户照常在自己的 codex、Claude Code、agy 里配置 `cua-driver`、`agent-browser`，与 Host 的任务 server 并存；Bot 经 Host 名下的代理使用浏览器与桌面。新增 Host 注入的 MCP server 时同样取 `byok-desktop-*` 这类 Host 自有名，不借用厂商名。
 - **角色边界。** 按 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) R1，`main` 协调者只保留只读能力与调度动作；浏览器、桌面、Cloudflare 写操作及写类连接器工具挂给执行者线程 Turn。
 - **每个工具一层权限：`allow` / `ask` / `deny`。**
   - 按 Owner 2026-12-07 决定，Host 在所有 runtime 对每个 MCP 工具和 Host 提供的工具（浏览器、桌面、连接器）执行 `allow` / `ask` / `deny`。原生 shell 和文件工具在 Claude Code、Pi 上由 Host 执行权限策略，在 Codex、agy 上由 runtime 自身的沙盒或模式约束。Codex、agy 经 shell 执行的 `cf` 写操作不会被 Host 的 `ask` 拦截。
@@ -112,7 +116,7 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
 
 **D7. 分发与许可。**
 
-- 应用安装时预装 `cf` CLI（`npm install --global cf`，需 Node），并将 `agent-browser`（+ Chrome for Testing）与 `cua-driver` 默认注册进各 runtime 的任务 MCP 配置；Windows 上使用原生可执行文件路径，不使用 `.cmd` 垫片。
+- 应用安装时预装 `cf` CLI（`npm install --global cf`，需 Node），并将 `agent-browser`（+ Chrome for Testing）与 `cua-driver` 经受控代理 `byok-desktop-browser`、`byok-desktop-computer` 默认注册进各 runtime 的任务 MCP 配置；Windows 上使用原生可执行文件路径，不使用 `.cmd` 垫片。
 - **浏览器与电脑操作的程序由 Host 自己安装，用户不登记任何路径（owner 2026-12-07 决定，[#2882](https://github.com/Ancienttwo/byok-sdk/issues/2882)）。** 对应开关打开时，Host 在后台下载浏览器与桌面后端的原生程序，放在 `<hostStorageRoot>/tools/<kind>`（不在 `host/` 下，存储快照与恢复不复制它们）；浏览器另运行一次 `agent-browser install` 把 Chrome for Testing 下载到同一目录。Cua Driver 使用官方 GitHub Release 的原生程序与 SHA-256 摘要。版本取发布方的最新版，低于 runner 适配的最低版本即拒绝，新版照用，由 D3 的 `tools/list` 核对兜底。安装在临时目录完成、最后写入 `installed.json` 再改名就位，半成品永不被使用；同一类程序同时只有一次安装，首次 MCP 调用会等待安装结束；安装失败时调用返回错误，后续调用或设置页的「重试」会重新安装。
   - **保护的不变量**：Host 只运行与发布方摘要一致的程序（npm registry 的 `sha512` integrity，或发布方给出的 SHA-256），下载中被替换或截断的文件不会被执行。
   - **下游如何在此限制内完成同样的事**：新接入的后端只要有带摘要的发布渠道，就按同样方式由 Host 下载、校验、就位；没有可校验摘要的渠道不接入。
@@ -156,7 +160,7 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
   - `cf` CLI 位于线程可调用路径上时，custody / 确认卡路径及 Claude Code、Pi 原生 shell 由 Host 权限门禁拦截写操作，Codex、agy 原生 shell 由 runtime 自身沙盒/模式约束，全运行时依赖 `cf` 自身凭据存储与环境变量过滤保证模型无法读取凭据文件或环境变量。
   - 桌面全局串行化意味着同一时间只能执行一个桌面写操作。
 - **验收要点。**
-  1. **跨运行时默认可用**：Claude Code、Codex、agy、Pi 上线程 Turn 默认注入 `agent-browser`、`cua-driver` MCP 配置与 `PATH` 上的 `cf`（附说明），无需用户开启。
+  1. **跨运行时默认可用**：Claude Code、Codex、agy、Pi 上线程 Turn 默认注入 `byok-desktop-browser`、`byok-desktop-computer` MCP 配置与 `PATH` 上的 `cf`（附说明），无需用户开启。
   2. **权限与确认卡**：Host 对所有 runtime 的 MCP 与 Host 提供工具执行 `allow` / `ask` / `deny`（原生 shell/文件工具在 Claude Code、Pi 上走 Host 门禁，Codex、agy 走 runtime 沙盒/模式）；读操作默认 `allow`，写操作默认 `ask`；浏览器首次访问站点、桌面首次操作应用各问一次后放行（持久化于 `host/external-operations.json` `schemaVersion: 1` 的 `grants`）；支付、提交、发布、删除等不可逆动作每次必出确认；拒绝或超时返回结构化拒绝且不执行动作。
   3. **浏览器隔离与生命周期**：不同 Bot 的 `agent-browser` 调用使用各自 `bot-<botId>/profile` 目录与哈希推导的 `session`/`namespace`，模型参数无法覆盖 session/profile，cookie 互不可见；会话空闲、关闭、删除 Bot 与 Host 退出后 macOS/Windows/Linux 无残留孤儿进程。
   4. **桌面跨平台**：`cua-driver mcp` 在 macOS、Windows、Linux 上正常工作；macOS 打包应用的辅助功能与屏幕录制 TCC 归属本应用；并发桌面操作正确排队。

@@ -4,7 +4,7 @@ A Bot in the desktop app operates a browser with [agent-browser](https://github.
 
 ## Architecture and task-scoped authentication
 
-The desktop Host registers two Host-reserved stdio MCP servers (`BROWSER_TOOLSET_ID = 'agent-browser'` and `DESKTOP_TOOLSET_ID = 'cua-driver'`) in `DaemonConfig.hostReservedToolsets` and lists both in `DaemonConfig.readerToolsetDefaults` (`examples/desktop-bot-app/src/host/effects/mcp-endpoint.ts`).
+The desktop Host registers two Host-reserved stdio MCP servers (`BROWSER_TOOLSET_ID = 'byok-desktop-browser'` and `DESKTOP_TOOLSET_ID = 'byok-desktop-computer'`) in `DaemonConfig.hostReservedToolsets` and lists both in `DaemonConfig.readerToolsetDefaults` (`examples/desktop-bot-app/src/host/effects/mcp-endpoint.ts`). The names are the Host's own, never a vendor's: a user who configured `cua-driver` or `agent-browser` for their own codex, Claude Code or agy keeps it, and the task server never shares its name (#3134). Owner per-tool decisions are keyed `<server>/<tool>` under these names in `host/permissions.json` (`schemaVersion: 3`).
 
 - Ordinary `memory-reader` worker offers attach `readerToolsetDefaults` locally on the daemon without placing them on wire `requiredToolsets`. Coordinator (`main`) writer offers do not receive them.
 - Each reserved entry launches the Host executable's controlled MCP proxy subcommand (`byok-effects-runner mcp <browser|desktop> <serverUrl>`) with `taskContext: true`.
@@ -62,7 +62,7 @@ On macOS, desktop control requires Accessibility and Screen Recording permission
 
 ## Settings › MCP refuses unmanaged external-effect servers
 
-`Settings › MCP` manages user MCP connectors and refuses `agent-browser`, `cua-driver` and legacy `agent-desktop` (`examples/desktop-bot-app/src/host/settings/mcp-identify.ts`). Before saving a toolset or starting the Host from a registry file, the desktop Host starts each new or changed stdio server once with `shell: false` and a minimal environment, sends MCP `initialize` (protocol `2025-06-18`), and reads `serverInfo.name`. Any server reporting `agent-browser`, `agent-desktop` or `cua-driver` (`EXTERNAL_EFFECT_SERVER_NAMES`) fails closed with `mcp_toolset_external_effect_server` and directs the user to `Settings › External operations`.
+`Settings › MCP` manages user MCP connectors and refuses `agent-browser`, `cua-driver`, legacy `agent-desktop`, and the Host's own effects proxies run outside the Host (`examples/desktop-bot-app/src/host/settings/mcp-identify.ts`). Before saving a toolset or starting the Host from a registry file, the desktop Host starts each new or changed stdio server once with `shell: false` and a minimal environment, sends MCP `initialize` (protocol `2025-06-18`), and reads `serverInfo.name`. Any server reporting `agent-browser`, `agent-desktop`, `cua-driver`, `byok-desktop-browser` or `byok-desktop-computer` (`EXTERNAL_EFFECT_SERVER_NAMES`) fails closed with `mcp_toolset_external_effect_server` and directs the user to `Settings › External operations`.
 
 | Server | `serverInfo.name` | Source |
 | --- | --- | --- |
