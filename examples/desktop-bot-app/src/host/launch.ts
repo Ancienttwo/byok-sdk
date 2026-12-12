@@ -28,7 +28,7 @@ import { OUTLOOK_MCP_COMMAND } from './outlook/protocol.ts';
 import { runPageMcpServer } from './pages/mcp-server.ts';
 import { PAGE_MCP_COMMAND } from './pages/protocol.ts';
 import { runWidgetMcpServer } from './widgets/mcp-server.ts';
-import { MARKET_DATA_MCP_COMMAND, marketDataToolset, runMarketDataMcpServer } from './market-data/mcp-server.ts';
+import { MARKET_DATA_MCP_COMMAND, marketDataToolset, marketSnapshotSources, runMarketDataMcpServer } from './market-data/mcp-server.ts';
 import { WIDGET_MCP_COMMAND } from './widgets/protocol.ts';
 import { runEffectsRunner } from '../effects/runner/main.ts';
 import { platformSecretStore } from './keys/secret-store.ts';
@@ -167,7 +167,7 @@ function watchesOf(executable: string | undefined, entry: string | undefined): P
 /** Host composition options a fork may supply through `extensions/host.ts`. */
 export type HostCompositionExtensions = Pick<
   HostCompositionOptions,
-  'connect' | 'usage' | 'productToolsets' | 'reportExtensions' | 'mcpToolRules'
+  'connect' | 'usage' | 'productToolsets' | 'snapshotSources' | 'reportExtensions' | 'mcpToolRules'
 >;
 
 export interface HostExtensionContext {
@@ -191,12 +191,13 @@ export interface DesktopHostExtensions extends HostCompositionExtensions {
   readonly createExtensions?: (context: HostExtensionContext) => HostCompositionExtensions | Promise<HostCompositionExtensions>;
 }
 
-const COMPOSITION_EXTENSION_KEYS = ['connect', 'usage', 'productToolsets', 'reportExtensions', 'mcpToolRules'] as const;
+const COMPOSITION_EXTENSION_KEYS = ['connect', 'usage', 'productToolsets', 'snapshotSources', 'reportExtensions', 'mcpToolRules'] as const;
 
 function pickCompositionExtensions(source: HostCompositionExtensions): HostCompositionExtensions {
   return {
     ...(source.connect === undefined ? {} : { connect: source.connect }),
     ...(source.usage === undefined ? {} : { usage: source.usage }),
+    ...(source.snapshotSources === undefined ? {} : { snapshotSources: source.snapshotSources }),
     ...(source.productToolsets === undefined ? {} : { productToolsets: source.productToolsets }),
     ...(source.reportExtensions === undefined ? {} : { reportExtensions: source.reportExtensions }),
     ...(source.mcpToolRules === undefined ? {} : { mcpToolRules: source.mcpToolRules }),
@@ -318,6 +319,7 @@ export async function runDesktopHost(
   const { executable, entry } = sdkHosting.helperHost;
   await superviseHost({
     ...compositionExtensions,
+    snapshotSources: [...marketSnapshotSources, ...(compositionExtensions.snapshotSources ?? [])],
     productToolsets: [marketDataToolset(executable, entry === undefined ? [] : [entry]), ...(compositionExtensions.productToolsets ?? [])],
     productId: brand.productId,
     productName: brand.productName,

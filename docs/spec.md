@@ -6703,6 +6703,16 @@ renderer draws the A2UI surfaces gen-ui projects for its catalogs.
   text, and a base widget's `code` and `asOf` draw as its caption. Verified
   figures belong to fin-ui snapshot components bound to data tool results.
   CI admits every widget and report fixture under the live item config.
+- **Finance bindings** ([#3147](https://github.com/aimpact-inc/byok-sdk/issues/3147)).
+  A direct data tool must match the Host's declared producer by frozen toolset ID,
+  server and tool. A unique observation uses the original reference. When several
+  calls match, `SNAPSHOT_REF_AMBIGUOUS` lists task-local IDs of eligible results in
+  request order. Retry `render_widget` with the chosen `snapshotRef.snapshotId`.
+  The Host checks the original reference and result again and discards the ID
+  before storage. A missing or invalid selection never chooses the latest result.
+  The desktop tool description steers titles away from unsupported period counts
+  ([#3148](https://github.com/aimpact-inc/byok-sdk/issues/3148)). The gen-ui number
+  check applies unchanged.
 - **Store.** `store.sqlite` is schema 18: each `widgets` and `reports` row
   holds a gen-ui item record (`HostItemRecord`), and a report row also holds
   its spec. A schema-17 store migrates once at open; every earlier schema is
@@ -6728,7 +6738,10 @@ renderer draws the A2UI surfaces gen-ui projects for its catalogs.
   (`artifact_saves`, `notion_saves` and `cli_artifact_saves` rows naming
   `r<id>`); the Host logs one line per such report with its id and the rule,
   and the precheck accepts the store. Every such row stays in
-  `<store>.schema17`. The store is refused (`host_store_migration_refused`,
+  `<store>.schema17`. Only an explicit rejection from gen-ui can omit a
+  report. An unexpected exception during report conversion aborts the
+  migration before the checkpoint.
+  The store is refused (`host_store_migration_refused`,
   naming the row and rule) for a row that is not a schema-17 row, a checkpoint
   that another connection keeps busy, and damage to the store itself: a
   table schema 17 does not have, foreign keys or the copy. Other tables copy

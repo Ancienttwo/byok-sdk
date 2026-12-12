@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { HostSurfaceItem } from '@aimpact-inc/gen-ui-host';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isPlainObject } from '../../widgets/spec.ts';
 import { GOLDEN } from '../../widgets/fixtures.ts';
 import { itemConfig } from '../genui/config.ts';
@@ -160,6 +160,13 @@ describe('schema-17 report rows', () => {
     const { record } = migrateReport(2, 3, ...oldReport([good, good], index => [{ attemptId: 'a1', status: index === 0 ? 'ready' : 'failed', snapshot: { ref: '' } }]));
     expect(Object.keys(record.bindings)).toEqual(['b_0']);
     expect(record.components).toContainEqual(expect.objectContaining({ id: 'd1', component: 'UpgradeRequired' }));
+  });
+
+  it('refuses a structurally invalid stored report before gen-ui admission', () => {
+    const [payload, items] = oldReport([good]);
+    const invalid = JSON.parse(payload);
+    invalid.spec.root = 'missing';
+    expect(refusal(() => migrateReportRow(2, 3, JSON.stringify(invalid), items))).toBe('spec');
   });
 
   it('drops a report that gen-ui does not admit once its blocks are placeholders, naming only the rule', () => {
@@ -324,6 +331,25 @@ describe('migrateHostStore', () => {
     } finally {
       migrated.close();
     }
+  });
+
+  it('keeps the original store and WAL when report admission unexpectedly throws', () => {
+    const file = store17([[1, JSON.stringify({ ...finance, id: 'w1' })]], [[2, 1, ...oldReport([good])]],
+      "INSERT INTO artifact_saves VALUES ('drive', 'b', 'r2', 'report_pdf', 'f2');");
+    const before = [digest(file), digest(`${file}-wal`)];
+    const create = HostSurfaceItem.create;
+    const spy = vi.spyOn(HostSurfaceItem, 'create').mockImplementation((config, ...args) => {
+      if (config.itemId === 'r2') throw new Error('unexpected admission failure');
+      return create(config, ...args);
+    });
+    try {
+      expect(() => migrateHostStore(file, NEW_SCHEMA, convertStoreRows)).toThrow('unexpected admission failure');
+    } finally {
+      spy.mockRestore();
+    }
+    expect([digest(file), digest(`${file}-wal`)]).toEqual(before);
+    expect(existsSync(`${file}.schema-18`)).toBe(false);
+    expect(existsSync(`${file}.schema17`)).toBe(false);
   });
 
   it('refuses while another connection keeps the checkpoint busy, leaving the WAL and a schema-17 store', () => {
