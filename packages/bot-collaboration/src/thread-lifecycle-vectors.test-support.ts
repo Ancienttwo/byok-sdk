@@ -576,7 +576,7 @@ export function threadLifecycleVectors({ describe, it, expect }: VectorTestApi, 
       });
     });
 
-    describe('ADR-057 D5 & ADR-0083: budgets, refusals per code, and duration/cost caps', () => {
+    describe('ADR-057 D5, ADR-0083 & ADR-0085: budgets, refusals per code, and duration/cost/token caps', () => {
       it('enforces THREAD_MESSAGE_LIMIT = 8 from last index, thread_message_budget_exhausted consumed by same thread next Turn', () => {
         expect(THREAD_MESSAGE_LIMIT).toBe(8);
         const state = makeState();
@@ -656,16 +656,22 @@ export function threadLifecycleVectors({ describe, it, expect }: VectorTestApi, 
         expect(state.budgets.om!.thread).toBe(0);
       });
 
-      it('ADR-0083: default 2 h duration cap with unlimited cost, adjustable caps, and reserve/settle/release', () => {
+      it('ADR-0083 / ADR-0085: default 2 h duration cap with no cost or token cap, adjustable caps, reserve/settle/release, and continue_thread refusal', () => {
         expect(DEFAULT_ROOT_MAX_DURATION_MS).toBe(2 * 60 * 60 * 1000);
         expect(rootBudgetPolicy()).toEqual({ maxDurationMs: 7_200_000 });
-        expect(rootBudgetPolicy({ maxDurationMs: 60_000, maxCost: 1.5 })).toEqual({ maxDurationMs: 60_000, maxCost: 1.5 });
+        expect(rootBudgetPolicy({ maxDurationMs: 60_000, maxCost: 1.5, maxTokens: 1_000 })).toEqual({ maxDurationMs: 60_000, maxCost: 1.5, maxTokens: 1_000 });
 
         const state = makeState();
         const work = openOwnerThread(state, 'main', { requestId: 'budget-work', title: 'Budget' }, 0);
         const execTurn = addTurn(state, { id: 'r1', root: 'r1', source: 'user', request: 'work', botId: 'main', threadId: work, authority: 'owner' });
+        const refusals = (rootBudget: RootBudgetPolicy, taskId: string): string[] => {
+          const codes: string[] = [];
+          applyContinueThread(state, execTurn, taskId, { continue_thread: { request: 'run' } }, 10_000,
+            (_a, w) => { try { w(); } catch (e) { codes.push(e instanceof ThreadError ? e.code : (e as Error).message); } }, rootBudget);
+          return codes;
+        };
 
-        // Reserve counts live elapsed duration; release drops unstarted run; settle records final duration/cost once.
+        // Reserve counts live elapsed duration; release drops unstarted run; settle records final duration/cost/tokens once.
         reserveRootBudget(state, 'r1', 'exec-unstarted', 1_000);
         expect(rootBudgetSpent(state, 'r1', 5_000).durationMs).toBe(4_000);
         releaseRootBudget(state, 'r1', 'exec-unstarted');
@@ -674,17 +680,20 @@ export function threadLifecycleVectors({ describe, it, expect }: VectorTestApi, 
         reserveRootBudget(state, 'r1', 'exec-1', 1_000, 0.5);
         expect(rootBudgetExhausted(state, 'r1', { maxDurationMs: 5_000 }, 6_000)).toBe(true);
         expect(rootBudgetExhausted(state, 'r1', { maxCost: 0.5 }, 2_000)).toBe(true);
-        settleRootBudget(state, 'r1', 'exec-1', { durationMs: 3_000, cost: 0.4 });
-        settleRootBudget(state, 'r1', 'exec-1', { durationMs: 99_000, cost: 99 }); // idempotent
-        expect(rootBudgetSpent(state, 'r1', 10_000)).toEqual({ durationMs: 3_000, cost: 0.4, tokens: 0, settledDurationMs: 3_000, settledCost: 0.4, settledTokens: 0 });
+        settleRootBudget(state, 'r1', 'exec-1', { durationMs: 3_000, cost: 0.4, tokens: 500 });
+        settleRootBudget(state, 'r1', 'exec-1', { durationMs: 99_000, cost: 99, tokens: 99_000 }); // idempotent
+        expect(rootBudgetSpent(state, 'r1', 10_000)).toEqual({ durationMs: 3_000, cost: 0.4, tokens: 500, settledDurationMs: 3_000, settledCost: 0.4, settledTokens: 500 });
         expect(rootBudgetExhausted(state, 'r1', DEFAULT_ROOT_BUDGET, 10_000)).toBe(false);
 
-        // Cost cap triggers budget_exhausted on continue_thread even when duration is far under 2 h.
-        const costErrors: string[] = [];
-        applyContinueThread(state, execTurn, 'task-cost', { continue_thread: { request: 'run' } }, 10_000,
-          (_a, w) => { try { w(); } catch (e) { costErrors.push((e as Error).message); } },
-          { maxDurationMs: DEFAULT_ROOT_MAX_DURATION_MS, maxCost: 0.4 });
-        expect(costErrors).toEqual(['budget_exhausted']);
+        // Each axis refuses continue_thread with budget_exhausted while the others are far under their caps.
+        expect(refusals({ maxDurationMs: DEFAULT_ROOT_MAX_DURATION_MS, maxCost: 0.4 }, 'task-cost')).toEqual(['budget_exhausted']);
+        expect(refusals({ maxDurationMs: DEFAULT_ROOT_MAX_DURATION_MS, maxTokens: 500 }, 'task-tokens')).toEqual(['budget_exhausted']);
+        expect(state.budgets.r1!.continuation).toBe(0);
+
+        // A per-root override (ADR-0085) merges over the Host default: raising the token cap lets the continuation through.
+        state.budgets.r1!.policy = { maxTokens: 501 };
+        expect(refusals({ maxDurationMs: DEFAULT_ROOT_MAX_DURATION_MS, maxTokens: 500 }, 'task-raised')).toEqual([]);
+        expect(state.turns[hash(['task-raised', 'continue_thread'])]).toMatchObject({ root: 'r1', source: 'continuation', threadId: work });
       });
     });
 

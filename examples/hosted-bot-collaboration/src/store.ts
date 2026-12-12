@@ -628,7 +628,7 @@ export class HostedCollaborationStore {
           const thread = state.threads[turn.threadId!]!;
           const status = threadStatus(thread, stateThreadFacts(state, thread.id));
           const intentFact = facts.intent(turn.id);
-          const summary = executorReportSummary(facts.terminal(turn.id), intentFact?.taskId, state, status);
+          const summary = executorReportSummary(facts.terminal(turn.id), state, status);
           recordThreadTurnReport(state, turn, status, summary, options.now, hasIntentAfter);
           if (conclusions && status.status === 'needs_you' && status.reason
             && (status.reason.kind === 'failed' || status.reason.kind === 'provider_exhausted')) {
@@ -1831,8 +1831,7 @@ async function setHomeDue(client: PoolClient, scopeKey: string, row: string, at:
 }
 
 /** Picks the immutable mailbox report summary text for a concluded executor Turn (ADR-057 D6), matching L's `executorReportSummary`. */
-function executorReportSummary(envelope: DeviceTerminal['envelope'] | undefined, taskId: string | undefined, state: CollaborationState,
-  status: ThreadStatus): string {
+function executorReportSummary(envelope: DeviceTerminal['envelope'] | undefined, state: CollaborationState, status: ThreadStatus): string {
   if (envelope?.type === 'task.complete') {
     const finalMessage = 'finalMessage' in envelope.payload && typeof envelope.payload.finalMessage === 'string' ? envelope.payload.finalMessage : undefined;
     const summary = 'summary' in envelope.payload && typeof envelope.payload.summary === 'string' ? envelope.payload.summary : undefined;
@@ -1841,8 +1840,6 @@ function executorReportSummary(envelope: DeviceTerminal['envelope'] | undefined,
   } else if (envelope?.type === 'task.fail' && 'reason' in envelope.payload && typeof envelope.payload.reason === 'string' && envelope.payload.reason.trim()) {
     return envelope.payload.reason;
   }
-  const reply = taskId !== undefined ? state.replies[taskId]?.body : undefined;
-  if (reply && reply.trim()) return reply;
   if (status.reason?.kind === 'question') {
     const q = state.questions[status.reason.questionId];
     if (q?.value.question.trim()) return q.value.question;
