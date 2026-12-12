@@ -342,6 +342,16 @@ describe('group topic budget lifecycle (#3049 item 9)', () => {
         budget: { limit: 1000, spent: 800, unit: 'tokens' },
       })]);
 
+      // Both Bots have replied to the first owner post, so the Host asks the lead (Writer) for a synthesis on a new root
+      // capped at the remaining 200 tokens; it must end before Writer's `main` takes the next owner post.
+      const synthesis = lastCall(fx, WRITER.id).turnId;
+      expect(fx.store.topicPosts(topicId).filter(post => post.kind === 'synthesis')).toEqual([
+        expect.objectContaining({ author: 'host', targets: [WRITER.id], delivered: true }),
+      ]);
+      expect(fx.conversation.bot.snapshot().budgets[synthesis]?.policy).toEqual({ maxTokens: 200 });
+      await (await running(fx, synthesis)).finish({}, true, 'Summary: draft done, sources verified.');
+      await ended(fx, synthesis, WRITER.id);
+
       // Still under 100%: a follow-up owner post delivers with the remaining 200-token K8 per-root cap.
       await topics.post({ actionId: 'b2', topicId, text: 'Go deeper on Europe.', mentions: [WRITER.id] });
       const writerTurn2 = lastInput(fx, WRITER.id).turnId;
