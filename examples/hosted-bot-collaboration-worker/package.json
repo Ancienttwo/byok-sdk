@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "The hosted (H) Bot collaboration Host composed as a Cloudflare Worker, run on local workerd",
+  "engines": { "node": ">=24.22.3" },
   "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run", "test:browser": "vitest run --config src/browser/vitest.config.ts" },
   "dependencies": {
     "@byok-sdk/core": "workspace:*",

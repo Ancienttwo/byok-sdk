@@ -2839,8 +2839,7 @@ so a future extension calling registerApiProvider on one copy cannot make that
 registration visible to another copy. This boundary is deferred in tasks/todos.md
 and must be addressed before such an extension is admitted.
 
-Dispatch requires Node.js >=24.22.3. Private conformance execution requires
-Node.js >=24.15.0. Keys remains
+Dispatch and private conformance execution require Node.js >=24.22.3 (`.node-version`). Keys remains
 outside the dispatch dependency graph and delivers credentials through its existing
 separately installed launcher boundary.
 

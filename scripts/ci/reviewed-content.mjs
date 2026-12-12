@@ -13,7 +13,31 @@ export const publicManifests = Object.freeze([
 ].map(name => `packages/${name}/package.json`));
 
 const version = value => typeof value === 'string' && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(value);
+const exactNodeVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\n?$/;
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+function readNodeEngineFloor(cwd) {
+  const file = resolve(cwd, '.node-version');
+  if (!existsSync(file)) return undefined;
+  const raw = readFileSync(file, 'utf8');
+  if (!exactNodeVersion.test(raw)) {
+    throw new Error('Reviewed CI mapping required: .node-version must hold one exact X.Y.Z version');
+  }
+  return `>=${raw.trimEnd()}`;
+}
+
+function admitNodeEngineFloor(before, after, cwd) {
+  const expected = readNodeEngineFloor(cwd);
+  if (expected === undefined || !plain(after.engines) || after.engines.node !== expected) return;
+  if (before.engines === undefined) {
+    if (Object.keys(after.engines).length === 1) delete after.engines;
+    return;
+  }
+  if (plain(before.engines) && before.engines.node !== expected) {
+    if (before.engines.node === undefined) delete after.engines.node;
+    else after.engines.node = before.engines.node;
+  }
+}
 const privateImportConditions = new Set(['types', 'node', 'import', 'require', 'default']);
 const safeSegment = segment => /^[a-z0-9._-]+$/i.test(segment)
   && !segment.endsWith('.') && segment.toLowerCase() !== 'node_modules';
@@ -52,7 +76,7 @@ function admitPrivateDistImports(before, after) {
 const HOSTED = Object.freeze({ dir: 'examples/hosted-bot-collaboration', name: '@byok-sdk/example-hosted-bot-collaboration' });
 const HOSTED_WORKER = Object.freeze({ dir: 'examples/hosted-bot-collaboration-worker', name: '@byok-sdk/example-hosted-bot-collaboration-worker' });
 const PRIVATE_HOSTED = Object.freeze([HOSTED, HOSTED_WORKER]);
-const HOSTED_FIELDS = new Set(['name', 'version', 'private', 'type', 'description', 'scripts', 'dependencies', 'devDependencies']);
+const HOSTED_FIELDS = new Set(['name', 'version', 'private', 'type', 'description', 'engines', 'scripts', 'dependencies', 'devDependencies']);
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies'];
 
 function repositoryMetadata(directory, owner = 'aimpact-inc') {
@@ -184,9 +208,14 @@ function otherWorkspaceManifests(cwd, self) {
   return manifests;
 }
 function verifyHostedManifest(manifest, cwd, example) {
+  const expectedNodeEngine = readNodeEngineFloor(cwd);
+  const validEngines = manifest.engines === undefined
+    || (expectedNodeEngine !== undefined && plain(manifest.engines)
+      && Object.keys(manifest.engines).length === 1 && manifest.engines.node === expectedNodeEngine);
   if (!plain(manifest) || Object.keys(manifest).some(key => !HOSTED_FIELDS.has(key))
     || manifest.name !== example.name || manifest.private !== true || manifest.type !== 'module' || !version(manifest.version)
     || (manifest.description !== undefined && typeof manifest.description !== 'string')
+    || !validEngines
     || !isDeepStrictEqual(manifest.scripts, { typecheck: 'tsc --noEmit', test: 'vitest run' })) {
     throw new Error('Reviewed CI mapping required: the hosted example manifest has an unreviewed shape');
   }
@@ -467,7 +496,7 @@ export function verifyReviewedContent(path, { base, cwd = process.cwd(), workspa
   if (path === '.node-version') {
     // #702: every CI and release setup-node step reads this pin. Admit only one
     // exact X.Y.Z line: no range, alias, prefix, prerelease or second line.
-    if (!/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\n?$/.test(afterText)) {
+    if (!exactNodeVersion.test(afterText)) {
       throw new Error('Reviewed CI mapping required: .node-version must hold one exact X.Y.Z version');
     }
     return { dirs: [] };
@@ -581,13 +610,6 @@ export function verifyReviewedContent(path, { base, cwd = process.cwd(), workspa
         Object.assign(after, previous);
       }
     }
-    // #2533: admit the exact public Node floor raise. Remove this once the
-    // release containing it is the comparison base.
-    if (publicManifests.includes(path)
-      && before.engines?.node === '>=24.22.1'
-      && after.engines?.node === '>=24.22.3') {
-      after.engines.node = before.engines.node;
-    }
     if (publicManifests.includes(path) && admitPrivateDistImports(before, after)) {
       qualify.push(path.slice(0, -'/package.json'.length));
     }
@@ -651,6 +673,8 @@ export function verifyReviewedContent(path, { base, cwd = process.cwd(), workspa
       if (admitted) qualify.push('packages/protocol');
     }
   }
+  // Admit aligning engines.node to the single `.node-version` floor.
+  if (path !== 'bun.lock') admitNodeEngineFloor(before, after, cwd);
   // Admit the Apache-2.0 relicense only while MIT is in the comparison base.
   if (before.license === 'MIT' && after.license === 'Apache-2.0') {
     after.license = before.license;
