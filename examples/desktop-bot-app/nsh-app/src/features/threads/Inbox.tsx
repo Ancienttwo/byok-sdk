@@ -127,28 +127,28 @@ export function Inbox(props: { threads: readonly ThreadSummary[]; unloaded: numb
   const tab = () => tabSignal() ?? (asks().length > 0 || fyi().length === 0 ? "asks" : "fyi");
   return (
     <>
-    <If when={all().length > 0 || fyi().length > 0 || props.unloaded > 0}>
-      <View testID="overview-inbox" role="region" accessibilityLabel={t("inbox.title")} class="gap-2.5">
-        <View class="flex-row items-center gap-1.5">
-          <Icon name="inbox" class="size-3.5 text-status-attention" />
-          <Text role="header" accessibilityLevel={3} class="flex-1 text-xs font-medium text-muted-foreground">{t("inbox.title")}</Text>
-          <Tabs value={tab()} onValueChange={(value) => tabSignal.set(value as "asks" | "fyi")} class="gap-0">
-            <TabsList accessibilityLabel={t("inbox.title")} testID="inbox-tabs" class="h-8">
-              <TabsTrigger value="asks" testID="inbox-tab-asks" class="h-[26px] px-2.5">
-                <Text>{t("inbox.asks", { count: formatNumber(asks().length + props.unloaded) })}</Text>
-              </TabsTrigger>
-              <TabsTrigger value="fyi" testID="inbox-tab-fyi" class="h-[26px] px-2.5">
-                <Text>{t("inbox.fyi", { count: formatNumber(fyi().length) })}</Text>
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
+      <If when={all().length > 0 || fyi().length > 0 || props.unloaded > 0}>
+        <View testID="overview-inbox" role="region" accessibilityLabel={t("inbox.title")} class="gap-2.5">
+          <View class="flex-row items-center gap-1.5">
+            <Icon name="inbox" class="size-3.5 text-status-attention" />
+            <Text role="header" accessibilityLevel={3} class="flex-1 text-xs font-medium text-muted-foreground">{t("inbox.title")}</Text>
+            <Tabs value={tab()} onValueChange={(value) => tabSignal.set(value as "asks" | "fyi")} class="gap-0">
+              <TabsList accessibilityLabel={t("inbox.title")} testID="inbox-tabs" class="h-8">
+                <TabsTrigger value="asks" testID="inbox-tab-asks" class="h-[26px] px-2.5">
+                  <Text>{t("inbox.asks", { count: formatNumber(asks().length + props.unloaded) })}</Text>
+                </TabsTrigger>
+                <TabsTrigger value="fyi" testID="inbox-tab-fyi" class="h-[26px] px-2.5">
+                  <Text>{t("inbox.fyi", { count: formatNumber(fyi().length) })}</Text>
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </View>
+          <If when={tab() === "asks"} else={<FyiList threads={fyi()} />}>
+            <AskList entries={asks()} snoozed={snoozed()} unloaded={props.unloaded} />
+          </If>
         </View>
-        <If when={tab() === "asks"} else={<FyiList threads={fyi()} />}>
-          <AskList entries={asks()} snoozed={snoozed()} unloaded={props.unloaded} />
-        </If>
-      </View>
-    </If>
-    <ReviewList rows={props.reviews} />
+      </If>
+      <ReviewList rows={props.reviews} />
     </>
   );
 }

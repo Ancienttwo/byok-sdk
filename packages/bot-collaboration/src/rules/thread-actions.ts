@@ -402,14 +402,14 @@ const DAY_MS = 86_400_000;
 
 /** ADR-057 D9: shared by the owner inbox and its compare-and-apply command. Park never changes thread status. */
 export function threadReview(
-  thread: Thread, status: ThreadStatus, endedAt: number | undefined, now: number,
-): { parked: boolean; endSeq: number } | undefined {
+  thread: Thread, status: ThreadStatus, endedAt: number | undefined,
+): { parked: boolean; endSeq: number; dueAt: number | null } | undefined {
   if (thread.state !== 'open' || !AUTO_CLOSE_ORIGINS.has(thread.origin) || thread.id !== status.threadId) return undefined;
-  if (thread.review?.kind === 'park') return { parked: true, endSeq: thread.review.endSeq };
+  if (thread.review?.kind === 'park') return { parked: true, endSeq: thread.review.endSeq, dueAt: null };
   if (status.status !== 'ready_for_review' || status.reason?.kind !== 'reply' || endedAt === undefined) return undefined;
   const endSeq = status.reason.seq;
   const dueAt = thread.review?.endSeq === endSeq ? thread.review.until : endedAt + 3 * DAY_MS;
-  return now >= dueAt ? { parked: false, endSeq } : undefined;
+  return { parked: false, endSeq, dueAt };
 }
 
 export function applyThreadReview(
@@ -419,8 +419,9 @@ export function applyThreadReview(
   const thread = threadOf(state, threadId);
   const status = threadStatus(thread, stateThreadFacts(state, threadId, { viewer }));
   const endedAt = status.reason?.kind === 'reply' ? state.turns[status.reason.turnId]?.endedAt : undefined;
-  const entry = threadReview(thread, status, endedAt, now);
-  if (!entry || entry.endSeq !== endSeq || entry.parked !== (action === 'resume')) return false;
+  const entry = threadReview(thread, status, endedAt);
+  if (!entry || entry.endSeq !== endSeq || entry.parked !== (action === 'resume')
+    || (entry.dueAt !== null && entry.dueAt > now)) return false;
   switch (action) {
     case 'park': thread.review = { kind: 'park', endSeq }; break;
     case 'later': thread.review = { kind: 'later', endSeq, until: now + DAY_MS }; break;

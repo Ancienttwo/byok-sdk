@@ -207,13 +207,18 @@ export class ConversationService {
     const groups = index.groups(listed, { omitIdle: true });
     // The owner's full board, independent of the bounded overview sent to a model.
     const now = Date.now();
+    let nextReviewAt: number | undefined;
     const reviews = botId === null ? listed.flatMap(id => index.threads(id).flatMap(row => {
       const status = statuses.get(row.id);
       if (!status) return [];
       const endedAt = status.reason?.kind === 'reply' ? state.turns[status.reason.turnId]?.endedAt : undefined;
-      const entry = threadReview(state.threads[row.id]!, status, endedAt, now);
+      const entry = threadReview(state.threads[row.id]!, status, endedAt);
       if (!entry || (!entry.parked && row.approvals.length > 0)) return [];
-      return [{ threadId: row.id, botId: id, title: row.title ?? '', ...entry }];
+      if (entry.dueAt !== null && entry.dueAt > now) {
+        nextReviewAt = Math.min(nextReviewAt ?? entry.dueAt, entry.dueAt);
+        return [];
+      }
+      return [{ threadId: row.id, botId: id, title: row.title ?? '', parked: entry.parked, endSeq: entry.endSeq }];
     })).sort((a, b) => Number(a.parked) - Number(b.parked) || a.endSeq - b.endSeq) : [];
     const selected = bots.find(bot => bot.id === botId);
     const shown = selected ? index.thread(threadId ?? selected.mainThreadId) : undefined;
@@ -301,6 +306,7 @@ export class ConversationService {
     return {
       bots, roles: this.#roles, models: this.#models(), groups,
       ...(reviews.length ? { reviews } : {}),
+      ...(nextReviewAt === undefined ? {} : { nextReviewAt }),
       needsYou: (groups.find(group => group.status === 'needs_you')?.total ?? 0) + topicNeedsYou.length,
       topicNeedsYou,
       ...(selected ? { bot: { botId: selected.id, groups: groupThreads(index.threads(selected.id)) } } : {}),

@@ -16,6 +16,7 @@ export interface InboxReview {
 export interface BoardView {
   /** Desktop owner inbox, including parked threads even when idle. */
   readonly reviews?: readonly InboxReview[];
+  readonly nextReviewAt?: number;
   /** The rail. */
   readonly bots: readonly BotView[];
   readonly roles: readonly RolePreset[];

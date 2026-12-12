@@ -3128,9 +3128,10 @@ export declare function recordThreadSession(state: Pick<ThreadsState, 'threads' 
 export declare function readyThreadCleanups(state: Pick<ThreadsState, 'threadCleanups'>): ThreadCleanupIntent[];
 export declare function completeThreadCleanup(state: Pick<ThreadsState, 'threadCleanups'>, cleanupId: string): boolean;
 export declare function renameThread(state: Pick<ThreadsState, 'threads'>, threadId: string, title: string): Thread;
-export declare function threadReview(thread: Thread, status: ThreadStatus, endedAt: number | undefined, now: number): {
+export declare function threadReview(thread: Thread, status: ThreadStatus, endedAt: number | undefined): {
     parked: boolean;
     endSeq: number;
+    dueAt: number | null;
 } | undefined;
 export declare function autoCloseDue(state: StateThreadFactsSlice, statusOf?: (thread: Thread) => ThreadStatus): number[];
 export declare function autoCloseIdleThreads(state: ThreadActionState, facts: CloseFacts, now: number, publish: Publish, statusOf?: (thread: Thread) => ThreadStatus): {
