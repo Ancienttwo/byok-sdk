@@ -12,10 +12,7 @@ export const PROVIDER_ENUM_MAX = 16;
 
 /** Code-point and item caps for Bot turn outcomes. */
 export const BOT_TURN_OUTCOME_LIMITS = Object.freeze({
-  delegateMaxItems: 2,
-  delegateRequestMaxLength: 1_000,
-  /** Also the title of the B-side `delegation` thread. */
-  delegateTitleMaxLength: 80,
+  continueThreadRequestMaxLength: 1_000,
   openThreadMaxItems: 4,
   threadTitleMaxLength: 80,
   threadRequestMaxLength: 1_000,
@@ -43,7 +40,6 @@ export const BOT_TURN_OUTCOME_LIMITS = Object.freeze({
   /** Every valid RGI emoji of at most REACTION_EMOJI_MAX_BYTES (32) UTF-8 bytes has at most 32 code points. */
   reactEmojiMaxLength: 32,
   statusNoteMaxLength: 120,
-  cancelDelegationMaxItems: 2,
   askUserQuestionMaxLength: 400,
   askUserOptionsMaxItems: 6,
   askUserOptionIdMaxLength: 24,
@@ -113,13 +109,9 @@ function checkProviderTargets(providers: NonEmptyIds): void {
  * (e.g. "new_thread_1"), so a same-outcome reference is also an enum member.
  */
 export const botTurnOutcomeFragments = {
-  /**
-   * Host-offered delegation targets (other Bots on a coordinator Turn; this Bot only for self-continuation on a worker thread).
-   * The contract refuses a repeated `to`. `title` names the B-side `delegation` thread; a continuation ignores it.
-   */
-  delegate(o: { to: NonEmptyIds }): ResultSchema {
-    return list(closed({ to: oneOfIds(o.to), title: text(L.delegateTitleMaxLength), request: text(L.delegateRequestMaxLength) },
-      ['to', 'title', 'request']), L.delegateMaxItems);
+  /** Executor thread only. Continues this Turn's own thread with a new Turn on the same root. */
+  continueThread(): ResultSchema {
+    return closed({ request: text(L.continueThreadRequestMaxLength) }, ['request']);
   },
   /** New worker threads of this Bot. `localIds` are Host slots; `providers` are at most PROVIDER_ENUM_MAX. The contract refuses a repeated localId. */
   openThread(o: { localIds: NonEmptyIds; providers: NonEmptyIds }): ResultSchema {
@@ -184,10 +176,6 @@ export const botTurnOutcomeFragments = {
   statusNote(): ResultSchema {
     return text(L.statusNoteMaxLength);
   },
-  /** Open delegations the Bot may cancel (the Bot's own open delegations in this thread, plus team delegations on an owner-authorized Main Bot main Turn). The contract refuses a repeated delegationId. */
-  cancelDelegation(o: { delegationIds: NonEmptyIds }): ResultSchema {
-    return list(closed({ delegationId: oneOfIds(o.delegationIds) }, ['delegationId']), L.cancelDelegationMaxItems);
-  },
   askUser(): ResultSchema {
     const question = text(L.askUserQuestionMaxLength);
     const option = closed({
@@ -239,7 +227,7 @@ export const botTurnOutcomeFragments = {
 };
 
 export type BotTurnOutcomeKind =
-  | 'delegate' | 'cancel_delegation' | 'ask_user' | 'confirmable_action' | 'create_routine' | 'update_routine' | 'cancel_routine'
+  | 'continue_thread' | 'ask_user' | 'confirmable_action' | 'create_routine' | 'update_routine' | 'cancel_routine'
   | 'team_note'
   | 'open_thread' | 'message_thread' | 'forward_to_thread' | 'resolve_thread' | 'retitle_thread' | 'retarget_thread'
   | 'react' | 'status_note';
@@ -278,7 +266,7 @@ export function composeBotTurnOutcomeSchema(
 
 export type BotTurnOutcomeFragments = Partial<Readonly<Record<BotTurnOutcomeKind, ResultSchema>>>;
 
-export interface DelegateAction { readonly to: string; readonly title: string; readonly request: string }
+export interface ContinueThreadAction { readonly request: string }
 export interface OpenThreadAction { readonly localId: string; readonly title: string; readonly request: string; readonly provider: string; readonly reason: string }
 export interface MessageThreadAction { readonly threadId: string; readonly text: string }
 export interface ForwardToThreadAction { readonly messageRef: string; readonly threadId: string; readonly note?: string }
@@ -286,7 +274,6 @@ export interface ResolveThreadAction { readonly threadId: string }
 export interface RetitleThreadAction { readonly threadId: string; readonly title: string }
 export interface RetargetThreadAction { readonly threadId: string; readonly provider: string; readonly reason: string }
 export interface ReactAction { readonly messageRef: string; readonly emoji: string }
-export interface CancelDelegationAction { readonly delegationId: string }
 export interface AskUserOption { readonly id: string; readonly label: string; readonly consequence?: string }
 export type AskUserAction =
   | { readonly question: string; readonly answerKind: 'text' }
@@ -309,8 +296,7 @@ export interface TeamNoteAction { readonly text: string }
 
 /** Shape of a document that passed a schema composed from these fragments. */
 export interface BotTurnOutcome {
-  readonly delegate?: readonly DelegateAction[];
-  readonly cancel_delegation?: readonly CancelDelegationAction[];
+  readonly continue_thread?: ContinueThreadAction;
   readonly ask_user?: AskUserAction;
   readonly confirmable_action?: readonly ConfirmableAction[];
   readonly create_routine?: readonly CreateRoutineAction[];

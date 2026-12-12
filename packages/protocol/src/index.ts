@@ -545,7 +545,7 @@ export type {
   CreateRoutineAction,
   UpdateRoutineAction,
   BotTurnOutcome,
-  DelegateAction,
+  ContinueThreadAction,
   OpenThreadAction,
   MessageThreadAction,
   ForwardToThreadAction,
