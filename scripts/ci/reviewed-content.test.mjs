@@ -204,18 +204,30 @@ test('the Node pin admits one exact X.Y.Z and selects every routine family, neve
   assert.throws(() => selectImpact(['.node-version'], f));
 });
 
-test('the Node floor raise admits only the exact public engine change', t => {
+test('the Node floor alignment admits only exact engines.node matching .node-version across workspace manifests', t => {
   const f = fixture(t);
   const publicPath = 'packages/client/package.json';
   const privatePath = 'packages/testkit/package.json';
+  const examplePath = 'examples/desktop-bot-app/package.json';
+  const rootBefore = { ...f.rootManifest, engines: { node: '>=24.15.0' } };
   const before = { ...f.manifest, engines: { node: '>=24.22.1' } };
-  const privateManifest = { ...before, name: '@byok-sdk/testkit', private: true };
+  const privateManifest = { ...before, name: '@byok-sdk/testkit', private: true, engines: { node: '>=24.15.0' } };
+  const exampleManifest = { name: '@byok-sdk/example-desktop-bot-app', version: '0.0.1', private: true, type: 'module' };
+  f.write('.node-version', '24.22.3\n');
+  f.write('package.json', rootBefore);
   f.write(publicPath, before);
   f.write(privatePath, privateManifest);
+  f.write(examplePath, exampleManifest);
   commit(f, 'previous Node floor');
   const engines = { node: '>=24.22.3' };
+  f.write('package.json', { ...rootBefore, engines });
+  assert.deepEqual(selectImpact(['package.json'], f), { dirs: [], files: ['package.json'], families: [], reason: 'root-ci-scripts' });
   f.write(publicPath, { ...before, engines });
   assert.deepEqual(selectImpact([publicPath], f).families, ['npm-release-pack']);
+  f.write(privatePath, { ...privateManifest, engines });
+  assert.deepEqual(selectImpact([privatePath], f).families, ['npm-release-pack']);
+  f.write(examplePath, { ...exampleManifest, engines });
+  assert.ok(selectImpact([examplePath], f).dirs.includes('examples/desktop-bot-app'));
   for (const manifest of [
     { ...before, engines: { node: '>=24.22.4' } },
     { ...before, engines: { ...engines, npm: '>=11.0.0' } },
@@ -224,8 +236,11 @@ test('the Node floor raise admits only the exact public engine change', t => {
     f.write(publicPath, manifest);
     assert.throws(() => selectImpact([publicPath], f), /more than the reviewed fields/);
   }
-  f.write(privatePath, { ...privateManifest, engines });
-  assert.throws(() => selectImpact([privatePath], f), /more than the reviewed fields/);
+  f.write(examplePath, { ...exampleManifest, engines: { ...engines, npm: '>=11.0.0' } });
+  assert.throws(() => selectImpact([examplePath], f), /more than the reviewed fields/);
+  rmSync(join(f.cwd, '.node-version'));
+  f.write(publicPath, { ...before, engines });
+  assert.throws(() => selectImpact([publicPath], f), /more than the reviewed fields/);
 });
 
 test('the GitHub org move selects packaging and admits only the exact public metadata transition', t => {
