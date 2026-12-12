@@ -1,7 +1,7 @@
 import { cleanup, effect, untracked, type ViewRef } from "nsh";
 import { t } from "../../../i18n.ts";
 import { Button, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../../ui/index.ts";
-import type { WidgetShape } from "./surface.ts";
+import { contentOf, type WidgetShape } from "./surface.ts";
 
 /** One submission of a widget's action: what `thread.act` sends, at the rev the reader saw. */
 export interface ActionSubmission {
@@ -12,6 +12,8 @@ export interface ActionSubmission {
   readonly action: string;
   /** The event context: form field id to chosen value, or `{ choice }`. */
   readonly values: Readonly<Record<string, unknown>>;
+  /** The surface component that sent it. */
+  readonly sourceComponentId: string;
 }
 
 /** A submission that waits for the reader's confirmation; the owner keeps one at a time. */
@@ -19,9 +21,18 @@ export type ConfirmationRequest = ActionSubmission;
 
 type ActionFacts = WidgetShape["actions"][string];
 
-/** A destructive action, or one the Bot gave a confirmation, asks before it is sent (ADR-053 D4, D7.5). */
-export const needsConfirmation = (facts: ActionFacts | undefined): boolean =>
-  facts !== undefined && (facts.destructive === true || facts.confirm !== undefined);
+/** gen-ui's standard `Confirm` asks the reader itself before it sends: the app does not ask again. */
+const confirmedInline = (item: WidgetShape, sourceComponentId: string): boolean =>
+  contentOf(item.surface)?.components.find((component) => component.id === sourceComponentId)?.component === "Confirm";
+
+/**
+ * A destructive action, or one the Bot gave a confirmation, asks before it is sent (ADR-053 D4, D7.5), unless the
+ * component that sent it was the confirmation.
+ */
+export function needsConfirmation(item: WidgetShape, submission: Pick<ActionSubmission, "action" | "sourceComponentId">): boolean {
+  const facts = item.actions[submission.action];
+  return facts !== undefined && (facts.destructive === true || facts.confirm !== undefined) && !confirmedInline(item, submission.sourceComponentId);
+}
 
 /** The text of the confirmation. The spec's own text is optional, and can be empty. */
 export function confirmationText(facts: ActionFacts) {
@@ -37,7 +48,7 @@ export function confirmationText(facts: ActionFacts) {
 export const isPending = (item: WidgetShape, request: ConfirmationRequest): boolean =>
   request.itemKey === item.key &&
   request.rev === item.rev &&
-  needsConfirmation(item.actions[request.action]) &&
+  needsConfirmation(item, request) &&
   !(item.acceptedActions ?? []).includes(request.action);
 
 export interface WidgetConfirmationProps {

@@ -1284,7 +1284,8 @@ export async function actOnItem(params: Omit<ActParams, "actionKey">): Promise<v
 
 /** A widget's or a report's submission: its A2UI event context, which the surface resolves to JSON values. */
 export function submitAction(submission: { botId: string; itemKey: string; action: string; values: Readonly<Record<string, unknown>> }): Promise<void> {
-  return actOnItem({ ...submission, values: submission.values as ActParams["values"] });
+  const { botId, itemKey, action, values } = submission;
+  return actOnItem({ botId, itemKey, action, values: values as ActParams["values"] });
 }
 
 /** Active appearance override selected in the UI shell. */

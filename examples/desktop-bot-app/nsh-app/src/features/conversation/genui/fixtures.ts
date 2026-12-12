@@ -106,6 +106,34 @@ export const REMOVE = widget(
   },
 );
 
+/** w19: a destructive form submit, which the app's dialog confirms; its submit is `a2ui-w19-c2-submit`. */
+export const CLEAR_ALERTS = widget(
+  "w19",
+  1,
+  [
+    {
+      id: "c1",
+      component: "ChoicePicker",
+      label: "Which alerts?",
+      selectionMode: "single",
+      options: [{ label: "All alerts", value: "all" }, { label: "Price alerts", value: "price" }],
+      value: { "@path": "/ui/scope" },
+    },
+    { id: "c2", component: "Form", children: ["c1"], submitLabel: "Clear", action: { event: { name: "alerts.clear", context: { scope: { "@path": "/ui/scope" } } } } },
+    { id: "root", component: "Card", title: "Alerts", child: "c2" },
+  ],
+  {
+    ui: { scope: "all" },
+    actions: {
+      "alerts.clear": {
+        label: "Clear",
+        destructive: true,
+        confirm: { title: "Clear these alerts?", body: "They stop at once.", confirmLabel: "Clear", cancelLabel: "Keep" },
+      },
+    },
+  },
+);
+
 /** w17: a table under its card's title. */
 export const CONNECTION = widget("w17", 1, [
   {

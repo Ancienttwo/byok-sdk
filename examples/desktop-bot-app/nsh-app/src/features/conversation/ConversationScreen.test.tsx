@@ -4,7 +4,7 @@ import type { SkillsLibraryView, ToolsetView } from "../../../../src/bridge/doma
 import type { BoardView, BotMemory } from "../../../../src/host/conversation/types.ts";
 import type { BotView, ConversationItem } from "../../../../src/host/conversation/view.ts";
 import type { DeviceView, RuntimeView } from "../../../../src/host/settings/types.ts";
-import { CHOICE, CONNECTION, progress, REMOVE, widgetRow as fixtureRow } from "./genui/fixtures.ts";
+import { CHOICE, CLEAR_ALERTS, CONNECTION, progress, REMOVE, widgetRow as fixtureRow } from "./genui/fixtures.ts";
 import { bridge, createBridge } from "../../bridge.ts";
 import { actOnItem } from "../../store.ts";
 import { TEXT_SAVE_DELAY_MS } from "./BotSettingsPane.tsx";
@@ -126,7 +126,7 @@ async function openConversation(modules: ReturnType<typeof conversationShell>, p
 const views = (calls: Call[]) => calls.filter((call) => call.method === "board.view");
 const memories = (calls: Call[]) => calls.filter((call) => call.method === "bot.memory");
 
-const WIDGETS = { w22: progress(1), "w22 rev 2": progress(2), w20: CHOICE, w18: REMOVE, w17: CONNECTION } as const;
+const WIDGETS = { w22: progress(1), "w22 rev 2": progress(2), w20: CHOICE, w19: CLEAR_ALERTS, w18: REMOVE, w17: CONNECTION } as const;
 
 /** A gen-ui widget fixture as the Host's transcript row. */
 const widgetRow = (name: keyof typeof WIDGETS): Extract<ConversationItem, { kind: "widget" }> => fixtureRow(WIDGETS[name]);
@@ -369,23 +369,23 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       expect(retried).toEqual(failed);
     });
 
-    test("a destructive action asks in the transcript's one alert dialog, which a new snapshot keeps open, and Confirm sends", async () => {
+    test("a destructive form submit asks in the transcript's one alert dialog, which a new snapshot keeps open, and Confirm sends", async () => {
       const calls: Call[] = [];
       // The snapshot with the new row is held until the dialog is open; the busy rereads before it change nothing.
       let released = false;
       const app = await openConversation(
         conversationShell(calls, (params) => {
-          const items: ConversationItem[] = [widgetRow("w18")];
+          const items: ConversationItem[] = [widgetRow("w19")];
           if (released) items.push({ kind: "reply", key: "e2", text: "Still here", at: 2, folded: false, forwardable: true });
           return snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items }, true);
         }),
       );
       await app.press("id:conv-bot-a");
-      await app.waitFor("id:a2ui-w18-c1-confirm");
-      await app.press("id:a2ui-w18-c1-confirm");
+      await app.waitFor("id:a2ui-w19-c2-submit");
+      await app.press("id:a2ui-w19-c2-submit");
       await app.waitFor("id:widget-confirmation");
       expect(app.count("id:widget-confirmation")).toBe(1);
-      expect(app.shows("id:widget-confirmation >> text:Remove HBLH?")).toBe(true);
+      expect(app.shows("id:widget-confirmation >> text:Clear these alerts?")).toBe(true);
       expect(app.shows("id:widget-confirmation-cancel >> text:Keep")).toBe(true);
       expect(app.shows("text:Still here")).toBe(false);
       released = true;
@@ -394,6 +394,23 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       expect(acts(calls)).toEqual([]);
 
       await app.press("id:widget-confirmation-submit");
+      await app.waitUntil(() => acts(calls).length === 1);
+      const [sent] = acts(calls).map((call) => call.params);
+      expect(sent).toEqual({ botId: "a", itemKey: "w19", action: "alerts.clear", actionKey: sent.actionKey, values: { scope: "all" } });
+      expect(app.shows("id:widget-confirmation")).toBe(false);
+    });
+
+    // gen-ui's standard Confirm has already asked the reader on the card: the app's dialog does not ask again.
+    test("a destructive action sent from the card's own Confirm goes out without the app's dialog", async () => {
+      const calls: Call[] = [];
+      const app = await openConversation(
+        conversationShell(calls, (params) =>
+          snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [widgetRow("w18")] }),
+        ),
+      );
+      await app.press("id:conv-bot-a");
+      await app.waitFor("id:a2ui-w18-c1-confirm");
+      await app.press("id:a2ui-w18-c1-confirm");
       await app.waitUntil(() => acts(calls).length === 1);
       const [sent] = acts(calls).map((call) => call.params);
       expect(sent).toEqual({ botId: "a", itemKey: "w18", action: "watchlist.remove", actionKey: sent.actionKey, values: {} });
@@ -406,18 +423,18 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       const calls: Call[] = [];
       const app = await openConversation(
         conversationShell(calls, (params) =>
-          snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [widgetRow("w18")] }),
+          snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [widgetRow("w19")] }),
         ),
       );
       await app.press("id:conv-bot-a");
-      await app.waitFor("id:a2ui-w18-c1-confirm");
-      await app.press("id:a2ui-w18-c1-confirm");
+      await app.waitFor("id:a2ui-w19-c2-submit");
+      await app.press("id:a2ui-w19-c2-submit");
       await app.waitFor("id:widget-confirmation");
       // The application menu's shortcuts work while a dialog covers the sidebar: Settings… leaves, Find Bot returns.
       await app.keyboard.press("mod+,");
-      await app.waitUntil(() => !app.shows("id:widget-w18"));
+      await app.waitUntil(() => !app.shows("id:widget-w19"));
       await app.keyboard.press("mod+f");
-      await app.waitFor("id:widget-w18");
+      await app.waitFor("id:widget-w19");
       await app.wait(50);
       expect(app.shows("id:widget-confirmation")).toBe(false);
       expect(acts(calls)).toEqual([]);

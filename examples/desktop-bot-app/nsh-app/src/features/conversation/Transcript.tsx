@@ -420,7 +420,9 @@ function WidgetRow(props: { item: () => Item<"widget">; owner: WidgetOwner }) {
     <WidgetCard
       botId={props.owner.botId}
       item={props.item()}
-      onAct={(action, values) => props.owner.act({ botId: props.owner.botId, itemKey: key(), rev: props.item().rev, action, values })}
+      onAct={(action, values, sourceComponentId) =>
+        props.owner.act({ botId: props.owner.botId, itemKey: key(), rev: props.item().rev, action, values, sourceComponentId })
+      }
       onExpand={(restoreFocus, tab) => props.owner.expand(key(), restoreFocus, tab)}
     />
   );
@@ -563,7 +565,7 @@ export function Transcript(props: TranscriptProps) {
     act: (submission) => {
       const item = untracked(() => widget(submission.itemKey));
       if (item === null) return;
-      if (!needsConfirmation(item.actions[submission.action])) return submit(submission);
+      if (!needsConfirmation(item, submission)) return submit(submission);
       asked.set(true);
       setWidgetConfirmation(submission);
     },
