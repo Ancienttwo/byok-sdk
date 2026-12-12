@@ -15,9 +15,13 @@ export const EFFECTS_RUNNER_COMMAND = 'byok-effects-runner';
 /** Subcommand under `byok-effects-runner` that serves the controlled stdio MCP proxy for a task. */
 export const EFFECTS_MCP_SUBCOMMAND = 'mcp';
 
-/** Host-reserved toolset and server ids attached to ordinary reader offers via `readerToolsetDefaults` (ADR-058 D1). */
-export const BROWSER_TOOLSET_ID = 'agent-browser';
-export const DESKTOP_TOOLSET_ID = 'cua-driver';
+/**
+ * Host-reserved toolset and server ids attached to ordinary reader offers via `readerToolsetDefaults` (ADR-058 D1).
+ * They are Host-owned, never a vendor's: a runtime that merges or chooses between same-named MCP servers (codex config
+ * layers, claude and agy user scopes) must never pair them with a server the user configured for themself.
+ */
+export const BROWSER_TOOLSET_ID = 'byok-desktop-browser';
+export const DESKTOP_TOOLSET_ID = 'byok-desktop-computer';
 export const EFFECTS_READER_TOOLSET_IDS = [BROWSER_TOOLSET_ID, DESKTOP_TOOLSET_ID] as const;
 
 /** Single task-assertion audience for controlled browser and desktop MCP calls. */

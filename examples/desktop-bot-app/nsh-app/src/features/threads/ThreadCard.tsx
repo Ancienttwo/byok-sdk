@@ -1,82 +1,70 @@
 import { Text, View } from "nsh";
-import { t, tCount } from "../../i18n.ts";
 import type { ThreadStatus, ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { botById, openThread } from "../../store.ts";
-import { statusLine, threadBotName, threadFacts, threadLabel, threadName } from "./copy.ts";
+import { statusText, threadBotName, threadLabel, threadName } from "./copy.ts";
 import { ProgressCount, StatusGlyph } from "./StatusGlyph.tsx";
+import { EvidenceMark } from "./Evidence.tsx";
 import { BotAvatar } from "../../components/index.ts";
-import { Button, Card, Icon, cn, focusRing, motion } from "../../ui/index.ts";
+import { cn, focusRing, motion } from "../../ui/index.ts";
+
+/** The statuses a reference names in words after its glyph; working shows its todo progress instead, waiting and idle nothing. */
+const SAID: ReadonlySet<ThreadStatus> = new Set(["needs_you", "ready_for_review", "resolved"]);
 
 /**
- * The threads one Turn started, as one dispatch receipt (DESIGN.md §23, §30, owner 2026-12-11, borrowed from Mira's
- * "who got the work" line): a head that counts them and says how many wait on the owner or are done, then one row per
- * thread with its status glyph (moving while it works), the Bot and title, its status and reason, its todo progress and
- * the one thing to do next: answer, look at the result, or open it. A status change swaps the row's words in place.
+ * The tasks one Turn handed out, as light references under the Bot's reply (DESIGN.md §30, owner 2026-12-12, Claude
+ * Projects style): one line each, hung from the reply by a hairline elbow, with the task's title, its status glyph
+ * (turning while it works) and, while it needs the owner or is done, the status in words. A press opens the task.
+ * Another Bot's task carries that Bot's avatar and name. Statuses change in place.
  */
-export function ThreadReceipt(props: { threads: readonly ThreadSummary[]; testID: string }) {
-  const count = (status: ThreadStatus) => props.threads.filter((thread) => thread.status === status).length;
-  const done = () => count("ready_for_review") + count("resolved");
-  const head = () => [
-    tCount("threads.receipt.title", props.threads.length),
-    count("needs_you") > 0 ? tCount("threads.receipt.needsYou", count("needs_you")) : null,
-    done() > 0 ? tCount("threads.receipt.done", done()) : null,
-  ].filter((part): part is string => part !== null);
+export function ThreadRefs(props: { botId: string; threads: readonly ThreadSummary[]; testID: string }) {
   return (
-    <Card testID={props.testID} size="sm" class="max-w-xl gap-0 p-0">
-      <View testID={`${props.testID}-head`} class="flex-row items-center gap-2 border-b border-border px-3.5 py-2.5">
-        <Icon name="list-checks" class="size-3.5 text-muted-foreground" />
-        <Text class="text-sm font-semibold text-foreground">{head()[0]}</Text>
-        <Text class="min-w-0 flex-1 text-sm text-muted-foreground truncate">{head().slice(1).map((part) => ` · ${part}`).join("")}</Text>
-      </View>
+    <View testID={props.testID} class="pl-5">
       <Each of={props.threads} key={(thread) => thread.id}>
         {(thread, index) => (
-          <ReceiptRow thread={thread()} testID={`${props.testID}-${index()}`} last={index() === props.threads.length - 1} />
+          <ThreadRef
+            thread={thread()}
+            delegated={thread().botId !== props.botId}
+            testID={`${props.testID}-${index()}`}
+            last={index() === props.threads.length - 1}
+          />
         )}
       </Each>
-    </Card>
+    </View>
   );
 }
 
-function ReceiptRow(props: { thread: ThreadSummary; testID: string; last: boolean }) {
-  const open = () => openThread(props.thread.botId, props.thread.id);
+function ThreadRef(props: { thread: ThreadSummary; delegated: boolean; testID: string; last: boolean }) {
   const status = () => props.thread.status;
   return (
-    <View
-      testID={props.testID}
-      accessible
-      role="button"
-      focusable
-      accessibilityLabel={threadLabel(props.thread, true)}
-      onPress={open}
-      class={cn(
-        "flex-row items-center gap-2.5 px-3.5 h-12 hover:bg-accent active:opacity-80",
-        !props.last && "border-b border-border",
-        props.last && "rounded-b-xl",
-        motion.color,
-        focusRing,
-      )}
-    >
-      <StatusGlyph status={status()} testID={`${props.testID}-working`} />
-      <BotAvatar bot={botById(props.thread.botId) ?? { name: props.thread.botId }} testID={`${props.testID}-avatar`} size="xs" />
-      <Text class="w-40 shrink-0 text-sm font-medium text-foreground truncate">{`${threadBotName(props.thread.botId)} · ${threadName(props.thread)}`}</Text>
-      <Text class={cn("min-w-0 flex-1 text-xs truncate", status() === "needs_you" ? "text-status-attention" : "text-muted-foreground")}>
-        {[statusLine(props.thread), ...threadFacts(props.thread)].join(" · ")}
-      </Text>
-      <ProgressCount progress={props.thread.progress} testID={`${props.testID}-progress`} />
-      <If
-        when={status() === "needs_you" || status() === "ready_for_review"}
-        else={<Icon name="chevron-right" class="size-3.5 text-muted-foreground" />}
+    <View class="flex-row">
+      {/* The elbow: a stem down past every reference but the last, which ends in a rounded corner. */}
+      <View class={cn("w-3.5 self-stretch border-border", !props.last && "border-l")}>
+        <View class={cn("h-4 border-b border-border", props.last && "border-l rounded-bl-lg")} />
+      </View>
+      <View
+        testID={props.testID}
+        accessible
+        role="button"
+        focusable
+        accessibilityLabel={threadLabel(props.thread, props.delegated)}
+        onPress={() => openThread(props.thread.botId, props.thread.id)}
+        class={cn("ml-1 h-8 min-w-0 shrink flex-row items-center gap-2 rounded-md px-2 hover:bg-accent active:opacity-80", motion.color, focusRing)}
       >
-        <Button
-          testID={`${props.testID}-act`}
-          size="xs"
-          variant={status() === "needs_you" ? "default" : "outline"}
-          accessibilityLabel={`${t(status() === "needs_you" ? (props.thread.reason?.kind === "question" ? "overview.answer" : "overview.look") : "inbox.open")}: ${threadName(props.thread)}`}
-          onPress={open}
-        >
-          {t(status() === "needs_you" ? (props.thread.reason?.kind === "question" ? "overview.answer" : "overview.look") : "inbox.open")}
-        </Button>
-      </If>
+        <If when={props.delegated}>
+          <BotAvatar bot={botById(props.thread.botId) ?? { name: props.thread.botId }} testID={`${props.testID}-avatar`} size="xs" />
+        </If>
+        <Text class="min-w-0 shrink text-sm text-foreground truncate">
+          {props.delegated ? `${threadBotName(props.thread.botId)} · ${threadName(props.thread)}` : threadName(props.thread)}
+        </Text>
+        <StatusGlyph status={status()} testID={`${props.testID}-working`} />
+        <If when={SAID.has(status())}>
+          <Text class={cn("shrink-0 text-xs", status() === "needs_you" ? "text-status-attention" : "text-status-review")}>{statusText(status())}</Text>
+        </If>
+        <ProgressCount progress={props.thread.progress} testID={`${props.testID}-progress`} />
+        <If when={props.thread.evidence?.length}>
+          {(count) => <EvidenceMark count={count()} testID={`${props.testID}-evidence`} />}
+        </If>
+      </View>
     </View>
   );
 }

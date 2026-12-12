@@ -12,12 +12,13 @@ import {
 } from '@byok-sdk/bot-collaboration/rules';
 import type { LedgerState } from '@byok-sdk/server/execution-core';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
+import type { ResolveThreadEvidence } from '@byok-sdk/protocol';
 import type { TodoProgress } from '@byok-sdk/server';
 import type { BotRow, TurnRecord } from '../store/types.ts';
 import type { CardActivity } from '../conversation/card-types.ts';
 import type { InlineApproval, Undoability } from '../task-links.ts';
 
-export type { TodoProgress };
+export type { ResolveThreadEvidence, TodoProgress };
 
 export type ThreadOrigin = Thread['origin'];
 
@@ -56,10 +57,16 @@ export type ThreadReason =
   /** A watch thread with nothing else to show (ADR-059 D7): K8's state, health and check times. */
   | Extract<ThreadStatusReason, { kind: 'watch' }>;
 
-/** A single-choice question's options and the one the Bot recommends (K8's `ask_user`). */
+/** A single-choice question's options, recommendation, undoability and optional expiry (K8's `ask_user`, ADR-0082). */
 export interface QuestionChoice {
   readonly options: readonly { readonly id: string; readonly label: string; readonly consequence?: string }[];
   readonly recommended: string;
+  /** Whether the owner can reverse the choice after it takes effect. */
+  readonly undoable: boolean;
+  /** Epoch ms when an unanswered choice auto-answers with `default`. */
+  readonly expiresAt?: number;
+  /** Option id chosen automatically when `expiresAt` passes with no owner answer. */
+  readonly default?: string;
 }
 
 /** One pending tool approval of a thread's running work, decided with `activity.approve` / `activity.reject` on its task. */
@@ -108,6 +115,8 @@ export interface ThreadSummary {
    * ready again with a greater value, even when that Turn wrote no transcript row.
    */
   readonly reviewSeq?: number;
+  /** Completion evidence submitted with `resolve_thread`, when a Bot resolved this thread (ADR-0082). */
+  readonly evidence?: readonly ResolveThreadEvidence[];
   /** The thread's latest transcript row, else its creation, epoch ms. */
   readonly at: number;
 }
@@ -241,6 +250,7 @@ export class ThreadIndex {
         ...(parent === undefined ? {} : { parent: { threadId: parent, title: titleOf(parent) } }),
         approvals: approvals.get(thread.id) ?? [], ...(progress === undefined ? {} : { progress }),
         ...(reason?.kind === 'reply' ? { reviewSeq: reason.seq } : {}),
+        ...(thread.evidence === undefined ? {} : { evidence: thread.evidence }),
         at: sources.times.get(thread.id) ?? thread.createdAt,
       });
     }
@@ -256,7 +266,13 @@ export class ThreadIndex {
         const value = question.value;
         return {
           kind: 'question', questionId: reason.questionId, question: value.question,
-          ...(value.answerKind === 'single_choice' ? { choice: { options: value.options, recommended: value.recommended } } : {}),
+          ...(value.answerKind === 'single_choice' ? { choice: {
+            options: value.options,
+            recommended: value.recommended,
+            undoable: value.undoable,
+            ...(question.expiresAt === undefined ? {} : { expiresAt: question.expiresAt }),
+            ...(value.expires === undefined ? {} : { default: value.expires.default }),
+          } } : {}),
         };
       }
       case 'card': {

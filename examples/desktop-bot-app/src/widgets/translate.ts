@@ -222,7 +222,9 @@ function translateBase(args: BaseModelArgs): WidgetSubmission {
     }
     case 'confirm_action': {
       const { description, action } = args.props;
-      intake(action);
+      // A confirm_action always asks before it sends (ADR-053 D4). Without its own confirmation it gets an empty one,
+      // which the app fills with its own words; only the model's `destructive` makes the submit red.
+      intake({ ...action, confirm: action.confirm ?? { title: '', body: '', confirmLabel: '' } });
       body = tree.add({
         component: 'Confirm', message: description, confirmLabel: action.label,
         ...(action.confirm === undefined ? {} : { title: action.confirm.title, ...(action.confirm.cancelLabel === undefined ? {} : { cancelLabel: action.confirm.cancelLabel }) }),

@@ -125,6 +125,21 @@ export const REMOVE = widget(
   },
 );
 
+/**
+ * w23: a `confirm_action` as the Host's translator writes it when the model set neither `destructive` nor `confirm`:
+ * the translator gives it an empty confirmation, so the app's dialog asks with its own text and a plain submit.
+ */
+export const MUTE_ALERTS = widget(
+  "w23",
+  1,
+  "confirm_action",
+  [
+    { id: "c1", component: "Confirm", message: "Turns off every price alert on HBLH.", confirmLabel: "Mute alerts", action: { event: { name: "alerts.mute" } } },
+    { id: "root", component: "Card", title: "Alerts", child: "c1" },
+  ],
+  { actions: { "alerts.mute": { label: "Mute alerts", confirm: { title: "", body: "", confirmLabel: "" } } } },
+);
+
 /** w19: a destructive form submit, which the app's dialog confirms; its submit is `a2ui-w19-c2-submit`. */
 export const CLEAR_ALERTS = widget(
   "w19",

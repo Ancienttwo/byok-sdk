@@ -36,8 +36,8 @@ const headerCommandSignal = signal<{ readonly running: "clear" | "stop" | null; 
 });
 
 /** The owner confirms or declines a pending card (`thread.decideCard`, ADR-058 D1). */
-export async function decideCard(cardId: string, decision: "confirmed" | "rejected"): Promise<null> {
-  return await bridge.call("thread.decideCard", { cardId, decision });
+export async function decideCard(cardId: string, decision: "confirmed" | "rejected", always = false): Promise<null> {
+  return await bridge.call("thread.decideCard", { cardId, decision, ...(always ? { always } : {}) });
 }
 
 /** The owner stops a confirmed card (`thread.cancelCard`, ADR-058 D4). */

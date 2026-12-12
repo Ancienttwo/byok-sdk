@@ -5,6 +5,9 @@ export const NOTION_ORIGINS = ['https://mcp.notion.com', 'https://www.notion.so'
 export const NOTION_ARTIFACT_KINDS = ['report', 'page'] as const;
 export type NotionArtifactKind = (typeof NOTION_ARTIFACT_KINDS)[number];
 
+/** The app language that names the root page in the owner's Notion, sent with each sign-in. */
+export type NotionLocale = 'en' | 'zh';
+
 export interface NotionArtifactRef {
   readonly botId: string;
   readonly artifactKey: string;
@@ -16,6 +19,8 @@ export interface NotionSaved {
   readonly kind: NotionArtifactKind;
   readonly pageId: string;
   readonly url: string;
+  /** The artifact's rev that the Notion page holds. */
+  readonly rev: number;
   readonly savedAt: number;
 }
 
@@ -30,10 +35,10 @@ export interface NotionAuthEvent {
 
 export interface NotionMethods {
   'notion.view': { params: undefined; result: NotionView };
-  'notion.connect': { params: undefined; result: NotionView };
+  'notion.connect': { params: { locale: NotionLocale }; result: NotionView };
   'notion.cancel': { params: undefined; result: NotionView };
   'notion.disconnect': { params: undefined; result: NotionView };
-  'notion.save': { params: NotionArtifactRef & { locale?: 'en' | 'zh' }; result: NotionSaved };
+  'notion.save': { params: NotionArtifactRef; result: NotionSaved };
   'notion.saved': { params: { botId: string }; result: readonly NotionSaved[] };
 }
 

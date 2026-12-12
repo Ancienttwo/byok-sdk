@@ -8,6 +8,7 @@ import { checkConnectorSwitch, connectorsView, MICROSOFT_CONNECTORS, microsoftCo
 import { listenEphemeralLoopback } from '../loopback-port.ts';
 import { createOneDriveDomain } from '../onedrive/domain.ts';
 import { OneDriveArtifacts } from '../onedrive/service.ts';
+import { seedReport } from '../../test/report-store.test-support.ts';
 import { HostStore } from '../store/store.ts';
 import { createMicrosoftDomain } from './domain.ts';
 import { MicrosoftOAuth } from './oauth.ts';
@@ -195,6 +196,7 @@ describe('Microsoft 365 Host', () => {
       state: 'unavailable', email: null, services: { onedrive: false, outlook: false }, login: null,
     });
     expect(d['onedrive.view'](undefined)).toEqual({ saved: 0, lastSavedAt: null, folderUrl: null });
+    expect(d['onedrive.pending'](undefined)).toEqual([]);
     expect(() => d['onedrive.save']({ botId: BOT, target: CSV })).toThrow('OneDrive is unavailable in this app.');
   });
 
@@ -337,6 +339,42 @@ describe('Microsoft 365 Host', () => {
     expect(calendar?.url.searchParams.get('endDateTime')).toBe(DAY.to);
     expect(next?.url.searchParams.get('$skiptoken')).toBe('2');
     expect([draft, calendar, next].map(call => call?.authorization)).toEqual(Array(3).fill('Bearer first-access'));
+  });
+
+  it("lists a switched-on Bot's reports whose newest rev is not in OneDrive as a PDF, and none while OneDrive is not granted", async () => {
+    const f = await fixture();
+    const caller = { activeTurn: () => ({ id: 't1', botId: BOT, source: 'answer' as const, threadId: `main:${BOT}` }), inputRoot: () => undefined };
+    expect(seedReport(f.store, caller).reportId).toBe('r1');
+    // Disconnected: empty even if the switch were on.
+    expect(f.d['onedrive.pending'](undefined)).toEqual([]);
+    // Outlook-only grant: OneDrive is not granted, so still empty.
+    await f.signIn(['outlook']);
+    f.store.setBotConnector(BOT, 'onedrive', true);
+    expect(f.d['onedrive.pending'](undefined)).toEqual([]);
+    // Grant OneDrive: report is now pending.
+    await f.signIn(['onedrive']);
+    expect(f.d['onedrive.pending'](undefined)).toEqual([{ botId: BOT, key: 'r1' }]);
+    // Saving CSV or page HTML does not satisfy report_pdf.
+    await f.save({ ...CSV, key: 'r1' });
+    await f.save({ ...PAGE, key: 'r1' });
+    expect(f.d['onedrive.pending'](undefined)).toEqual([{ botId: BOT, key: 'r1' }]);
+    // Saving report_pdf at rev 1 clears it.
+    await f.save({ ...PDF, key: 'r1', rev: 1 });
+    expect(f.d['onedrive.pending'](undefined)).toEqual([]);
+    // Bumping the report rev makes it pending again.
+    const updated = f.store.updateReport(BOT, 'r1', stored => ({
+      ok: true, value: { spec: stored.spec, requests: stored.requests, record: { ...stored.record, rev: stored.record.rev + 1 } },
+    }));
+    expect(updated).toEqual({ ok: true, rev: 2 });
+    expect(f.d['onedrive.pending'](undefined)).toEqual([{ botId: BOT, key: 'r1' }]);
+    // Switch off clears it.
+    f.store.setBotConnector(BOT, 'onedrive', false);
+    expect(f.d['onedrive.pending'](undefined)).toEqual([]);
+    // Switch back on, then archiving the Bot clears it.
+    f.store.setBotConnector(BOT, 'onedrive', true);
+    expect(f.d['onedrive.pending'](undefined)).toEqual([{ botId: BOT, key: 'r1' }]);
+    f.store.archiveBot(BOT);
+    expect(f.d['onedrive.pending'](undefined)).toEqual([]);
   });
 
   it('only connects granted switches and clears local Microsoft custody, switches and receipts on disconnect', async () => {

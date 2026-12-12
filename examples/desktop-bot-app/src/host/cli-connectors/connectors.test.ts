@@ -6,7 +6,7 @@ import type { CliConnectorId, CliSaveParams } from '../../bridge/domains/cli-con
 import type { HostBridgeEvent } from '../../bridge/protocol.ts';
 import { createCliConnectorDomain, createCliConnectors } from './domain.ts';
 import pins from './pins.json' with { type: 'json' };
-import type { SavedRemote } from './vendors.ts';
+import type { StoredCliArtifact } from './service.ts';
 
 const fake = String.raw`const fs = require('node:fs');
 const path = require('node:path');
@@ -105,7 +105,7 @@ async function fixture(id: CliConnectorId) {
   const events: HostBridgeEvent[] = [];
   const artifactKey = (connector: string, account: string, artifact: Pick<CliSaveParams, 'artifactId' | 'format'>) =>
     JSON.stringify([connector, account, artifact.artifactId, artifact.format]);
-  const mapping = new Map<string, SavedRemote>();
+  const mapping = new Map<string, StoredCliArtifact>();
   const cliConnectors = createCliConnectors(root, {
     cliArtifactSave: (connector, account, artifact) => mapping.get(artifactKey(connector, account, artifact)),
     putCliArtifactSave: (connector, account, artifact, remote) => { mapping.set(artifactKey(connector, account, artifact), remote); },
@@ -184,18 +184,19 @@ describe.skipIf(process.platform === 'win32')('official CLI connectors', () => {
     const payload = { artifactId: 'r1', format: 'markdown', title: 'Weekly report' } as const;
     expect(await h[`${id}.saved`]({ artifactId: 'r1', format: 'markdown' })).toBeNull();
     expect(await Promise.all([
-      h[`${id}.save`]({ ...payload, content: '# First' }),
-      h[`${id}.save`]({ ...payload, content: '# Second' }),
-    ])).toEqual([{ url: 'https://example.com/doc1' }, { url: 'https://example.com/doc1' }]);
+      h[`${id}.save`]({ ...payload, content: '# First', rev: 1 }),
+      h[`${id}.save`]({ ...payload, content: '# Second', rev: 2 }),
+    ])).toEqual([{ url: 'https://example.com/doc1', rev: 1 }, { url: 'https://example.com/doc1', rev: 2 }]);
+    expect(await h[`${id}.saved`]({ artifactId: 'r1', format: 'markdown' })).toEqual({ url: 'https://example.com/doc1', rev: 2 });
     expect(await f.read('document-body')).toBe('# Second');
 
     const file = { artifactId: 'w2', format: id === 'feishu' ? 'html' : 'pdf', title: 'Page' } as const;
     const bytes = file.format === 'html' ? '<!doctype html><p>Page</p>' : '%PDF-1.4\n%%EOF';
     const content = file.format === 'html' ? bytes : Buffer.from(bytes).toString('base64');
-    expect(await h[`${id}.save`]({ ...file, content })).toEqual({ url: 'https://example.com/file1' });
-    expect(await h[`${id}.save`]({ ...file, content })).toEqual({ url: 'https://example.com/file1' });
+    expect(await h[`${id}.save`]({ ...file, content, rev: 1 })).toEqual({ url: 'https://example.com/file1', rev: 1 });
+    expect(await h[`${id}.save`]({ ...file, content, rev: 3 })).toEqual({ url: 'https://example.com/file1', rev: 3 });
     expect(await f.read('uploaded-body')).toBe(bytes);
-    expect(await h[`${id}.saved`]({ artifactId: 'w2', format: file.format })).toEqual({ url: 'https://example.com/file1' });
+    expect(await h[`${id}.saved`]({ artifactId: 'w2', format: file.format })).toEqual({ url: 'https://example.com/file1', rev: 3 });
     expect(await readdir(path.join(f.root, 'host', 'connector-staging'))).toEqual([]);
 
     const text = '@literal ![local](./file.png)';
@@ -214,7 +215,7 @@ describe.skipIf(process.platform === 'win32')('official CLI connectors', () => {
     await f.mark('fail-upload');
     const h = f.domain.handlers;
     const artifact = { artifactId: 'w1', format: 'html' };
-    await expect(h['feishu.save']({ ...artifact, title: 'Page', content: '<p>body</p>' })).rejects.toMatchObject({
+    await expect(h['feishu.save']({ ...artifact, title: 'Page', content: '<p>body</p>', rev: 1 })).rejects.toMatchObject({
       code: 'method_failed', message: 'The connector could not complete this request.',
     });
     expect(await h['feishu.saved'](artifact)).toBeNull();

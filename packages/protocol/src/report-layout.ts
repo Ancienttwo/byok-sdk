@@ -412,6 +412,8 @@ export function validateReportLayout(input: unknown): ReportResult<ReportLayoutS
   for (const [i, element] of spec.elements.entries()) {
     if (element.type === "data_block") {
       if (!blocks.has(element.props.blockId)) return invalid(`elements[${i}].props.blockId`, "unknown_block");
+      // A block has one binding, which one surface component draws; a citation names that one element.
+      if (mounted.has(element.props.blockId)) return invalid(`elements[${i}].props.blockId`, "duplicate_block_id");
       mounted.add(element.props.blockId);
     }
     if (element.type === "narrative" || element.type === "callout")

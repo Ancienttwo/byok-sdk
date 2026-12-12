@@ -19,7 +19,8 @@ export interface WidgetViewItem {
   readonly rev: number;
   /** The `render_widget` component the model asked for, as stored. */
   readonly component: string;
-  readonly surface: RendererReadEnvelope;
+  /** Null when the stored widget no longer restores; the rest of the conversation is still shown. */
+  readonly surface: RendererReadEnvelope | null;
   /** The app's facts of each action the surface sends: its label, whether it is destructive and its confirm. */
   readonly actions: WidgetActionTable;
   /** The action ids whose first submission the Host committed, at this rev. */

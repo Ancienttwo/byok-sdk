@@ -7,7 +7,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createDaemonWithAdapters, type AgentEgressPolicy, type Daemon, type DaemonConfig, type RuntimeAdapter } from '@byok-sdk/client';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
-import { createByokServer, listenLoopback, type ByokServer, type LoopbackListener } from '@byok-sdk/server';
+import { createByokServer, listenLoopback, type ByokServer, type LoopbackListener, type TaskApprovalSnapshot } from '@byok-sdk/server';
 import type { ExecutionTemplate, Json } from '@byok-sdk/server/execution-core';
 import { createBotPersonaProjection, type AgentMessageInput, type BotRuntimeAccess, type ProviderConfiguration } from '@byok-sdk/bot-collaboration';
 import { readSqliteFileUnchanged } from '@byok-sdk/core/sqlite-node';
@@ -29,11 +29,12 @@ import { HostStore, StoreConflictError, StoreFormatError, WidgetActionInputError
 import type { WidgetActionSubmission } from '../store/types.ts';
 import type { PendingApprovals } from '../task-links.ts';
 import { mainThreadId, reactionMessageKey } from '@byok-sdk/bot-collaboration/rules';
-import { TopicService } from '../groups/service.ts';
-import { groupProfile, hashtags, topicTitle } from '../groups/view.ts';
+import { TOPIC_STALE_DAYS, TopicService } from '../groups/service.ts';
+import { groupProfile, hashtags, similarParams, topicTitle } from '../groups/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
-import { autonomyOf, retainInLedger, stateOf, watchThreadId, wouldDoRows, type ConfirmableSpec, type Watch, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
+import { autonomyOf, PROPOSE_RULE_ACTION, retainInLedger, stateOf, watchThreadId, wouldDoRows, type ConfirmableSpec, type Watch, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
+import { StandingRulesService } from '../rules/service.ts';
 import { Conversation, hostOffer, type ConversationWatches } from './conversation.ts';
 import { waitForTurnEnd } from '../../../../../scripts/testing/host-turn.ts';
 
@@ -124,6 +125,7 @@ async function open(dreaming: { models: string[] } | false = false,
     draftChoices?: Parameters<typeof Conversation.open>[0]['draftChoices'];
     botCreator?: (store: HostStore) => NonNullable<Parameters<typeof Conversation.open>[0]['botCreator']>;
     watches?: ConversationWatches;
+    storeNow?: () => number;
   }): Promise<Fixture> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-k8-'));
   await mkdir(path.join(root, 'host'));
@@ -144,7 +146,7 @@ async function open(dreaming: { models: string[] } | false = false,
     terminalProjection: { mode: 'result-document', contract: 'desktop-test-v1', schema: { type: 'object' } },
   } };
   const runtime = testRuntime(deviceId, daemon, extra?.onPin);
-  const store = HostStore.open(path.join(root, 'host', 'store.sqlite'));
+  const store = HostStore.open(path.join(root, 'host', 'store.sqlite'), extra?.storeNow);
   conversation = await openConversation({ root, server, store, execution, runtime }, dreaming, {
     ...(extra?.models ? { models: extra.models(execution) } : {}),
     ...(extra?.resourceFolders ? { resourceFolders: extra.resourceFolders } : {}),
@@ -1466,7 +1468,7 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
     } finally { service.close(); }
   }, 60_000);
 
-  it('shows the threads one Turn opened as one dispatch receipt in their parent, each with its first request (D3)', async () => {
+  it('shows the threads one Turn opened as one dispatch receipt under that Turn\'s reply in their parent, each with its first request (D3)', async () => {
     const fx = await open(), service = serviceOf(fx);
     try {
       await fx.conversation.saveBot(WRITER);
@@ -1486,6 +1488,9 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
           expect.objectContaining({ origin: 'bot', title: 'Part two' }),
         ] },
       ]);
+      // The tasks hang under the reply that handed them out (owner 2026-12-12).
+      const kinds = parent.items.map(item => item.kind);
+      expect(kinds.indexOf('threads')).toBe(kinds.indexOf('reply') + 1);
       const opened = (await service.view({ botId: WRITER.id, threadId: child.id })).thread!;
       expect(opened.thread.parent).toEqual({ threadId: main, title: null });
       expect(opened.items.find(item => item.kind === 'prompt')).toMatchObject({ origin: 'thread_open', text: 'Do part one' });
@@ -1650,7 +1655,7 @@ it('works a group topic from the called Bots\' main, and a Bot calls another by 
   const fx = await open();
   await fx.conversation.saveBot(WRITER);
   await fx.conversation.saveBot(READER);
-  const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+  const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
   expect(topics.mainBotId()).toBe(WRITER.id);
   expect(() => groupProfile({ id: 'desk', name: ' ' })).toThrow(BridgeError);
   topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: 'Be brief.' }));
@@ -1682,7 +1687,7 @@ it('works a group topic from the called Bots\' main, and a Bot calls another by 
   expect(called.text).toContain('- Owner: What happened today? #markets');
   expect(called.text).toContain('Markets were calm. @Reader please check the sources.');
   expect(fx.store.transcript(mainThreadId(READER.id)).filter(entry => entry.kind === 'input')).toEqual([]);
-  const view = topics.topic(topicId);
+  const view = await topics.topic(topicId);
   expect(view.items.map(item => item.kind)).toEqual(['post', 'reply', 'call']);
   expect(view.workers.map(worker => [worker.botId, worker.calledBy])).toEqual([[WRITER.id, 'user'], [READER.id, WRITER.id]]);
   expect(topics.view('desk').topics[0]).toMatchObject({ id: topicId, tags: ['markets'], toMain: true, replies: 1, unread: false, bots: [WRITER.id, READER.id] });
@@ -1703,6 +1708,11 @@ it('works a group topic from the called Bots\' main, and a Bot calls another by 
   await topics.recover();
   expect(lastCall(fx, READER.id).turnId).toBe(called.turnId);
   expect(topics.view('desk').topics[0]!.unread).toBe(true);
+  // Once all workers settle after a non-lead reply, synthesis forwards once to the lead's main.
+  const synth = lastCall(fx, WRITER.id);
+  expect(synth.turnId).not.toBe(back.turnId);
+  await (await running(fx, synth.turnId)).finish({}, true, 'Summary: markets were calm and sources check out.');
+  await ended(fx, synth.turnId);
 
   const later = await fx.conversation.send('c2', WRITER.id, mainThreadId(WRITER.id), 'Plain chat after');
   const plain = JSON.stringify(historyOf(fx, later));
@@ -1735,7 +1745,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
   it('closes all open child threads across archive retries without touching other topics', async () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
     topics.saveGroup(groupProfile({ id: 'other', name: 'Other board', announcement: '' }));
 
@@ -1761,9 +1771,9 @@ describe('group topic P2 follow-ups (#3048)', () => {
     ] }, true, 'Opened thread in other group.');
     await ended(fx, otherTurn);
 
-    const t1Threads = topics.topic(topic1).workers[0]!.threads.map(thread => thread.threadId);
-    const t2Thread = topics.topic(topic2).workers[0]!.threads[0]!.threadId;
-    const otherThread = topics.topic(otherTopic).workers[0]!.threads[0]!.threadId;
+    const t1Threads = (await topics.topic(topic1)).workers[0]!.threads.map(thread => thread.threadId);
+    const t2Thread = (await topics.topic(topic2)).workers[0]!.threads[0]!.threadId;
+    const otherThread = (await topics.topic(otherTopic)).workers[0]!.threads[0]!.threadId;
     expect(t1Threads).toHaveLength(2);
 
     // Inject a failure closing the second child thread of topic1; retry must finish closing both without touching topic2.
@@ -1799,7 +1809,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
   it('rejects concurrent posts and mutations while a group or topic is archiving, and releases the guard on close failure', async () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
     topics.saveGroup(groupProfile({ id: 'other', name: 'Other board', announcement: '' }));
 
@@ -1809,7 +1819,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
       { localId: 'new_thread_1', title: 'A work', request: 'Do A', provider: 'default', reason: 'Split' },
     ] }, true, 'Opened thread for A.');
     await ended(fx, turnA);
-    const threadA = topics.topic(topicA).workers[0]!.threads[0]!.threadId;
+    const threadA = (await topics.topic(topicA)).workers[0]!.threads[0]!.threadId;
 
     const otherTopic = await topics.post({ actionId: 'race-other', groupId: 'other', text: 'Other topic', mentions: [] });
     const otherTurn = lastInput(fx, WRITER.id).turnId;
@@ -1817,7 +1827,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
       { localId: 'new_thread_1', title: 'Other work', request: 'Do other', provider: 'default', reason: 'Split' },
     ] }, true, 'Opened thread in other group.');
     await ended(fx, otherTurn);
-    const otherThread = topics.topic(otherTopic).workers[0]!.threads[0]!.threadId;
+    const otherThread = (await topics.topic(otherTopic)).workers[0]!.threads[0]!.threadId;
 
     const realClose = fx.conversation.closeThread.bind(fx.conversation);
     let enteredGroupClose!: () => void;
@@ -1890,7 +1900,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
     await fx.conversation.saveBot(READER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const topicId = await topics.post({ actionId: 'retry-p1', groupId: 'desk', text: 'Start topic', mentions: [] });
@@ -1923,7 +1933,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
     const GAMMA = { id: 'gamma', name: 'Charlotte', role: 'Checks C', persona: 'Brief.', model: 'default' };
     const fx = await open();
     for (const bot of [WRITER, ALPHA, BETA, GAMMA]) await fx.conversation.saveBot(bot);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const topicId = await topics.post({ actionId: 'cap-1', groupId: 'desk', text: 'Check everything', mentions: [] });
@@ -1947,7 +1957,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
     expect(lastCall(fx, ALPHA.id).text).toContain('Looping in @Al, @Bob, and @Charlotte.');
     expect(lastCall(fx, BETA.id).text).toContain('Looping in @Al, @Bob, and @Charlotte.');
     expect(Object.values(fx.conversation.bot.snapshot().turns).filter(turn => turn.botId === GAMMA.id)).toEqual([]);
-    expect(topics.topic(topicId).items.filter(item => item.kind === 'call')).toEqual([
+    expect((await topics.topic(topicId)).items.filter(item => item.kind === 'call')).toEqual([
       expect.objectContaining({ kind: 'call', botId: WRITER.id, targets: [ALPHA.id, BETA.id] }),
     ]);
 
@@ -1981,7 +1991,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
       models: base => ({ default: base, spare: base }),
     });
     await fx.conversation.saveBot(WRITER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const topicB = await topics.post({ actionId: 'att-b', groupId: 'desk', text: 'Quiet topic', mentions: [] });
@@ -1995,8 +2005,8 @@ describe('group topic P2 follow-ups (#3048)', () => {
     await (await running(fx, aTurn)).finish({ ask_user: { question: 'Which region?', answerKind: 'text' } }, true, 'Need region.');
     await ended(fx, aTurn);
 
-    expect(topics.topic(topicA).workers[0]).toMatchObject({ botId: WRITER.id, status: 'needs_you' });
-    expect(topics.topic(topicB).workers[0]).toMatchObject({ botId: WRITER.id, status: 'ready_for_review' });
+    expect((await topics.topic(topicA)).workers[0]).toMatchObject({ botId: WRITER.id, status: 'needs_you' });
+    expect((await topics.topic(topicB)).workers[0]).toMatchObject({ botId: WRITER.id, status: 'ready_for_review' });
     expect(topics.view('desk').topics.map(row => [row.id, row.status])).toEqual([[topicA, 'needs_you'], [topicB, 'ready_for_review']]);
     expect(topics.view('desk').bots).toEqual([{ botId: WRITER.id, topics: 2, needsYou: 1 }]);
 
@@ -2006,7 +2016,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
     const answerTurn = Object.values(fx.conversation.bot.snapshot().turns).find(turn => turn.source === 'answer')!.id;
     await (await running(fx, answerTurn)).finish({}, true, 'APAC covered.');
     await ended(fx, answerTurn);
-    expect(topics.topic(topicA).workers[0]!.status).toBe('ready_for_review');
+    expect((await topics.topic(topicA)).workers[0]!.status).toBe('ready_for_review');
 
     // 2. Pending confirmation card on a main Turn of topicA reports needs_you only on topicA.
     fx.conversation.bot.ledger.transaction(s => {
@@ -2016,8 +2026,8 @@ describe('group topic P2 follow-ups (#3048)', () => {
         state: 'pending', expiresAt: Date.now() + 60_000,
       };
     });
-    expect(topics.topic(topicA).workers[0]!.status).toBe('needs_you');
-    expect(topics.topic(topicB).workers[0]!.status).toBe('ready_for_review');
+    expect((await topics.topic(topicA)).workers[0]!.status).toBe('needs_you');
+    expect((await topics.topic(topicB)).workers[0]!.status).toBe('ready_for_review');
     fx.conversation.bot.ledger.transaction(s => { delete stateOf(s.application).cards['card-topic-a']; });
 
     // 3. Blocked main Turn on topicA reports needs_you (never working) while topicB stays ready_for_review.
@@ -2030,15 +2040,15 @@ describe('group topic P2 follow-ups (#3048)', () => {
     await topics.post({ actionId: 'att-a-blocked', topicId: topicA, text: 'Run while blocked', mentions: [] });
     const blockedTurn = lastInput(fx, WRITER.id).turnId;
     expect(fx.conversation.bot.snapshot().turns[blockedTurn]).toMatchObject({ status: 'blocked' });
-    expect(topics.topic(topicA).workers[0]!.status).toBe('needs_you');
-    expect(topics.topic(topicB).workers[0]!.status).toBe('ready_for_review');
+    expect((await topics.topic(topicA)).workers[0]!.status).toBe('needs_you');
+    expect((await topics.topic(topicB)).workers[0]!.status).toBe('ready_for_review');
   }, 90_000);
 
   it('keeps bot.answer continuations inside their topic history, replies, and Bot calls', async () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
     await fx.conversation.saveBot(READER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const plainBefore = await fx.conversation.send('ans-plain-1', WRITER.id, mainThreadId(WRITER.id), 'Plain secret');
@@ -2062,7 +2072,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
     await ended(fx, answerTurn);
 
     // Answer reply appears in the topic and can call another Bot.
-    expect(topics.topic(topicId).items.filter(item => item.kind === 'reply').map(item => item.text))
+    expect((await topics.topic(topicId)).items.filter(item => item.kind === 'reply').map(item => item.text))
       .toEqual(['Need forecast decision.', 'Included forecast. @Reader please verify.']);
     await topics.recover();
     expect(lastCall(fx, READER.id).text).toContain('Included forecast. @Reader please verify.');
@@ -2089,7 +2099,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
   it('preserves topic ownership in history() after 7-day K8 command replay records expire', async () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const plainEarly = await fx.conversation.send('exp-plain-1', WRITER.id, mainThreadId(WRITER.id), 'Early plain');
@@ -2131,6 +2141,352 @@ describe('group topic P2 follow-ups (#3048)', () => {
     const topicHistory = JSON.stringify(historyOf(fx, topicAfter));
     expect(topicHistory).toContain('Aged topic reply');
     expect(topicHistory).not.toContain('Early plain reply');
+  }, 90_000);
+});
+
+describe('group topic memory follow-ups (#3049)', () => {
+  it('derives TopicView.decisions across choice, text, confirmable_action and tool approval for two Bots', async () => {
+    const fx = await open();
+    await fx.conversation.saveBot(WRITER);
+    await fx.conversation.saveBot(READER);
+    const approvalByTask = new Map<string, TaskApprovalSnapshot>();
+    const topics = new TopicService({
+      store: fx.store,
+      conversation: () => fx.conversation,
+      changed: () => {},
+      server: { tasks: { ...fx.server.tasks, approvals: async id => approvalByTask.get(id) ?? fx.server.tasks.approvals(id) } },
+    });
+    topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
+
+    // Another topic with an answered question must never leak into `topicId`.
+    const otherTopic = await topics.post({ actionId: 'dec-other', groupId: 'desk', text: 'Unrelated topic', mentions: [] });
+    const otherTurn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, otherTurn)).finish({ ask_user: { question: 'Other question?', answerKind: 'text' } }, true, 'Other ask.');
+    await ended(fx, otherTurn);
+    const otherQ = Object.keys(fx.conversation.bot.snapshot().questions)[0]!;
+    await fx.conversation.bot.answer(otherQ, 'Other answer');
+    const otherAnsTurn = Object.values(fx.conversation.bot.snapshot().turns).find(turn => turn.source === 'answer')!.id;
+    await (await running(fx, otherAnsTurn)).finish({}, true, 'Other done.');
+    await ended(fx, otherAnsTurn);
+
+    // 1. WRITER asks a single_choice question with consequence, then calls @Reader in its answer continuation.
+    const topicId = await topics.post({ actionId: 'dec-main', groupId: 'desk', text: 'Plan Q4 release', mentions: [] });
+    const wTurn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, wTurn)).finish({
+      ask_user: {
+        question: 'Deploy target?',
+        answerKind: 'single_choice',
+        options: [
+          { id: 'staging', label: 'Staging', consequence: 'Zero prod risk' },
+          { id: 'prod', label: 'Production', consequence: 'Live traffic' },
+        ],
+        recommended: 'staging',
+        undoable: true,
+      },
+    }, true, 'Choose target.');
+    await ended(fx, wTurn);
+    const choiceQ = Object.values(fx.conversation.bot.snapshot().questions).find(q => q.turnId === wTurn)!;
+    await fx.conversation.bot.answer(choiceQ.id, 'staging');
+    const wAnsTurn = Object.values(fx.conversation.bot.snapshot().turns)
+      .find(turn => turn.source === 'answer' && turn.botId === WRITER.id && turn.id !== otherAnsTurn)!.id;
+    await (await running(fx, wAnsTurn)).finish({}, true, 'Staging chosen. @Reader verify checklist.');
+    await ended(fx, wAnsTurn);
+
+    // 2. READER receives the call, asks a text question, and opens a child thread.
+    await topics.recover();
+    const rCallTurn = lastCall(fx, READER.id).turnId;
+    await (await running(fx, rCallTurn)).finish({
+      ask_user: { question: 'Which region?', answerKind: 'text' },
+      open_thread: [{ localId: 'new_thread_1', title: 'Audit', request: 'Inspect deploy', provider: 'default', reason: 'Check' }],
+    }, true, 'Checking region and opening audit thread.');
+    await ended(fx, rCallTurn, READER.id);
+    const textQ = Object.values(fx.conversation.bot.snapshot().questions).find(q => q.turnId === rCallTurn)!;
+    await fx.conversation.bot.answer(textQ.id, 'APAC');
+    const rAnsTurn = Object.values(fx.conversation.bot.snapshot().turns)
+      .find(turn => turn.source === 'answer' && turn.botId === READER.id)!.id;
+    await (await running(fx, rAnsTurn)).finish({}, true, 'APAC noted.');
+    await ended(fx, rAnsTurn, READER.id);
+
+    // 3. READER's child thread records a resolved tool approval and proposes a confirmable_action card that is rejected.
+    const rChildTurn = Object.values(fx.conversation.bot.snapshot().turns)
+      .find(turn => turn.botId === READER.id && turn.source === 'thread_open')!.id;
+    const rChildSession = await running(fx, rChildTurn);
+    const rChildTaskId = fx.conversation.bot.core.intent(rChildTurn)!.taskId;
+    const toolResolvedAt = new Date(Date.now() + 10_000).toISOString();
+    approvalByTask.set(rChildTaskId, {
+      taskId: rChildTaskId,
+      dropped: 0,
+      cursor: 2,
+      items: [
+        {
+          kind: 'approval', approvalId: 'ap-1', lifecycle: 'approval-responded', status: 'approved', correlation: 'paired',
+          firstRevision: 1, sourceRevisions: [1], sourceEnvelopeIds: ['env-1'],
+          summary: 'Run release dry-run', decision: 'approve', resolvedBy: 'host', resolvedAt: toolResolvedAt,
+        },
+        {
+          kind: 'approval', approvalId: 'ap-pending', lifecycle: 'approval-requested', status: 'pending', correlation: 'unpaired-request',
+          firstRevision: 2, sourceRevisions: [2], sourceEnvelopeIds: ['env-2'],
+          summary: 'Pending command',
+        },
+      ],
+    });
+    await rChildSession.finish({
+      confirmable_action: [{
+        action: CREATE_BOT_ACTION,
+        summary: 'Create Analyst Bot',
+        draft: {
+          name: 'Analyst', role: 'Checks numbers', persona: 'Concise.',
+          model: 'default', tools: [], skills: [], autonomy: 'observe',
+        },
+      }],
+    }, true, 'Proposed Analyst Bot.');
+    await ended(fx, rChildTurn, READER.id);
+
+    const card = Object.values(fx.conversation.bot.snapshot().cards).find(entry => entry.turnId === rChildTurn)!;
+    await fx.conversation.bot.decide(card.id, 'rejected');
+    const cardResultTurn = await vi.waitFor(async () => {
+      await fx.conversation.bot.drain();
+      const turn = Object.values(fx.conversation.bot.snapshot().turns)
+        .find(row => row.botId === READER.id && row.source === 'action_result');
+      if (!turn) throw new Error('Waiting for action_result Turn');
+      return turn.id;
+    }, { timeout: 10_000 });
+    await (await running(fx, cardResultTurn)).finish({}, true, 'Skipped creating Analyst.');
+    await ended(fx, cardResultTurn, READER.id);
+
+    const snap = fx.conversation.bot.snapshot();
+    const choiceAt = snap.questions[choiceQ.id]!.answeredAt!;
+    const textAt = snap.questions[textQ.id]!.answeredAt!;
+    const cardAt = snap.cards[card.id]!.decidedAt!;
+    expect(choiceAt).toBeGreaterThan(0);
+    expect(textAt).toBeGreaterThanOrEqual(choiceAt);
+    expect(cardAt).toBeGreaterThanOrEqual(textAt);
+
+    const view = await topics.topic(topicId);
+    expect(view.decisions).toHaveLength(4);
+    for (let i = 1; i < view.decisions.length; i++) {
+      expect(view.decisions[i]!.at).toBeGreaterThanOrEqual(view.decisions[i - 1]!.at);
+    }
+    expect(view.decisions).toEqual(expect.arrayContaining([
+      { at: choiceAt, botId: WRITER.id, kind: 'choice', question: 'Deploy target?', answer: 'Staging', consequence: 'Zero prod risk', by: 'owner' },
+      { at: textAt, botId: READER.id, kind: 'text', question: 'Which region?', answer: 'APAC', by: 'owner' },
+      { at: cardAt, botId: READER.id, kind: 'decline', question: 'Create Analyst Bot', answer: 'decline', by: 'owner' },
+      { at: Date.parse(toolResolvedAt), botId: READER.id, kind: 'approve', question: 'Run release dry-run', answer: 'approve', by: 'owner' },
+    ]));
+    expect((await topics.topic(otherTopic)).decisions).toEqual([
+      { at: snap.questions[otherQ]!.answeredAt!, botId: WRITER.id, kind: 'text', question: 'Other question?', answer: 'Other answer', by: 'owner' },
+    ]);
+  }, 90_000);
+
+  it('captures previous seen boundary in TopicView.lastSeenAt before marking replies seen', async () => {
+    let clock = 1_000_000;
+    const fx = await open(false, { storeNow: () => clock });
+    await fx.conversation.saveBot(WRITER);
+    // The Main Bot is the oldest Bot (ties broken by id), so Reader is created later to keep Writer as Main.
+    clock = 1_000_001;
+    await fx.conversation.saveBot(READER);
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
+    topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
+
+    const topicId = await topics.post({ actionId: 'seen-p1', groupId: 'desk', text: 'Track rollout', mentions: [] });
+    clock = 1_010_000;
+    const firstTurn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, firstTurn)).finish({}, true, 'First update.');
+    await ended(fx, firstTurn);
+
+    // First open: null; immediate re-open with nothing new: still null.
+    expect((await topics.topic(topicId)).lastSeenAt).toBeNull();
+    expect((await topics.topic(topicId)).lastSeenAt).toBeNull();
+
+    // Owner posts follow-up at 1_020_000, Bot replies at 1_030_000 calling @Reader.
+    clock = 1_020_000;
+    await topics.post({ actionId: 'seen-p2', topicId, text: 'Any risks?', mentions: [WRITER.id] });
+    clock = 1_030_000;
+    const secondTurn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, secondTurn)).finish({}, true, 'Looks fine. @Reader double check.');
+    await ended(fx, secondTurn);
+
+    // Previous boundary advances to owner's follow-up right before the unseen reply; re-open resets to null.
+    expect((await topics.topic(topicId)).lastSeenAt).toBe(1_020_000);
+    expect((await topics.topic(topicId)).lastSeenAt).toBeNull();
+
+    // Bot-to-Bot call at 1_030_000, Reader replies at 1_050_000 -> boundary sits at 1_030_000.
+    await topics.recover();
+    clock = 1_050_000;
+    const callTurn = lastCall(fx, READER.id).turnId;
+    await (await running(fx, callTurn)).finish({}, true, 'Verified.');
+    await ended(fx, callTurn, READER.id);
+    expect((await topics.topic(topicId)).lastSeenAt).toBe(1_030_000);
+    expect((await topics.topic(topicId)).lastSeenAt).toBeNull();
+  }, 90_000);
+
+  it('auto-archives only unpinned stale idle/ready_for_review/resolved topics and closes their threads', async () => {
+    const fx = await open();
+    await fx.conversation.saveBot(WRITER);
+    await fx.conversation.saveBot(READER);
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
+    topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
+
+    // 1. Stale ready_for_review with an open child thread (cancelled so no 3s thread_report wakes main) -> eligible; child thread must close.
+    const staleReady = await topics.post({ actionId: 'sw-ready', groupId: 'desk', text: 'Old review topic', mentions: [WRITER.id] });
+    const readyTurn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, readyTurn)).finish({
+      open_thread: [{ localId: 'new_thread_1', title: 'Old work', request: 'Do work', provider: 'default', reason: 'Split' }],
+    }, true, 'Ready.');
+    await ended(fx, readyTurn);
+    const staleChildThread = (await topics.topic(staleReady)).workers[0]!.threads[0]!.threadId;
+    const staleChildTurn = Object.values(fx.conversation.bot.snapshot().turns).find(turn => turn.threadId === staleChildThread)!.id;
+    await running(fx, staleChildTurn);
+    await fx.conversation.bot.cancelTurn(staleChildTurn);
+    await ended(fx, staleChildTurn);
+
+    // 2. Stale idle (owner-cancelled Turn, no reply) -> eligible.
+    const staleIdle = await topics.post({ actionId: 'sw-idle', groupId: 'desk', text: 'Old idle topic', mentions: [WRITER.id] });
+    const idleTurn = lastInput(fx, WRITER.id).turnId;
+    await running(fx, idleTurn);
+    await fx.conversation.bot.cancelTurn(idleTurn);
+    await ended(fx, idleTurn);
+
+    // 3. Stale but pinned -> kept.
+    const stalePinned = await topics.post({ actionId: 'sw-pin', groupId: 'desk', text: 'Old pinned topic', mentions: [WRITER.id] });
+    const pinTurn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, pinTurn)).finish({}, true, 'Pinned reply.');
+    await ended(fx, pinTurn);
+    topics.pin(stalePinned, true);
+
+    // 4. Stale needs_you -> kept.
+    const staleNeedsYou = await topics.post({ actionId: 'sw-ask', groupId: 'desk', text: 'Old question topic', mentions: [WRITER.id] });
+    const askTurn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, askTurn)).finish({ ask_user: { question: 'Still needed?', answerKind: 'text' } }, true, 'Waiting for owner.');
+    await ended(fx, askTurn);
+
+    // 5. Stale waiting (open delegation to READER) -> kept.
+    const staleWaiting = await topics.post({ actionId: 'sw-wait', groupId: 'desk', text: 'Old waiting topic', mentions: [WRITER.id] });
+    const waitTurn = lastInput(fx, WRITER.id).turnId;
+    await (await running(fx, waitTurn)).finish({
+      delegate: [{ to: READER.id, title: 'Subtask', request: 'Check' }],
+    }, true, 'Delegated.');
+    await ended(fx, waitTurn);
+
+    // 6. Stale working (running Turn) -> kept.
+    const staleWorking = await topics.post({ actionId: 'sw-work', groupId: 'desk', text: 'Old working topic', mentions: [WRITER.id] });
+    const workTurn = lastInput(fx, WRITER.id).turnId;
+    await running(fx, workTurn);
+
+    const byId = new Map(topics.view('desk').topics.map(row => [row.id, row.status]));
+    expect(byId.get(staleReady)).toBe('ready_for_review');
+    expect(byId.get(staleIdle)).toBe('idle');
+    expect(byId.get(staleNeedsYou)).toBe('needs_you');
+    expect(byId.get(staleWaiting)).toBe('waiting');
+    expect(byId.get(staleWorking)).toBe('working');
+
+    const createdAt = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // Within 14 days: nothing archives.
+      vi.setSystemTime(createdAt + (TOPIC_STALE_DAYS - 1) * 86_400_000);
+      expect(await topics.sweepStaleTopics()).toEqual([]);
+
+      // Past 14 days: only unpinned idle/ready_for_review topics archive and close their threads.
+      vi.setSystemTime(createdAt + (TOPIC_STALE_DAYS + 1) * 86_400_000);
+      const archived = await topics.sweepStaleTopics();
+      expect([...archived].sort()).toEqual([staleIdle, staleReady].sort());
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(fx.store.topic(staleReady).archived).toBe(true);
+    expect(fx.store.topic(staleIdle).archived).toBe(true);
+    expect(fx.conversation.bot.snapshot().threads[staleChildThread]?.state).toBe('closed');
+    for (const kept of [stalePinned, staleNeedsYou, staleWaiting, staleWorking]) {
+      expect(fx.store.topic(kept).archived, kept).toBe(false);
+    }
+  }, 90_000);
+
+  it('ranks similar topics via TopicService.similar across archived and live topics (zh + en)', async () => {
+    const fx = await open();
+    await fx.conversation.saveBot(WRITER);
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
+    topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
+
+    const zhArch = await topics.post({ actionId: 'sim-1', groupId: 'desk', text: '港股财报季复盘清单', mentions: [] });
+    await (await running(fx, lastInput(fx, WRITER.id).turnId)).finish({}, true, 'Done.');
+    await ended(fx, lastInput(fx, WRITER.id).turnId);
+    await topics.archiveTopic(zhArch);
+
+    const zhLive = await topics.post({ actionId: 'sim-2', groupId: 'desk', text: '港股财报季复盘\n补充行业对比', mentions: [] });
+    await (await running(fx, lastInput(fx, WRITER.id).turnId)).finish({}, true, 'Done.');
+    await ended(fx, lastInput(fx, WRITER.id).turnId);
+
+    const enLive = await topics.post({ actionId: 'sim-3', groupId: 'desk', text: 'Desktop release checklist\nRun build and tests', mentions: [] });
+    await (await running(fx, lastInput(fx, WRITER.id).turnId)).finish({}, true, 'Done.');
+    await ended(fx, lastInput(fx, WRITER.id).turnId);
+
+    expect(topics.similar('desk', '港股 财报季 复盘清单')).toEqual([
+      expect.objectContaining({ topicId: zhArch, title: '港股财报季复盘清单', archived: true, at: expect.any(Number) }),
+      expect.objectContaining({ topicId: zhLive, title: '港股财报季复盘', archived: false, at: expect.any(Number) }),
+    ]);
+    expect(topics.similar('desk', 'desktop release checklist run build and tests').map(row => row.topicId)).toEqual([enLive]);
+    expect(topics.similar('desk', '短词')).toEqual([]);
+    expect(() => topics.similar('missing', 'desktop release checklist')).toThrow(StoreConflictError);
+    expect(() => similarParams({ groupId: 'desk', text: 42 })).toThrow(BridgeError);
+  }, 90_000);
+
+  it('reports TopicThread.lastAt and TopicWorker.lastAt isolated from plain chat and updated on new rows', async () => {
+    const base = Date.now();
+    let clock = base + 1_000;
+    const fx = await open(false, { storeNow: () => clock });
+    await fx.conversation.saveBot(WRITER);
+    // The Main Bot is the oldest Bot (ties broken by id), so Reader is created later to keep Writer as Main.
+    clock = base + 2_000;
+    await fx.conversation.saveBot(READER);
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
+    topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
+
+    clock = base + 5_000;
+    const topicId = await topics.post({ actionId: 'la-1', groupId: 'desk', text: 'Check stall times', mentions: [] });
+    const wTurn = lastInput(fx, WRITER.id).turnId;
+    clock = base + 10_000;
+    await (await running(fx, wTurn)).finish({
+      open_thread: [{ localId: 'new_thread_1', title: 'Worker task', request: 'Run step', provider: 'default', reason: 'Split' }],
+    }, true, 'Started task. @Reader take a look.');
+    await ended(fx, wTurn);
+
+    const beforeChildReply = await topics.topic(topicId);
+    const wWorkerBefore = beforeChildReply.workers.find(worker => worker.botId === WRITER.id)!;
+    expect(wWorkerBefore.lastAt).toBe(base + 10_000);
+    expect(wWorkerBefore.threads).toHaveLength(1);
+    const childThreadId = wWorkerBefore.threads[0]!.threadId;
+    expect(wWorkerBefore.threads[0]!.lastAt).toBe(fx.conversation.bot.snapshot().threads[childThreadId]!.createdAt);
+
+    // Plain chat on WRITER's main later must NOT advance WRITER's topic lastAt (run before childTurn finishes so no thread_report queues on main).
+    clock = base + 20_000;
+    const plain = await fx.conversation.send('la-plain', WRITER.id, mainThreadId(WRITER.id), 'Unrelated plain chat');
+    await (await running(fx, plain)).finish({}, true, 'Plain reply.');
+    await ended(fx, plain);
+
+    // Forwarding @Reader sets READER's worker lastAt to the call time, then READER's reply advances it.
+    clock = base + 30_000;
+    await topics.recover();
+    expect((await topics.topic(topicId)).workers.find(worker => worker.botId === READER.id)!.lastAt).toBe(base + 30_000);
+
+    clock = base + 40_000;
+    const rCallTurn = lastCall(fx, READER.id).turnId;
+    await (await running(fx, rCallTurn)).finish({}, true, 'Looks good.');
+    await ended(fx, rCallTurn, READER.id);
+
+    // Child thread reply updates TopicThread.lastAt without changing WRITER's main lastAt.
+    clock = base + 50_000;
+    const childTurn = Object.values(fx.conversation.bot.snapshot().turns).find(turn => turn.threadId === childThreadId)!.id;
+    await (await running(fx, childTurn)).finish({}, true, 'Step done.');
+    await ended(fx, childTurn);
+
+    const after = await topics.topic(topicId);
+    const wWorkerAfter = after.workers.find(worker => worker.botId === WRITER.id)!;
+    const rWorkerAfter = after.workers.find(worker => worker.botId === READER.id)!;
+    expect(wWorkerAfter.lastAt).toBe(base + 10_000);
+    expect(wWorkerAfter.threads[0]!.lastAt).toBe(base + 50_000);
+    expect(rWorkerAfter.lastAt).toBe(base + 40_000);
   }, 90_000);
 });
 
@@ -2385,4 +2741,119 @@ describe('create_bot confirmation card & #3019 autonomy', () => {
       expect(fx.store.roster().bots).toEqual([]);
     }
   }, 30_000);
+
+  it('standing rules: Bot proposes -> owner card -> rule auto-confirms -> removal preserves confirmed cards -> always: true adds rule (ADR-0084)', async () => {
+    let createdCount = 0;
+    const models = [{ id: 'default', label: 'Pi Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }];
+    const fx = await open(false, {
+      draftChoices: () => createBotDraftChoices({ models: ['default'], tools: [], skills: [] }),
+      botCreator: store => (port, live) => createBotConnector({
+        store,
+        models: () => models,
+        toolsets: { exclusive: async run => await run(), checkBotToolsets: () => undefined },
+        skills: { exclusive: async run => await run(() => undefined) },
+        hasResources: () => false,
+        changed: () => {},
+        closed: () => false,
+        newBotId: () => `auto-bot-${++createdCount}`,
+      }, port, live),
+    });
+    const changed = vi.fn();
+    const standingRules = new StandingRulesService(fx.store, changed);
+    const service = new ConversationService({
+      deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive,
+      checkToolsets: () => undefined, conversation: fx.conversation, store: fx.store, server: fx.server,
+      brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }),
+      models: () => models, changed, toolLabels: noLabels, skillLabels: noLabels, standingRules,
+    });
+    const drainActionResult = async (threadId: string, seen: Set<string>) => {
+      const turnId = await vi.waitFor(async () => {
+        await fx.conversation.bot.drain();
+        const turn = Object.values(fx.conversation.bot.snapshot().turns)
+          .find(row => row.threadId === threadId && row.source === 'action_result' && !seen.has(row.id));
+        if (!turn) throw new Error('Expected action_result Turn');
+        return turn.id;
+      }, { timeout: 10_000 });
+      seen.add(turnId);
+      await (await running(fx, turnId)).finish({}, true, 'Noted.');
+      await ended(fx, turnId);
+    };
+    const seenResults = new Set<string>();
+    try {
+      await fx.conversation.saveBot(WRITER);
+      const { threadId } = await service.openThread({ requestId: 'rules-flow', botId: WRITER.id, title: 'Rules' });
+
+      // 1. Bot emits propose_rule -> always pending owner card; Bot never writes a rule directly.
+      const t1 = (await service.send({ actionId: 'sr-1', botId: WRITER.id, threadId, text: 'Propose rule' })).turnId;
+      await (await running(fx, t1)).finish({
+        propose_rule: { action: CREATE_BOT_ACTION, reason: 'Owner confirmed create_bot twice' },
+      }, true, 'Should I auto-confirm future create_bot cards?');
+      await ended(fx, t1);
+      expect(standingRules.list()).toEqual([]);
+      const propCard = Object.values(fx.conversation.bot.snapshot().cards).find(c => c.action.action === PROPOSE_RULE_ACTION)!;
+      expect(propCard.state).toBe('pending');
+      const view1 = await service.view({ botId: WRITER.id, threadId });
+      expect(view1.thread!.items.find(item => item.kind === 'card' && item.id === propCard.id)).toMatchObject({
+        subject: { kind: 'rule_proposal', botId: WRITER.id, action: CREATE_BOT_ACTION, reason: 'Owner confirmed create_bot twice' },
+        undoability: 'undoable',
+      });
+      await expect(service.decideCard({ cardId: propCard.id, decision: 'confirmed', always: true }))
+        .rejects.toMatchObject({ code: 'invalid_params' });
+
+      // Owner confirms the proposal card -> standing rule added for (WRITER, create_bot).
+      await service.decideCard({ cardId: propCard.id, decision: 'confirmed' });
+      await vi.waitFor(() => expect(fx.conversation.bot.snapshot().cards[propCard.id]?.conclusion).toBe('succeeded'));
+      expect(fx.conversation.bot.snapshot().cards[propCard.id]?.confirmedBy).toBe('owner');
+      const addedRules = standingRules.list();
+      expect(addedRules).toHaveLength(1);
+      const rule = addedRules[0]!;
+      expect(rule).toMatchObject({ botId: WRITER.id, action: CREATE_BOT_ACTION });
+      await drainActionResult(threadId, seenResults);
+
+      // 2. Next matching confirmable_action auto-confirms immediately with confirmedBy: 'rule' + confirmedRuleId.
+      const draft = { name: 'AutoBot', role: 'Helper', persona: 'Concise.', model: 'default', tools: [], skills: [], autonomy: 'observe' as const };
+      const t2 = (await service.send({ actionId: 'sr-2', botId: WRITER.id, threadId, text: 'Create AutoBot' })).turnId;
+      await (await running(fx, t2)).finish({
+        confirmable_action: [{ action: CREATE_BOT_ACTION, summary: 'Create AutoBot', draft }],
+      }, true, 'Creating AutoBot.');
+      await ended(fx, t2);
+      const autoCard = Object.values(fx.conversation.bot.snapshot().cards).find(c => c.action.action === CREATE_BOT_ACTION)!;
+      await vi.waitFor(() => expect(fx.conversation.bot.snapshot().cards[autoCard.id]?.conclusion).toBe('succeeded'));
+      expect(fx.conversation.bot.snapshot().cards[autoCard.id]).toMatchObject({
+        state: 'confirmed', confirmedBy: 'rule', confirmedRuleId: rule.id, result: { botId: 'auto-bot-1' },
+      });
+      const view2 = await service.view({ botId: WRITER.id, threadId });
+      expect(view2.thread!.items.find(item => item.kind === 'card' && item.id === autoCard.id)).toMatchObject({
+        confirmedBy: 'rule', confirmedRuleId: rule.id, phase: 'succeeded',
+      });
+      await drainActionResult(threadId, seenResults);
+
+      // 3. Removing the rule leaves already-confirmed cards intact; next matching card stays pending.
+      expect(standingRules.remove(rule.id)).toBe(true);
+      expect(standingRules.list()).toEqual([]);
+      expect(fx.conversation.bot.snapshot().cards[autoCard.id]).toMatchObject({
+        state: 'confirmed', confirmedBy: 'rule', confirmedRuleId: rule.id, conclusion: 'succeeded',
+      });
+      const t3 = (await service.send({ actionId: 'sr-3', botId: WRITER.id, threadId, text: 'Create SecondBot' })).turnId;
+      await (await running(fx, t3)).finish({
+        confirmable_action: [{ action: CREATE_BOT_ACTION, summary: 'Create SecondBot', draft: { ...draft, name: 'SecondBot' } }],
+      }, true, 'Confirm to create SecondBot.');
+      await ended(fx, t3);
+      const manualCard = Object.values(fx.conversation.bot.snapshot().cards)
+        .find(c => c.action.action === CREATE_BOT_ACTION && c.id !== autoCard.id)!;
+      expect(manualCard.state).toBe('pending');
+      await expect(service.decideCard({ cardId: manualCard.id, decision: 'rejected', always: true }))
+        .rejects.toMatchObject({ code: 'invalid_params' });
+      expect(fx.conversation.bot.snapshot().cards[manualCard.id]?.state).toBe('pending');
+
+      // 4. Confirming with always: true confirms the card (confirmedBy: 'owner') AND adds a standing rule.
+      await service.decideCard({ cardId: manualCard.id, decision: 'confirmed', always: true });
+      await vi.waitFor(() => expect(fx.conversation.bot.snapshot().cards[manualCard.id]?.conclusion).toBe('succeeded'));
+      expect(fx.conversation.bot.snapshot().cards[manualCard.id]?.confirmedBy).toBe('owner');
+      expect(fx.conversation.bot.snapshot().cards[manualCard.id]?.confirmedRuleId).toBeUndefined();
+      expect(standingRules.list()).toEqual([expect.objectContaining({ botId: WRITER.id, action: CREATE_BOT_ACTION })]);
+    } finally {
+      service.close();
+    }
+  }, 60_000);
 });

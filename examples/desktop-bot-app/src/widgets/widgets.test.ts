@@ -105,9 +105,9 @@ describe('renderer reads of a stored finance card', () => {
   };
 
   it('gives the desktop renderer, which reads every catalog, the surface with its bound snapshot', () => {
-    const { surface } = widgetView({ id: 'w1', record, actions: {}, acceptedActions: [], anchor: 0, threadId: 'main', turnId: 't1', component: 'metric_compare' });
+    const { surface } = widgetView({ id: 'w1', record, actions: {}, acceptedActions: [], anchor: 0, threadId: 'main', turnId: 't1', component: 'metric_compare', request: null }, code => { throw new Error(code); });
     expect(surface).toMatchObject({ kind: 'surface', rev: 1, substitutedBlocks: [] });
-    if (surface.kind !== 'surface') return;
+    if (surface?.kind !== 'surface') return;
     expect(Object.values(surface.createSurface.createSurface.dataModel.bindings)).toEqual(Object.values(record.bindings).map(({ snapshotRoot }) => snapshotRoot));
   });
 

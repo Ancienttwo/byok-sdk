@@ -94,7 +94,11 @@ export function widgetKind(item: WidgetShape): string {
 /** gen-ui's read of a widget: the surface the transcript view carries, at the rev it is read. */
 export function widgetSource(item: () => WidgetShape, act: RendererSource["act"]): RendererSource {
   return {
-    read: async () => untracked(item).surface,
+    read: async () => {
+      const surface = untracked(item).surface;
+      if (surface === null) throw new Error("A widget without a surface is not mounted");
+      return surface;
+    },
     act,
     // A widget's blocks have no Host retry; the refusal stays a renderer diagnostic.
     retryBlock: async () => {
@@ -155,7 +159,12 @@ export function WidgetCard(props: WidgetCardProps) {
   return (
     <Card size="sm" testID={`widget-${key()}`} class="w-full max-w-xl">
       <Scroll testID={`widget-${key()}-body`} class={bodyHeight(props.item)} contentClass="gap-2">
-        <WidgetSurface botId={props.botId} item={() => props.item} source={source} testID={`widget-${key()}`} />
+        <If
+          when={props.item.surface !== null}
+          else={<Text testID={`widget-${key()}-unavailable`} class="text-xs text-muted-foreground">{t("widget.unavailable")}</Text>}
+        >
+          <WidgetSurface botId={props.botId} item={() => props.item} source={source} testID={`widget-${key()}`} />
+        </If>
       </Scroll>
       <View testID={`widget-${key()}-notice`} accessibilityLiveRegion="polite" class="h-4">
         <Text class={cn("text-xs", "truncate", notice().failed ? "text-destructive" : "text-muted-foreground")}>{notice().text}</Text>

@@ -4,11 +4,13 @@ import type { SkillsLibraryView, ToolsetView } from "../../../../src/bridge/doma
 import type { BoardView, BotMemory } from "../../../../src/host/conversation/types.ts";
 import type { BotView, ConversationItem } from "../../../../src/host/conversation/view.ts";
 import type { DeviceView, RuntimeView } from "../../../../src/host/settings/types.ts";
-import { CHOICE, CLEAR_ALERTS, CONNECTION, progress, REMOVE, widgetRow as fixtureRow } from "./genui/fixtures.ts";
+import { CHOICE, CLEAR_ALERTS, CONNECTION, MUTE_ALERTS, progress, REMOVE, widgetRow as fixtureRow } from "./genui/fixtures.ts";
 import { bridge, createBridge } from "../../bridge.ts";
 import { actOnItem } from "../../store.ts";
 import { TEXT_SAVE_DELAY_MS } from "./BotSettingsPane.tsx";
 import en from "../../../locales/en.json";
+import { translations } from "./genui/translations.ts";
+import { DARK_TOKENS, LIGHT_TOKENS } from "../../ui/resolved-tokens.fixture.ts";
 import { mainThread } from "../threads/testkit.ts";
 
 type Call = { method: string; params: any };
@@ -62,6 +64,7 @@ function snapshot(
     models: MODELS,
     groups: [],
     needsYou: 0,
+    topicNeedsYou: [],
     busy,
     deviceName: "Studio Mac",
     ...(conversation === undefined ? {} : mainThread(conversation.botId, conversation.items, conversation.cancellable)),
@@ -126,7 +129,7 @@ async function openConversation(modules: ReturnType<typeof conversationShell>, p
 const views = (calls: Call[]) => calls.filter((call) => call.method === "board.view");
 const memories = (calls: Call[]) => calls.filter((call) => call.method === "bot.memory");
 
-const WIDGETS = { w22: progress(1), "w22 rev 2": progress(2), w20: CHOICE, w19: CLEAR_ALERTS, w18: REMOVE, w17: CONNECTION } as const;
+const WIDGETS = { w22: progress(1), "w22 rev 2": progress(2), w20: CHOICE, w19: CLEAR_ALERTS, w18: REMOVE, w17: CONNECTION, w23: MUTE_ALERTS } as const;
 
 /** A gen-ui widget fixture as the Host's transcript row. */
 const widgetRow = (name: keyof typeof WIDGETS): Extract<ConversationItem, { kind: "widget" }> => fixtureRow(WIDGETS[name]);
@@ -420,6 +423,43 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       const [sent] = acts(calls).map((call) => call.params);
       expect(sent).toEqual({ botId: "a", itemKey: "w18", action: "watchlist.remove", actionKey: sent.actionKey, values: {} });
       expect(app.shows("id:widget-confirmation")).toBe(false);
+    });
+
+    test("a confirm_action whose model set no destructive or confirm still asks first, in the app's own words", async () => {
+      const calls: Call[] = [];
+      const app = await openConversation(
+        conversationShell(calls, (params) =>
+          snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [widgetRow("w23")] }),
+        ),
+      );
+      await app.press("id:conv-bot-a");
+      await app.waitFor("id:a2ui-w23-c1-confirm");
+      await app.press("id:a2ui-w23-c1-confirm");
+      await app.waitFor("id:widget-confirmation");
+      expect(app.shows(`id:widget-confirmation >> text:${translations.en["widget.confirm.title"]}`)).toBe(true);
+      expect(app.shows(`id:widget-confirmation >> text:${translations.en["widget.confirm.body"].replace("%{action}", "Mute alerts")}`)).toBe(true);
+      expect(app.shows("id:widget-confirmation-submit >> text:Mute alerts")).toBe(true);
+      expect([LIGHT_TOKENS.primary, DARK_TOKENS.primary]).toContain(app.viewStyle("id:widget-confirmation-submit")?.backgroundColor);
+      expect(acts(calls)).toEqual([]);
+
+      await app.press("id:widget-confirmation-submit");
+      await app.waitUntil(() => acts(calls).length === 1);
+      const [sent] = acts(calls).map((call) => call.params);
+      expect(sent).toEqual({ botId: "a", itemKey: "w23", action: "alerts.mute", actionKey: sent.actionKey, values: {} });
+    });
+
+    test("a widget whose stored record the Host could not restore shows that it can't be shown, and the rest of the thread stays", async () => {
+      const calls: Call[] = [];
+      const app = await openConversation(
+        conversationShell(calls, (params) =>
+          snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [{ ...widgetRow("w23"), surface: null }, widgetRow("w22")] }),
+        ),
+      );
+      await app.press("id:conv-bot-a");
+      await app.waitFor("id:widget-w23-unavailable");
+      expect(app.shows(`text:${translations.en["widget.unavailable"]}`)).toBe(true);
+      expect(app.shows("id:a2ui-w23-c1-confirm")).toBe(false);
+      await app.waitFor("id:widget-w22");
     });
 
     // The request outlives the Transcript in the store. Only the disposed Transcript's cleanup clears it: the same
@@ -749,7 +789,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
                     kind: "question",
                     key: "qq1",
                     id: "q1",
-                    question: { question: "Which tone?", answerKind: "single_choice", options: [{ id: "warm", label: "Warm" }, { id: "dry", label: "Dry" }], recommended: "warm" },
+                    question: { question: "Which tone?", answerKind: "single_choice", options: [{ id: "warm", label: "Warm" }, { id: "dry", label: "Dry" }], recommended: "warm", undoable: true },
                   },
                   { kind: "question", key: "qq2", id: "q2", question: { question: "Audience?", answerKind: "text" } },
                   { kind: "question", key: "qq3", id: "q3", question: { question: "Done?", answerKind: "text" }, answer: "yes" },

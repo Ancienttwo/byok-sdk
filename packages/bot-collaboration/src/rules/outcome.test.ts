@@ -7,6 +7,7 @@ import { outcomeSchema, type ContextState } from './schema';
 import { addMainThread, addThread, mainThreadId, ownerThreadId, reactionMessageKey } from './threads';
 import { decideCommand } from './commands';
 import { botTurnInstruction } from './context';
+import { PROPOSE_RULE_ACTION } from './standing-rules';
 
 /** A plain slice with a Main Bot (plus optional peer) and one Turn (on `main` or an executor `owner` thread). */
 function setup(authority: 'owner' | 'bot', channel = true, thread: 'main' | 'owner' = 'main', botId = 'main') {
@@ -70,7 +71,7 @@ it('records an archived Bot outcome as audit only, and refuses a document outsid
   expect(archived.log).toEqual([]);
   const invalid = setup('owner');
   expect(() => applyTurnOutcome(invalid.state, 't1', 'task', { unknown_action: true }, invalid.ports)).toThrow('Outcome differs from the frozen schema');
-  const duplicate = { ask_user: { question: 'Choose', answerKind: 'single_choice', recommended: 'same', options: [{ id: 'same', label: 'A' }, { id: 'same', label: 'B' }] } };
+  const duplicate = { ask_user: { question: 'Choose', answerKind: 'single_choice', recommended: 'same', undoable: true, options: [{ id: 'same', label: 'A' }, { id: 'same', label: 'B' }] } };
   expect(() => applyTurnOutcome(invalid.state, 't1', 'task', duplicate, invalid.ports)).toThrow('Outcome differs from the frozen schema');
   expect(() => applyTurnOutcome(invalid.state, 'missing', 'task', {}, invalid.ports)).toThrow('Missing Bot turn');
 });
@@ -102,13 +103,19 @@ it('ADR-041 §5 / ADR-057 D2: executor Turn refuses cross-Bot delegate with not_
   expect(state.rejected).toContainEqual(expect.objectContaining({ action: 'delegate', reason: 'not_main_thread' }));
 });
 
-it('ADR-057 D5 / D10: ask_user single_choice requires valid recommended and plumbs recommended + consequence through record, delivery, answer and ContextPack', () => {
+it('ADR-057 D5 / D10 / ADR-0082: ask_user single_choice requires valid recommended + undoable, supports expires, and plumbs through record, delivery, answer and ContextPack', () => {
   const bad = setup('owner');
   expect(() => applyTurnOutcome(bad.state, 't1', 'task', {
-    ask_user: { question: 'Route where?', answerKind: 'single_choice', options: [{ id: 'a', label: 'Thread A' }, { id: 'b', label: 'New thread' }] },
+    ask_user: { question: 'Route where?', answerKind: 'single_choice', undoable: true, options: [{ id: 'a', label: 'Thread A' }, { id: 'b', label: 'New thread' }] },
   }, bad.ports)).toThrow('Outcome differs from the frozen schema');
   expect(() => applyTurnOutcome(bad.state, 't1', 'task', {
-    ask_user: { question: 'Route where?', answerKind: 'single_choice', recommended: 'missing', options: [{ id: 'a', label: 'Thread A' }, { id: 'b', label: 'New thread' }] },
+    ask_user: { question: 'Route where?', answerKind: 'single_choice', recommended: 'missing', undoable: true, options: [{ id: 'a', label: 'Thread A' }, { id: 'b', label: 'New thread' }] },
+  }, bad.ports)).toThrow('Outcome differs from the frozen schema');
+  expect(() => applyTurnOutcome(bad.state, 't1', 'task', {
+    ask_user: { question: 'Route where?', answerKind: 'single_choice', recommended: 'a', options: [{ id: 'a', label: 'Thread A' }, { id: 'b', label: 'New thread' }] },
+  }, bad.ports)).toThrow('Outcome differs from the frozen schema');
+  expect(() => applyTurnOutcome(bad.state, 't1', 'task', {
+    ask_user: { question: 'Route where?', answerKind: 'single_choice', recommended: 'a', undoable: false, expires: { minutes: 10, default: 'missing' }, options: [{ id: 'a', label: 'Thread A' }, { id: 'b', label: 'New thread' }] },
   }, bad.ports)).toThrow('Outcome differs from the frozen schema');
 
   const { state, ports, delivered } = setup('owner');
@@ -116,6 +123,7 @@ it('ADR-057 D5 / D10: ask_user single_choice requires valid recommended and plum
     question: 'Which thread should handle this?',
     answerKind: 'single_choice' as const,
     recommended: 'a',
+    undoable: true,
     options: [
       { id: 'a', label: 'Existing thread A', consequence: 'Continues in the active workspace' },
       { id: 'new', label: 'Open a new thread', consequence: 'Starts an isolated workspace' },
@@ -129,12 +137,23 @@ it('ADR-057 D5 / D10: ask_user single_choice requires valid recommended and plum
     text: 'Which thread should handle this?\n- Existing thread A (recommended) — Continues in the active workspace\n- Open a new thread — Starts an isolated workspace',
   }]);
 
-  // Answering plumbs full question (recommended + consequence) into answer Turn request and next ContextPack.
+  // Answering plumbs full question (recommended + consequence + undoable) and answeredBy into answer Turn request and next ContextPack.
   decideCommand(state as never, { kind: 'answer', questionId: qid, answer: 'a' }, { now: () => 2000, publish: () => {} }, () => {});
   const answerTurn = state.turns[hash(['answer', qid])]!;
-  expect(JSON.parse(answerTurn.request)).toEqual({ question: ask, answer: 'a' });
+  expect(JSON.parse(answerTurn.request)).toEqual({ question: ask, answer: 'a', answeredBy: 'owner' });
   const { context } = botTurnInstruction(state, answerTurn, { turnLimit: 12, contextMaxBytes: 32_768, instructionMaxBytes: 65_536 });
-  expect((context as { questions: unknown[] }).questions).toEqual([{ id: qid, turnId: 't1', value: ask, answer: 'a' }]);
+  expect((context as { questions: unknown[] }).questions).toEqual([{ id: qid, turnId: 't1', value: ask, answer: 'a', answeredBy: 'owner', answeredAt: 2000 }]);
+
+  // Non-undoable expiring single_choice computes expiresAt from now + minutes and notes both in delivery text.
+  const expiring = setup('owner');
+  const askExpiring = { ...ask, undoable: false, expires: { minutes: 15, default: 'new' } };
+  applyTurnOutcome(expiring.state, 't1', 'task-exp', { ask_user: askExpiring }, expiring.ports);
+  const qidExp = hash(['task-exp', 'ask_user']);
+  expect(expiring.state.questions[qidExp]).toEqual({ id: qidExp, turnId: 't1', value: askExpiring, expiresAt: 1000 + 15 * 60_000 });
+  expect(expiring.delivered).toEqual([{
+    key: `question:${qidExp}`,
+    text: 'Which thread should handle this?\n- Existing thread A (recommended) — Continues in the active workspace\n- Open a new thread — Starts an isolated workspace\nNote: this choice cannot be undone.\nDefaults to "Open a new thread" after 15 min if unanswered.',
+  }]);
 });
 
 it('ADR-041 §8.8 / ADR-057 D10: originator cancels own thread delegation (initiator_cancelled), non-Main cannot cancel others, Main Bot owner main cancels others (main_bot_cancelled)', () => {
@@ -199,4 +218,54 @@ it('#2751: applies react at Turn end with the other outcome actions and refuses 
   const bad = setup('owner');
   expect(() => applyTurnOutcome(bad.state, 't1', 'task', { react: [{ messageRef: 't1', emoji: 'not-emoji' }] }, bad.ports))
     .toThrow('Outcome differs from the frozen schema');
+});
+
+it('ADR-0084: auto-confirms matching confirmable_action cards via standing rule, records owner confirm, and keeps propose_rule always pending', () => {
+  const auto = setup('owner', true, 'owner');
+  applyTurnOutcome(auto.state, 't1', 'task-auto', { confirmable_action: [action] }, {
+    ...auto.ports,
+    matchStandingRule: (botId, name) => (botId === 'main' && name === 'send_message' ? 'rule-1' : undefined),
+  });
+  const autoId = hash(['task-auto', 'confirmable_action', 0]);
+  expect(auto.state.cards[autoId]).toMatchObject({ state: 'confirmed', confirmedBy: 'rule', confirmedRuleId: 'rule-1' });
+  // Auto-confirmed cards publish state without sending an owner confirmation prompt.
+  expect(auto.log).toEqual([`publish card:${autoId}`]);
+
+  // A propose_rule outcome always stages a pending owner card even when matchStandingRule matches every action.
+  const proposal = setup('owner', true, 'owner');
+  applyTurnOutcome(proposal.state, 't1', 'task-prop', {
+    propose_rule: { action: 'send_message', reason: 'Confirmed send_message twice' },
+  }, {
+    ...proposal.ports,
+    matchStandingRule: () => 'rule-any',
+  });
+  const propId = hash(['task-prop', 'propose_rule']);
+  expect(proposal.state.cards[propId]).toMatchObject({
+    state: 'pending',
+    action: {
+      action: PROPOSE_RULE_ACTION,
+      summary: 'Confirmed send_message twice',
+      draft: { botId: 'main', action: 'send_message', reason: 'Confirmed send_message twice' },
+    },
+  });
+  expect(proposal.state.cards[propId]!.confirmedBy).toBeUndefined();
+  expect(proposal.log).toEqual([`publish card:${propId}`, `deliver card:${propId}`]);
+
+  // Owner confirmation stamps confirmedBy: 'owner'; replaying confirm on a rule-confirmed card keeps confirmedBy: 'rule'.
+  decideCommand(proposal.state as never, { kind: 'decide', cardId: propId, decision: 'confirmed' }, { now: () => 2000, publish: () => {} }, () => {});
+  expect(proposal.state.cards[propId]).toMatchObject({ state: 'confirmed', confirmedBy: 'owner' });
+  expect(proposal.state.cards[propId]!.confirmedRuleId).toBeUndefined();
+  decideCommand(auto.state as never, { kind: 'decide', cardId: autoId, decision: 'confirmed' }, { now: () => 2000, publish: () => {} }, () => {});
+  expect(auto.state.cards[autoId]).toMatchObject({ state: 'confirmed', confirmedBy: 'rule', confirmedRuleId: 'rule-1' });
+
+  // Coordinator main Turn refuses propose_rule at apply time even on a crafted schema.
+  const mainRefused = setup('owner', true, 'main');
+  mainRefused.state.schemas.t1 = composeBotTurnOutcomeSchema({ propose_rule: f.proposeRule({ actions: ['send_message'] }) });
+  applyTurnOutcome(mainRefused.state, 't1', 'task-main-prop', {
+    propose_rule: { action: 'send_message', reason: 'Should fail on main' },
+  }, mainRefused.ports);
+  expect(Object.keys(mainRefused.state.cards)).toEqual([]);
+  expect(mainRefused.state.rejected).toEqual([
+    { botId: 'main', threadId: mainThreadId('main'), taskId: 'task-main-prop', action: 'propose_rule', reason: 'Coordinator main Turn cannot propose a standing rule' },
+  ]);
 });

@@ -1,6 +1,7 @@
 import type { HostItemRecord } from '@aimpact-inc/gen-ui-host';
+import { translateReportSpec, type ReportLayoutSpec } from '@byok-sdk/protocol/report-layout';
 import { isPlainObject } from '../../widgets/spec.ts';
-import { STANDARD_CATALOG_ID } from '../genui/catalogs.ts';
+import { FINANCE_CATALOG_ID, STANDARD_CATALOG_ID } from '../genui/catalogs.ts';
 
 /**
  * A report block whose stored snapshot fin-ui no longer reads (store migration to schema 18) stays in its report as the
@@ -23,11 +24,41 @@ export function boundBlockOf(component: Readonly<Record<string, unknown>>): stri
     ? snapshot['@path'].slice('/bindings/'.length) : undefined;
 }
 
-/** The upgrade-only mounts of a stored report, by component id. */
-export function upgradeMountsOf(record: HostItemRecord): Map<string, UpgradeMount> {
-  return new Map(record.components.filter(component => component.component === 'UpgradeRequired').map(component => [
-    component.id, { missingCatalogId: component.missingCatalogId as string, missingComponent: component.missingComponent as string },
-  ]));
+/** An upgrade-only mount of a stored report, with the block that its data block element mounts in the stored spec. */
+export interface StoredUpgradeMount extends UpgradeMount {
+  readonly blockId: string;
+}
+
+/**
+ * The upgrade-only mounts of a stored report, by component id. The translator names each data block's component, so
+ * its own output maps a mount back to its block.
+ */
+export function upgradeMountsOf(record: HostItemRecord, spec: ReportLayoutSpec): Map<string, StoredUpgradeMount> {
+  const upgraded = record.components.filter(component => component.component === 'UpgradeRequired');
+  if (upgraded.length === 0) return new Map();
+  // Never admitted: only the component ids and binding paths of this translation are read.
+  const translated = translateReportSpec(spec, () => ({ ok: true, catalogId: FINANCE_CATALOG_ID, component: 'UpgradeRequired' }));
+  if (!translated.ok) throw new Error(`The report translator refused stored block ${translated.index}: ${translated.rule}`);
+  const blockOf = new Map(translated.value.components.flatMap(component => {
+    const blockId = boundBlockOf(component);
+    return blockId === undefined ? [] : [[component.id as string, blockId] as const];
+  }));
+  return new Map(upgraded.map(component => {
+    const blockId = blockOf.get(component.id);
+    if (blockId === undefined) throw new Error(`Stored report ${record.itemId} draws ${component.id} as UpgradeRequired, which its spec mounts no block at`);
+    return [component.id, { blockId, missingCatalogId: component.missingCatalogId as string, missingComponent: component.missingComponent as string }];
+  }));
+}
+
+/**
+ * The stored mounts that a translated patch still draws as the same block. A patch may give an upgraded element's id
+ * to an element that shows something else; that element then draws as itself, so the spec and the record agree.
+ */
+export function keptUpgradeMounts(submission: Submission, mounts: ReadonlyMap<string, StoredUpgradeMount>): Map<string, UpgradeMount> {
+  return new Map(submission.components.flatMap(component => {
+    const mount = mounts.get(component.id as string);
+    return mount !== undefined && boundBlockOf(component) === mount.blockId ? [[component.id as string, mount] as const] : [];
+  }));
 }
 
 /**
@@ -44,7 +75,8 @@ export function withUpgradeMounts<S extends Submission>(submission: S, mounts: R
     const blockId = boundBlockOf(component);
     if (blockId !== undefined) delete bindings[blockId];
     return {
-      id: component.id, component: 'UpgradeRequired', '@catalogId': STANDARD_CATALOG_ID, ...mount,
+      id: component.id, component: 'UpgradeRequired', '@catalogId': STANDARD_CATALOG_ID,
+      missingCatalogId: mount.missingCatalogId, missingComponent: mount.missingComponent,
       ...(component.visibleWhen === undefined ? {} : { visibleWhen: component.visibleWhen }),
     };
   }).map(component => {

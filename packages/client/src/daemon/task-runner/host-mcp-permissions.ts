@@ -3,6 +3,11 @@ import {
 } from '../../tool-authorization.js';
 import { qualifiedMcpToolName } from '../../mcp/projection.js';
 
+/** Approval summary emitted by the Host MCP gateway for a normal-risk tool call; single source of truth shared with Hosts. */
+export function mcpToolApprovalSummary(server: string, tool: string): string {
+  return `Authorize MCP tool ${server}/${tool}?`;
+}
+
 export function createHostMcpPermissions(
   rules: readonly HostMcpToolRule[],
   readOnly: boolean,
@@ -52,7 +57,7 @@ export function createHostMcpPermissions(
       }
       const summary = risk.level === 'high'
         ? describeHighRiskToolCall(call, risk.reasons, risk.authorization)
-        : `Authorize MCP tool ${server}/${tool}?`;
+        : mcpToolApprovalSummary(server, tool);
       const result = await request(summary, signal);
       return result.approved && !signal.aborted ? { decision: 'allow' } : deny(result.reason ?? 'Tool authorization was declined');
     },

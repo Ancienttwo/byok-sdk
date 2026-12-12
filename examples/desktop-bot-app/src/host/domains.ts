@@ -20,10 +20,13 @@ import type { DraftUpdate } from './conversation/view.ts';
 import { createUsageDomain } from './usage/domain.ts';
 import { createBrowserDomain } from './browser/domain.ts';
 import type { UsageOptions } from './usage/types.ts';
-import { createPermissionsDomain, type PermissionsStore } from './permissions/domain.ts';
+import { createPermissionsController, createPermissionsDomain, type PermissionsController, type PermissionsStore } from './permissions/domain.ts';
 import type { ProductToolsetPolicy } from './permissions/product-toolsets.ts';
 import type { ToolDecisionStore } from './permissions/tool-rules.ts';
-import { HostStore } from './store/store.ts';
+import { createRulesDomain } from './rules/domain.ts';
+import { StandingRulesService } from './rules/service.ts';
+import { HostStore, hostStoreRefusal, StoreFormatError } from './store/store.ts';
+import { HostStoreRefusedError } from './precheck.ts';
 import { createGoogleDomain } from './google/domain.ts';
 import type { GoogleConnection } from './google/service.ts';
 import { createMicrosoftDomain } from './microsoft/domain.ts';
@@ -33,8 +36,11 @@ import type { OneDriveArtifacts } from './onedrive/service.ts';
 import { createDriveDomain } from './drive/domain.ts';
 import type { DriveArtifacts } from './drive/service.ts';
 import { createCliConnectorDomain, createCliConnectors, type CliConnectors } from './cli-connectors/domain.ts';
+import { createReportAutoSave, type ReportAutoSave } from './connectors/auto-save.ts';
+import type { Outlook } from './microsoft/outlook.ts';
 import { createNotionDomain } from './notion/domain.ts';
 import { NotionService } from './notion/service.ts';
+import type { OutlookToolsetHandlers } from './outlook/service.ts';
 import { createWatchDomain } from './watch/domain.ts';
 import type { WatchService } from './watch/service.ts';
 import type { EffectsService } from './effects/service.ts';
@@ -113,6 +119,8 @@ export interface HostContext {
   readonly widgets?: { bind(handlers: WidgetToolsetHandlers): void };
   /** The pages toolset's routes, when this Host has the toolset. They answer 503 until the k8 domain binds them. */
   readonly pages?: { bind(handlers: PageToolsetHandlers): void };
+  /** The Outlook toolset's routes, when this Host has the toolset. They answer 503 until the k8 domain binds them. */
+  readonly outlookTools?: { bind(handlers: OutlookToolsetHandlers): void };
   /** The report extension points (ADR-056 D12), made once the k8 domain has opened the Host store. */
   readonly reportExtensions: ReportExtensionsFactory;
   /** A domain's views changed: the Host pushes its state again, so main hints the renderer to pull. */
@@ -133,11 +141,17 @@ export interface HostContext {
   readonly drive?: DriveArtifacts;
   readonly microsoft?: MicrosoftConnection;
   readonly onedrive?: OneDriveArtifacts;
+  readonly outlook?: Outlook;
   readonly notion: NotionService;
+  readonly autoSave?: ReportAutoSave;
   /** The k8 domain binds each task's Bot and Turn, the activity domain the tasks' pending approvals. */
   readonly tasks: TaskLinks;
   /** The k8 domain owns provider configuration in its ledger; the settings domain exposes it on the bridge. */
   readonly providers: LateProviders;
+  /** Single serialized writer for `permissions.json` shared by `permissions.*` and `activity.approve({ always: true })`. */
+  readonly permissionsController: PermissionsController;
+  /** Single owner-side service for standing auto-confirm rules (ADR-0084) shared by `rules.*`, K8, and `thread.decideCard`. */
+  readonly standingRules: StandingRulesService;
 }
 
 /** One domain on the Host: a handler for each of its methods that main does not answer, and what it closes before the daemon stops. */
@@ -172,26 +186,58 @@ async function closeAll(domains: readonly { close?(): Promise<void> }[]): Promis
  * before it, then the failure propagates. A method two domains answer, or a
  * Host handler for a method main answers, refuses the composition.
  */
-type OAuthConnectors = Pick<HostContext, 'google' | 'drive' | 'microsoft' | 'onedrive'>;
+type OAuthConnectors = Pick<HostContext, 'google' | 'drive' | 'microsoft' | 'onedrive' | 'outlook'>;
 
 export async function composeDomains(
-  host: Omit<HostContext, 'profiles' | 'tasks' | 'providers' | 'store' | 'cliConnectors' | 'notion' | keyof OAuthConnectors>,
-  notionOptions: Omit<ConstructorParameters<typeof NotionService>[0], 'store' | 'changed' | 'shutdownSignal'>,
+  host: Omit<HostContext, 'profiles' | 'tasks' | 'providers' | 'store' | 'cliConnectors' | 'notion' | 'autoSave' | 'permissionsController' | 'standingRules' | keyof OAuthConnectors>,
+  notionOptions: Omit<ConstructorParameters<typeof NotionService>[0], 'store' | 'changed' | 'shutdownSignal' | 'onConnected'>,
   createConnectors: (store: HostStore) => OAuthConnectors,
 ): Promise<ComposedDomains> {
-  const store = HostStore.open(path.join(host.hostStorageRoot, 'host', 'store.sqlite'));
-  const opened: { close?(): Promise<void> }[] = [{ close: async () => store.close() }];
+  const storeFile = path.join(host.hostStorageRoot, 'host', 'store.sqlite');
+  let store: HostStore;
   try {
+    store = HostStore.open(storeFile);
+  } catch (error) {
+    // The precheck dry-runs a migration's rows only; the copy, checkpoint and swap can still refuse here. The store is
+    // then still schema 17, so the Host stops with the refusal rather than crashing the composition.
+    if (error instanceof StoreFormatError) throw new HostStoreRefusedError(hostStoreRefusal(path.resolve(storeFile), error));
+    throw error;
+  }
+  const opened: { close?(): Promise<void> }[] = [{ close: async () => store.close() }];
+  let autoSave: ReportAutoSave | undefined;
+  try {
+    const cliConnectors = createCliConnectors(
+      host.hostStorageRoot, store, host.onEvent, host.shutdownSignal, id => autoSave?.trigger(id),
+    );
+    const notion = new NotionService({
+      ...notionOptions, store, changed: host.changed,
+      ...(host.shutdownSignal === undefined ? {} : { shutdownSignal: host.shutdownSignal }),
+      onConnected: () => autoSave?.trigger('notion'),
+    });
+    autoSave = createReportAutoSave({
+      store, notion, cliConnectors, changed: host.changed,
+      ...(host.shutdownSignal === undefined ? {} : { shutdownSignal: host.shutdownSignal }),
+    });
+    const runners = autoSave;
+    opened.push({ close: () => runners.close() });
     const context: HostContext = {
       ...host,
       ...createConnectors(store),
       store,
-      cliConnectors: createCliConnectors(host.hostStorageRoot, store, host.onEvent, host.shutdownSignal),
-      notion: new NotionService({ ...notionOptions, store, changed: host.changed,
-        ...(host.shutdownSignal === undefined ? {} : { shutdownSignal: host.shutdownSignal }) }),
+      cliConnectors,
+      notion,
+      autoSave,
       profiles: new ProviderProfiles(keysDbPath(host.hostStorageRoot)),
       tasks: new TaskLinks(),
       providers: new LateProviders(),
+      permissionsController: createPermissionsController({
+        permissions: host.permissions,
+        toolDecisions: host.toolDecisions,
+        productToolsets: host.productToolsets,
+        hostStorageRoot: host.hostStorageRoot,
+        changed: host.changed,
+      }),
+      standingRules: new StandingRulesService(store, host.changed),
     };
     const open = async <M extends MethodTable<M>>(create: (context: HostContext) => Promise<HostDomain<M>>) => {
       const domain = await create(context);
@@ -213,6 +259,7 @@ export async function composeDomains(
       await open(createConnectDomain),
       await open(createUsageDomain),
       await open(createPermissionsDomain),
+      await open(createRulesDomain),
       await open(createAgentsDomain),
       await open(createToolsDomain),
       await open(createBrowserDomain),
@@ -220,6 +267,7 @@ export async function composeDomains(
     );
     const misplaced = MAIN_METHODS.find(name => Object.hasOwn(handlers, name));
     if (misplaced) throw new Error(`Bridge method ${misplaced} is answered by main, not the Host`);
+    runners.triggerAll();
     return { handlers, close: () => closeAll(opened) };
   } catch (error) {
     await closeAll(opened);

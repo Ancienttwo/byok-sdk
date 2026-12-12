@@ -6,9 +6,13 @@ import type {
 import type { managedCli } from './cli.ts';
 import { SignInExpiredError, type Account, type CliStatus, type ConnectorCli, type SavedRemote } from './vendors.ts';
 
+export interface StoredCliArtifact extends SavedRemote {
+  readonly rev: number;
+}
+
 export interface ArtifactSaves {
-  get(account: string, artifact: Pick<CliSaveParams, 'artifactId' | 'format'>): SavedRemote | undefined;
-  put(account: string, artifact: Pick<CliSaveParams, 'artifactId' | 'format'>, remote: SavedRemote): void;
+  get(account: string, artifact: Pick<CliSaveParams, 'artifactId' | 'format'>): StoredCliArtifact | undefined;
+  put(account: string, artifact: Pick<CliSaveParams, 'artifactId' | 'format'>, remote: StoredCliArtifact): void;
 }
 
 const STATUS_TIMEOUT = 15_000;
@@ -29,6 +33,7 @@ export class CliConnectorService {
     private readonly scratchRoot: string,
     private readonly emit: (event: CliAuthProgress) => void,
     private readonly shutdown?: AbortSignal,
+    private readonly onConnected?: () => void,
   ) {}
 
   #signal(timeout: number): AbortSignal {
@@ -53,8 +58,10 @@ export class CliConnectorService {
     return await this.cli.present() ? this.vendor.status(this.cli.run, signal) : { state: 'none' };
   }
 
-  #observe(status: CliStatus): void {
+  #observe(status: CliStatus, notify = true): void {
+    const previous = this.#state;
     if (status.state !== 'none' || this.#state !== 'needs_admin') this.#state = status.state;
+    if (notify && previous !== 'connected' && this.#state === 'connected') this.onConnected?.();
   }
 
   view(): Promise<CliConnectorView> {
@@ -77,6 +84,7 @@ export class CliConnectorService {
       };
       this.#state = 'signing_in';
       const done = Promise.resolve().then(async () => {
+        let connected = false;
         try {
           await this.cli.provision(signal);
           let status = await this.#status(signal);
@@ -95,6 +103,7 @@ export class CliConnectorService {
           signal.throwIfAborted();
           if (status.state !== 'connected') throw new Error('The CLI did not report a connected account');
           this.#state = 'connected';
+          connected = true;
           update({ state: 'succeeded', step: 'authorize' });
         } catch (error) {
           const step = this.#auth?.step ?? 'authorize';
@@ -108,6 +117,7 @@ export class CliConnectorService {
         } finally {
           this.#auth = undefined;
           this.#login = undefined;
+          if (connected) this.onConnected?.();
         }
       });
       this.#login = { abort, done };
@@ -142,7 +152,17 @@ export class CliConnectorService {
     return status.account;
   }
 
-  saved(input: Pick<CliSaveParams, 'artifactId' | 'format'>): Promise<SavedRemote | undefined> {
+  /** The connected vendor account key, or undefined while disconnected or signing in. */
+  connectedAccount(): Promise<string | undefined> {
+    return this.#queue(async () => {
+      if (this.#login) return undefined;
+      const status = await this.#status(this.#signal(STATUS_TIMEOUT));
+      this.#observe(status, false);
+      return status.state === 'connected' ? status.account.key : undefined;
+    });
+  }
+
+  saved(input: Pick<CliSaveParams, 'artifactId' | 'format'>): Promise<StoredCliArtifact | undefined> {
     return this.#queue(async () => {
       if (this.#login) return undefined;
       const status = await this.#status(this.#signal(STATUS_TIMEOUT));
@@ -151,7 +171,7 @@ export class CliConnectorService {
     });
   }
 
-  save(input: CliSaveParams): Promise<SavedRemote> {
+  save(input: CliSaveParams): Promise<StoredCliArtifact> {
     return this.#queue(async () => {
       const signal = this.#signal(OPERATION_TIMEOUT);
       const account = await this.#account(signal);
@@ -168,8 +188,9 @@ export class CliConnectorService {
           await writeFile(path.join(cwd, file), input.content, { encoding: input.format === 'pdf' ? 'base64' : 'utf8', mode: 0o600 });
           remote = await this.vendor.upload(this.cli.run, account, file, name, existing, cwd, signal);
         }
-        this.artifacts.put(account.key, input, remote);
-        return remote;
+        const stored: StoredCliArtifact = { ...remote, rev: input.rev };
+        this.artifacts.put(account.key, input, stored);
+        return stored;
       } finally {
         await rm(cwd, { recursive: true, force: true });
       }

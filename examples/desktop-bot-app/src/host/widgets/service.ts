@@ -27,16 +27,17 @@ export function admitWidget(args: ModelArgs, snapshot: unknown) {
       snapshot === undefined ? { ok: false, reason: 'unresolved' } : { ok: true, snapshotRoot: snapshot, sourceId: TASK_OBSERVATION_SOURCE }
     ));
     const model = { components: submission.components, ...(submission.bindings === undefined ? {} : { bindings: submission.bindings }) };
+    const request = 'snapshotRef' in args ? args.snapshotRef : null;
     const refusal = (errors: Parameters<typeof widgetRefusal>[0]) => widgetRefusal(errors, { components: submission.components, pointers: submission.pointers });
     if (current === undefined) {
       const created = HostSurfaceItem.create(config, model, { uiInitial: submission.uiInitial });
-      return created.ok ? { ok: true, value: { record: created.item.record(), actions: submission.actions } } : refusal(created.errors);
+      return created.ok ? { ok: true, value: { record: created.item.record(), actions: submission.actions, request } } : refusal(created.errors);
     }
     const restored = HostSurfaceItem.restore(config, current);
     if (!restored.ok) throw new Error(`Stored widget ${id} no longer restores: ${restored.errors[0]?.code}`);
     // gen-ui gives the new rev exactly these initial values; without them its `/ui` starts empty.
     const edited = restored.item.edit({ baseRev: current.rev, submission: model, uiInitial: submission.uiInitial });
-    return edited.ok ? { ok: true, value: { record: restored.item.record(), actions: submission.actions } } : refusal(edited.errors);
+    return edited.ok ? { ok: true, value: { record: restored.item.record(), actions: submission.actions, request } } : refusal(edited.errors);
   };
 }
 

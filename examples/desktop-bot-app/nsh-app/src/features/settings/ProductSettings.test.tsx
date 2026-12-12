@@ -67,9 +67,9 @@ function permissions(overrides: Partial<PermissionRulesView> = {}): PermissionRu
     revision: 0,
     productToolsets: [],
     tools: [
-      { server: "agent-browser", tool: "agent_browser_open", family: "browser", toolsetId: "agent-browser", access: "write", defaultDecision: "allow", decision: "allow" },
-      { server: "agent-browser", tool: "agent_browser_snapshot", family: "browser", toolsetId: "agent-browser", access: "read", defaultDecision: "allow", decision: "deny" },
-      { server: "cua-driver", tool: "kill_app", family: "desktop", toolsetId: "cua-driver", access: "high-risk", defaultDecision: "allow", decision: "allow" },
+      { server: "byok-desktop-browser", tool: "agent_browser_open", family: "browser", toolsetId: "byok-desktop-browser", access: "write", defaultDecision: "allow", decision: "allow" },
+      { server: "byok-desktop-browser", tool: "agent_browser_snapshot", family: "browser", toolsetId: "byok-desktop-browser", access: "read", defaultDecision: "allow", decision: "deny" },
+      { server: "byok-desktop-computer", tool: "kill_app", family: "desktop", toolsetId: "byok-desktop-computer", access: "high-risk", defaultDecision: "allow", decision: "allow" },
     ],
     ...overrides,
   };
@@ -147,6 +147,31 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     await app.press("id:settings-nav-abilities");
     await app.waitFor("id:abilities-browser");
     expect(app.shows("id:permissions-product")).toBe(false);
+  });
+
+  test("Always approved lists the owner's standing rules and removes one (ADR-0084)", async () => {
+    const calls: Call[] = [];
+    let rules = [{ id: "rule-1", botId: null, action: "github.comment", createdAt: Date.now() }];
+    const app = await openSettingsPage(
+      shell(calls, {
+        connect: () => PUBLIC_CONNECT,
+        answer: (method, params) => {
+          if (method === "rules.list") return rules;
+          if (method === "rules.remove") {
+            rules = rules.filter((rule) => rule.id !== params.id);
+            return null;
+          }
+          return method === "notion.view" ? { state: "none" } : null;
+        },
+      }),
+    );
+    await app.press("id:settings-nav-abilities");
+    await app.waitFor("id:standing-rule-rule-1");
+    expect(app.accessibility("id:standing-rule-rule-1-remove")?.label).toBe("Remove github.comment");
+    expect(app.shows("id:standing-rule-rule-1 >> text:Every Bot")).toBe(true);
+    await app.press("id:standing-rule-rule-1-remove");
+    await app.waitUntil(() => !app.shows("id:standing-rules"));
+    expect(calls.filter((call) => call.method === "rules.remove").map((call) => call.params)).toEqual([{ id: "rule-1" }]);
   });
 
   test("a failed Connect read keeps the section with its Retry", async () => {
@@ -491,12 +516,12 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     // Set one by one shows each tool with its default when changed; picking the default clears the override.
     await app.press("id:permissions-tools-browser-read-each");
     await app.waitFor("text:Default: Allow");
-    await app.press("id:permissions-tool-agent-browser-agent_browser_snapshot-decision");
+    await app.press("id:permissions-tool-byok-desktop-browser-agent_browser_snapshot-decision");
     await app.press("role:option[Allow]");
     await app.waitUntil(() => sent(calls, "permissions.").length === 2);
     expect(sent(calls, "permissions.")).toEqual([
-      { method: "permissions.setToolDecision", params: { expectedRevision: 0, server: "agent-browser", tool: "agent_browser_open", decision: "ask" } },
-      { method: "permissions.setToolDecision", params: { expectedRevision: 1, server: "agent-browser", tool: "agent_browser_snapshot", decision: null } },
+      { method: "permissions.setToolDecision", params: { expectedRevision: 0, server: "byok-desktop-browser", tool: "agent_browser_open", decision: "ask" } },
+      { method: "permissions.setToolDecision", params: { expectedRevision: 1, server: "byok-desktop-browser", tool: "agent_browser_snapshot", decision: null } },
     ]);
   });
 });

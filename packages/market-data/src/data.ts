@@ -145,10 +145,13 @@ export async function priceHistory(client: StockSDK, instrumentId: string, input
   const period = input.period ?? 'daily';
   const options = { period, adjust: SDK_ADJUSTMENT[adjustment], startDate: input.from?.replaceAll('-', ''), endDate: input.to?.replaceAll('-', '') };
   const route = market === 'CN' ? 'cn' : market === 'HK' ? 'hk' : 'us';
-  // Tencent's CN K-lines carry no instrument name, so CN securities read it from the quote feed.
+  // Tencent's CN K-lines carry no instrument name, so CN securities read it from the quote feed. A failed quote leaves
+  // the history without a name (`null`), which the result type already states; the K-lines stand on their own.
   const [source, cnName]: [AnyHistoryKline[], string | undefined] = await Promise.all([
     client.kline[route](providerSymbol, options),
-    market === 'CN' && !benchmark ? client.quotes.cn([providerSymbol]).then(rows => rows.find(row => row.code === instrument.code)?.name) : undefined,
+    market === 'CN' && !benchmark
+      ? client.quotes.cn([providerSymbol]).then(rows => rows.find(row => row.code === instrument.code)?.name, () => undefined)
+      : undefined,
   ]);
   const name = (benchmark ? benchmarkName(instrument.instrumentId) : cnName ?? source.find(row => 'name' in row)?.name) || null;
   let previous: number | undefined;

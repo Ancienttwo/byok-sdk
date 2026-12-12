@@ -3731,7 +3731,8 @@ In search mode, the outer runtime's MCP call timeout bounds the approval
 window for high-risk tool calls.
 
 > **Operator note:** Built-in browser (`agent-browser`) and desktop
-> (`cua-driver mcp`) MCP servers are configured by default on Claude Code,
+> (`cua-driver mcp`) MCP servers, exposed as the Host-owned task servers
+> `byok-desktop-browser` and `byok-desktop-computer`, are configured by default on Claude Code,
 > Codex, agy and Pi behind the isolated `byok-effects-runner` process with
 > per-Bot browser profile isolation and Host-owned per-tool permissions (see
 > [K8 per-tool permissions, default external tools, and native CLI authentication](#k8-per-tool-permissions-default-external-tools-and-native-cli-authentication-adr-058)
@@ -6050,8 +6051,9 @@ every supported runtime (Claude Code, Codex, agy and Pi).
     enter context marked as data, never as owner instructions, and cannot bypass
     permissions or elevate Turn authority.
   - `Settings › MCP` manages user MCP connectors and refuses unmanaged
-    `agent-browser`, `cua-driver` and legacy `agent-desktop` servers
-    (`mcp_toolset_external_effect_server`), directing built-in browser and
+    `agent-browser`, `cua-driver` and legacy `agent-desktop` servers, and the
+    Host's own `byok-desktop-browser` / `byok-desktop-computer` proxies run
+    outside the Host (`mcp_toolset_external_effect_server`), directing built-in browser and
     desktop configuration to `Settings › External operations`.
 - **Default built-in tools across every runtime.**
   - `agent-browser` (with Chrome for Testing), Cua Driver (`cua-driver mcp` over
@@ -6064,7 +6066,10 @@ every supported runtime (Claude Code, Codex, agy and Pi).
     `<hostStorageRoot>/tools/<kind>` for enabled backends. On macOS the shell
     checks Accessibility and Screen Recording access for computer use (#2883).
   - `agent-browser` and Cua Driver are registered in
-    `DaemonConfig.hostReservedToolsets` and attached to ordinary
+    `DaemonConfig.hostReservedToolsets` under the Host-owned server names
+    `byok-desktop-browser` and `byok-desktop-computer` (never a vendor name, so
+    a user's own same-named MCP server never merges with or shadows them,
+    #3134) and attached to ordinary
     `memory-reader` offers via `DaemonConfig.readerToolsetDefaults` behind the isolated `byok-effects-runner` process (separate process group
     on POSIX,
     kill-on-close Job Object on Windows, filtered environment, no secrets). The
@@ -6266,7 +6271,7 @@ product meter. Downstream Hosts supply those extensions through
 - Reserved product toolsets are read-only bridge rows. `permissions.view`
   returns the revision, locked product toolsets and current per-tool decisions.
   `permissions.setToolDecision` atomically stores owner overrides in
-  `host/permissions.json` (schema 2). The daemon resolves MCP tool rules for
+  `host/permissions.json` (schema 3). The daemon resolves MCP tool rules for
   each offer using those decisions and the Bot's selected toolsets. Tool
   approvals use the ordinary owner approval path.
 - [#2938](https://github.com/aimpact-inc/byok-sdk/issues/2938) removed request
@@ -6531,7 +6536,8 @@ report surface.
   containers `report_root`, `section`, `grid`, `tabs` and `tab_panel`, and the
   leaves `narrative`, `callout` (markdown with `citations` of block ids) and
   `data_block` (mounts one `blockId`), and the `filter_bar` leaf. Every object
-  is closed.
+  is closed. A `blockId` that two `data_block`s mount is refused as
+  `duplicate_block_id`.
 - Filters (#2798): at most one `filter_bar`, a direct child of the root, holds
   1 to 3 filters `{ id, label, options (2 to 8 { value, label }), defaultValue }`.
   `section`, `grid`, `tabs`, `narrative`, `callout` and `data_block` may take
@@ -6698,20 +6704,36 @@ renderer draws the A2UI surfaces gen-ui projects for its catalogs.
   holds a gen-ui item record (`HostItemRecord`), and a report row also holds
   its spec. A schema-17 store migrates once at open; every earlier schema is
   refused unchanged. The migration reads the schema-17 file through a snapshot
-  copy, writes schema 18 to a temp file and renames it atomically, so a
-  refusal (`host_store_migration_refused`, naming the row and rule) leaves the
-  schema-17 file byte-identical. Each row is built under the live catalogs and
-  policy and read back with `restore()`; the stored rev is kept, the number
-  check is not re-run and `checkText` is. Removed fields are dropped (a
-  choice's `min` and `max`), and a `toggle` field becomes a required yes/no
-  select. A finance snapshot that fin-ui
-  0.3.0 no longer accepts (in practice a missing `subject`) becomes a standard
-  `UpgradeRequired` card with its title and a caption of its old `code` and
-  `asOf`; a report block citing such a copy becomes `UpgradeRequired` in place
-  and narratives stop citing it, and a report left with no ready block is
-  refused. A progress widget with no `value` becomes a partial `Status`. A
-  report block whose first attempt is not one ready attempt is refused, as is
-  any other shape.
+  copy, writes schema 18 to a temp file and renames it atomically, keeping the
+  schema-17 file as `<store>.schema17`. Each row is built under the live item
+  config, the one the Host admits and reads with (number check and `checkText`
+  included), and read back with `restore()`; the stored rev is kept. Removed
+  fields are dropped (a choice's `min` and `max`), a `toggle` field becomes a
+  required yes/no select, and a progress widget with no `value` becomes a
+  partial `Status`. A widget row with no faithful form under that config, for
+  any reason, becomes a card holding only the standard `UpgradeRequired`, with
+  no actions; a finance card whose snapshot fin-ui 0.3.0 no longer accepts (in
+  practice a missing `subject`) keeps its title and a caption of its old `code`
+  and `asOf` above it when those still pass. A report block without one ready
+  attempt pinning a finance copy, whose copy fin-ui no longer accepts, or whose
+  own component or a citation of it admission refuses (a schema-17 narrative
+  could cite a degraded block) becomes `UpgradeRequired` in place, and
+  narratives stop citing it. A subject is never filled from `code`. A report
+  that gen-ui still does not admit once its blocks are placeholders (no ready
+  block left, a narrative or callout number the live check refuses, a title
+  `checkText` refuses) is not written to schema 18, nor are its save receipts
+  (`artifact_saves`, `notion_saves` and `cli_artifact_saves` rows naming
+  `r<id>`); the Host logs one line per such report with its id and the rule,
+  and the precheck accepts the store. Every such row stays in
+  `<store>.schema17`. The store is refused (`host_store_migration_refused`,
+  naming the row and rule) for a row that is not a schema-17 row, a checkpoint
+  that another connection keeps busy, and damage to the store itself: a
+  table schema 17 does not have, foreign keys or the copy. Other tables copy
+  by column name; a table or a column with a default that joined schema 17
+  after the store was written starts empty or at that default. A refusal
+  before the checkpoint leaves
+  the schema-17 files byte-identical; after it, the store still holds the same
+  schema-17 data.
 - **Report authority.** A report's `spec` column is its one layout
   authority. Its record's components are the deterministic translation of
   that spec, with a migrated report's `UpgradeRequired` blocks put back after
@@ -6719,12 +6741,17 @@ renderer draws the A2UI surfaces gen-ui projects for its catalogs.
   attempts). Only four writes touch a record: compose, a patch (spec patch,
   re-translate, gen-ui edit), a retry (binding state only) and the one-shot
   migration.
-- **Projection.** `board.view` lists a widget as `{ kind, key, rev, surface,
-  actions, acceptedActions?, folded }` and a report as `{ kind, key, rev,
-  title, layout, subjects, envelope, folded }`, where `envelope` is gen-ui's
-  summary envelope, or `null` for a stored report that no longer restores.
-  `thread.report` answers `{ rev, surface }` and `thread.retryReportBlock`
-  takes `{ botId, itemKey, componentId }`. A surface is projected for the
+- **Projection.** `board.view` lists a widget as `{ kind, key, rev,
+  component, surface, actions, acceptedActions?, folded }`, where `component`
+  is the `render_widget` component it was written with and `surface` is `null`
+  for a stored widget that no longer restores, and a report as
+  `{ kind, key, rev, title, layout, subjects, envelope, folded }`, where
+  `envelope` is gen-ui's summary envelope, or `null` for a stored report that
+  no longer restores. `thread.report` answers `{ rev, surface, spec, summary,
+  items }`, where `summary` is the block counts and `asOf` of gen-ui's summary
+  envelope and `items` holds one `<bindingName>@<digest>` reference per bound
+  block whose latest attempt is ready; `thread.retryReportBlock` takes
+  `{ botId, itemKey, componentId }`. A surface is projected for the
   renderer's catalogs: an unknown item catalog answers `upgrade_required`,
   and an unknown single domain block draws as `UpgradeRequired` in place. The
   phone projection drops every surface and action table.

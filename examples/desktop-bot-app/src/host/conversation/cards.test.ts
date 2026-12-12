@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Card } from '@byok-sdk/bot-collaboration/host-kit';
+import { PROPOSE_RULE_ACTION, type Card } from '@byok-sdk/bot-collaboration/host-kit';
 import { CARD_CANCELLED_BEFORE_START, CONNECTOR_OUTCOME_UNKNOWN } from '@byok-sdk/bot-collaboration/rules';
 import type { WatchConfig } from '@byok-sdk/protocol/watch';
 import { cardActivity, cardItem, cardPhase, cardSubject, type CardCatalogLabels } from './cards.ts';
@@ -96,14 +96,34 @@ describe('confirmation cards (DESIGN.md §26)', () => {
 
   it('projects a card item and its thread activity without closed-draft browser/desktop subjects (ADR-058 D1)', () => {
     const watch = card('watch_create', {}, {
-      state: 'confirmed', run: { deadlineAt: 5 },
+      state: 'confirmed', decidedAt: 4, run: { deadlineAt: 5 },
       watch: { watchId: 'w1', version: 1, config, state: 'active', threadId: 'th' },
     });
     expect(cardItem(watch, EMPTY_LABELS)).toMatchObject({
-      key: 'kc1', id: 'c1', phase: 'running', deadlineAt: 5, subject: { kind: 'watch', watchId: 'w1' },
+      key: 'kc1', id: 'c1', phase: 'running', decidedAt: 4, deadlineAt: 5, subject: { kind: 'watch', watchId: 'w1' },
     });
+    expect(cardItem(card('send_message', { text: 'hi' }), EMPTY_LABELS).decidedAt).toBeUndefined();
     expect(cardActivity(watch)).toEqual({ subject: 'watch', target: 'EUR above 1.2' });
     expect(cardActivity(card('cloudflare_put_secret', { name: 'FX_KEY' }))).toEqual({ subject: 'secret', target: 'FX_KEY' });
     expect(cardActivity(card('send_message', { text: 'hi' }))).toEqual({ subject: 'other', target: 'send_message' });
+  });
+
+  it('projects propose_rule cards and carries confirmedBy / confirmedRuleId on CardItem (ADR-0084)', () => {
+    const proposal = card(PROPOSE_RULE_ACTION, { botId: 'writer', action: 'create_bot', reason: 'Confirmed create_bot twice' });
+    expect(cardSubject(proposal, EMPTY_LABELS)).toEqual({
+      kind: 'rule_proposal', botId: 'writer', action: 'create_bot', reason: 'Confirmed create_bot twice',
+    });
+    expect(cardItem(proposal, EMPTY_LABELS)).toMatchObject({
+      key: 'kc1', id: 'c1', phase: 'pending', undoability: 'undoable',
+      subject: { kind: 'rule_proposal', botId: 'writer', action: 'create_bot', reason: 'Confirmed create_bot twice' },
+    });
+    expect(cardActivity(proposal)).toEqual({ subject: 'rule_proposal', target: 'create_bot' });
+
+    const autoConfirmed = card('cloudflare_put_secret', { name: 'FX_KEY' }, {
+      state: 'confirmed', confirmedBy: 'rule', confirmedRuleId: 'rule-42', conclusion: 'succeeded', result: {},
+    });
+    expect(cardItem(autoConfirmed, EMPTY_LABELS)).toMatchObject({
+      phase: 'succeeded', confirmedBy: 'rule', confirmedRuleId: 'rule-42',
+    });
   });
 });

@@ -86,7 +86,10 @@ describe('widget actions', () => {
     expectRefused(check({ component: 'confirm_action', props: confirm }, 'submit', []));
   });
 
-  it('accepts an empty confirmation', () => {
+  it('accepts an empty confirmation, whose action the app always confirms first', () => {
+    const admitted = admitWidget({ component: 'confirm_action', props: confirm }, undefined)('w1', undefined);
+    expect(admitted.ok).toBe(true);
+    expect(admitted.ok && admitted.value.actions[submit.actionId]).toEqual({ label: 'Submit', confirm: { title: '', body: '', confirmLabel: '' } });
     expect(check({ component: 'confirm_action', props: confirm }, 'submit', {})).toEqual(accepted({}));
   });
 

@@ -11,7 +11,7 @@ const BOTS = [bot("writer", "Writer"), bot("reader", "Reader")];
 const GROUP: GroupSummary = { id: "group-1", name: "Desk", announcement: "Ship on Friday", topics: 2, at: Date.now(), unread: true };
 const topic = (id: string, overrides: Partial<TopicSummary> = {}): TopicSummary => ({
   id, title: `Topic ${id}`, tags: [], pinned: false, archived: false, created: Date.now() - 120_000, at: Date.now() - 60_000,
-  latest: { from: "writer", text: "Markets were calm. More below." }, bots: ["writer"], status: "ready_for_review", replies: 1,
+  latest: { from: "writer", text: "Markets were calm. More below." }, bots: ["writer"], status: "ready_for_review", budget: null, replies: 1,
   unread: false, toMain: true, ...overrides,
 });
 const TOPICS = [
@@ -29,10 +29,14 @@ const topicView = (topicId: string): TopicView => ({
     { kind: "reply", id: "reply:2", botId: "reader", text: "Sources check out.", at: Date.now() - 30_000 },
   ],
   workers: [
-    { botId: "writer", calledBy: "user", status: "ready_for_review", threads: [{ threadId: "thread-w1", title: "Gather news", status: "resolved" }] },
-    { botId: "reader", calledBy: "writer", status: "working", threads: [] },
+    { botId: "writer", calledBy: "user", status: "ready_for_review", threads: [{ threadId: "thread-w1", title: "Gather news", status: "resolved", lastAt: Date.now() - 60_000 }], lastAt: Date.now() - 60_000 },
+    { botId: "reader", calledBy: "writer", status: "working", threads: [], lastAt: Date.now() - 30_000 },
   ],
   mainBotId: "writer",
+  decisions: [
+    { at: Date.now() - 50_000, botId: "writer", kind: "choice", question: "Which chart?", answer: "Bar chart", by: "expiry" },
+  ],
+  lastSeenAt: Date.now() - 45_000,
 });
 
 /** A started shell whose Host runs and keeps groups in memory: `group.save` adds or edits one, `group.post` posts. */
@@ -50,6 +54,7 @@ function groupShell(calls: Call[], groups: GroupSummary[], post: (params: any) =
         if (method === "group.view") return groupView(groups.find((group) => group.id === params.groupId)!);
         if (method === "group.topic") return topicView(params.topicId);
         if (method === "group.post") return post(params);
+        if (method === "group.similar") return params.text.includes("numbers") ? [{ topicId: "t-old", title: "Q3 numbers", archived: true, at: Date.now() - 86_400_000 }] : [];
         if (method === "group.save") {
           const index = groups.findIndex((group) => group.id === params.id);
           const saved = { id: params.id, name: params.name, announcement: params.announcement ?? "", topics: 0, at: null, unread: false };
@@ -116,6 +121,9 @@ describe("Groups (ADR-0080)", () => {
     expect(app.accessibility("id:topic-run-reply:1")?.label).toBe("Writer, 1 reply");
     expect(app.shows("id:topic-run-reply:1 >> id:topic-item-call:1")).toBe(true);
     expect(app.accessibility("id:topic-run-reply:2")?.label).toBe("Reader, 1 reply");
+    // What was decided stays on the topic; a line marks where the owner stopped reading.
+    expect(app.accessibility("id:topic-decision-0")?.label).toBe("Which chart?: Bar chart, default on expiry");
+    expect(app.shows("id:topic-last-seen")).toBe(true);
     expect(app.shows("id:topic-worker-reader")).toBe(true);
     expect(app.shows("id:topic-pinned")).toBe(true);
     expect(app.accessibility("id:group-composer-to")?.label).toBe("To Writer and Reader (working it)");
@@ -145,6 +153,8 @@ describe("Groups (ADR-0080)", () => {
     expect(app.value("id:group-composer-input")).toBe("@Reader ");
     await app.type("id:group-composer-input", "check the numbers #markets");
     expect(app.accessibility("id:group-composer-to")?.label).toBe("To Reader");
+    await app.waitFor("id:group-similar-t-old");
+    expect(app.accessibility("id:group-similar-t-old")?.label).toBe("Open similar topic: Q3 numbers");
     await app.press("id:group-send");
     await app.waitFor("id:group-composer-error");
     await app.press("id:group-send");

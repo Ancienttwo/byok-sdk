@@ -3534,8 +3534,11 @@ cover what the K7 subset cannot express (ADR-057 D5, ADR-064 D4):
   the same `options`; the pointer is the later id.
 - `recommended-not-option`: an `ask_user` `single_choice` `recommended` value
   does not match any `options[].id`; the pointer is `/ask_user/recommended`.
-  (`single_choice` requires `recommended` and admits an optional non-blank
-  per-option `consequence` of at most 200 code points.)
+  (`single_choice` requires `recommended` and boolean `undoable`, admits an
+  optional non-blank per-option `consequence` of at most 200 code points, and
+  admits an optional `expires` object `{ minutes: 5..10080, default }`.)
+- `default-not-option`: an `ask_user` `single_choice` `expires.default` value
+  does not match any `options[].id`; the pointer is `/ask_user/expires/default`.
 - `duplicate-target`: a `delegate` `to` repeats an earlier target in the same
   list.
 - `duplicate-local-id`: an `open_thread` `localId` repeats an
@@ -3544,7 +3547,9 @@ cover what the K7 subset cannot express (ADR-057 D5, ADR-064 D4):
   `PROVIDER_ENUM_MAX = 16` entries and non-blank `reason` ≤ 80 code points.)
 - `duplicate-thread-id`: a `threadId` repeats an earlier one within a single
   `message_thread` (`{ threadId, text }`, 1–4 items, `text` ≤ 1 000),
-  `resolve_thread` (`{ threadId }`, 1–4 items), `retitle_thread`
+  `resolve_thread` (`{ threadId, evidence }`, 1–4 items; `evidence` is 1–3 items
+  of `{ kind: 'link' | 'diff' | 'test' | 'file', ref, note? }`, `ref` ≤ 200,
+  `note` ≤ 80), `retitle_thread`
   (`{ threadId, title }`, 1–4 items, `title` ≤ 80), or `retarget_thread`
   (`{ threadId, provider, reason }`, 1–4 items, `provider` ≤ 16, `reason` ≤ 80)
   action list. All thread-targeting fragments (`forward_to_thread`,

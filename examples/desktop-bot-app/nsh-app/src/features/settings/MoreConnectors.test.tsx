@@ -2,6 +2,7 @@ import { describe, expect, open, test } from "nsh/test";
 import type { CliConnectorView } from "../../../../src/bridge/domains/cli-connectors.ts";
 import type { MicrosoftView } from "../../../../src/bridge/domains/microsoft.ts";
 import type { NotionView } from "../../../../src/bridge/domains/notion.ts";
+import { READY } from "../conversation/genui/fixtures.ts";
 
 type Call = { method: string; params: any };
 
@@ -43,6 +44,7 @@ function connectorShell(calls: Call[], views: Views, answer: (method: string, pa
         if (method === "google.view") return { state: "unavailable", email: null, services: { drive: false }, login: null };
         if (method === "microsoft.view") return views.microsoft?.() ?? { ...MS_NONE, state: "unavailable" };
         if (method === "onedrive.view") return { folderUrl: "https://onedrive.live.com/?id=apps", saved: 0, lastSavedAt: null };
+        if (method === "onedrive.saved") return [];
         if (method === "notion.view") return views.notion?.() ?? null;
         if (method === "feishu.view") return views.feishu?.() ?? null;
         if (method === "dingtalk.view") return views.dingtalk?.() ?? null;
@@ -73,6 +75,7 @@ describe("Settings › Connections › Microsoft 365, Notion, 飞书, 钉钉", (
           current = { ...MS_CONNECTED, services: { onedrive: true, outlook: params.services.includes("outlook") } };
           return current;
         }
+        if (method === "onedrive.pending") return [];
         return null;
       }),
       "microsoft-section",
@@ -88,6 +91,26 @@ describe("Settings › Connections › Microsoft 365, Notion, 飞书, 钉钉", (
       { method: "microsoft.connect", params: { mode: "browser", services: ["onedrive"] } },
       { method: "microsoft.connect", params: { mode: "browser", services: ["onedrive", "outlook"] } },
     ]);
+  });
+
+  test("a Bot's OneDrive switch on: each report the Host lists as pending is saved there as a PDF by itself, at its rev", async () => {
+    const calls: Call[] = [];
+    let pending = [{ botId: BOT.id, key: "r1" }];
+    await open("../../../App.tsx", {
+      platform: "macos", width: 1280, height: 900,
+      modules: connectorShell(calls, { microsoft: () => MS_CONNECTED }, (method, params) => {
+        if (method === "onedrive.pending") return pending;
+        if (method === "thread.report") return READY.read;
+        if (method === "onedrive.save") {
+          pending = [];
+          return { key: params.target.key, kind: params.target.kind, rev: params.target.rev, url: "https://onedrive.live.com/?id=f1", savedAt: 1 };
+        }
+        return null;
+      }),
+    }).then((app) => app.waitUntil(() => calls.some((call) => call.method === "onedrive.save"), { timeout: 4000 }));
+    const save = calls.find((call) => call.method === "onedrive.save")!;
+    expect(save.params.botId).toBe(BOT.id);
+    expect(save.params.target).toMatchObject({ kind: "report_pdf", key: "r1", rev: READY.read!.rev, title: "Harbourline results review" });
   });
 
   test("Microsoft 365 is hidden when the build ships no Microsoft client", async () => {
@@ -121,6 +144,7 @@ describe("Settings › Connections › Microsoft 365, Notion, 飞书, 钉钉", (
     await app.press("id:notion-more");
     await app.waitFor("id:notion-disconnect");
     expect(sent(calls, "notion.").map((call) => call.method)).toEqual(["notion.connect", "notion.cancel"]);
+    expect(sent(calls, "notion.connect")[0]!.params).toEqual({ locale: "en" });
   });
 
   test("飞书: Connect shows step 1 of 2 with its code and a QR code", async () => {

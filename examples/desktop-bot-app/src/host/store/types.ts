@@ -1,9 +1,10 @@
 import { CLI_CONNECTORS } from '../../bridge/domains/cli-connectors.ts';
 import type { Turn } from '@byok-sdk/bot-collaboration/host-kit';
 import type { HostItemRecord } from '@aimpact-inc/gen-ui-host';
+import type { JsonValue } from '@byok-sdk/core';
 import type { ReportLayoutSpec } from '@byok-sdk/protocol/report-layout';
 import type { PageItemId, PageVersionSummary } from '../../pages/types.ts';
-import type { WidgetItemId } from '../../widgets/spec.ts';
+import type { SnapshotRef, WidgetItemId } from '../../widgets/spec.ts';
 import type { WidgetActionTable } from '../../widgets/translate.ts';
 
 /** One Bot of the roster. The Host store is the team authority; K8 receives the roster as `applyTeam` snapshots. */
@@ -87,24 +88,42 @@ export interface TopicRow {
   readonly archived: boolean;
   /** The transcript `seq` up to which the owner read the topic's replies. */
   readonly viewed: number;
+  /** Optional token limit for the topic; null means no budget. */
+  readonly budget: number | null;
 }
 
+export type TopicPostKind = 'post' | 'call' | 'synthesis' | 'verify';
+export type TopicForwardKind = 'call' | 'synthesis' | 'verify' | 'answer';
+export type HiddenRootKind = 'conflict_check';
+
 /**
- * One post that calls Bots into a topic, keyed by its action id: an owner post (`author: 'user'`, its first one included,
- * keyed by the renderer's action id), or a Bot's reply that calls other Bots by name (`author`: that Bot). `mentions` are
- * the Bots it called; `targets` are the Bots it goes to (the mentions, or else for an owner post the Bots already working
- * the topic, or else the Main Bot), fixed when it was written. `delivered`: every target's thread took it.
+ * One post that calls Bots into a topic, keyed by its action id: an owner post (`author: 'user'`, `kind: 'post'`),
+ * a Bot's reply that calls other Bots by name (`author`: that Bot, `kind: 'call'`), or a Host-triggered synthesis /
+ * verification forward (`author: 'host'`, `kind: 'synthesis' | 'verify'`). `mentions` are the Bots it called; `targets`
+ * are the Bots it goes to, fixed when it was written. `delivered`: every target's thread took it.
  */
 export interface TopicPostRecord {
   readonly seq: number;
   readonly topicId: string;
   readonly actionId: string;
   readonly author: string;
+  readonly kind: TopicPostKind;
   readonly text: string;
   readonly mentions: readonly string[];
   readonly targets: readonly string[];
+  /** Transcript `seq` of the Bot reply quoted by a forwarded post (`call`, `synthesis`, `verify`). */
+  readonly refSeq?: number;
   readonly at: number;
   readonly delivered: boolean;
+}
+
+/** One forward Turn tied to a topic, with why the Host forwarded it. */
+export interface TopicForwardRow {
+  readonly turnId: string;
+  readonly topicId: string;
+  readonly botId: string;
+  readonly kind: TopicForwardKind;
+  readonly actionId?: string;
 }
 
 /**
@@ -167,6 +186,11 @@ export interface TurnRecord {
 export interface AdmittedWidget {
   readonly record: HostItemRecord;
   readonly actions: WidgetActionTable;
+  /**
+   * The data tool call whose result the current rev binds, or null for a widget without one. gen-ui keeps only the
+   * snapshot (ADR-068 D3.3), so a report block can rerun its binding only from this. It never reaches a reader.
+   */
+  readonly request: SnapshotRef | null;
 }
 
 /** One widget: its current record, and the transcript position that its first rev fixed (ADR-053 D2). */
@@ -190,6 +214,7 @@ export interface WidgetSource {
   readonly folded: boolean;
   readonly component: string;
   readonly record: HostItemRecord;
+  readonly request: SnapshotRef | null;
 }
 
 /** `r` and the Host's report counter in decimal, without zero padding: the transcript key and the item id. */
@@ -199,6 +224,11 @@ export type ReportItemId = `r${number}`;
 export interface AdmittedReport {
   readonly spec: ReportLayoutSpec;
   readonly record: HostItemRecord;
+  /**
+   * By blockId, the data request each block pinned when it was resolved, for its single-block retry; a block whose
+   * registry gave none is absent. It never reaches a reader.
+   */
+  readonly requests: Readonly<Record<string, JsonValue>>;
 }
 
 /** One accepted report. Its rev is the record's: 1 when composed, one more for each accepted patch or block retry. */
@@ -260,4 +290,15 @@ export interface EffectShot {
   readonly png: Uint8Array;
   readonly width: number;
   readonly height: number;
+}
+
+/**
+ * One owner-defined standing auto-confirm rule for `confirmable_action` cards (ADR-0084).
+ * `botId: null` matches every Bot; otherwise only the named Bot.
+ */
+export interface StandingRule {
+  readonly id: string;
+  readonly botId: string | null;
+  readonly action: string;
+  readonly createdAt: number;
 }
