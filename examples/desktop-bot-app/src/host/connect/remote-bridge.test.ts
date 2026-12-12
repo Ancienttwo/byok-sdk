@@ -398,32 +398,16 @@ describe('outbound phone sanitizer', () => {
     }
   });
 
-  it('drops ReportItemCopy.item and report payload on thread.report', () => {
+  it('drops the report surface on thread.report', () => {
     const reply = sanitizePhoneCallResult('thread.report', {
       ok: true,
       result: {
         rev: 3,
-        payload: {
-          schemaVersion: 'dynamic_report.v1',
-          reportId: 'r1',
-          spec: {
-            schemaVersion: 'dynamic_report.v1',
-            root: 'root',
-            elements: [
-              { id: 'root', type: 'report_root', props: { title: 'Report', layout: 'report' }, children: ['n1'] },
-              { id: 'n1', type: 'narrative', props: { markdown: 'Secret report body https://microsoft.com/devicelogin', citations: ['b_1'] } },
-            ],
-            blocks: [{ blockId: 'b_1', kind: 'kpi_strip', binding: { localPath: '/Users/alice/secret.sqlite', xApiKey: 'secret-binding-key' } }],
-          },
-          blocks: [{ blockId: 'b_1', attempts: [{ attemptId: 'a1', status: 'unavailable', code: 'FAILED' }] }],
+        surface: {
+          kind: 'surface',
+          messages: [{ updateComponents: { components: [{ id: 'n1', component: 'Narrative', markdown: 'Secret report body https://microsoft.com/devicelogin' }] } }],
+          bindings: { b_1: { localPath: '/Users/alice/secret.sqlite', xApiKey: 'secret-binding-key' } },
         },
-        items: [{
-          ref: 'w1@1',
-          item: {
-            secretCopyField: 'secret-report-item-copy',
-            authUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
-          },
-        }],
       } as never,
     });
     expect(reply.ok).toBe(true);
@@ -431,15 +415,13 @@ describe('outbound phone sanitizer', () => {
     expect(serialized).not.toContain('secret-binding-key');
     expect(serialized).not.toContain('/Users/alice/secret.sqlite');
     expect(serialized).not.toContain('microsoft.com/devicelogin');
-    expect(serialized).not.toContain('secret-report-item-copy');
-    expect(serialized).not.toContain('oauth2/v2/auth');
-    if (reply.ok) {
-      expect('payload' in reply.result).toBe(false);
-      expect(reply.result).toEqual({ rev: 3, items: [{ ref: 'w1@1' }] });
-    }
+    if (reply.ok) expect(reply.result).toEqual({ rev: 3 });
   });
 
-  it('drops widget data (props and snapshot) on board.view', () => {
+  it('drops widget and report surfaces on board.view, and keeps a report\'s title and summary', () => {
+    const envelope = {
+      itemId: 'r1', presentation: 'report', rev: 4, digest: 'sha256:abc', blockCount: 2, readyBlockCount: 1, degradedBlockCount: 1, asOf: '2026-12-12',
+    };
     const reply = sanitizePhoneCallResult('board.view', {
       ok: true,
       result: {
@@ -463,20 +445,23 @@ describe('outbound phone sanitizer', () => {
           },
           items: [{
             kind: 'widget',
-            specVersion: 1,
-            id: 'w1',
             key: 'w1',
             rev: 2,
-            component: 'table',
-            props: {
-              title: 'Private Table',
-              columns: [{ key: 'secret', label: 'Secret', type: 'text' }],
-              rows: [{ secret: '/Users/alice/.env cfApiToken=secret-widget-data' }],
+            surface: {
+              kind: 'surface',
+              messages: [{ updateComponents: { components: [{ id: 'c1', component: 'Table', rows: [{ secret: '/Users/alice/.env cfApiToken=secret-widget-data' }] }] } }],
+              bindings: { d1: { snapshotRoot: { leaked: 'secret-snapshot-data' } } },
             },
-            snapshot: { asOf: '2026-12-12', leaked: 'secret-snapshot-data' },
-            state: 'ready',
+            actions: { go: { label: 'secret-action-label', destructive: false } },
+            acceptedActions: ['go'],
             folded: false,
-            page: { shown: 1, total: 1 },
+          }, {
+            kind: 'report',
+            key: 'r1',
+            rev: 4,
+            title: 'Quarterly view',
+            envelope: { ...envelope, leaked: 'secret-envelope-data' },
+            folded: true,
           }],
           artifacts: ['w1'],
           cancellable: [],
@@ -490,22 +475,14 @@ describe('outbound phone sanitizer', () => {
     const serialized = JSON.stringify(reply);
     expect(serialized).not.toContain('secret-widget-data');
     expect(serialized).not.toContain('secret-snapshot-data');
+    expect(serialized).not.toContain('secret-action-label');
+    expect(serialized).not.toContain('secret-envelope-data');
     expect(serialized).not.toContain('/Users/alice/.env');
     if (reply.ok) {
-      const widget = reply.result.thread!.items[0]!;
-      expect('props' in widget).toBe(false);
-      expect('snapshot' in widget).toBe(false);
-      expect(widget).toEqual({
-        kind: 'widget',
-        specVersion: 1,
-        id: 'w1',
-        key: 'w1',
-        rev: 2,
-        component: 'table',
-        state: 'ready',
-        folded: false,
-        page: { shown: 1, total: 1 },
-      });
+      expect(reply.result.thread!.items).toEqual([
+        { kind: 'widget', key: 'w1', rev: 2, folded: false, acceptedActions: ['go'] },
+        { kind: 'report', key: 'r1', rev: 4, title: 'Quarterly view', envelope, folded: true },
+      ]);
     }
   });
 
