@@ -8,10 +8,11 @@ import { LISTS, MAPS } from './layout';
  * refused the same way. Version 5 (ADR-058 D4): a claimed card holds its run on the card, not as a card row with a try, so a
  * scope written by version 4 is refused the same way. Version 6 (#2751): collaboration state held owner `reactions` rows.
  * Version 7 (#2751): `reactions` rows hold each human input message's Bot emoji list (`string[]`).
- * Version 8 (ADR-057, ADR-064, ADR-041 §6.2): removes `units`, persists `mailbox` reports, `threadCleanups`, `Thread.session`,
+ * Version 8 (ADR-057, ADR-064): removes `units`, persists `mailbox` reports, `threadCleanups`, `Thread.session`,
  * `providers` state and duration/cost root budgets. Each thread also keeps its Turn counter and each threaded Turn has an
  * ordinal (#2847). Version 9 (#2938) removes request origin from K8 inputs, Turns and mailbox reports.
- * Version 10 (#3021) moves outcome contracts to `bot-turn-outcome.v4` and removes direct `create_bot`, `update_bot` and `delete_bot` actions.
+ * Version 10 (#3021, #3049) moves outcome contracts to `bot-turn-outcome.v4`, removes direct `create_bot`, `update_bot`,
+ * `delete_bot` and cross-Bot delegation (`delegations`, `batches`), and adds `continue_thread`.
  * Scopes written by older versions fail closed.
  */
 export const STORE_VERSION = 10;
