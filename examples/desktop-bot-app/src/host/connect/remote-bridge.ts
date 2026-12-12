@@ -1,5 +1,6 @@
 import type { MethodHandlers } from '../../bridge/domain.ts';
 import { BRIDGE_VERSION, bridgeCallFailure, type BridgeErrorCode, type BridgeMethods, type HostMethods, type HostState, type RendererMethod } from '../../bridge/protocol.ts';
+import type { PhoneCallResult } from './phone-contract.ts';
 import type { DraftUpdate } from '../conversation/view.ts';
 import { PHONE_RESULT_PROJECTORS, sanitizePhoneBridgeEvent, sanitizePhoneCallResult } from './phone-sanitize.ts';
 
@@ -144,8 +145,8 @@ export interface RemoteBridgeHost {
 export interface PhoneRemoteBridgeHost {
   readonly bridgeVersion: number;
   readonly allowedMethods: readonly PhoneRemoteMethod[];
-  call<M extends PhoneRemoteMethod>(method: M, params: BridgeMethods[M]['params'], options?: RemoteCallOptions): Promise<RemoteCallResult<M>>;
-  call(method: string, params: unknown, options?: RemoteCallOptions): Promise<RemoteCallResult>;
+  call<M extends PhoneRemoteMethod>(method: M, params: BridgeMethods[M]['params'], options?: RemoteCallOptions): Promise<PhoneCallResult<M>>;
+  call(method: string, params: unknown, options?: RemoteCallOptions): Promise<PhoneCallResult>;
   subscribe(listener: (event: RemoteBridgeEvent) => void): () => void;
 }
 
@@ -278,7 +279,7 @@ function checkPhoneThreadAct(params: unknown): RemoteCallResult<'thread.act'> | 
  */
 export function createPhoneRemoteBridge(host: RemoteBridgeHost, signal?: AbortSignal): PhoneRemoteBridgeHost {
   const scoped = signal ? scopeRemoteBridgeHost(host, signal) : host;
-  const call = async (method: string, params: unknown, options?: RemoteCallOptions): Promise<RemoteCallResult> => {
+  const call = async (method: string, params: unknown, options?: RemoteCallOptions): Promise<PhoneCallResult> => {
     if (!isPhoneRemoteMethod(method)) {
       if (Object.hasOwn(PHONE_EXCLUDED_SETUP_HINTS, method)) {
         return {
