@@ -7,6 +7,8 @@ import type { HostContext } from '../domains.ts';
 import { TaskLinks } from '../task-links.ts';
 import { createActivityDomain } from './domain.ts';
 
+const NO_PRODUCT_TOOLSETS = { rows: [], mcpToolRules: [] };
+
 type Tasks = ByokServer['tasks'];
 const NOW = '2026-11-12T00:00:00.000Z';
 
@@ -106,7 +108,7 @@ function domain(events: Tasks['events'], options: { taskIds?: readonly string[];
   };
   const server = { events: createdEvents(options.taskIds ?? ['task-0', 'task-1']), tasks } as unknown as ByokServer;
   const links = options.links ?? new TaskLinks();
-  return { changed, approve, links, created: createActivityDomain({ server, changed, tasks: links } as unknown as HostContext) };
+  return { changed, approve, links, created: createActivityDomain({ server, changed, tasks: links, productToolsets: NO_PRODUCT_TOOLSETS } as unknown as HostContext) };
 }
 
 describe('activity domain', () => {
@@ -241,7 +243,7 @@ describe('activity domain', () => {
       ['task-empty', { botId: 'writer', turnId: 'turn-0', turnOrdinal: 1 }],
       ['task-live', { botId: 'writer', turnId: 'turn-1', turnOrdinal: 2 }],
     ]));
-    const { handlers, close } = await createActivityDomain({ server, changed, tasks: links } as unknown as HostContext);
+    const { handlers, close } = await createActivityDomain({ server, changed, tasks: links, productToolsets: NO_PRODUCT_TOOLSETS } as unknown as HostContext);
     try {
       const { publicKey } = generateKeyPairSync('ed25519');
       const { code: pairingCode } = await server.pairing.createPairingCode({ productId });
