@@ -298,6 +298,14 @@ describe('snapshots', () => {
       .toEqual(['SNAPSHOT_INVALID', '/unit enum']);
   });
 
+  it('refuses a figure in a card title that its bound snapshot does not show', () => {
+    const compare = GOLDEN.find(({ name }) => name === 'w01')!;
+    const titled = (title: string) => ({ ...compare.args, props: { ...compare.args.props, title } });
+    // w01 shows revenue 48,210 against 44,875 (HKD million).
+    expect(summary(render(titled('Revenue 99,999'), compare.payload))).toEqual(['WIDGET_INVALID', '/props unsupported_number']);
+    expect(render(titled('Revenue 48,210'), compare.payload).ok).toBe(true);
+  });
+
   it('reports an item over the byte cap as too large, though its snapshot is valid', () => {
     const series = Array.from({ length: FIN_UI_LIMITS.SERIES_POINTS }, () => 12345.67);
     const items = Array.from({ length: FIN_UI_LIMITS.SNAPSHOT_ROWS }, () => ({ code: '', name: '', changePercent: 0, note: '', series }));

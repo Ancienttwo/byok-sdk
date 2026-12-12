@@ -920,6 +920,20 @@ describe('the widget store', () => {
     expect(error(writeRenderedWidget(store, turn('t4'), progress(1, 'w9')))).toBe('WIDGET_NOT_FOUND');
   });
 
+  it('leaves a widget, its rev and its revision quota unchanged when gen-ui refuses a replacement', () => {
+    const store = open();
+    store.saveBot(WRITER, () => {});
+    const t1 = turn('t1');
+    const compare = GOLDEN.find(({ name }) => name === 'w01')!;
+    const replace = (title: string) => ({ ...compare.args, props: { ...compare.args.props, title }, replaces: 'w1' }) as ModelArgs;
+    expect(writeRenderedWidget(store, t1, compare.args, compare.payload)).toEqual({ ok: true, value: { id: 'w1', rev: 1 } });
+    const before = store.widgets(WRITER.id);
+    // w01 shows no 99,999.
+    expect(error(writeRenderedWidget(store, t1, replace('Revenue 99,999'), compare.payload))).toBe('WIDGET_INVALID');
+    expect(store.widgets(WRITER.id)).toEqual(before);
+    expect(writeRenderedWidget(store, t1, replace('Revenue 48,210'), compare.payload)).toEqual({ ok: true, value: { id: 'w1', rev: 2 } });
+  });
+
   it('refuses a malformed stored record or action table on a read and on a replace, and keeps its row', () => {
     const store = open();
     store.saveBot(WRITER, () => {});
