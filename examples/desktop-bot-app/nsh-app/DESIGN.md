@@ -233,7 +233,7 @@ takes the root's `uiFont` for the selected language (`font-ui-hans` / `font-ui-h
 
 ## 12. Motion Inventory — Conversation Widget Cards (#2555)
 
-Written before `src/features/conversation/widgets/` implementation. It covers the read-only cards (S1) and the `choice`, `form` and `confirm_action` cards (S2); the polish of #2702 (owner decisions D11 and D12 on #2694) was written here before its code. Every state change accounts for tool, tokens, and reduced motion.
+Written before the widget renderer, which now draws through gen-ui NSH in `src/features/conversation/genui/`. It covers the read-only cards (S1) and the `choice`, `form` and `confirm_action` cards (S2); the polish of #2702 (owner decisions D11 and D12 on #2694) was written here before its code. Every state change accounts for tool, tokens, and reduced motion.
 
 - **Card anatomy**: a `Card` (`rounded-xl`, `border`): a two-line header (title, then code and as-of), a body of one fixed height per component, a notice line that keeps its height when it is blank, and a footer under a `border` hairline (`Separator tone="subtle"`). The footer holds only Expand, at its end: no tool or source name (owner 2026-12-11). Every card, `upgrade_required` included, has Expand.
 - **Detail panel**: one header row (title and as-of line, then Close at its end in the inspector), the Chart / Data tabs (`Chart` only for a finance widget), and the content. No Technical details and no kind label: ids, revs, component ids and spec versions show nowhere (owner 2026-12-11). It opens in the inspector column when the window is at least `1100` pt wide (`store.ts` `widgetDetail()`, whose `itemKey` names a widget `w<n>` or a report `r<n>` (§22); the inspector shows it in a document tab of its own (§23); it opens a closed inspector, and closing the last document returns the inspector to the tab it showed before, or closes it again), and in a right `Sheet` when the window is narrower. Closing either gives the focus back to the card's Expand button (`RestoreFocus`). An inspector command that replaces the panel in the inspector column (`mod+alt+1..3`, `mod+alt+i`, Hide Inspector) unmounts the control that had the focus, so while the focus is inside the panel (the pane's `onFocusIn` / `onFocusOut`) it moves the focus through the same close as Close (`store.ts` `endWidgetDetail()`): a tab switch (`mod+alt+1..3`) gives it to the newly selected tab in the inspector's tab list, as a tab list does (ARIA tabs pattern; the tab claims it once it mounts, `claimInspectorTabFocus`), and closing the inspector (`mod+alt+i`, Hide Inspector) gives it back to the card's Expand button. Pressed with the focus elsewhere (the message field, the Bot list), the command leaves the focus where it is.
@@ -309,7 +309,7 @@ Edit Bot opens the Bot's settings as a closable right-panel tab (layout and save
 
 ## 15. Motion Inventory — Onboarding, Toolsets, Skills, Price Convention & Finance Views
 
-Covers post-Slice-5 screens and panels across `src/features/onboarding/OnboardingScreen.tsx`, `src/features/settings/McpPanel.tsx`, `src/features/conversation/BotToolsPanel.tsx`, `src/features/settings/SkillsSettings.tsx`, `src/features/settings/SkillsPanel.tsx`, `src/features/conversation/BotSkillsPicker.tsx`, `src/features/settings/PriceConventionSetting.tsx`, and `src/features/conversation/finance/{FinanceBody.tsx,charts.tsx,cards.tsx}`:
+Covers post-Slice-5 screens and panels across `src/features/onboarding/OnboardingScreen.tsx`, `src/features/settings/McpPanel.tsx`, `src/features/conversation/BotToolsPanel.tsx`, `src/features/settings/SkillsSettings.tsx`, `src/features/settings/SkillsPanel.tsx`, `src/features/conversation/BotSkillsPicker.tsx`, `src/features/settings/PriceConventionSetting.tsx`, and the fin-ui catalog that `src/features/conversation/genui/renderer.tsx` registers:
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -727,8 +727,8 @@ Copy never says Host, daemon, OAR, BYOK, precheck, verdict or sha256; the app's 
 
 ## 22. Motion Inventory — Dynamic report summary card and full view (#2704, ADR-056 D8)
 
-Written before `src/features/conversation/reports/` and `src/components/ai-narrative.tsx`. A report is one transcript row
-(`kind: 'report'`, key `r<n>`) that carries only its envelope; the full view reads the payload with `thread.report`. The
+Written before the report renderer (now gen-ui NSH in `src/features/conversation/genui/`) and `src/components/ai-narrative.tsx`. A report is one transcript row
+(`kind: 'report'`, key `r<n>`) that carries only its summary envelope; the full view reads the surface with `thread.report`. The
 widget cards that the report cites stay in the transcript above it (ADR-056 O5). Every state change accounts for tool,
 tokens, and reduced motion.
 
