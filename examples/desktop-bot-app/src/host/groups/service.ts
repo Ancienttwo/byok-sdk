@@ -16,7 +16,7 @@ import { OWNER_PRINCIPAL } from '../k8/conversation.ts';
 import { StoreConflictError, type HostStore } from '../store/store.ts';
 import type { BotRow, GroupProfile, InputEntry, TopicBotRow, TopicPostRecord, TopicRow, TranscriptEntry } from '../store/types.ts';
 import type { ThreadStatus } from '../threads/project.ts';
-import { expandTopicRoots, topicDecisions, topicTaskTurns } from './decisions.ts';
+import { expandTopicRoots, topicDecisions, topicTaskBots } from './decisions.ts';
 import { hasSimilarQuery, similarTopics, type SimilarTopic } from './similar.ts';
 import {
   hashtags, topicTitle, topStatus, type GroupBot, type GroupSummary, type GroupView, type TopicItem, type TopicSummary, type TopicView, type TopicWorker,
@@ -66,20 +66,17 @@ function computeLastSeenAt(previousViewed: number, replies: readonly Reply[], po
 export interface TopicServiceOptions {
   readonly store: HostStore;
   readonly conversation: () => Conversation;
+  readonly server: Pick<ByokServer, 'tasks'>;
   readonly changed: () => void;
-  readonly server?: Pick<ByokServer, 'tasks'>;
-  readonly now?: () => number;
 }
 
 export class TopicService {
   readonly #store: HostStore;
   readonly #conversation: () => Conversation;
+  readonly #server: Pick<ByokServer, 'tasks'>;
   readonly #changed: () => void;
-  readonly #server?: Pick<ByokServer, 'tasks'>;
-  readonly #now: () => number;
   #running: Promise<void> | undefined;
   #again = false;
-  #sweeping: Promise<string[]> | undefined;
   #sweepTimer: ReturnType<typeof setInterval> | undefined;
   readonly #archivingGroups = new Map<string, Promise<void>>();
   readonly #archivingTopics = new Map<string, Promise<void>>();
@@ -87,9 +84,8 @@ export class TopicService {
   constructor(options: TopicServiceOptions) {
     this.#store = options.store;
     this.#conversation = options.conversation;
-    this.#changed = options.changed;
     this.#server = options.server;
-    this.#now = options.now ?? Date.now;
+    this.#changed = options.changed;
   }
 
   /** The Main Bot: the oldest unarchived Bot (the first-run Bot). Null while there is none. */
@@ -146,12 +142,10 @@ export class TopicService {
     const ledger = this.#conversation().bot.ledger.snapshot();
     const state = stateOf(ledger.application);
     const expanded = expandTopicRoots(state, this.#topicRoots(topicId));
-    const taskTurns = topicTaskTurns(ledger, state, expanded);
+    const taskBots = topicTaskBots(ledger, state, expanded);
     const approvalsByTask = new Map<string, TaskApprovalSnapshot>();
-    if (this.#server && taskTurns.size > 0) {
-      const snapshots = await Promise.all([...taskTurns.keys()].map(async id => [id, await this.#server!.tasks.approvals(id)] as const));
-      for (const [id, snapshot] of snapshots) if (snapshot !== undefined) approvalsByTask.set(id, snapshot);
-    }
+    const snapshots = await Promise.all([...taskBots.keys()].map(async id => [id, await this.#server.tasks.approvals(id)] as const));
+    for (const [id, snapshot] of snapshots) if (snapshot !== undefined) approvalsByTask.set(id, snapshot);
     const decisions = topicDecisions({ ledger, state, rootsByBot: expanded, approvalsByTask });
     return {
       topic: { ...summary, groupId: group.id, groupName: group.name },
@@ -290,29 +284,21 @@ export class TopicService {
   }
 
   /** Archives each unpinned, unarchived topic older than {@link TOPIC_STALE_DAYS} whose status is idle, ready_for_review or resolved. */
-  sweepStaleTopics(now = this.#now()): Promise<string[]> {
-    if (this.#sweeping) return this.#sweeping;
-    const run = (async () => {
-      const archived: string[] = [];
-      for (const candidate of this.#store.liveTopics()) {
-        const topic = this.#store.topic(candidate.id);
-        if (topic.archived || topic.pinned || this.#isArchiving(topic.groupId, topic.id)) continue;
-        const summary = this.#topicSummary(topic, []);
-        if (now - summary.at <= TOPIC_STALE_MS || !ARCHIVABLE_STATUSES.has(summary.status)) continue;
-        await this.archiveTopic(topic.id);
-        archived.push(topic.id);
-      }
-      return archived;
-    })();
-    this.#sweeping = run;
-    return run.finally(() => {
-      if (this.#sweeping === run) this.#sweeping = undefined;
-    });
+  async sweepStaleTopics(): Promise<string[]> {
+    const now = Date.now();
+    const archived: string[] = [];
+    for (const topic of this.#store.liveTopics()) {
+      if (topic.pinned || this.#isArchiving(topic.groupId, topic.id)) continue;
+      const summary = this.#topicSummary(topic, []);
+      if (now - summary.at <= TOPIC_STALE_MS || !ARCHIVABLE_STATUSES.has(summary.status)) continue;
+      await this.archiveTopic(topic.id);
+      archived.push(topic.id);
+    }
+    return archived;
   }
 
   /** Starts the periodic stale-topic auto-archive sweep (every {@link TOPIC_ARCHIVE_SWEEP_MS}). */
   startSweep(): void {
-    if (this.#sweepTimer !== undefined) return;
     this.#sweepTimer = setInterval(() => {
       void this.sweepStaleTopics().catch(error => console.error('Topic auto-archive sweep failed:', error));
     }, TOPIC_ARCHIVE_SWEEP_MS);
@@ -321,17 +307,13 @@ export class TopicService {
 
   /** Stops the periodic stale-topic auto-archive sweep. */
   stopSweep(): void {
-    if (this.#sweepTimer === undefined) return;
     clearInterval(this.#sweepTimer);
     this.#sweepTimer = undefined;
   }
 
-  /** Waits for any running scan or auto-archive sweep (tests and Host close). */
+  /** Waits for a running scan (tests and Host close). */
   async settled(): Promise<void> {
-    while (this.#running || this.#sweeping) {
-      if (this.#running) await this.#running;
-      if (this.#sweeping) await this.#sweeping.catch(() => {});
-    }
+    while (this.#running) await this.#running;
   }
 
   async #scanOnce(): Promise<void> {
@@ -498,13 +480,13 @@ export class TopicService {
       ...turns.map(turn => turn.threadId),
       ...liveTurns.map(turn => turn.threadId),
     ].filter((id): id is string => id !== undefined && id !== main))];
-    const times = threadIds.length ? this.#store.threadTimes() : undefined;
+    const times = this.#store.threadTimes();
     const threads = threadIds.flatMap(threadId => {
       const thread = state.threads[threadId];
       return thread ? [{
         threadId, title: thread.title,
         status: conversation.bot.threadStatus(threadId, OWNER_PRINCIPAL).status as ThreadStatus,
-        lastAt: times!.get(threadId) ?? thread.createdAt,
+        lastAt: times.get(threadId) ?? thread.createdAt,
       }] : [];
     });
     const rootOf = new Map<string, string>();

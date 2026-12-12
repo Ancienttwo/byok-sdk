@@ -41,14 +41,12 @@ function addBigrams(target: Set<string>, points: readonly string[]): void {
 }
 
 function jaccard(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
-  if (a.size === 0 || b.size === 0) return 0;
   let intersection = 0;
   const [small, large] = a.size <= b.size ? [a, b] : [b, a];
   for (const gram of small) {
     if (large.has(gram)) intersection++;
   }
-  const union = a.size + b.size - intersection;
-  return intersection / union;
+  return intersection / (a.size + b.size - intersection);
 }
 
 /**

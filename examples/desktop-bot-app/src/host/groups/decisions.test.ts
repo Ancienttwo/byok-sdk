@@ -3,7 +3,7 @@ import type { Card, CollaborationState, Turn } from '@byok-sdk/bot-collaboration
 import type { TaskApprovalSnapshot } from '@byok-sdk/server';
 import type { LedgerState } from '@byok-sdk/server/execution-core';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
-import { expandTopicRoots, topicDecisions, topicTaskTurns } from './decisions.ts';
+import { expandTopicRoots, topicDecisions, topicTaskBots } from './decisions.ts';
 
 type LedgerSlice = Pick<LedgerState, 'intents' | 'executions'>;
 type StateSlice = Pick<CollaborationState, 'turns' | 'questions' | 'cards'>;
@@ -20,17 +20,14 @@ function makeTurn(overrides: Partial<Turn> & Pick<Turn, 'id' | 'root' | 'botId' 
   };
 }
 
-function addIntent(ledger: LedgerSlice, turnId: string, taskId: string, offeredAt?: string): void {
+function addIntent(ledger: LedgerSlice, turnId: string, taskId: string): void {
   const id = hash(turnId);
   ledger.intents[id] = {
     id, key: turnId, source: 'user', execution: {} as never, waitUntil: 0,
     retry: { maxAttempts: 1, delaysMs: [], retryFailures: false },
     agent: 'bot', sequence: 1, phase: 'settled', generation: 0, taskId, notBefore: 0, attempts: 1, conclusion: 'succeeded',
   };
-  ledger.executions[taskId] = {
-    input: {} as never, submission: 'delivered', started: true,
-    ...(offeredAt === undefined ? {} : { attempt: { offeredAt } as never }),
-  };
+  ledger.executions[taskId] = { input: {} as never, submission: 'delivered', started: true };
 }
 
 function approvalSnapshot(taskId: string, items: Array<{ approvalId: string; summary?: string; status: 'pending' | 'approved' | 'rejected'; resolvedAt?: string }>): TaskApprovalSnapshot {
@@ -59,27 +56,18 @@ function approvalSnapshot(taskId: string, items: Array<{ approvalId: string; sum
 
 describe('topicDecisions (#3049)', () => {
   it('derives single_choice, text, confirmable_action, and tool approvals across two Bots oldest first', () => {
-    const tChoiceAt = Date.parse('2026-12-01T10:01:00.000Z');
-    const tCardApproveAt = Date.parse('2026-12-01T10:02:00.000Z');
-    const tTextAt = Date.parse('2026-12-01T10:03:00.000Z');
     const tToolApproveAt = Date.parse('2026-12-01T10:04:00.000Z');
     const tToolDeclineAt = Date.parse('2026-12-01T10:05:00.000Z');
-    const tCardRejectAt = Date.parse('2026-12-01T10:06:00.000Z');
 
-    const wMain = makeTurn({ id: 'w-main-1', root: 'w-main-1', botId: 'writer', threadId: 'main:writer', endedAt: tChoiceAt - 10_000 });
+    const wMain = makeTurn({ id: 'w-main-1', root: 'w-main-1', botId: 'writer', threadId: 'main:writer' });
     const wAnswerId = hash(['answer', 'q-choice']);
-    const wAnswer = makeTurn({ id: wAnswerId, root: wAnswerId, botId: 'writer', threadId: 'main:writer', source: 'answer', endedAt: tChoiceAt + 5_000 });
+    const wAnswer = makeTurn({ id: wAnswerId, root: wAnswerId, botId: 'writer', threadId: 'main:writer', source: 'answer' });
 
-    const rChild = makeTurn({ id: 'r-child-1', root: 'r-root', botId: 'reader', threadId: 'thread:r1', source: 'thread_open', endedAt: tTextAt - 5_000 });
+    const rChild = makeTurn({ id: 'r-child-1', root: 'r-root', botId: 'reader', threadId: 'thread:r1', source: 'thread_open' });
     const rAnswerId = hash(['answer', 'q-text']);
-    const rAnswer = makeTurn({ id: rAnswerId, root: rAnswerId, botId: 'reader', threadId: 'thread:r1', source: 'answer', endedAt: tTextAt + 2_000 });
+    const rAnswer = makeTurn({ id: rAnswerId, root: rAnswerId, botId: 'reader', threadId: 'thread:r1', source: 'answer' });
 
-    const cardApproveResultId = hash(['action_result', 'c-approve']);
-    const cardApproveResult = makeTurn({ id: cardApproveResultId, root: 'r-root', botId: 'reader', threadId: 'thread:r1', source: 'action_result' });
-    const cardRejectResultId = hash(['action_result', 'c-reject']);
-    const cardRejectResult = makeTurn({ id: cardRejectResultId, root: rAnswerId, botId: 'reader', threadId: 'thread:r1', source: 'action_result' });
-
-    const otherTurn = makeTurn({ id: 'other-1', root: 'other-root', botId: 'writer', threadId: 'main:writer', endedAt: tChoiceAt });
+    const otherTurn = makeTurn({ id: 'other-1', root: 'other-root', botId: 'writer', threadId: 'main:writer' });
 
     const state: StateSlice = {
       turns: {
@@ -87,8 +75,6 @@ describe('topicDecisions (#3049)', () => {
         [wAnswer.id]: wAnswer,
         [rChild.id]: rChild,
         [rAnswer.id]: rAnswer,
-        [cardApproveResult.id]: cardApproveResult,
-        [cardRejectResult.id]: cardRejectResult,
         [otherTurn.id]: otherTurn,
       },
       questions: {
@@ -119,34 +105,32 @@ describe('topicDecisions (#3049)', () => {
       },
       cards: {
         'c-approve': {
-          id: 'c-approve', turnId: rChild.id, state: 'confirmed', expiresAt: tCardApproveAt + 86_400_000,
+          id: 'c-approve', turnId: rChild.id, state: 'confirmed', expiresAt: 1000,
           action: { action: 'create_bot', summary: 'Create Analyst Bot', draft: {} },
         } satisfies Card,
         // Card proposed inside the child thread's `answer` continuation (tests root expansion through child-thread answers).
         'c-reject': {
-          id: 'c-reject', turnId: rAnswer.id, state: 'rejected', expiresAt: tCardRejectAt + 86_400_000,
+          id: 'c-reject', turnId: rAnswer.id, state: 'rejected', expiresAt: 1000,
           action: { action: 'cloudflare_put_secret', summary: 'Rotate webhook secret', draft: {} },
         } satisfies Card,
         'c-pending': {
-          id: 'c-pending', turnId: rChild.id, state: 'pending', expiresAt: tCardApproveAt + 86_400_000,
+          id: 'c-pending', turnId: rChild.id, state: 'pending', expiresAt: 1000,
           action: { action: 'create_bot', summary: 'Pending card', draft: {} },
         } satisfies Card,
         'c-expired': {
-          id: 'c-expired', turnId: rChild.id, state: 'expired', expiresAt: tCardApproveAt,
+          id: 'c-expired', turnId: rChild.id, state: 'expired', expiresAt: 1000,
           action: { action: 'create_bot', summary: 'Expired card', draft: {} },
         } satisfies Card,
         'c-other': {
-          id: 'c-other', turnId: otherTurn.id, state: 'confirmed', expiresAt: tCardApproveAt + 86_400_000,
+          id: 'c-other', turnId: otherTurn.id, state: 'confirmed', expiresAt: 1000,
           action: { action: 'create_bot', summary: 'Other topic card', draft: {} },
         } satisfies Card,
       },
     };
 
     const ledger: LedgerSlice = { intents: {}, executions: {} };
-    addIntent(ledger, wAnswer.id, 'task-w-ans', new Date(tChoiceAt).toISOString());
-    addIntent(ledger, cardApproveResult.id, 'task-c-app', new Date(tCardApproveAt).toISOString());
-    addIntent(ledger, rAnswer.id, 'task-r-ans', new Date(tTextAt).toISOString());
-    addIntent(ledger, cardRejectResult.id, 'task-c-rej', new Date(tCardRejectAt).toISOString());
+    addIntent(ledger, wAnswer.id, 'task-w-ans');
+    addIntent(ledger, rAnswer.id, 'task-r-ans');
     addIntent(ledger, rChild.id, 'task-r-child');
     addIntent(ledger, otherTurn.id, 'task-other');
 
@@ -157,8 +141,8 @@ describe('topicDecisions (#3049)', () => {
 
     const expanded = expandTopicRoots(state, rootsByBot);
     expect(expanded.get('reader')?.has(rAnswerId)).toBe(true);
-    expect([...topicTaskTurns(ledger, state, expanded).keys()].sort()).toEqual([
-      'task-c-app', 'task-c-rej', 'task-r-ans', 'task-r-child', 'task-w-ans',
+    expect([...topicTaskBots(ledger, state, expanded).keys()].sort()).toEqual([
+      'task-r-ans', 'task-r-child', 'task-w-ans',
     ]);
 
     const approvalsByTask = new Map<string, TaskApprovalSnapshot>([
@@ -175,17 +159,17 @@ describe('topicDecisions (#3049)', () => {
     ]);
 
     expect(topicDecisions({ ledger, state, rootsByBot, approvalsByTask })).toEqual([
-      { at: tChoiceAt, botId: 'writer', kind: 'choice', question: 'Where to store drafts?', answer: 'Keep local', consequence: 'Offline only', by: 'owner' },
-      { at: tCardApproveAt, botId: 'reader', kind: 'approve', question: 'Create Analyst Bot', answer: 'approve', by: 'owner' },
-      { at: tTextAt, botId: 'reader', kind: 'text', question: 'Which quarter?', answer: 'Q4 2026', by: 'owner' },
+      { at: 0, botId: 'reader', kind: 'approve', question: 'Create Analyst Bot', answer: 'approve', by: 'owner' },
+      { at: 0, botId: 'reader', kind: 'decline', question: 'Rotate webhook secret', answer: 'decline', by: 'owner' },
+      { at: 0, botId: 'writer', kind: 'choice', question: 'Where to store drafts?', answer: 'Keep local', consequence: 'Offline only', by: 'owner' },
+      { at: 0, botId: 'reader', kind: 'text', question: 'Which quarter?', answer: 'Q4 2026', by: 'owner' },
       { at: tToolApproveAt, botId: 'reader', kind: 'approve', question: 'Run git status', answer: 'approve', by: 'owner' },
       { at: tToolDeclineAt, botId: 'reader', kind: 'decline', question: 'Delete staging bucket', answer: 'decline', by: 'owner' },
-      { at: tCardRejectAt, botId: 'reader', kind: 'decline', question: 'Rotate webhook secret', answer: 'decline', by: 'owner' },
     ]);
   });
 
   it('omits consequence when the chosen option has none', () => {
-    const turn = makeTurn({ id: 't1', root: 't1', botId: 'writer', threadId: 'main:writer', endedAt: 1000 });
+    const turn = makeTurn({ id: 't1', root: 't1', botId: 'writer', threadId: 'main:writer' });
     const state: StateSlice = {
       turns: { t1: turn },
       questions: {
@@ -203,8 +187,9 @@ describe('topicDecisions (#3049)', () => {
       ledger: { intents: {}, executions: {} },
       state,
       rootsByBot: new Map([['writer', new Set(['t1'])]]),
+      approvalsByTask: new Map(),
     });
-    expect(decisions).toEqual([{ at: 1000, botId: 'writer', kind: 'choice', question: 'Format?', answer: 'Markdown', by: 'owner' }]);
+    expect(decisions).toEqual([{ at: 0, botId: 'writer', kind: 'choice', question: 'Format?', answer: 'Markdown', by: 'owner' }]);
     expect('consequence' in decisions[0]!).toBe(false);
     expect('note' in decisions[0]!).toBe(false);
   });

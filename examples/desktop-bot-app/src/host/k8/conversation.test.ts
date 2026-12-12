@@ -1643,7 +1643,7 @@ it('works a group topic from the called Bots\' main, and a Bot calls another by 
   const fx = await open();
   await fx.conversation.saveBot(WRITER);
   await fx.conversation.saveBot(READER);
-  const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+  const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
   expect(topics.mainBotId()).toBe(WRITER.id);
   expect(() => groupProfile({ id: 'desk', name: ' ' })).toThrow(BridgeError);
   topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: 'Be brief.' }));
@@ -1728,7 +1728,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
   it('closes all open child threads across archive retries without touching other topics', async () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
     topics.saveGroup(groupProfile({ id: 'other', name: 'Other board', announcement: '' }));
 
@@ -1792,7 +1792,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
   it('rejects concurrent posts and mutations while a group or topic is archiving, and releases the guard on close failure', async () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
     topics.saveGroup(groupProfile({ id: 'other', name: 'Other board', announcement: '' }));
 
@@ -1883,7 +1883,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
     await fx.conversation.saveBot(READER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const topicId = await topics.post({ actionId: 'retry-p1', groupId: 'desk', text: 'Start topic', mentions: [] });
@@ -1916,7 +1916,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
     const GAMMA = { id: 'gamma', name: 'Charlotte', role: 'Checks C', persona: 'Brief.', model: 'default' };
     const fx = await open();
     for (const bot of [WRITER, ALPHA, BETA, GAMMA]) await fx.conversation.saveBot(bot);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const topicId = await topics.post({ actionId: 'cap-1', groupId: 'desk', text: 'Check everything', mentions: [] });
@@ -1974,7 +1974,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
       models: base => ({ default: base, spare: base }),
     });
     await fx.conversation.saveBot(WRITER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const topicB = await topics.post({ actionId: 'att-b', groupId: 'desk', text: 'Quiet topic', mentions: [] });
@@ -2031,7 +2031,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
     await fx.conversation.saveBot(READER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const plainBefore = await fx.conversation.send('ans-plain-1', WRITER.id, mainThreadId(WRITER.id), 'Plain secret');
@@ -2082,7 +2082,7 @@ describe('group topic P2 follow-ups (#3048)', () => {
   it('preserves topic ownership in history() after 7-day K8 command replay records expire', async () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const plainEarly = await fx.conversation.send('exp-plain-1', WRITER.id, mainThreadId(WRITER.id), 'Early plain');
@@ -2257,7 +2257,7 @@ describe('group topic memory follow-ups (#3049)', () => {
     const fx = await open(false, { storeNow: () => clock });
     await fx.conversation.saveBot(WRITER);
     await fx.conversation.saveBot(READER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const topicId = await topics.post({ actionId: 'seen-p1', groupId: 'desk', text: 'Track rollout', mentions: [] });
@@ -2293,14 +2293,10 @@ describe('group topic memory follow-ups (#3049)', () => {
   }, 90_000);
 
   it('auto-archives only unpinned stale idle/ready_for_review/resolved topics and closes their threads', async () => {
-    const now = Date.now();
-    const staleAt = now - (TOPIC_STALE_DAYS + 1) * 86_400_000;
-    const freshAt = now - (TOPIC_STALE_DAYS - 1) * 86_400_000;
-    let clock = staleAt;
-    const fx = await open(false, { storeNow: () => clock });
+    const fx = await open();
     await fx.conversation.saveBot(WRITER);
     await fx.conversation.saveBot(READER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {}, now: () => now });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     // 1. Stale ready_for_review with an open child thread (cancelled so no 3s thread_report wakes main) -> eligible; child thread must close.
@@ -2344,15 +2340,7 @@ describe('group topic memory follow-ups (#3049)', () => {
     }, true, 'Delegated.');
     await ended(fx, waitTurn);
 
-    // 6. Fresh ready_for_review (13 days old) -> kept.
-    clock = freshAt;
-    const freshReady = await topics.post({ actionId: 'sw-fresh', groupId: 'desk', text: 'Recent topic', mentions: [WRITER.id] });
-    const freshTurn = lastInput(fx, WRITER.id).turnId;
-    await (await running(fx, freshTurn)).finish({}, true, 'Fresh reply.');
-    await ended(fx, freshTurn);
-
-    // 7. Stale working (running Turn) -> kept.
-    clock = staleAt;
+    // 6. Stale working (running Turn) -> kept.
     const staleWorking = await topics.post({ actionId: 'sw-work', groupId: 'desk', text: 'Old working topic', mentions: [WRITER.id] });
     const workTurn = lastInput(fx, WRITER.id).turnId;
     await running(fx, workTurn);
@@ -2363,14 +2351,26 @@ describe('group topic memory follow-ups (#3049)', () => {
     expect(byId.get(staleNeedsYou)).toBe('needs_you');
     expect(byId.get(staleWaiting)).toBe('waiting');
     expect(byId.get(staleWorking)).toBe('working');
-    expect(byId.get(freshReady)).toBe('ready_for_review');
 
-    const archived = await topics.sweepStaleTopics(now);
-    expect([...archived].sort()).toEqual([staleIdle, staleReady].sort());
+    const createdAt = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // Within 14 days: nothing archives.
+      vi.setSystemTime(createdAt + (TOPIC_STALE_DAYS - 1) * 86_400_000);
+      expect(await topics.sweepStaleTopics()).toEqual([]);
+
+      // Past 14 days: only unpinned idle/ready_for_review topics archive and close their threads.
+      vi.setSystemTime(createdAt + (TOPIC_STALE_DAYS + 1) * 86_400_000);
+      const archived = await topics.sweepStaleTopics();
+      expect([...archived].sort()).toEqual([staleIdle, staleReady].sort());
+    } finally {
+      vi.useRealTimers();
+    }
+
     expect(fx.store.topic(staleReady).archived).toBe(true);
     expect(fx.store.topic(staleIdle).archived).toBe(true);
     expect(fx.conversation.bot.snapshot().threads[staleChildThread]?.state).toBe('closed');
-    for (const kept of [stalePinned, staleNeedsYou, staleWaiting, staleWorking, freshReady]) {
+    for (const kept of [stalePinned, staleNeedsYou, staleWaiting, staleWorking]) {
       expect(fx.store.topic(kept).archived, kept).toBe(false);
     }
   }, 90_000);
@@ -2378,7 +2378,7 @@ describe('group topic memory follow-ups (#3049)', () => {
   it('ranks similar topics via TopicService.similar across archived and live topics (zh + en)', async () => {
     const fx = await open();
     await fx.conversation.saveBot(WRITER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     const zhArch = await topics.post({ actionId: 'sim-1', groupId: 'desk', text: '港股财报季复盘清单', mentions: [] });
@@ -2410,7 +2410,7 @@ describe('group topic memory follow-ups (#3049)', () => {
     const fx = await open(false, { storeNow: () => clock });
     await fx.conversation.saveBot(WRITER);
     await fx.conversation.saveBot(READER);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
 
     clock = base + 5_000;

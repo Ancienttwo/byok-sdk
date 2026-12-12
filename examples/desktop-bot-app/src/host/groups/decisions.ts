@@ -3,7 +3,7 @@
  * decision card (`ask_user.single_choice`), confirmation card (`confirmable_action`), and
  * resolved tool approval under a topic's roots across all Bots working the topic, oldest first.
  */
-import { turnForIntent, turnIntentKey, type Card, type CollaborationState, type Turn } from '@byok-sdk/bot-collaboration/host-kit';
+import { turnForIntent, type Card, type CollaborationState, type Turn } from '@byok-sdk/bot-collaboration/host-kit';
 import type { TaskApprovalSnapshot } from '@byok-sdk/server';
 import { taskId, type LedgerState } from '@byok-sdk/server/execution-core';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
@@ -32,36 +32,20 @@ export interface TopicDecisionsInput {
   readonly ledger: DecisionLedger;
   readonly state: DecisionState;
   readonly rootsByBot: ReadonlyMap<string, ReadonlySet<string>>;
-  readonly approvalsByTask?: ReadonlyMap<string, TaskApprovalSnapshot>;
+  readonly approvalsByTask: ReadonlyMap<string, TaskApprovalSnapshot>;
 }
 
-export interface TopicTaskOwner {
-  readonly botId: string;
-  readonly endedAt?: number;
-}
-
-/** Confirmation card TTL in K8 (`packages/bot-collaboration/src/rules/outcome.ts`). */
-const CARD_TTL_MS = 86_400_000;
-
-/**
- * Who answered a K8 question. Reads K8's `answeredBy` once Job A lands; until then always `'owner'`.
- * Flip here when Job A adds `Question.answeredBy`.
- */
+// TODO(Job A): read Question.answeredBy, Question.answeredAt, and Card.decidedAt once Job A adds them to K8 format 11.
 function questionAnsweredBy(_question: Question): TopicDecisionBy {
   return 'owner';
 }
 
-function parseIso(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  const ms = Date.parse(value);
-  return Number.isFinite(ms) ? ms : undefined;
+function questionAnsweredAt(_question: Question): number {
+  return 0;
 }
 
-function turnStartAt(turn: Turn | undefined, ledger: DecisionLedger): number | undefined {
-  if (!turn) return undefined;
-  const intent = ledger.intents[hash(turnIntentKey(turn))];
-  const attempt = intent && ledger.executions[intent.taskId]?.attempt;
-  return parseIso(attempt?.offeredAt) ?? parseIso(attempt?.claimedAt) ?? turn.endedAt;
+function cardDecidedAt(_card: Card): number {
+  return 0;
 }
 
 /**
@@ -94,32 +78,27 @@ export function expandTopicRoots(
   return expanded;
 }
 
-/** Task ids executed for Turns under the topic's (expanded) roots, mapped to their Bot and Turn end time. */
-export function topicTaskTurns(
+/** Task ids executed for Turns under the topic's (expanded) roots, mapped to their Bot id. */
+export function topicTaskBots(
   ledger: DecisionLedger,
   state: Pick<CollaborationState, 'turns'>,
   rootsByBot: ReadonlyMap<string, ReadonlySet<string>>,
-): Map<string, TopicTaskOwner> {
-  const tasks = new Map<string, TopicTaskOwner>();
+): Map<string, string> {
+  const tasks = new Map<string, string>();
   for (const intent of Object.values(ledger.intents)) {
     const turn = turnForIntent(state.turns, intent.key);
     if (!turn || !rootsByBot.get(turn.botId)?.has(turn.root)) continue;
-    const owner: TopicTaskOwner = {
-      botId: turn.botId,
-      ...(turn.endedAt === undefined ? {} : { endedAt: turn.endedAt }),
-    };
     for (let gen = 0; gen <= intent.generation; gen++) {
       const id = gen === intent.generation ? intent.taskId : taskId(intent.key, gen);
-      if (gen === intent.generation || Object.hasOwn(ledger.executions, id)) tasks.set(id, owner);
+      if (gen === intent.generation || Object.hasOwn(ledger.executions, id)) tasks.set(id, turn.botId);
     }
   }
   return tasks;
 }
 
-function questionDecision(question: Question, origin: Turn, state: DecisionState, ledger: DecisionLedger): TopicDecision {
+function questionDecision(question: Question, origin: Turn): TopicDecision {
   const answer = question.answer!;
-  const answerTurn = state.turns[hash(['answer', question.id])];
-  const at = turnStartAt(answerTurn, ledger) ?? origin.endedAt ?? turnStartAt(origin, ledger) ?? 0;
+  const at = questionAnsweredAt(question);
   const by = questionAnsweredBy(question);
   if (question.value.answerKind === 'single_choice') {
     const option = question.value.options.find(candidate => candidate.id === answer)!;
@@ -131,11 +110,9 @@ function questionDecision(question: Question, origin: Turn, state: DecisionState
   return { at, botId: origin.botId, kind: 'text', question: question.value.question, answer, by };
 }
 
-function cardDecision(card: Card, origin: Turn, state: DecisionState, ledger: DecisionLedger): TopicDecision {
-  const resultTurn = state.turns[hash(['action_result', card.id])];
-  const at = turnStartAt(resultTurn, ledger) ?? origin.endedAt ?? Math.max(0, card.expiresAt - CARD_TTL_MS);
+function cardDecision(card: Card, origin: Turn): TopicDecision {
   const kind = card.state === 'confirmed' ? 'approve' : 'decline';
-  return { at, botId: origin.botId, kind, question: card.action.summary, answer: kind, by: 'owner' };
+  return { at: cardDecidedAt(card), botId: origin.botId, kind, question: card.action.summary, answer: kind, by: 'owner' };
 }
 
 /** Derives the topic's answered decisions across all Bots under the topic's roots, oldest first. */
@@ -151,30 +128,26 @@ export function topicDecisions(input: TopicDecisionsInput): TopicDecision[] {
     if (question.answer === undefined) continue;
     const origin = state.turns[question.turnId];
     if (!inTopic(origin)) continue;
-    entries.push({ decision: questionDecision(question, origin, state, ledger), tie: `q:${question.id}` });
+    entries.push({ decision: questionDecision(question, origin), tie: `q:${question.id}` });
   }
 
   for (const card of Object.values(state.cards)) {
     if (card.state !== 'confirmed' && card.state !== 'rejected') continue;
     const origin = state.turns[card.turnId];
     if (!inTopic(origin)) continue;
-    entries.push({ decision: cardDecision(card, origin, state, ledger), tie: `c:${card.id}` });
+    entries.push({ decision: cardDecision(card, origin), tie: `c:${card.id}` });
   }
 
-  if (approvalsByTask && approvalsByTask.size > 0) {
-    const taskTurns = topicTaskTurns(ledger, state, expanded);
-    for (const [id, owner] of taskTurns) {
-      const snapshot = approvalsByTask.get(id);
-      if (!snapshot) continue;
-      for (const [index, item] of snapshot.items.entries()) {
-        if (item.status !== 'approved' && item.status !== 'rejected') continue;
-        const kind = item.status === 'approved' ? 'approve' : 'decline';
-        const at = parseIso(item.resolvedAt) ?? owner.endedAt ?? 0;
-        entries.push({
-          decision: { at, botId: owner.botId, kind, question: item.summary ?? '', answer: kind, by: 'owner' },
-          tie: `a:${id}:${item.approvalId ?? index}`,
-        });
-      }
+  for (const [id, botId] of topicTaskBots(ledger, state, expanded)) {
+    const snapshot = approvalsByTask.get(id);
+    if (!snapshot) continue;
+    for (const [index, item] of snapshot.items.entries()) {
+      if (item.status !== 'approved' && item.status !== 'rejected') continue;
+      const kind = item.status === 'approved' ? 'approve' : 'decline';
+      entries.push({
+        decision: { at: Date.parse(item.resolvedAt!), botId, kind, question: item.summary ?? '', answer: kind, by: 'owner' },
+        tie: `a:${id}:${item.approvalId ?? index}`,
+      });
     }
   }
 
