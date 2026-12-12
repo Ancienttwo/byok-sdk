@@ -228,7 +228,7 @@ describe('topic budget rules and store', () => {
     const file = path.join(dir, 'store.sqlite');
     try {
       const store = HostStore.open(file);
-      store.saveBot(WRITER);
+      store.saveBot(WRITER, () => {});
       store.saveGroup(groupProfile({ id: 'desk', name: 'News desk', announcement: '' }));
       const post = store.recordTopicPost({
         actionId: 'p1', author: 'user', groupId: 'desk', title: 'Budget topic', text: 'Budget topic',

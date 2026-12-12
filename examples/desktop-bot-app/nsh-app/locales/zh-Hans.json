@@ -992,6 +992,7 @@
   "threads.reason.watchPaused": "监察已暂停",
   "threads.reason.watching": "监察中",
   "threads.refusal.bot_active_thread_limit": "这个 Bot 同时在做的事已满。等一件做完，或先关掉一个。",
+  "threads.refusal.budget_exhausted": "这个帖子的预算用完了。",
   "threads.refusal.forward_limit": "这条消息转交的次数已经到上限了。",
   "threads.refusal.invalid_text": "这段文字用不了：是空的或者太长。",
   "threads.refusal.invalid_title": "线程标题需要 1 到 80 个字符。",
