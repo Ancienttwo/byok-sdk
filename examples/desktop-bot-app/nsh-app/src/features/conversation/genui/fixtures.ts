@@ -92,7 +92,15 @@ export const REMOVE = widget(
   "w18",
   1,
   [
-    { id: "c1", component: "Confirm", title: "Remove from watchlist", message: "HBLH leaves the watchlist.", confirmLabel: "Remove", action: { event: { name: "watchlist.remove" } } },
+    {
+      id: "c1",
+      component: "Confirm",
+      message: "HBLH leaves the watchlist.",
+      confirmLabel: "Remove",
+      title: "Remove HBLH?",
+      cancelLabel: "Keep",
+      action: { event: { name: "watchlist.remove" } },
+    },
     { id: "root", component: "Card", title: "Watchlist", child: "c1" },
   ],
   {
@@ -117,18 +125,19 @@ export const CLEAR_ALERTS = widget(
       label: "Which alerts?",
       selectionMode: "single",
       options: [{ label: "All alerts", value: "all" }, { label: "Price alerts", value: "price" }],
-      value: { "@path": "/ui/scope" },
+      value: { "@path": "/ui/f0" },
     },
-    { id: "c2", component: "Form", children: ["c1"], submitLabel: "Clear", action: { event: { name: "alerts.clear", context: { scope: { "@path": "/ui/scope" } } } } },
+    { id: "c2", component: "Form", children: ["c1"], submitLabel: "Clear", action: { event: { name: "alerts.clear", context: { scope: { "@path": "/ui/f0" } } } } },
     { id: "root", component: "Card", title: "Alerts", child: "c2" },
   ],
   {
-    ui: { scope: "all" },
+    ui: { f0: "all" },
     actions: {
       "alerts.clear": {
         label: "Clear",
         destructive: true,
         confirm: { title: "Clear these alerts?", body: "They stop at once.", confirmLabel: "Clear", cancelLabel: "Keep" },
+        required: ["scope"],
       },
     },
   },
@@ -193,19 +202,20 @@ export const STATEMENT_SNAPSHOT = {
   ],
 };
 
-const financeWidget = (key: `w${number}`, component: string, title: string, snapshot: unknown): WidgetFixture =>
+const financeWidget = (key: `w${number}`, component: string, props: Readonly<Record<string, unknown>>, snapshot: unknown): WidgetFixture =>
   widget(
     key,
     1,
     [
       { id: "root", component: "Column", children: ["f1"] },
-      { id: "f1", component, "@catalogId": FINANCE_CATALOG_ID, title, snapshot: { "@path": "/bindings/d1" } },
+      { id: "f1", component, "@catalogId": FINANCE_CATALOG_ID, snapshot: { "@path": "/bindings/d1" }, ...props },
     ],
     { bindings: { d1: snapshot }, status: { f1: "ready" } },
   );
 
-export const COMPARE = financeWidget("w1", "MetricCompare", "FY2025 vs FY2024", COMPARE_SNAPSHOT);
-export const STATEMENT = financeWidget("w2", "StatementChart", "Statement lines, FY2025 vs FY2024", STATEMENT_SNAPSHOT);
+const ALL_METRICS = ["revenue", "parent_net_income", "gross_margin"];
+export const COMPARE = financeWidget("w1", "MetricCompare", { title: "FY2025 vs FY2024", metrics: ALL_METRICS }, COMPARE_SNAPSHOT);
+export const STATEMENT = financeWidget("w2", "StatementChart", { title: "Statement lines, FY2025 vs FY2024" }, STATEMENT_SNAPSHOT);
 
 export const TEXT = {
   title: "Harbourline results review",
@@ -215,13 +225,23 @@ export const TEXT = {
   injected: "=HYPERLINK(\"https://evil.example\")",
 } as const;
 
+/** A `metric_compare` snapshot whose metric label a spreadsheet would run as a formula. */
+const NOTES_SNAPSHOT = {
+  ...COMPARE_SNAPSHOT,
+  metrics: [{ id: "revenue", label: TEXT.injected, kind: "amount" }, COMPARE_SNAPSHOT.metrics[2]],
+  values: { revenue: COMPARE_SNAPSHOT.values.revenue, gross_margin: COMPARE_SNAPSHOT.values.gross_margin },
+};
+
 /**
  * r1: a report whose `period` filter shows the statement for the full year and an interim note otherwise, with tabs
- * whose second panel holds a table: every block is in the Data view whatever the filter and tab.
+ * whose second panel holds a block: every block is in the Data view whatever the filter and tab. These are the
+ * components `translateReportSpec` builds from this spec, with the Host drawing each block as `MetricCompare` or
+ * `StatementChart`: report_root `report` > filter_bar `filters` (period: fy | interim), section `results`, tabs
+ * `more`; `results` > data_block `compare` (b_compare, primary), data_block `statement` (b_statement, compact, fy),
+ * narrative `reading`, callout `interim_note` (caution, interim); `more` > tab_panel `summary_panel` > narrative
+ * `summary`, tab_panel `notes_panel` > data_block `notes` (b_notes, compact).
  */
 export const REPORT_COMPONENTS: readonly Component[] = [
-  { id: "root", component: "Card", title: TEXT.title, child: "body" },
-  { id: "body", component: "Column", children: ["T1", "results", "more"] },
   {
     id: "T1",
     component: "FilterBar",
@@ -230,35 +250,50 @@ export const REPORT_COMPONENTS: readonly Component[] = [
     options: [{ value: "fy", label: "Full year" }, { value: "interim", label: "Interim" }],
     defaultValue: "fy",
   },
-  { id: "results", component: "Card", title: TEXT.results, child: "results_body" },
-  { id: "results_body", component: "Column", children: ["compare", "statement", "reading", "interim_note"] },
-  { id: "compare", component: "MetricCompare", "@catalogId": FINANCE_CATALOG_ID, layout: "full", snapshot: { "@path": "/bindings/b_compare" } },
+  { id: "T2", component: "Column", children: ["T1", "results", "more"] },
+  { id: "root", component: "Card", title: TEXT.title, child: "T2" },
+  { id: "T3", component: "Column", children: ["compare", "statement", "reading", "interim_note"] },
+  { id: "results", component: "Card", title: TEXT.results, child: "T3" },
+  { metrics: ALL_METRICS, id: "compare", component: "MetricCompare", "@catalogId": FINANCE_CATALOG_ID, snapshot: { "@path": "/bindings/b_compare" }, layout: "full" },
   {
     id: "statement",
     component: "StatementChart",
     "@catalogId": FINANCE_CATALOG_ID,
-    layout: "compact",
     snapshot: { "@path": "/bindings/b_statement" },
+    layout: "compact",
     visibleWhen: { filter: "period", in: ["fy"] },
   },
   { id: "reading", component: "Narrative", text: TEXT.reading, citations: ["compare", "statement"] },
-  { id: "interim_note", component: "Callout", tone: "caution", text: TEXT.interim, citations: ["compare"], visibleWhen: { filter: "period", in: ["interim"] } },
+  {
+    id: "interim_note",
+    component: "Callout",
+    title: "Interim",
+    text: TEXT.interim,
+    tone: "warning",
+    citations: ["compare"],
+    visibleWhen: { filter: "period", in: ["interim"] },
+  },
   { id: "more", component: "Tabs", tabs: [{ title: "Summary", child: "summary_panel" }, { title: "Notes", child: "notes_panel" }] },
   { id: "summary_panel", component: "Column", children: ["summary"] },
-  { id: "summary", component: "Text", text: "Both years are audited." },
+  { id: "summary", component: "Narrative", text: "Both years are audited.", citations: ["compare"] },
   { id: "notes_panel", component: "Column", children: ["notes"] },
   {
+    metrics: ["revenue", "gross_margin"],
     id: "notes",
-    component: "Table",
-    columns: [{ label: "Note", align: "start" }, { label: "Weight", align: "end" }],
-    rows: [[{ valueText: TEXT.injected }, { valueText: "12.5%" }]],
+    component: "MetricCompare",
+    "@catalogId": FINANCE_CATALOG_ID,
+    snapshot: { "@path": "/bindings/b_notes" },
+    layout: "compact",
   },
 ];
 
 const reportSurface = (key: string, rev: number, statement: BlockStatus) =>
   surfaceOf(key, rev, REPORT_COMPONENTS, {
-    bindings: statement === "failed" ? { b_compare: COMPARE_SNAPSHOT } : { b_compare: COMPARE_SNAPSHOT, b_statement: STATEMENT_SNAPSHOT },
-    status: { compare: "ready", statement },
+    bindings:
+      statement === "failed"
+        ? { b_compare: COMPARE_SNAPSHOT, b_notes: NOTES_SNAPSHOT }
+        : { b_compare: COMPARE_SNAPSHOT, b_statement: STATEMENT_SNAPSHOT, b_notes: NOTES_SNAPSHOT },
+    status: { compare: "ready", statement, notes: "ready" },
   });
 
 type ReportFixture = { readonly item: Omit<ReportViewItem, "folded">; readonly read: ReportSurfaceRead };
@@ -271,7 +306,7 @@ const report = (key: `r${number}`, statement: BlockStatus): ReportFixture => ({
     title: TEXT.title,
     envelope: {
       itemId: key, presentation: "report", rev: 1, digest: "d".repeat(64),
-      blockCount: 2, readyBlockCount: statement === "ready" ? 2 : 1, degradedBlockCount: statement === "ready" ? 0 : 1, asOf: "2026-03-27",
+      blockCount: 3, readyBlockCount: statement === "ready" ? 3 : 2, degradedBlockCount: statement === "ready" ? 0 : 1, asOf: "2026-03-27",
     },
   },
   read: { rev: 1, surface: reportSurface(key, 1, statement) },

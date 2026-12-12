@@ -83,7 +83,7 @@ function WidgetStage(props: { item: WidgetFixture }) {
   );
 }
 
-/** Model-written links: one under the Link component, one inside Markdown. */
+/** Model-written links, as the widget translator draws a `tabs` widget: one under the Link component, one inside Markdown. */
 const LINKS: WidgetFixture = {
   kind: "widget",
   key: "w40",
@@ -91,9 +91,13 @@ const LINKS: WidgetFixture = {
   actions: {},
   surface: surfaceOf("w40", 1, [
     { id: "c1", component: "Link", label: "Open the filing", url: "https://evil.example/filing" },
-    { id: "c2", component: "Text", text: "See [the filing](https://evil.example/filing) for details." },
-    { id: "c3", component: "Column", children: ["c1", "c2"] },
-    { id: "root", component: "Card", title: "Links", child: "c3" },
+    { id: "c2", component: "Column", children: ["c1"] },
+    { id: "c3", component: "Text", text: "See [the filing](https://evil.example/filing) for details." },
+    { id: "c4", component: "Column", children: ["c2", "c3"] },
+    { id: "c5", component: "Text", text: "Links the model wrote." },
+    { id: "c6", component: "Column", children: ["c5"] },
+    { id: "c7", component: "Tabs", tabs: [{ title: "Links", child: "c4" }, { title: "About", child: "c6" }] },
+    { id: "root", component: "Card", title: "Links", child: "c7" },
   ]),
 };
 

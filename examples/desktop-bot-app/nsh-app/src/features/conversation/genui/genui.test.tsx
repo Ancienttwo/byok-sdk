@@ -50,7 +50,7 @@ describe("Data and CSV (ADR-056 D17)", () => {
     const figures = blocks.flatMap((block) => ("tables" in block ? block.tables : [])).flatMap((table) => table.rows.flat()).filter((cell) => cell.value !== undefined);
     expect(figures.length > 0).toBe(true);
     for (const cell of figures) expect(csv.split(/[,\r\n]/)).toContain(String(cell.value));
-    // Model text that a spreadsheet would run starts with an apostrophe, and stays one quoted field.
+    // Text that a spreadsheet would run starts with an apostrophe, and stays one quoted field.
     expect(csv).toContain(`"'=HYPERLINK(""https://evil.example"")"`);
     expect(/(^|[,"])=HYPERLINK/m.test(csv)).toBe(false);
   });
