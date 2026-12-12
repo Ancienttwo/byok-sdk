@@ -67,15 +67,14 @@ function stepTokens(step: TerminalInferenceUsageStep, runtime: TerminalInference
 /**
  * Total token count observed in one terminal usage block, honoring each runtime's native counter semantics
  * (`docs/spec.md`, ADR-0085): Claude reports uncached input separately from cache read/write tokens, Pi emits
- * per-call steps whose `inputTokens` already includes cache counters, and DSH folds child usage into its root step.
+ * per-call steps whose `inputTokens` already includes cache counters.
  */
 export function tokensOfTerminalUsage(usage: TerminalInferenceUsage | undefined): number | undefined {
   if (!usage) return undefined;
   if (usage.steps?.length) {
-    const steps = usage.runtime === 'dsh' ? usage.steps.filter(step => step.scope === 'root') : usage.steps;
     let total = 0;
     let found = false;
-    for (const step of steps) {
+    for (const step of usage.steps) {
       const count = stepTokens(step, usage.runtime);
       if (count !== undefined) {
         total += count;

@@ -32,7 +32,7 @@ it('uses attempt timing when a run lacks reported duration and omits a decline b
   expect(usageOfExecution(taskId, false, { terminalAt }, decline)).toBeUndefined();
 });
 
-it('extracts total tokens per runtime semantics without double-counting cache or DSH child steps', () => {
+it('extracts total tokens per runtime semantics without double-counting cache', () => {
   // Pi: per-call steps (inputTokens already includes cacheRead + cacheWrite).
   const piTerminal = createEnvelope('task.complete', {
     executor: { id: 'pi' }, summary: 'ok', sessionRef: 's1',
@@ -60,16 +60,6 @@ it('extracts total tokens per runtime semantics without double-counting cache or
     promptTokens: 100, cachedInputTokens: 60, completionTokens: 20, reasoningTokens: 5, stepGranularity: 'turn_aggregate',
     steps: [{ scope: 'root', inputTokens: 100, cachedInputTokens: 60, outputTokens: 20, reasoningTokens: 5 }],
   })).toBe(120);
-
-  // DSH: root step already folds child usage, so subagent steps are excluded from the sum.
-  expect(tokensOfTerminalUsage({
-    runtime: 'dsh', clientVersion: '1.0.0', reportedAt: terminalAt,
-    stepGranularity: 'turn_aggregate',
-    steps: [
-      { scope: 'subagent', inputTokens: 40, outputTokens: 10 },
-      { scope: 'root', inputTokens: 140, outputTokens: 30 },
-    ],
-  })).toBe(170);
 
   // Fallback to top-level promptTokens + completionTokens when steps are absent.
   expect(tokensOfTerminalUsage({
