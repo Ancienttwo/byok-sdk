@@ -734,7 +734,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
                     kind: "question",
                     key: "qq1",
                     id: "q1",
-                    question: { question: "Which tone?", answerKind: "single_choice", options: [{ id: "warm", label: "Warm" }, { id: "dry", label: "Dry" }], recommended: "warm" },
+                    question: { question: "Which tone?", answerKind: "single_choice", options: [{ id: "warm", label: "Warm" }, { id: "dry", label: "Dry" }], recommended: "warm", undoable: true },
                   },
                   { kind: "question", key: "qq2", id: "q2", question: { question: "Audience?", answerKind: "text" } },
                   { kind: "question", key: "qq3", id: "q3", question: { question: "Done?", answerKind: "text" }, answer: "yes" },

@@ -267,7 +267,7 @@ export function syncCollaborationLedger(
   }
   const now = ctx.now();
   const emit = (key: string, value: Json) => project(s, key, value);
-  syncHead(state, ctx.coalesce, now);
+  const expiredQuestions = syncHead(state, ctx.coalesce, now, emit);
   reconcileDreamRoutines(s, ctx.dreaming, ctx.models(), now);
   const routines = botRoutines(Object.values(s.routines));
   const watch = ctx.watchContext();
@@ -378,7 +378,7 @@ export function syncCollaborationLedger(
   }, now, emit, statusOfThread);
   for (const turnId of autoClosed.cancel) ctx.pendingTurnCancels.add(turnId);
   syncTail(state, s, now, emit);
-  return terminalSync || materialized || dreamed || flushedBefore.length > 0 || flushedAfter.length > 0 || autoClosed.cancel.length > 0 || autoClosed.deliver;
+  return expiredQuestions || terminalSync || materialized || dreamed || flushedBefore.length > 0 || flushedAfter.length > 0 || autoClosed.cancel.length > 0 || autoClosed.deliver;
 }
 
 export function computeNextTimerDelayMs(ctx: HostSyncContext): number | undefined {

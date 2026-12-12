@@ -22,7 +22,7 @@ const RUNNING: ThreadSummary = {
 };
 const ASKING: ThreadSummary = {
   id: "delegation:d2", botId: "r", origin: "delegation", title: "Check the quote", from: "w", state: "open",
-  status: "needs_you", reason: { kind: "question", questionId: "q1", question: "Which year?", choice: { options: [{ id: "y25", label: "2025" }, { id: "y26", label: "2026" }], recommended: "y26" } }, approvals: [], at: 4,
+  status: "needs_you", reason: { kind: "question", questionId: "q1", question: "Which year?", choice: { options: [{ id: "y25", label: "2025" }, { id: "y26", label: "2026" }], recommended: "y26", undoable: true } }, approvals: [], at: 4,
 };
 const DONE: ThreadSummary = {
   id: "delegation:d0", botId: "r", origin: "delegation", title: "Old task", from: "w", state: "closed", status: "resolved",

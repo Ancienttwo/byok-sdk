@@ -1,5 +1,5 @@
 import type { TurnCancelResult } from '@byok-sdk/bot-collaboration/host-kit';
-import type { AgentEventSpill } from '@byok-sdk/protocol';
+import { RESOLVE_EVIDENCE_KINDS, type AgentEventSpill, type ResolveEvidenceKind, type ResolveThreadEvidence } from '@byok-sdk/protocol';
 import type { ReportEnvelope } from '@byok-sdk/protocol/report-layout';
 import type { WatchCondition, WatchConfig, WatchHealth, WatchUsageProjection } from '@byok-sdk/protocol/watch';
 import type {
@@ -67,6 +67,7 @@ const SESSION_RESET_REASONS = new Set([
   'retarget', 'reopen', 'resume_failed', 'runtime_changed', 'account_changed', 'profile_changed',
 ]);
 const UNDOABILITIES = new Set(['undoable', 'not-undoable', 'unknown']);
+const EVIDENCE_KINDS: ReadonlySet<ResolveEvidenceKind> = new Set(RESOLVE_EVIDENCE_KINDS);
 const CARD_PHASES = new Set([
   'pending', 'rejected', 'expired', 'starting', 'running', 'succeeded', 'failed', 'cancelled', 'unknown',
 ]);
@@ -470,7 +471,7 @@ function projectThreadReason(raw: unknown): ThreadReason | undefined {
     case 'question': {
       if (typeof raw.questionId !== 'string' || typeof raw.question !== 'string') return undefined;
       let choice: Extract<ThreadReason, { kind: 'question' }>['choice'];
-      if (isPlainRecord(raw.choice) && Array.isArray(raw.choice.options) && typeof raw.choice.recommended === 'string') {
+      if (isPlainRecord(raw.choice) && Array.isArray(raw.choice.options) && typeof raw.choice.recommended === 'string' && typeof raw.choice.undoable === 'boolean') {
         const options: Array<{ readonly id: string; readonly label: string; readonly consequence?: string }> = [];
         for (const opt of raw.choice.options) {
           if (!isPlainRecord(opt) || typeof opt.id !== 'string' || typeof opt.label !== 'string') continue;
@@ -480,7 +481,13 @@ function projectThreadReason(raw: unknown): ThreadReason | undefined {
             ...(typeof opt.consequence === 'string' ? { consequence: opt.consequence } : {}),
           });
         }
-        choice = { options, recommended: raw.choice.recommended };
+        choice = {
+          options,
+          recommended: raw.choice.recommended,
+          undoable: raw.choice.undoable,
+          ...(isFiniteNumber(raw.choice.expiresAt) ? { expiresAt: raw.choice.expiresAt } : {}),
+          ...(typeof raw.choice.default === 'string' ? { default: raw.choice.default } : {}),
+        };
       }
       return {
         kind: 'question',
@@ -604,6 +611,22 @@ function projectThreadSummary(raw: unknown): ThreadSummary | undefined {
     && (typeof raw.parent.title === 'string' || raw.parent.title === null)
     ? { threadId: raw.parent.threadId, title: raw.parent.title }
     : undefined;
+  let evidence: ResolveThreadEvidence[] | undefined;
+  if (Array.isArray(raw.evidence)) {
+    const items: ResolveThreadEvidence[] = [];
+    for (const item of raw.evidence) {
+      if (!isPlainRecord(item) || typeof item.kind !== 'string' || !EVIDENCE_KINDS.has(item.kind as ResolveEvidenceKind)
+        || typeof item.ref !== 'string') {
+        continue;
+      }
+      items.push({
+        kind: item.kind as ResolveEvidenceKind,
+        ref: item.ref,
+        ...(typeof item.note === 'string' ? { note: item.note } : {}),
+      });
+    }
+    if (items.length > 0) evidence = items;
+  }
 
   return {
     id: raw.id,
@@ -625,6 +648,7 @@ function projectThreadSummary(raw: unknown): ThreadSummary | undefined {
     approvals,
     ...(progress !== undefined ? { progress } : {}),
     ...(isFiniteNumber(raw.reviewSeq) ? { reviewSeq: raw.reviewSeq } : {}),
+    ...(evidence !== undefined ? { evidence } : {}),
     at: raw.at,
   };
 }
@@ -733,7 +757,7 @@ function projectModelChoice(raw: unknown): ModelChoice | undefined {
 function projectQuestion(raw: unknown): Question['value'] | undefined {
   if (!isPlainRecord(raw) || typeof raw.question !== 'string') return undefined;
   if (raw.answerKind === 'text') return { question: raw.question, answerKind: 'text' };
-  if (raw.answerKind === 'single_choice' && Array.isArray(raw.options) && typeof raw.recommended === 'string') {
+  if (raw.answerKind === 'single_choice' && Array.isArray(raw.options) && typeof raw.recommended === 'string' && typeof raw.undoable === 'boolean') {
     const options: Array<{ readonly id: string; readonly label: string; readonly consequence?: string }> = [];
     for (const option of raw.options) {
       if (!isPlainRecord(option) || typeof option.id !== 'string' || typeof option.label !== 'string') continue;
@@ -743,11 +767,16 @@ function projectQuestion(raw: unknown): Question['value'] | undefined {
         ...(typeof option.consequence === 'string' ? { consequence: option.consequence } : {}),
       });
     }
+    const expires = isPlainRecord(raw.expires) && isFiniteNumber(raw.expires.minutes) && typeof raw.expires.default === 'string'
+      ? { minutes: raw.expires.minutes, default: raw.expires.default }
+      : undefined;
     return {
       question: raw.question,
       answerKind: 'single_choice',
       options,
       recommended: raw.recommended,
+      undoable: raw.undoable,
+      ...(expires === undefined ? {} : { expires }),
     };
   }
   return undefined;
@@ -1074,7 +1103,10 @@ function projectConversationItem(raw: unknown): PhoneConversationItem | undefine
         key: raw.key,
         id: raw.id,
         question,
+        ...(isFiniteNumber(raw.expiresAt) ? { expiresAt: raw.expiresAt } : {}),
         ...(typeof raw.answer === 'string' ? { answer: raw.answer } : {}),
+        ...(raw.answeredBy === 'owner' || raw.answeredBy === 'expiry' ? { answeredBy: raw.answeredBy } : {}),
+        ...(isFiniteNumber(raw.answeredAt) ? { answeredAt: raw.answeredAt } : {}),
         ...(raw.closed === true ? { closed: true as const } : {}),
       };
     }
@@ -1146,6 +1178,7 @@ function projectConversationItem(raw: unknown): PhoneConversationItem | undefine
         summary: raw.summary,
         phase: raw.phase as Extract<ConversationItem, { kind: 'card' }>['phase'],
         expiresAt: raw.expiresAt,
+        ...(isFiniteNumber(raw.decidedAt) ? { decidedAt: raw.decidedAt } : {}),
         ...(isFiniteNumber(raw.deadlineAt) ? { deadlineAt: raw.deadlineAt } : {}),
         ...(typeof raw.error === 'string' ? { error: 'Card action failed' } : {}),
         ...(typeof raw.runEnd === 'string' && CARD_RUN_ENDS.has(raw.runEnd)

@@ -24,6 +24,7 @@ export function worstCaseInstance(schema: ResultSchema): unknown {
     return worstCaseInstance(ranked[0]!);
   }
   switch (node.type) {
+    case 'boolean': return false;
     case 'string': return '\u0001'.repeat(node.maxLength as number);
     case 'integer': {
       const ends = [Math.ceil(node.minimum as number), Math.floor(node.maximum as number)];
