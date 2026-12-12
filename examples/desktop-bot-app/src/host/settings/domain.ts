@@ -65,6 +65,9 @@ function saveToolsetParams(params: unknown): SaveToolsetParams {
   if (!isRecord(value.config)) {
     throw new BridgeError('invalid_params', 'settings.saveToolset needs an object config');
   }
+  if (hasConnection(value.config)) {
+    throw new BridgeError('invalid_params', 'Connect this tool from Settings › Tools');
+  }
   // SAFETY: The bridge owns the envelope. The daemon validates the config before it can be persisted or used.
   return { ...envelope, config: value.config as unknown as SaveToolsetParams['config'] };
 }
@@ -229,6 +232,11 @@ class ToolsetReferenceError extends Error {
   }
 }
 
+function hasConnection(config: unknown): boolean {
+  return isRecord(config) && isRecord(config.mcpServers)
+    && Object.values(config.mcpServers).some(server => isRecord(server) && 'connectionId' in server);
+}
+
 /** The server names of a stored config that the SDK may not have validated yet. */
 function serverNames(config: unknown): string[] {
   return isRecord(config) && isRecord(config.mcpServers) ? Object.keys(config.mcpServers) : [];
@@ -263,6 +271,7 @@ export class McpToolsetsController {
     private readonly selectableProducts: readonly { id: string; label: string; description?: string }[] = [],
     private readonly lockedNames: readonly string[] = reservedIds,
     readonly defaultToolsetIds: readonly string[] = [],
+    private readonly onDisconnect?: (id: string, revision: string) => Promise<void>,
   ) {
     this.committedStatus = daemon.status().toolsets;
   }
@@ -349,7 +358,10 @@ export class McpToolsetsController {
         return {
           id, definitionRevision, lifecycle: state, ...details,
           exposure: config.exposure ?? 'direct',
-          servers: Object.entries(config.mcpServers).map(([name, { command, args = [], approveTools = [] }]) => ({ name, command, args, approveTools })),
+          ...(hasConnection(config) ? { connection: true } : {}),
+          servers: Object.entries(config.mcpServers).map(([name, server]) => 'connectionId' in server
+            ? { name, command: '', args: [], approveTools: [] }
+            : { name, command: server.command, args: server.args ?? [], approveTools: server.approveTools ?? [] }),
           observedTools: observedTools ?? null,
           usedByBots: bots.filter(bot => bot.toolsets?.includes(id)).map(({ id, name }) => ({ id, name })),
         };
@@ -415,8 +427,16 @@ export class McpToolsetsController {
     const bots = policy.bots();
     this.assertUnused(next, bots);
     this.assertSavedSelections(next, bots);
+    // A reviewed connection cannot be silently replaced by a command or attached to an existing Bot by id reuse.
+    const changed = changedToolsets(this.current, next);
+    for (const [id, entry] of Object.entries(changed)) {
+      const prior = this.current.toolsets[id];
+      if (prior && (hasConnection(prior.config) || hasConnection(entry.config))) {
+        throw new McpToolsetValidationError('mcp_toolset_reserved_server', 'Remove the existing toolset before replacing it');
+      }
+    }
     // Identify only what changed: every toolset already installed passed this check at start or when it was saved.
-    const externalEffect = await externalEffectRefusal(changedToolsets(this.current, next));
+    const externalEffect = await externalEffectRefusal(changed);
     if (externalEffect) throw externalEffect;
     const receipt = this.daemon.reloadMcpToolsets(daemonToolsets(next), sdkRevision);
     try {
@@ -432,7 +452,15 @@ export class McpToolsetsController {
       }
       throw error;
     }
-    return this.publish(next, receipt);
+    const previous = this.current;
+    const view = this.publish(next, receipt);
+    for (const [id, { config }] of Object.entries(previous.toolsets)) {
+      if (Object.hasOwn(next.toolsets, id)) continue;
+      for (const server of Object.values(config.mcpServers)) {
+        if ('connectionId' in server) await this.onDisconnect?.(id, server.connectionId);
+      }
+    }
+    return view;
   }
 
   reloadToolsets(): Promise<ToolsetRegistryView> {

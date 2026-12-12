@@ -43,6 +43,9 @@ const RUST_MIT_TEXT = new Set([
 // These Cargo archives omit the workspace license. Bind the reviewed upstream text to the
 // checkout revision recorded in each crates.io archive's .cargo_vcs_info.json.
 const WORKSPACE_NOTICES = new Map([
+  // The Windows webview2-com, -sys and -macros archives omit LICENSE (identical at both revisions).
+  ['https://github.com/wravery/webview2-rs', ['webview2-rs.txt', ['edc2caf886175ccaebe86078c9cfe1ae2a187328',
+    'dffa41a8a46d3f5565eefbff2de57d38d399f158']]],
   ['https://github.com/Nugine/simd', ['nugine-simd.txt', ['d74c030d9dc4f3cae02146d1f497ff62726ef09a']]],
   ['https://github.com/madsmtm/objc2', ['objc2.md', ['b4167b582b2f75f9a1be75495c41b765344fd03c',
     '8852b424193ca41602281b3d7540d7c8ed51e49a', 'd7d2fa23ceaa5e6096c923b081040e5d81b3b9df',

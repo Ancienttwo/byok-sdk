@@ -31,6 +31,10 @@ export type {
   HostReservedToolsetServerConfig,
   HostReservedToolsetConfig,
   McpToolsetConfig,
+  McpRemoteClient,
+  McpToolsetConnection,
+  McpToolsetConnectionRef,
+  McpToolsetConnectionResolver,
   McpToolsetLifecycleState,
   McpToolsetObservation,
   McpToolsetObservedTools,
@@ -712,11 +716,11 @@ export {
   type SignInView,
 } from './accounts/account-sign-in.js';
 export {
+  connectMcpStdio,
   McpRemoteOAuth,
   type McpAuthorizationEvent,
   type McpAuthorizationResult,
   type McpAuthorizeOptions,
-  type McpRemoteClient,
   type McpRemoteConnectionState,
   type McpRemoteOAuthOptions,
 } from './daemon/remote-mcp-oauth.js';

@@ -1,3 +1,20 @@
+export interface ToolsConnectParams {
+  /** Opaque lookup key and reviewed revision, never a credential. */
+  readonly key: string;
+  readonly revision: string;
+}
+
+export interface ToolConnection extends ToolsConnectParams {
+  readonly kind: 'oauth' | 'key';
+  /** The approved endpoint or local program shown for review. */
+  readonly target: string;
+  readonly connected?: boolean;
+}
+
+export type ToolsConnectResult =
+  | { readonly ok: true; readonly id: string }
+  | { readonly ok: false; readonly code: string };
+
 /** Where a found tool lives: the person's own Claude or Codex set-up (#2896). */
 export type FoundToolSource = 'claude' | 'codex';
 
@@ -5,12 +22,13 @@ export type FoundToolSource = 'claude' | 'codex';
  * One skill folder or MCP server found in the person's own AIs.
  * - `importable`: one button adds it to this app.
  * - `added`: this app already has it (same folder, or same id with the same program).
- * - `needs_key`: a local program that reads keys from its environment; the app cannot pass keys to a tool yet.
- * - `remote`: a server on the internet (HTTP); the app cannot connect to one yet.
+ * - `needs_key`: a local program needing a key. Only a reviewed connection can be added.
+ * - `remote`: an HTTP server. Only a reviewed connection can be added.
  * - `needs_program`: a local server whose program (`npx`, `uvx`, …) is not on this computer's `PATH`.
  * - `unsupported`: anything else (no usable name, switched off, unreadable entry).
  */
 export interface FoundTool {
+  readonly connection?: ToolConnection;
   readonly key: string;
   readonly kind: 'skill' | 'mcp';
   readonly source: FoundToolSource;
@@ -88,8 +106,11 @@ export interface CatalogInstallProgress {
  * - `needs_program`: this computer lacks something the skill runs (`missing`); `install` describes what the Host can do.
  */
 export interface CatalogEntryView {
+  /** The previously approved program changed or disappeared. Remove its toolset before installing a replacement. */
+  readonly connectionChanged?: boolean;
+  readonly connection?: ToolConnection;
   readonly id: string;
-  readonly kind: 'skill';
+  readonly kind: 'skill' | 'mcp';
   readonly category: CatalogCategory;
   readonly publisher: CatalogPublisher;
   /** Its publisher is who it says: an official source this repository pins by content. */
@@ -98,7 +119,7 @@ export interface CatalogEntryView {
   readonly featured: boolean;
   /** When the catalog took it in (YYYY-MM-DD); 新上架 lists the ones from the last 30 days. */
   readonly addedOn: string;
-  readonly status: 'added' | 'addable' | 'needs_program';
+  readonly status: 'added' | 'addable' | 'needs_program' | 'remote' | 'needs_key';
   /** What this computer still lacks for the skill; empty unless `needs_program`. */
   readonly missing: readonly CatalogMissing[];
   readonly install?: CatalogInstallPlan;

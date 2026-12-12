@@ -254,6 +254,10 @@ export function admitOfferLimits(
     decline({ reason: resolvedMcp.reason, retryable: true });
     return undefined;
   }
+  if (resolvedMcp?.connections.size && (payload.nativeSessions !== undefined || offeredPreparation(payload) !== undefined)) {
+    decline({ reason: 'Host MCP connections require an ordinary task gateway', retryable: false, code: 'unsupported_input' });
+    return undefined;
+  }
   const searchToolset = requiredToolsets?.find((id) => snapshot?.toolsets.get(id)?.exposure === 'search');
   if (searchToolset !== undefined && resolvedMcp?.ok) {
     if (payload.nativeSessions !== undefined || offeredPreparation(payload) !== undefined) {

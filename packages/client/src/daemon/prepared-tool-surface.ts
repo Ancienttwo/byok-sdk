@@ -214,6 +214,10 @@ export async function resolvePreparedToolBinding(
       );
     }
     for (const [serverName, server] of Object.entries(toolset.mcpServers)) {
+      if ('connectionId' in server) {
+        return refuse('unsupported_input', 'required_toolset_connection',
+          `prepared inputs cannot use Host connections for MCP toolset ${JSON.stringify(toolsetId)}`);
+      }
       if (isMcpHttpServerConfig(server)) {
         return refuse(
           'unsupported_input',
