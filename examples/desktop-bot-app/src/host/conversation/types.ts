@@ -1,5 +1,6 @@
 import type { DreamRecord } from '@byok-sdk/bot-collaboration/host-kit';
 import type { ModelChoice, RolePreset } from './catalog.ts';
+import type { TopicNeedsYou } from '../groups/budget.ts';
 import type { ThreadGroup } from '../threads/project.ts';
 import type { BotView, ThreadView } from './view.ts';
 
@@ -11,8 +12,10 @@ export interface BoardView {
   readonly models: readonly ModelChoice[];
   /** All: every listed Bot's threads that are not idle, in status groups. */
   readonly groups: readonly ThreadGroup[];
-  /** How many threads need the owner (All's badge). */
+  /** How many threads and topics need the owner (All's badge). */
   readonly needsYou: number;
+  /** Unarchived topics needing owner action (e.g. spend reached 80 % of budget), newest first. */
+  readonly topicNeedsYou?: readonly TopicNeedsYou[];
   /** The selected Bot's threads in status groups (the Threads tab); absent when no Bot is selected or it is unknown. */
   readonly bot?: { readonly botId: string; readonly groups: readonly ThreadGroup[] };
   /** The selected thread's conversation; absent without a Bot, or when the Bot has no such thread. */

@@ -224,5 +224,8 @@ describe('desktop bridge', () => {
     expect(contract.hostMethods).toContain('keys.profilesChanged');
     expect(contract.rendererMethods).not.toContain('keys.profilesChanged');
     expect(contract.mainMethods).not.toContain('keys.profilesChanged');
+    expect(contract.rendererMethods).toContain('topic.setBudget');
+    expect(contract.hostMethods).toContain('topic.setBudget');
+    expect(contract.mainMethods).not.toContain('topic.setBudget');
   });
 });

@@ -13,6 +13,7 @@ export const REMOTE_BRIDGE_METHODS = Object.freeze([
   'thread.act', 'thread.report', 'thread.retryReportBlock',
   'routine.list', 'routine.setLifecycle',
   'group.list', 'group.view', 'group.save', 'group.archive', 'group.topic', 'group.post', 'group.pinTopic', 'group.archiveTopic',
+  'topic.setBudget',
   'activity.cards', 'activity.card', 'activity.approve', 'activity.reject',
   'watch.view', 'watch.setState', 'usage.view',
 ] as const satisfies readonly (keyof HostMethods & RendererMethod)[]);
@@ -106,6 +107,7 @@ const PHONE_EXCLUDED_SETUP_HINTS = {
   'group.post': 'desktop',
   'group.pinTopic': 'desktop',
   'group.archiveTopic': 'desktop',
+  'topic.setBudget': 'desktop',
   'watch.view': 'settings.connectors',
   'watch.setState': 'settings.connectors',
   'usage.view': 'settings.usage',

@@ -124,7 +124,7 @@ describe('PHONE_REMOTE_METHODS gate & thread.act restriction', () => {
     for (const excluded of [
       'thread.cancelCard', 'bot.save', 'bot.setAutonomy', 'bot.archive',
       'routine.list', 'routine.setLifecycle',
-      'group.list', 'group.save',
+      'group.list', 'group.save', 'topic.setBudget',
       'watch.view', 'watch.setState',
       'usage.view',
       'thread.clear', 'thread.rename', 'thread.close', 'thread.reopen', 'thread.forward', 'thread.retryReportBlock',
@@ -136,7 +136,7 @@ describe('PHONE_REMOTE_METHODS gate & thread.act restriction', () => {
         setupHint: expect.any(String),
       });
     }
-    expect(REMOTE_BRIDGE_METHODS.filter(method => !phoneAllowed.has(method))).toHaveLength(27);
+    expect(REMOTE_BRIDGE_METHODS.filter(method => !phoneAllowed.has(method))).toHaveLength(28);
     await expect(phone.call('constructor', undefined)).resolves.toMatchObject({ ok: false, code: 'unknown_method' });
     expect(handler).not.toHaveBeenCalled();
   });
