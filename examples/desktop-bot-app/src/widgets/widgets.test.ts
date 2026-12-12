@@ -206,7 +206,8 @@ describe('arguments', () => {
 describe('snapshots', () => {
   const [bar] = priceTrend.bars;
   const asOf = '2026-11-27';
-  const priced = { asOf, currency: 'HKD' };
+  const subject = { code: 'A', name: 'A' };
+  const priced = { asOf, subject, currency: 'HKD' };
   const scaled = { ...priced, unit: 'million' };
   const reportKind = 'income_statement';
   const current = { periodEnd: asOf, periodType: 'FY' };
@@ -219,13 +220,13 @@ describe('snapshots', () => {
     values: { roe: { current: 1, previous: null } },
   };
   const comparisonProps = { metrics: ['roe', 'pb'] };
-  const [subject] = relativeTrend.series;
-  const withSeries = (values: (number | null)[]) => ({ ...relativeTrend, series: [{ ...subject, values }] });
+  const [series] = relativeTrend.series;
+  const withSeries = (values: (number | null)[]) => ({ ...relativeTrend, series: [{ ...series, values }] });
   const event = (date: string) => ({ date, type: 'split', title: '', terms: '' });
   const period = (periodEnd: string) => ({ periodEnd, revenue: 1, parentNetIncome: 1 });
 
   it.each<[string, FinanceComponent, unknown, string[]]>([
-    ['an undeclared member', 'shareholding', { asOf, holders: [], totalHolders: 0, note: '' }, ['/note additionalProperties']],
+    ['an undeclared member', 'shareholding', { asOf, subject, holders: [], totalHolders: 0, note: '' }, ['/note additionalProperties']],
     ['an empty declared metric ID', 'peer_comparison', {
       ...peers, subject: 'A', companies: [{ code: 'A', name: '' }], metrics: [{ ...roeMetric, id: '' }], values: { '': { A: 1 } },
     }, ['/metrics/0/id minLength', '/values/ propertyNames']],
@@ -244,7 +245,7 @@ describe('snapshots', () => {
     ['a relative series that does not line up', 'relative_trend', withSeries([1]), ['/series/0/values misaligned']],
     ['a relative series without a base', 'relative_trend', withSeries(relativeTrend.dates.map((_, index) => index === 0 ? null : 1)), ['/series/0/values/0 base']],
     ['periods out of order', 'financial_trend', { ...priced, periods: [period('2025-12-31'), period('2024-12-31')] }, ['/periods/1/periodEnd order']],
-    ['events out of order', 'event_timeline', { asOf, events: [event('2026-01-01'), event('2026-01-02')] }, ['/events/1/date order']],
+    ['events out of order', 'event_timeline', { asOf, subject, events: [event('2026-01-01'), event('2026-01-02')] }, ['/events/1/date order']],
     ['a missing metric and a missing company', 'peer_comparison', {
       ...peers, values: { roe: peers.values.roe, pe_ttm: { HBLH: 1, KWNE: 1, PRLR: 1, TMSQ: 1 } },
     }, ['/values/dividend_yield missing-key', '/values/pe_ttm/LNTU missing-key']],
@@ -312,18 +313,18 @@ describe('snapshots', () => {
 
   it('reports an invalid snapshot as invalid even when it is over the byte cap', () => {
     const holders = [{ name: 'x'.repeat(WIDGET_LIMITS.itemBytes), heldPercent: 1, heldShares: 1 }];
-    expect(snapshotIssues('shareholding', { asOf, holders, totalHolders: 1 })).toEqual(['SNAPSHOT_INVALID', '/holders/0/name maxLength']);
+    expect(snapshotIssues('shareholding', { asOf, subject, holders, totalHolders: 1 })).toEqual(['SNAPSHOT_INVALID', '/holders/0/name maxLength']);
   });
 
   it('limits the depth of the selected snapshot, not of the tool result around it', () => {
-    const payload = { deep: nested(100_000), snapshot: { asOf, holders: [], totalHolders: 0 } };
+    const payload = { deep: nested(100_000), snapshot: { asOf, subject, holders: [], totalHolders: 0 } };
     const at = (pointer: string) => render({ component: 'shareholding', props: {}, snapshotRef: { ...ref, pointer } }, payload);
     expect(at('/snapshot').ok).toBe(true);
     expect(summary(at('/deep'))).toEqual(['SNAPSHOT_INVALID', `/deep${'/0'.repeat(8)} too-deep`]);
   });
 
   it.each<[string, FinanceComponent, unknown]>([
-    ['array', 'relative_trend', { ...relativeTrend, series: [{ ...subject, values: Array.from({ length: 200_000 }, () => 'x') }] }],
+    ['array', 'relative_trend', { ...relativeTrend, series: [{ ...series, values: Array.from({ length: 200_000 }, () => 'x') }] }],
     ['record', 'statement_chart', {
       ...scaled, reportKind, metrics: [revenueMetric],
       periods: [{ ...current, metrics: Object.fromEntries(Array.from({ length: 200_000 }, (_, index) => [`k${index}`, 'x'])) }],
@@ -348,7 +349,7 @@ describe('snapshots', () => {
   });
 
   it('follows RFC 6901 escapes and array indexes, and refuses a malformed pointer', () => {
-    const snapshot = { asOf, holders: [], totalHolders: 0 };
+    const snapshot = { asOf, subject, holders: [], totalHolders: 0 };
     const at = (pointer: string) =>
       buildWidgetItem({ component: 'shareholding', props: {}, snapshotRef: { ...ref, pointer } } as FinanceModelArgs, first, { 'a/b~c': [snapshot] }).ok;
     expect(['/a~1b~0c/0', '/a~1b~0c/00', '/a~1b~0c/length', 'a~1b~0c/0', '/a~1b~2c/0'].map(at)).toEqual([true, false, false, false, false]);

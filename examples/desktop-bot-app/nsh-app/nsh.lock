@@ -9,10 +9,10 @@
     },
     {
       "name": "fin-ui",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "source": "crates.io",
-      "checksum": "sha256-2281e609b781823d64497e6e96969666213a622eb749b2e82b938edb5ea39000",
-      "dir": "fin-ui/0.2.1",
+      "checksum": "sha256-c853aecbf5f7f11bf8c5703b1a03e4a82596782274e516d77462a4028f229bb8",
+      "dir": "fin-ui/0.3.0",
       "module": "fin-ui"
     },
     {

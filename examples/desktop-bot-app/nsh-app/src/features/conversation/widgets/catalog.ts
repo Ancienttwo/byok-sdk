@@ -110,6 +110,10 @@ export function componentName(component: string): string {
 export const metaText = (props: { code?: string; asOf?: string }) =>
   [props.code, props.asOf && t("widget.asOf", { date: props.asOf })].filter(Boolean).join(" · ");
 
+/** A single-subject snapshot's security; `peer_comparison` keeps `subject` as the code of one of its companies. */
+const subjectCode = ({ snapshot }: FinanceItem): string | undefined =>
+  "subject" in snapshot && typeof snapshot.subject === "object" ? snapshot.subject.code : undefined;
+
 const WIDTHS = { sm: "max-w-sm", md: "max-w-xl", lg: "max-w-3xl" } as const;
 
 /** True when this renderer draws the item; otherwise its card is `upgrade_required` (ADR-053 D7.2). */
@@ -124,7 +128,9 @@ export function frameOf(item: HostItem): { title: string; meta: string; width: s
     const known = isDrawnComponent(item.component) || isFinanceComponent(item.component);
     return { title: known ? componentName(item.component) : t("widget.component.unknown"), meta: "", width: WIDTHS.md };
   }
-  const { title, code, size, layout } = item.props;
+  const { title, size, layout } = item.props;
+  // A finance card names its security only from the bound snapshot, never from model-written props (ADR-068 D3.5).
+  const code = isFinance(item) ? subjectCode(item) : item.props.code;
   const asOf = item.snapshot === null ? item.props.asOf : item.source.asOf;
   return {
     title: title || componentName(item.component),

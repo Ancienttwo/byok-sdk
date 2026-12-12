@@ -163,9 +163,10 @@ export function financeEvidence(item: FinanceItem): ReportEvidenceNumber[] {
 /** Subject codes fit the envelope summary: 1 to 24 characters. */
 const SUBJECT = /^[A-Za-z0-9.:_-]{1,24}$/;
 
-/** The codes a finance widget is about: its own `code`, and each company of a comparison or table. */
+/** The codes a finance widget is about, from its snapshot only: its `subject`, and each company of a comparison or table. */
 function subjectsOf(item: FinanceItem): string[] {
-  const codes = [item.props.code];
+  const { snapshot } = item;
+  const codes = 'subject' in snapshot ? [typeof snapshot.subject === 'string' ? snapshot.subject : snapshot.subject.code] : [];
   if (item.component === 'peer_comparison' || item.component === 'metric_table') codes.push(...item.snapshot.companies.map(company => company.code));
   if (item.component === 'change_list') codes.push(...item.snapshot.items.map(entry => entry.code));
   return codes.filter((code): code is string => code !== undefined && SUBJECT.test(code));

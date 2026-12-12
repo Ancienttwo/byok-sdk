@@ -785,13 +785,15 @@ describe('the default number evidence', () => {
   async function checker() {
     const { store } = await openStore();
     const statement = fixture('w02');
+    // The exempt subject code comes from the bound snapshot only, never from model-written props (ADR-068 D3.5).
+    const statementSnapshot = (statement.payload as { statement: object }).statement;
     let next = 0;
     return (markdown: string, only?: readonly string[]) => {
       const caller = turn(`t${++next}`);
       const blocks = [
         cite('b_compare', 'metric_compare', renderFixture(store, caller, 'w01')),
         cite('b_peers', 'peer_comparison', renderFixture(store, caller, 'w08')),
-        cite('b_statement', 'statement_chart', render(store, caller, { ...statement.args, props: { ...statement.args.props, code: '00700' } } as ModelArgs, statement.payload)),
+        cite('b_statement', 'statement_chart', render(store, caller, statement.args, { statement: { ...statementSnapshot, subject: { code: '00700', name: 'Tencent' } } })),
       ].filter(block => only === undefined || only.includes(block.blockId));
       const outcome = composeReport(reportOver(blocks, markdown), caller, defaultReportExtensions(store));
       if (outcome.ok) return null;
@@ -802,7 +804,7 @@ describe('the default number evidence', () => {
   }
 
   // metric_compare (HKD million): revenue 48,210 vs 44,875; net income 6,742 vs 6,105; gross margin 39.29% vs 37.93%.
-  // peer_comparison: ROE 14.2% and P/E 11.4 for HBLH, five companies. statement_chart: code 00700.
+  // peer_comparison: ROE 14.2% and P/E 11.4 for HBLH, five companies. statement_chart: subject code 00700 from its snapshot.
   it.each([
     ['plain, with separators and a trailing zero', 'Revenue 48,210 against 44,875; 48210.0 in full.'],
     ['rounded percent', 'Gross margin 39.3%, or 39%, after 37.9%.'],

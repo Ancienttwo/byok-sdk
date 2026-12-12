@@ -14,7 +14,7 @@
     "icons:sync": "node scripts/sync-icons.mjs"
   },
   "dependencies": {
-    "@aimpact-inc/fin-ui-spec": "0.2.1",
+    "@aimpact-inc/fin-ui-spec": "0.3.0",
     "@byok-sdk/client": "workspace:*",
     "@byok-sdk/core": "workspace:*",
     "@byok-sdk/bot-collaboration": "workspace:*",

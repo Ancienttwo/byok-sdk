@@ -79,11 +79,10 @@ const linkValue = z.strictObject({ label, url: z.string().max(L.urlChars) });
 
 const common = {
   title: label.optional(),
-  code: label.optional(),
   size: z.enum(['sm', 'md', 'lg']).optional(),
   layout: z.enum(['compact', 'full']).optional(),
 };
-const baseCommon = { ...common, asOf: isoDate.optional() };
+const baseCommon = { ...common, code: label.optional(), asOf: isoDate.optional() };
 
 // Base catalog (D7.3)
 
@@ -235,9 +234,12 @@ export const BASE_PROPS = {
  */
 const F = FIN_UI_LIMITS;
 
-/** No number, no `asOf` and no `metrics`: a finance widget's figures and their date come only from its snapshot. */
+/**
+ * No number, no `asOf`, no `metrics` and no code: a finance widget's figures, their date and the security they are about
+ * (`subject`) come only from its snapshot (ADR-068 D3.5).
+ */
 const financeCommon = z.strictObject(common).describe(
-  'Display options only (optional title, code, size, layout); no asOf, no metrics, and no figures.',
+  'Display options only (optional title, size, layout); no asOf, no code, no metrics, and no figures.',
 );
 
 export const FINANCE_PROPS = {
@@ -320,7 +322,7 @@ function catalogOf<Args extends ModelArgs>(components: readonly Component[]): Ca
       ...envelope,
       replaces: envelope.replaces.describe('The id of an existing widget of the same component to update in place.'),
       component: z.enum(components.map(({ name }) => name)),
-      props: z.union(propsBranches).describe(`The props of the chosen component; each schema is titled with its components.${finance.length === 0 ? '' : ` Snapshot-bound components (those taking snapshotRef) have no asOf and no figures: their date and figures come from the snapshot. Only metric_compare takes props.metrics (${F.COMPARE_METRICS_MIN} to ${F.COMPARE_METRICS_MAX} unique metric id strings from the snapshot); price_trend also takes optional overlay and indicator; all other snapshotRef components take only optional title, code, size, layout (never metrics or asOf).`}`),
+      props: z.union(propsBranches).describe(`The props of the chosen component; each schema is titled with its components.${finance.length === 0 ? '' : ` Snapshot-bound components (those taking snapshotRef) have no asOf and no figures: their date and figures come from the snapshot. Only metric_compare takes props.metrics (${F.COMPARE_METRICS_MIN} to ${F.COMPARE_METRICS_MAX} unique metric id strings from the snapshot); price_trend also takes optional overlay and indicator; all other snapshotRef components take only optional title, size, layout (never code, metrics or asOf).`}`),
       ...(finance.length === 0 ? {} : {
         snapshotRef: snapshotRef.optional().describe(
           `Where the figures come from: the exact server, tool and input of a data tool call made earlier in this task, and an optional JSON Pointer into its result. Required for ${finance.join(', ')}; not allowed for any other component.`,
