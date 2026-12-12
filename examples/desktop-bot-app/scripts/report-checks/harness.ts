@@ -25,7 +25,7 @@ import scenarioFile from './scenarios.json' with { type: 'json' };
 import type { ToolBytes, ToolsListMeasurement } from './tools-list.ts';
 
 export type Handlers = ComposedDomains['handlers'];
-export type ObservationSource = Pick<Daemon, 'readTaskMcpObservations' | 'waitForTaskMcpObservations'>;
+export type ObservationSource = Pick<Daemon, 'readTaskMcpObservations' | 'waitForTaskMcpObservations' | 'whenTaskSettled'>;
 /** The Host store's stored reports: the gen-ui record behind each `thread.report` read (citations, bindings, evidence). */
 export type ReportReader = Pick<HostStore, 'report'>;
 export type Locale = 'en' | 'zh-Hans';
@@ -382,12 +382,16 @@ export interface TurnRecord {
   readonly turnId: string;
   readonly taskIds: readonly string[];
   readonly elapsedMs: number;
-  /** `replied`, `timeout`, or K8's conclusion of a Turn that ended without a reply (`failed`, `cancelled`, `no_reply`, ...). */
+  /** `replied`, `timeout`, `send_refused` (the Host refused the send; `reason` has its message), or K8's conclusion of a Turn that ended without a reply (`failed`, `cancelled`, `no_reply`, ...). */
   readonly conclusion: string;
   readonly reason?: string;
   readonly reply?: string;
   /** Whether a follower saw each task's index active and then closed, without an overflow. */
   readonly observationComplete: boolean;
+  /** The thread's K8 state after the Turn: `closed` when the Turn resolved its own executor thread. */
+  readonly threadState?: string;
+  /** How long the harness waited after the Turn for its tasks' runtime disposal, and whether every task settled in time. */
+  readonly settle?: { readonly ms: number; readonly settled: boolean };
   readonly mcpCalls: readonly McpCall[];
   readonly counts: {
     readonly dataCalls: number;
@@ -463,11 +467,41 @@ const workingOf = (items: readonly ConversationItem[], turnId: string) =>
   items.find((item): item is Extract<ConversationItem, { kind: 'working' }> => item.kind === 'working' && item.turnId === turnId);
 
 /** Sends one prompt and waits until K8 ends its Turn, or cancels it at the deadline; then records it. */
+/**
+ * Waits for each task's runtime disposal. K8 concludes a Turn before the daemon disposes its runtime, and the agent-home
+ * execution lease lasts until then: a next Turn sent sooner is declined (`active execution lease`), which no user sees
+ * after reading a reply, so the harness waits rather than score that decline against the model.
+ */
+async function settleTasks(daemon: ObservationSource, taskIds: readonly string[]): Promise<TurnRecord['settle']> {
+  if (taskIds.length === 0) return undefined;
+  const started = Date.now();
+  const signal = AbortSignal.timeout(SETTLE_TIMEOUT_MS);
+  const settled = await Promise.all(taskIds.map(taskId => daemon.whenTaskSettled(taskId, { signal }).then(() => true, () => false)));
+  return { ms: Date.now() - started, settled: settled.every(Boolean) };
+}
+
+const SETTLE_TIMEOUT_MS = 120_000;
+
+function sendRefused(turn: number, prompt: string, message: string): TurnRecord {
+  const none = { calls: 0, accepted: 0, refused: 0 };
+  return {
+    turn, prompt, turnId: '', taskIds: [], elapsedMs: 0, conclusion: 'send_refused', reason: message, observationComplete: false, mcpCalls: [],
+    counts: { dataCalls: 0, renderWidget: none, composeReport: none, patchReport: countPatchReportCalls([]), readReport: countReadReportCalls([]) },
+    refusals: [], figureRefusals: [], readReportRawKeys: [], widgets: [], reports: [],
+  };
+}
+
 export async function runTurn({ handlers, daemon, botId, threadId, turn, prompt, timeoutMs, pollMs = 250, reportReader }: TurnOptions): Promise<TurnRecord> {
   const itemsOf = async () => (await handlers['board.view']({ botId, threadId })).thread?.items ?? [];
   const before = new Map((await itemsOf()).map(item => [item.key, item]));
   const started = Date.now();
-  const { turnId } = await handlers['thread.send']({ actionId: randomUUID(), botId, threadId, text: prompt });
+  let turnId: string;
+  try {
+    ({ turnId } = await handlers['thread.send']({ actionId: randomUUID(), botId, threadId, text: prompt }));
+  } catch (error) {
+    // The send refusal is the Turn's result (`thread_closed: ...` after a Turn resolved its thread); the run goes on.
+    return sendRefused(turn, prompt, error instanceof Error ? error.message : String(error));
+  }
   const stop = new AbortController();
   const followers = new Map<string, ReturnType<typeof followObservations>>();
   let items: readonly ConversationItem[] = [];
@@ -495,6 +529,8 @@ export async function runTurn({ handlers, daemon, botId, threadId, turn, prompt,
     await Promise.all([...followers.values()].map(({ done }) => done));
   }
   const elapsedMs = Date.now() - started;
+  const settle = await settleTasks(daemon, [...followers.keys()]);
+  const threadState = (await handlers['board.view']({ botId, threadId })).thread?.thread?.state;
 
   const fresh = items.filter(item => !before.has(item.key));
   const end = fresh.find((item): item is Extract<ConversationItem, { kind: 'ended' }> => item.kind === 'ended' && item.end.turnId === turnId);
@@ -528,6 +564,8 @@ export async function runTurn({ handlers, daemon, botId, threadId, turn, prompt,
     ...(end?.end.reason === undefined ? {} : { reason: end.end.reason }),
     ...(reply === '' ? {} : { reply }),
     observationComplete: followers.size > 0 && [...followers.values()].every(({ state }) => state.active && state.closed && !state.incomplete),
+    ...(threadState === undefined ? {} : { threadState }),
+    ...(settle === undefined ? {} : { settle }),
     mcpCalls: calls,
     counts: {
       dataCalls: calls.filter(call => call.server === FIXTURE_TOOLSET_ID).length,
