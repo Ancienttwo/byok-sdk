@@ -625,7 +625,9 @@ it('ADR-0082: answers overdue expiring questions on recovery, lets owner answers
     { kind: 'diff' as const, ref: 'abc1234', note: 'core change' },
     { kind: 'test' as const, ref: 'vitest: 8 passed' },
   ];
-  await finish(workTurn, { resolve_thread: [{ threadId, evidence }] });
+  // The offered schema has no resolve_thread, so the device refuses the submission and the Turn fails; K8 stores nothing.
+  await (await running(workTurn)).finish({ resolve_thread: [{ threadId, evidence }] });
+  await vi.waitFor(async () => { await bot.drain(); expect(bot.snapshot().turns[workTurn]?.status).toBe('failed'); }, { timeout: 5000 });
   expect(bot.snapshot().threads[threadId]).toMatchObject({ state: 'open' });
   expect(bot.snapshot().threads[threadId]).not.toHaveProperty('evidence');
 });
