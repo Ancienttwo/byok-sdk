@@ -1,0 +1,248 @@
+/**
+ * gen-ui items for the nsh-app tests: widget and report surfaces as the Host's projection reads them, written out with
+ * the ids its translators assign (`root`, then `c1`, `c2`, … for a base widget; `f<rev>` bound to `/bindings/d<rev>` for
+ * a finance widget; layout element ids for a report). Test use only.
+ */
+import { FINANCE_CATALOG_ID } from "@aimpact-inc/fin-ui-spec/adapters";
+import type { SurfaceReadEnvelope } from "@aimpact-inc/gen-ui-host";
+import type { ReportSurfaceRead, ReportViewItem, WidgetViewItem } from "../../../../../src/host/genui/wire.ts";
+
+const STANDARD_CATALOG_ID = "aimpact-inc/gen-ui/standard/v1";
+
+type Component = { readonly id: string; readonly component: string; readonly [prop: string]: unknown };
+type BlockStatus = "ready" | "partial" | "empty" | "degraded" | "failed";
+
+interface SurfaceData {
+  readonly bindings?: Readonly<Record<string, unknown>>;
+  readonly status?: Readonly<Record<string, BlockStatus>>;
+  readonly ui?: Readonly<Record<string, unknown>>;
+}
+
+export function surfaceOf(itemKey: string, rev: number, components: readonly Component[], data: SurfaceData = {}): SurfaceReadEnvelope {
+  return {
+    kind: "surface",
+    rev,
+    substitutedBlocks: [],
+    createSurface: {
+      version: "1.0",
+      createSurface: {
+        surfaceId: `${itemKey}.r${rev}`,
+        catalogId: STANDARD_CATALOG_ID,
+        sendDataModel: false,
+        components,
+        dataModel: { bindings: data.bindings ?? {}, status: data.status ?? {}, ui: data.ui ?? {} },
+      },
+    },
+  };
+}
+
+export type WidgetFixture = Omit<WidgetViewItem, "folded">;
+
+const widget = (key: `w${number}`, rev: number, components: readonly Component[], extra: Partial<Pick<WidgetFixture, "actions" | "acceptedActions">> & SurfaceData = {}): WidgetFixture => ({
+  kind: "widget",
+  key,
+  rev,
+  surface: surfaceOf(key, rev, components, extra),
+  actions: extra.actions ?? {},
+  ...(extra.acceptedActions === undefined ? {} : { acceptedActions: extra.acceptedActions }),
+});
+
+/** A transcript row of a widget fixture. */
+export const widgetRow = (item: WidgetFixture, folded = false): WidgetViewItem => ({ ...item, folded });
+
+/** w22: a progress card; rev 2 moves it on. */
+export const progress = (rev: 1 | 2): WidgetFixture =>
+  widget("w22", rev, [
+    { id: "c1", component: "Progress", label: "Backfilling five years of daily bars", fraction: rev === 1 ? 0.35 : 0.6 },
+    { id: "c2", component: "Text", variant: "caption", text: rev === 1 ? "35% done" : "60% done" },
+    { id: "c3", component: "Column", children: ["c1", "c2"] },
+    { id: "root", component: "Card", title: "Backfill", child: "c3" },
+  ]);
+
+/** w20: a single choice; its submit is `a2ui-w20-c2-submit`. */
+export const CHOICE = widget(
+  "w20",
+  1,
+  [
+    {
+      id: "c1",
+      component: "ChoicePicker",
+      label: "How often should the report arrive?",
+      selectionMode: "single",
+      options: [
+        { label: "Weekly, Monday open", value: "weekly" },
+        { label: "Monthly, first trading day", value: "monthly" },
+      ],
+      value: { "@path": "/ui/choice" },
+    },
+    {
+      id: "c2",
+      component: "Form",
+      children: ["c1"],
+      submitLabel: "Save",
+      action: { event: { name: "report.frequency", context: { choice: { "@path": "/ui/choice" } } } },
+    },
+    { id: "root", component: "Card", title: "Report frequency", child: "c2" },
+  ],
+  { ui: { choice: "" }, actions: { "report.frequency": { label: "Save" } } },
+);
+
+/** w18: a destructive action with the Bot's confirmation text. */
+export const REMOVE = widget(
+  "w18",
+  1,
+  [
+    { id: "c1", component: "Confirm", title: "Remove from watchlist", message: "HBLH leaves the watchlist.", confirmLabel: "Remove", action: { event: { name: "watchlist.remove" } } },
+    { id: "root", component: "Card", title: "Watchlist", child: "c1" },
+  ],
+  {
+    actions: {
+      "watchlist.remove": {
+        label: "Remove",
+        destructive: true,
+        confirm: { title: "Remove HBLH?", body: "It leaves the watchlist and its alerts stop.", confirmLabel: "Remove", cancelLabel: "Keep" },
+      },
+    },
+  },
+);
+
+/** w17: a table under its card's title. */
+export const CONNECTION = widget("w17", 1, [
+  {
+    id: "c1",
+    component: "Table",
+    columns: [{ label: "Field", align: "start" }, { label: "Value", align: "start" }],
+    rows: [
+      [{ valueText: "Source" }, { valueText: "findata" }],
+      [{ valueText: "Status" }, { valueText: "Connected" }],
+    ],
+  },
+  { id: "root", component: "Card", title: "Data connection", child: "c1" },
+]);
+
+/** w30: tabs whose selected tab is reader state; rev 2 keeps both tabs, rev 3 has one. */
+export const tabbed = (rev: 1 | 2 | 3): WidgetFixture =>
+  widget("w30", rev, [
+    { id: "c1", component: "Text", text: `Overview text, rev ${rev}` },
+    { id: "c2", component: "Column", children: ["c1"] },
+    { id: "c3", component: "Text", text: `Detail text, rev ${rev}` },
+    { id: "c4", component: "Column", children: ["c3"] },
+    { id: "c5", component: "Tabs", tabs: rev === 3 ? [{ title: "Overview", child: "c2" }] : [{ title: "Overview", child: "c2" }, { title: "Detail", child: "c4" }] },
+    { id: "root", component: "Card", title: "Coverage", child: "c5" },
+  ]);
+
+const SUBJECT = { code: "HBLH", name: "Harbourline Holdings" };
+const FY2025 = { periodEnd: "2025-12-31", periodType: "FY" } as const;
+const FY2024 = { periodEnd: "2024-12-31", periodType: "FY" } as const;
+
+/** fin-ui `metric_compare` and `statement_chart` snapshots, HKD million. */
+export const COMPARE_SNAPSHOT = {
+  asOf: "2026-03-27", subject: SUBJECT, currency: "HKD", unit: "million", reportKind: "income_statement",
+  current: FY2025,
+  previous: FY2024,
+  metrics: [
+    { id: "revenue", label: "Revenue", kind: "amount" },
+    { id: "parent_net_income", label: "Net income attributable to parents", kind: "amount" },
+    { id: "gross_margin", label: "Gross margin", kind: "percent" },
+  ],
+  values: {
+    revenue: { current: 48210, previous: 44875 },
+    parent_net_income: { current: 6742, previous: 6105 },
+    gross_margin: { current: 39.29, previous: 37.93 },
+  },
+};
+
+export const STATEMENT_SNAPSHOT = {
+  asOf: "2026-03-27", subject: SUBJECT, currency: "HKD", unit: "million", reportKind: "income_statement",
+  metrics: [
+    { id: "revenue", label: "Revenue", kind: "amount" },
+    { id: "gross_profit", label: "Gross profit", kind: "amount" },
+    { id: "parent_net_income", label: "Net income attributable to parents", kind: "amount" },
+  ],
+  periods: [
+    { ...FY2025, metrics: { revenue: 48210, gross_profit: 18940, parent_net_income: 6742 } },
+    { ...FY2024, metrics: { revenue: 44875, gross_profit: 17020, parent_net_income: 6105 } },
+  ],
+};
+
+const financeWidget = (key: `w${number}`, component: string, title: string, snapshot: unknown): WidgetFixture =>
+  widget(
+    key,
+    1,
+    [
+      { id: "root", component: "Column", children: ["f1"] },
+      { id: "f1", component, "@catalogId": FINANCE_CATALOG_ID, title, snapshot: { "@path": "/bindings/d1" } },
+    ],
+    { bindings: { d1: snapshot }, status: { f1: "ready" } },
+  );
+
+export const COMPARE = financeWidget("w1", "MetricCompare", "FY2025 vs FY2024", COMPARE_SNAPSHOT);
+export const STATEMENT = financeWidget("w2", "StatementChart", "Statement lines, FY2025 vs FY2024", STATEMENT_SNAPSHOT);
+
+export const TEXT = {
+  title: "Harbourline results review",
+  results: "Results",
+  reading: "Revenue and parent net income both rose year on year.",
+  interim: "Interim lines are unaudited.",
+  injected: "=HYPERLINK(\"https://evil.example\")",
+} as const;
+
+/**
+ * r1: a report whose `period` filter shows the statement for the full year and an interim note otherwise, with tabs
+ * whose second panel holds a table: every block is in the Data view whatever the filter and tab.
+ */
+export const REPORT_COMPONENTS: readonly Component[] = [
+  { id: "root", component: "Card", title: TEXT.title, child: "body" },
+  { id: "body", component: "Column", children: ["T1", "results", "more"] },
+  {
+    id: "T1",
+    component: "FilterBar",
+    filterId: "period",
+    label: "Period",
+    options: [{ value: "fy", label: "Full year" }, { value: "interim", label: "Interim" }],
+    defaultValue: "fy",
+  },
+  { id: "results", component: "Card", title: TEXT.results, child: "results_body" },
+  { id: "results_body", component: "Column", children: ["compare", "statement", "reading", "interim_note"] },
+  { id: "compare", component: "MetricCompare", "@catalogId": FINANCE_CATALOG_ID, layout: "full", snapshot: { "@path": "/bindings/b_compare" } },
+  {
+    id: "statement",
+    component: "StatementChart",
+    "@catalogId": FINANCE_CATALOG_ID,
+    layout: "compact",
+    snapshot: { "@path": "/bindings/b_statement" },
+    visibleWhen: { filter: "period", in: ["fy"] },
+  },
+  { id: "reading", component: "Narrative", text: TEXT.reading, citations: ["compare", "statement"] },
+  { id: "interim_note", component: "Callout", tone: "caution", text: TEXT.interim, citations: ["compare"], visibleWhen: { filter: "period", in: ["interim"] } },
+  { id: "more", component: "Tabs", tabs: [{ title: "Summary", child: "summary_panel" }, { title: "Notes", child: "notes_panel" }] },
+  { id: "summary_panel", component: "Column", children: ["summary"] },
+  { id: "summary", component: "Text", text: "Both years are audited." },
+  { id: "notes_panel", component: "Column", children: ["notes"] },
+  {
+    id: "notes",
+    component: "Table",
+    columns: [{ label: "Note", align: "start" }, { label: "Weight", align: "end" }],
+    rows: [[{ valueText: TEXT.injected }, { valueText: "12.5%" }]],
+  },
+];
+
+const reportSurface = (rev: number) =>
+  surfaceOf("r1", rev, REPORT_COMPONENTS, {
+    bindings: { b_compare: COMPARE_SNAPSHOT, b_statement: STATEMENT_SNAPSHOT },
+    status: { compare: "ready", statement: "ready" },
+  });
+
+export const READY: { readonly item: Omit<ReportViewItem, "folded">; readonly read: ReportSurfaceRead } = {
+  item: {
+    kind: "report",
+    key: "r1",
+    rev: 1,
+    title: TEXT.title,
+    envelope: { itemId: "r1", presentation: "report", rev: 1, digest: "d".repeat(64), blockCount: 2, readyBlockCount: 2, degradedBlockCount: 0, asOf: "2026-03-27" },
+  },
+  read: { rev: 1, surface: reportSurface(1) },
+};
+
+/** What `thread.report` answers for `itemKey`. */
+export const readOf = (itemKey: string): ReportSurfaceRead | undefined => (itemKey === "r1" ? READY.read : undefined);

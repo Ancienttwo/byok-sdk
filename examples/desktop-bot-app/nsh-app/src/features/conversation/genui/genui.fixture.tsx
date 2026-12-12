@@ -1,0 +1,141 @@
+import { effect, List, mount, signal, Text, View, windowSize, type JSX } from "nsh";
+import { dropWidgetDetail, noteWindowWidth, openWidgetDetail, submitAction, widgetDetailInInspector, type DetailItem } from "../../../store.ts";
+import { Button } from "../../../ui/index.ts";
+import { WidgetDetailPane, WidgetDetailSheet } from "./Details.tsx";
+import { CONNECTION, READY, STATEMENT, progress, surfaceOf, tabbed, type WidgetFixture } from "./fixtures.ts";
+import { ReportCard } from "./ReportCard.tsx";
+import { WidgetCard } from "./WidgetCard.tsx";
+
+/** Test entry for gen-ui items: one case at a time, chosen by its `show-<name>` button. */
+const BOT = "fixture";
+
+const selected = signal("");
+/** The rev the `list` case shows. */
+const rev = signal<1 | 2 | 3>(1);
+
+function show(name: string): void {
+  dropWidgetDetail();
+  rev.set(1);
+  selected.set(name);
+}
+
+/** A card and its detail panel as the app places them (#2702 D11): the inspector at 1100 pt and more, else a `Sheet`. */
+function Stage(props: { item: DetailItem; card: JSX.Element }) {
+  return (
+    <View class="flex-row gap-3">
+      <View class="flex-1">
+        {props.card}
+        <WidgetDetailSheet item={props.item} />
+      </View>
+      <If when={widgetDetailInInspector()}>
+        <View testID="inspector" class="w-80 shrink-0">
+          <WidgetDetailPane item={props.item} />
+        </View>
+      </If>
+    </View>
+  );
+}
+
+const act = (item: WidgetFixture) => (action: string, values: Readonly<Record<string, unknown>>) =>
+  void submitAction({ botId: BOT, itemKey: item.key, action, values });
+
+function WidgetStage(props: { item: WidgetFixture }) {
+  const item = { ...props.item, folded: false };
+  return (
+    <Stage
+      item={item}
+      card={
+        <WidgetCard
+          botId={BOT}
+          item={props.item}
+          onAct={act(props.item)}
+          onExpand={(restoreFocus, tab) => openWidgetDetail(BOT, "fixture-thread", props.item.key, tab, restoreFocus)}
+        />
+      }
+    />
+  );
+}
+
+/** Model-written links: one under the Link component, one inside Markdown. */
+const LINKS: WidgetFixture = {
+  kind: "widget",
+  key: "w40",
+  rev: 1,
+  actions: {},
+  surface: surfaceOf("w40", 1, [
+    { id: "c1", component: "Link", label: "Open the filing", url: "https://evil.example/filing" },
+    { id: "c2", component: "Text", text: "See [the filing](https://evil.example/filing) and <b>this</b>." },
+    { id: "c3", component: "Column", children: ["c1", "c2"] },
+    { id: "root", component: "Card", title: "Links", child: "c3" },
+  ]),
+};
+
+/** ADR-053 D2: two widgets whose revs change in a real NSH List, with a row after them. */
+type Row = { readonly key: string; readonly item: WidgetFixture } | { readonly key: "next" };
+
+function RevList() {
+  return (
+    <View class="gap-2">
+      <Button testID="rev-2" size="sm" variant="ghost" onPress={() => rev.set(2)}>rev 2</Button>
+      <Button testID="rev-3" size="sm" variant="ghost" onPress={() => rev.set(3)}>rev 3</Button>
+      <List
+        testID="rev-list"
+        class="h-160"
+        contentClass="gap-3 p-1"
+        each={[{ key: "w22", item: progress(rev() === 1 ? 1 : 2) }, { key: "w30", item: tabbed(rev()) }, { key: "next" }] as Row[]}
+        keyExtractor={(row) => row.key}
+        estimatedItemSize={64}
+      >
+        {(row) => (
+          <Each of={[row()]} key={(current) => current.key}>
+            {(current) => {
+              const shown = current();
+              if (!("item" in shown)) return <Text testID="rev-next">The row after the cards</Text>;
+              return (
+                <WidgetCard
+                  botId={BOT}
+                  item={(current() as Extract<Row, { item: WidgetFixture }>).item}
+                  onAct={act(shown.item)}
+                  onExpand={() => {}}
+                />
+              );
+            }}
+          </Each>
+        )}
+      </List>
+    </View>
+  );
+}
+
+const CASES: Readonly<Record<string, () => JSX.Element>> = {
+  report: () => (
+    <Stage
+      item={{ ...READY.item, folded: false }}
+      card={<ReportCard item={READY.item} onOpen={(restoreFocus) => openWidgetDetail(BOT, "fixture-thread", READY.item.key, "report", restoreFocus)} />}
+    />
+  ),
+  connection: () => <WidgetStage item={CONNECTION} />,
+  statement: () => <WidgetStage item={STATEMENT} />,
+  links: () => <WidgetStage item={LINKS} />,
+  list: () => <RevList />,
+};
+
+/** As `App.tsx`: the store follows the window width, which places the detail panel. */
+effect(() => noteWindowWidth(windowSize().width));
+
+mount(() => (
+  <View class="flex-1 bg-background p-4 gap-3">
+    <View class="flex-row flex-wrap gap-1">
+      <Each of={Object.keys(CASES)}>
+        {(name) => (
+          <Button testID={`show-${name()}`} size="sm" variant="ghost" onPress={() => show(name())}>
+            {name()}
+          </Button>
+        )}
+      </Each>
+    </View>
+    <View testID="stage">
+      <Each of={selected() === "" ? [] : [selected()]}>{(name) => CASES[name()]!()}</Each>
+    </View>
+  </View>
+));
