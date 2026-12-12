@@ -327,7 +327,7 @@ export const GOLDEN: readonly AcceptedFixture[] = [
   finance('w03', { component: 'financial_trend', props: { title: 'Revenue and net income, five years' }, snapshotRef: at(C_TREND, '/trend') }, C_TREND, fiveYears),
   finance('w04', { component: 'price_trend', props: { title: 'Close, moving averages and volume' }, snapshotRef: at(C_BARS_TREND, '/trend') }, C_BARS_TREND, priceTrend),
   finance('w05', { component: 'price_chart', props: dailyClose, snapshotRef: at(C_BARS_SERIES, '/series') }, C_BARS_SERIES, closes),
-  finance('w06', { component: 'relative_trend', props: { title: 'Change since day 0, 120 sessions' }, snapshotRef: at(C_REL) }, C_REL, relativeTrend, 'degraded'),
+  finance('w06', { component: 'relative_trend', props: { title: 'Change since the first session' }, snapshotRef: at(C_REL) }, C_REL, relativeTrend, 'degraded'),
   finance('w07', { component: 'shareholding', props: { title: 'Top five holders' }, snapshotRef: at(C_HOLD) }, C_HOLD, holders),
   finance('w08', { component: 'peer_comparison', props: { title: 'Peers: returns, valuation and yield' }, snapshotRef: at(C_PEER, '/peer') }, C_PEER, peers),
   finance('w09', { component: 'metric_table', props: { title: 'Peer metric table' }, snapshotRef: at(C_TABLE, '/table') }, C_TABLE, metricTable),
@@ -400,7 +400,10 @@ export const GOLDEN: readonly AcceptedFixture[] = [
           id: 'channel', type: 'select', label: 'Notify by', required: true, default: 'in_app',
           options: [{ value: 'in_app', label: 'In-app' }, { value: 'digest', label: 'Daily digest' }],
         },
-        { id: 'weekends', type: 'toggle', label: 'Include weekend digests', default: false },
+        {
+          id: 'weekends', type: 'select', label: 'Include weekend digests', default: 'no',
+          options: [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }],
+        },
       ],
       submit: { actionId: 'alert.create', label: 'Create alert' },
     },
@@ -419,7 +422,7 @@ export const GOLDEN: readonly AcceptedFixture[] = [
   base('w21', {
     component: 'choice',
     props: {
-      title: 'Report sections', prompt: 'Pick one to three sections.', mode: 'multi', min: 1, max: 3,
+      title: 'Report sections', prompt: 'Pick the sections to include.', mode: 'multi',
       options: [
         { id: 'price', label: 'Price trend' }, { id: 'peers', label: 'Peer comparison' }, { id: 'actions', label: 'Corporate actions' },
         { id: 'holders', label: 'Shareholding' }, { id: 'watchlist', label: 'Watchlist changes' },
@@ -446,7 +449,7 @@ export const GOLDEN: readonly AcceptedFixture[] = [
       title: 'Alert defaults',
       rows: [
         { label: 'Quiet hours', value: '22:00–08:00 HKT' }, { label: 'Max alerts per day', value: 5 },
-        { label: 'Digest time', value: '18:00 HKT' }, { label: 'Status', value: 'Active', variant: 'positive' },
+        { label: 'Digest time', value: '18:00 HKT' }, { label: 'Status', value: 'Active' },
       ],
     },
   }),
@@ -622,7 +625,7 @@ export const ADDED: readonly AcceptedFixture[] = [
           label: 'Summary',
           blocks: [
             { component: 'status', props: { label: 'In-app card, 2 sections', variant: 'positive' } },
-            { component: 'progress', props: { label: 'Building the first issue' } },
+            { component: 'progress', props: { label: 'Building the first issue', value: 40 } },
           ],
         },
         { label: 'Notes', blocks: [{ component: 'text', props: { markdown: 'The report reuses the widgets in this chat.' } }] },
@@ -707,7 +710,7 @@ export const REFUSED: readonly RefusedFixture[] = [
                 component: 'key_value',
                 props: { rows: [{ label: 'Recipient', value: 'You' }, { label: 'Format', value: 'In-app card' }, { label: 'Sections', value: 'Price trend, Corporate actions' }] },
               },
-              { component: 'progress', props: { label: 'Building the first issue' } },
+              { component: 'progress', props: { label: 'Building the first issue', value: 40 } },
             ],
           },
           {

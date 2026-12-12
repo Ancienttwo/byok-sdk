@@ -82,7 +82,8 @@ const common = {
   size: z.enum(['sm', 'md', 'lg']).optional(),
   layout: z.enum(['compact', 'full']).optional(),
 };
-const baseCommon = { ...common, code: label.optional(), asOf: isoDate.optional() };
+/** A base widget draws in a gen-ui `Card`: a title, and `code` and `asOf` as its caption; it has no size or layout. */
+const baseCommon = { title: label.optional(), code: label.optional(), asOf: isoDate.optional() };
 
 // Base catalog (D7.3)
 
@@ -123,32 +124,18 @@ const choice = z.strictObject({
   prompt: label,
   mode: z.enum(['single', 'multi']),
   options: z.array(z.strictObject({ id: identifier, label })).min(1).max(L.options),
-  min: z.int().min(1).optional(),
-  max: z.int().optional(),
   submit: actionSpec,
-}).superRefine((props, ctx) => {
-  unique(ctx, props.options.map(option => option.id), index => ['options', index, 'id']);
-  if (props.mode === 'single') {
-    for (const key of ['min', 'max'] as const) if (props[key] !== undefined) rule(ctx, [key], 'multi-only', 'Only a multi choice takes min and max');
-    return;
-  }
-  const max = props.max ?? props.options.length;
-  if (max > props.options.length) rule(ctx, ['max'], 'maximum', 'max must be at most the number of options');
-  if ((props.min ?? 1) > max) rule(ctx, [props.min === undefined ? 'max' : 'min'], 'range', 'min must be at most max');
-});
+}).superRefine((props, ctx) => unique(ctx, props.options.map(option => option.id), index => ['options', index, 'id']));
 
-/** Preset options only: a model-defined form takes no typed input (D8, I1). */
-const formField = z.discriminatedUnion('type', [
-  z.strictObject({
-    id: identifier,
-    type: z.literal('select'),
-    label,
-    options: z.array(z.strictObject({ value: identifier, label })).min(1).max(L.options),
-    required: z.boolean().optional(),
-    default: identifier.optional(),
-  }),
-  z.strictObject({ id: identifier, type: z.literal('toggle'), label, default: z.boolean().optional() }),
-]);
+/** Preset options only: a model-defined form takes no typed input (D8, I1). A yes/no question is a two-option select. */
+const formField = z.strictObject({
+  id: identifier,
+  type: z.literal('select'),
+  label,
+  options: z.array(z.strictObject({ value: identifier, label })).min(1).max(L.options),
+  required: z.boolean().optional(),
+  default: identifier.optional(),
+});
 
 const form = z.strictObject({
   ...baseCommon,
@@ -157,7 +144,6 @@ const form = z.strictObject({
 }).superRefine((props, ctx) => {
   unique(ctx, props.fields.map(field => field.id), index => ['fields', index, 'id']);
   props.fields.forEach((field, index) => {
-    if (field.type !== 'select') return;
     unique(ctx, field.options.map(option => option.value), option => ['fields', index, 'options', option, 'value']);
     if (field.default !== undefined && !field.options.some(option => option.value === field.default)) {
       rule(ctx, ['fields', index, 'default'], 'enum', 'The default must be the value of an option');
@@ -169,7 +155,7 @@ const BLOCK_PROPS = {
   text: z.strictObject({ ...baseCommon, markdown: z.string().max(L.markdownChars) }),
   key_value: z.strictObject({
     ...baseCommon,
-    rows: z.array(z.strictObject({ label, value: z.union([cell, z.number()]), variant: variant.optional() })).min(1).max(L.keyValueRows),
+    rows: z.array(z.strictObject({ label, value: z.union([cell, z.number()]) })).min(1).max(L.keyValueRows),
   }),
   table,
   list: z.strictObject({
@@ -180,7 +166,7 @@ const BLOCK_PROPS = {
   }),
   badge: z.strictObject({ ...baseCommon, items: z.array(z.strictObject({ label, variant })).min(1).max(L.badges) }),
   status: z.strictObject({ ...baseCommon, label, detail: cell.optional(), variant }),
-  progress: z.strictObject({ ...baseCommon, label, value: z.number().min(0).max(100).optional(), detail: cell.optional() }),
+  progress: z.strictObject({ ...baseCommon, label, value: z.number().min(0).max(100), detail: cell.optional() }),
   metric_tiles: z.strictObject({
     ...baseCommon,
     tiles: z.array(z.strictObject({
