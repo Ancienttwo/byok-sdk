@@ -288,8 +288,8 @@ describe('group topic budget lifecycle (#3049 item 9)', () => {
       freeSession.emit({ type: 'usage', inputTokens: 1200, outputTokens: 300 });
       await freeSession.finish({}, true, 'Done without a budget.');
       await ended(fx, freeTurn, WRITER.id);
-      expect(topics.topic(freeTopicId).topic).toMatchObject({ budget: null, status: 'ready_for_review' });
-      expect(topics.topic(freeTopicId).topic.reason).toBeUndefined();
+      expect((await topics.topic(freeTopicId)).topic).toMatchObject({ budget: null, status: 'ready_for_review' });
+      expect((await topics.topic(freeTopicId)).topic.reason).toBeUndefined();
 
       // Create the budgeted topic, start with a post to Writer, and cap the topic at 1000 tokens.
       const topicId = await topics.post({ actionId: 'b1', groupId: 'desk', text: 'Quarterly brief', mentions: [WRITER.id] });
@@ -303,11 +303,11 @@ describe('group topic budget lifecycle (#3049 item 9)', () => {
       await writerSession1.finish({}, true, 'Draft done. @Reader please verify sources.');
       await ended(fx, writerTurn1, WRITER.id);
 
-      expect(topics.topic(topicId).topic).toMatchObject({
+      expect((await topics.topic(topicId)).topic).toMatchObject({
         budget: { limit: 1000, spent: 500, unit: 'tokens' },
       });
-      expect(topics.topic(topicId).topic.status).not.toBe('needs_you');
-      expect(topics.topic(topicId).topic.reason).toBeUndefined();
+      expect((await topics.topic(topicId)).topic.status).not.toBe('needs_you');
+      expect((await topics.topic(topicId)).topic.reason).toBeUndefined();
       expect((await service.view({ botId: null, threadId: null })).topicNeedsYou).toEqual([]);
 
       // Deliver Writer's @Reader call (500 tokens remaining on Reader's new root).
@@ -361,7 +361,7 @@ describe('group topic budget lifecycle (#3049 item 9)', () => {
       expect(fx.conversation.bot.snapshot().rejected).toEqual(expect.arrayContaining([
         expect.objectContaining({ taskId: writerTask2, botId: WRITER.id, action: 'open_thread', reason: 'budget_exhausted' }),
       ]));
-      expect(topics.topic(topicId).workers.find(worker => worker.botId === WRITER.id)?.threads).toEqual([]);
+      expect((await topics.topic(topicId)).workers.find(worker => worker.botId === WRITER.id)?.threads).toEqual([]);
 
       await topics.post({ actionId: 'free-2', topicId: freeTopicId, text: 'Open a branch here.', mentions: [WRITER.id] });
       const freeTurn2 = lastInput(fx, WRITER.id).turnId;
@@ -369,7 +369,7 @@ describe('group topic budget lifecycle (#3049 item 9)', () => {
         open_thread: [{ localId: 'new_thread_1', title: 'Sibling branch', request: 'Work on free topic', provider: 'default', reason: 'Split' }],
       }, true, 'Opened sibling thread.');
       await ended(fx, freeTurn2, WRITER.id);
-      expect(topics.topic(freeTopicId).workers.find(worker => worker.botId === WRITER.id)?.threads).toHaveLength(1);
+      expect((await topics.topic(freeTopicId)).workers.find(worker => worker.botId === WRITER.id)?.threads).toHaveLength(1);
 
       // At >= 100%, Writer's @Reader call AND a new owner post are held (delivered = false) instead of delivered.
       const readerCallsBeforeRaise = Object.values(fx.conversation.bot.snapshot().turns)
@@ -382,7 +382,7 @@ describe('group topic budget lifecycle (#3049 item 9)', () => {
       expect(Object.values(fx.conversation.bot.snapshot().turns)
         .filter(row => row.botId === READER.id && row.forwardedFrom !== undefined)).toHaveLength(readerCallsBeforeRaise);
       expect(fx.store.transcript(mainThreadId(WRITER.id)).filter(entry => entry.kind === 'input')).toHaveLength(writerInputsBeforeRaise);
-      expect(topics.topic(topicId).topic).toMatchObject({
+      expect((await topics.topic(topicId)).topic).toMatchObject({
         status: 'needs_you',
         reason: { kind: 'budget' },
         budget: { limit: 1000, spent: 1050, unit: 'tokens' },
@@ -393,15 +393,15 @@ describe('group topic budget lifecycle (#3049 item 9)', () => {
       expect(fx.store.undeliveredTopicPosts().filter(post => post.topicId === topicId)).toEqual([]);
       expect(lastCall(fx, READER.id).turnId).not.toBe(readerCall1);
       expect(lastInput(fx, WRITER.id).text).toContain('Wait until I raise the budget.');
-      expect(topics.topic(topicId).topic).toMatchObject({
+      expect((await topics.topic(topicId)).topic).toMatchObject({
         budget: { limit: 2000, spent: 1050, unit: 'tokens' },
       });
-      expect(topics.topic(topicId).topic.reason).toBeUndefined();
+      expect((await topics.topic(topicId)).topic.reason).toBeUndefined();
       expect((await service.view({ botId: null, threadId: null })).topicNeedsYou).toEqual([]);
 
       // Clearing the budget removes both TopicSummary.budget and K8's per-root policy overrides.
       await topics.setBudget(topicId, null);
-      expect(topics.topic(topicId).topic.budget).toBeNull();
+      expect((await topics.topic(topicId)).topic.budget).toBeNull();
       expect(fx.conversation.bot.snapshot().budgets[writerTurn1]?.policy).toBeUndefined();
       expect(fx.conversation.bot.snapshot().budgets[readerCall1]?.policy).toBeUndefined();
       expect(fx.conversation.bot.snapshot().budgets[writerTurn2]?.policy).toBeUndefined();

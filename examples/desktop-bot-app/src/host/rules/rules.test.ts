@@ -29,9 +29,9 @@ describe('standing rules store, service and bridge domain (ADR-0084)', () => {
     let now = 1_000;
     const store = HostStore.open(path.join(dir, 'store.sqlite'), () => ++now);
     try {
-      store.saveBot({ id: 'bot-a', name: 'A', role: 'Worker', persona: '', model: 'default' });
-      store.saveBot({ id: 'bot-b', name: 'B', role: 'Worker', persona: '', model: 'default' });
-      store.saveBot({ id: 'bot-archived', name: 'Old', role: 'Worker', persona: '', model: 'default' });
+      store.saveBot({ id: 'bot-a', name: 'A', role: 'Worker', persona: '', model: 'default' }, () => {});
+      store.saveBot({ id: 'bot-b', name: 'B', role: 'Worker', persona: '', model: 'default' }, () => {});
+      store.saveBot({ id: 'bot-archived', name: 'Old', role: 'Worker', persona: '', model: 'default' }, () => {});
       store.archiveBot('bot-archived');
 
       const changed = vi.fn();
@@ -87,7 +87,7 @@ describe('standing rules store, service and bridge domain (ADR-0084)', () => {
     const dir = await tempDir('standing-rule-conn-');
     const store = HostStore.open(path.join(dir, 'store.sqlite'));
     try {
-      store.saveBot({ id: 'bot-a', name: 'A', role: 'Worker', persona: '', model: 'default' });
+      store.saveBot({ id: 'bot-a', name: 'A', role: 'Worker', persona: '', model: 'default' }, () => {});
       const changed = vi.fn();
       const rules = new StandingRulesService(store, changed);
 

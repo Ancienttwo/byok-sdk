@@ -216,7 +216,7 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
   it('Item 1: synthesizes once per owner post only after all workers finish and skips single-Bot topics', async () => {
     const fx = await openFixture();
     for (const bot of [WRITER, READER, ANALYST]) await fx.conversation.saveBot(bot);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'Desk', announcement: 'Be concise.' }));
 
     // Single-Bot topic must never trigger synthesis.
@@ -256,7 +256,7 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
     expect(fx.store.topicPosts(multiTopic).filter(post => post.kind === 'synthesis')).toEqual([]);
 
     // Once WRITER's child thread finishes (ready_for_review), all workers are done -> synthesis triggers ONCE.
-    const childThreadId = topics.topic(multiTopic).workers.find(w => w.botId === WRITER.id)!.threads[0]!.threadId;
+    const childThreadId = (await topics.topic(multiTopic)).workers.find(w => w.botId === WRITER.id)!.threads[0]!.threadId;
     const childTurnId = Object.values(fx.conversation.bot.snapshot().turns).find(t => t.threadId === childThreadId)!.id;
     await (await running(fx, childTurnId)).finish({}, true, 'Outline ready.');
     await ended(fx, childTurnId, WRITER.id);
@@ -265,7 +265,7 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
     const synthPosts = fx.store.topicPosts(multiTopic).filter(post => post.kind === 'synthesis');
     expect(synthPosts).toHaveLength(1);
     expect(synthPosts[0]).toMatchObject({ author: 'host', kind: 'synthesis', targets: [WRITER.id], delivered: true });
-    expect(topics.topic(multiTopic).items.some(item => item.kind === 'synthesis' && item.targets[0] === WRITER.id)).toBe(true);
+    expect((await topics.topic(multiTopic)).items.some(item => item.kind === 'synthesis' && item.targets[0] === WRITER.id)).toBe(true);
 
     const synthForward = forwardsOf(fx, WRITER.id).at(-1)!;
     expect(synthForward.authority).toBe('bot');
@@ -284,7 +284,7 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
   it('Item 1: retains attributed forwarded external results in Lead main topic history after K8 root retention', async () => {
     const fx = await openFixture();
     for (const bot of [WRITER, READER]) await fx.conversation.saveBot(bot);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'Desk', announcement: '' }));
 
     const topicId = await topics.post({ actionId: 'ret-1', groupId: 'desk', text: 'Check filings', mentions: [WRITER.id, READER.id] });
@@ -320,7 +320,7 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
   it('Item 5b: verifies pinned topics once per result with the right verifier and resolved-thread evidence', async () => {
     const fx = await openFixture();
     for (const bot of [MAIN, WRITER, READER]) await fx.conversation.saveBot(bot);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'desk', name: 'Desk', announcement: '' }));
 
     // Case 1: Single-Bot pinned topic where Main Bot did NOT work the topic -> picks Main Bot as verifier.
@@ -337,7 +337,7 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
     expect(fx.store.topicPosts(pinnedSolo).filter(post => post.kind === 'verify')).toEqual([]);
 
     // Resolve the child thread with typed completion evidence (ADR-0082).
-    const auditThreadId = topics.topic(pinnedSolo).workers[0]!.threads[0]!.threadId;
+    const auditThreadId = (await topics.topic(pinnedSolo)).workers[0]!.threads[0]!.threadId;
     const auditTurnId = Object.values(fx.conversation.bot.snapshot().turns).find(t => t.threadId === auditThreadId)!.id;
     await (await running(fx, auditTurnId)).finish({
       resolve_thread: [{
@@ -368,7 +368,7 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
     await (await running(fx, verifyForward.id)).finish({}, true, 'Passes: 3000 + 4500 + 3000 = 10500.');
     await ended(fx, verifyForward.id, MAIN.id);
     await topics.recover();
-    expect(topics.topic(pinnedSolo).items.filter(item => item.kind === 'reply').map(item => item.text))
+    expect((await topics.topic(pinnedSolo)).items.filter(item => item.kind === 'reply').map(item => item.text))
       .toContain('Passes: 3000 + 4500 + 3000 = 10500.');
     expect(fx.store.topicPosts(pinnedSolo).filter(post => post.kind === 'synthesis')).toEqual([]);
     expect(fx.store.topicPosts(pinnedSolo).filter(post => post.kind === 'verify')).toHaveLength(1);
@@ -405,7 +405,7 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
     expect(CONFLICT_CHECK_MS).toBe(2 * 60 * 60 * 1000);
     const fx = await openFixture({ models: ['default', 'spare'] });
     for (const bot of [MAIN, WRITER]) await fx.conversation.saveBot(bot);
-    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, changed: () => {} });
+    const topics = new TopicService({ store: fx.store, conversation: () => fx.conversation, server: fx.server, changed: () => {} });
     topics.saveGroup(groupProfile({ id: 'eng', name: 'Engineering', announcement: '' }));
 
     const checker = new ConflictChecker({
@@ -457,7 +457,7 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
       expect(await checker.checkNow()).toEqual({ checked: false, activeTopics: 1 });
 
       // Record a tool file touch on Topic A's child thread.
-      const threadA = topics.topic(topicA).workers[0]!.threads[0]!.threadId;
+      const threadA = (await topics.topic(topicA)).workers[0]!.threads[0]!.threadId;
       const threadATurn = Object.values(fx.conversation.bot.snapshot().turns).find(t => t.threadId === threadA)!;
       const sessionA = await running(fx, threadATurn.id);
       sessionA.emit({ type: 'tool_use', tool: 'edit', toolCallId: 'edit-a', input: { file: 'src/auth.ts' } });
@@ -472,7 +472,7 @@ describe('BBS synthesis, verification, and cross-topic conflict checks (#3049)',
         open_thread: [{ localId: 'new_thread_1', title: 'Patch login', request: 'Patch auth', provider: 'spare', reason: 'Fix' }],
       }, true, 'Started login fix.');
       await ended(fx, turnB, WRITER.id);
-      const threadB = topics.topic(topicB).workers[0]!.threads[0]!.threadId;
+      const threadB = (await topics.topic(topicB)).workers[0]!.threads[0]!.threadId;
       const threadBTurn = Object.values(fx.conversation.bot.snapshot().turns).find(t => t.threadId === threadB)!;
       const sessionB = await running(fx, threadBTurn.id);
       sessionB.emit({ type: 'tool_use', tool: 'edit', toolCallId: 'edit-b', input: { file: 'src/auth.ts' } });

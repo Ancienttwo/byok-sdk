@@ -478,9 +478,10 @@ export class Conversation {
       } else if (turn !== undefined && hidden.has(turn.root)) {
         rows = rows.filter(row => row.projection.root === turn.root);
       } else {
-        const hiddenOrigin = turn?.source === 'answer' ? this.answerHiddenRoot(botId, threadId, turn.root, hidden) : undefined;
+        const answerRoot = turn?.source === 'answer' ? turn.root : undefined;
+        const hiddenOrigin = answerRoot === undefined ? undefined : this.answerHiddenRoot(botId, threadId, answerRoot, hidden);
         rows = hiddenOrigin !== undefined
-          ? rows.filter(row => row.projection.root === hiddenOrigin || row.projection.root === turn.root)
+          ? rows.filter(row => row.projection.root === hiddenOrigin || row.projection.root === answerRoot)
           : rows.filter(row => topics.get(row.projection.root) === undefined && !hidden.has(row.projection.root));
       }
     }
