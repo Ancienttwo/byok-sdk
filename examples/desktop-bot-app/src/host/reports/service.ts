@@ -12,9 +12,9 @@ import {
 import { BridgeError } from '../../bridge/protocol.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import type { ReportToolOutcome } from '../../widgets/types.ts';
-import { RENDERER_CATALOG_IDS, type ReportSurfaceRead } from '../genui/wire.ts';
+import type { ReportSurfaceRead } from '../genui/wire.ts';
 import { itemConfig, TASK_OBSERVATION_SOURCE } from '../genui/config.ts';
-import { reportHeader } from '../genui/project.ts';
+import { reportHeader, reportRead } from '../genui/project.ts';
 import { reportRefusal } from '../genui/errors.ts';
 import { refuseCall, reportNotFound, widgetTaskInactive, type HostStore } from '../store/store.ts';
 import type { AdmittedReport, ReportRecord, ReportWriteResult, WidgetCaller } from '../store/types.ts';
@@ -351,7 +351,7 @@ export class ReportService {
     const value = record(params, 'thread.report');
     const stored = this.#store.report(text(value.botId, 'botId'), text(value.itemKey, 'itemKey'));
     if (!stored) throw unknownReport();
-    return { rev: stored.record.rev, surface: restore(stored).readForRenderer(new Set(RENDERER_CATALOG_IDS)) };
+    return reportRead(stored, restore(stored));
   }
 
   retryBlock(params: unknown): Promise<{ rev: number }> {

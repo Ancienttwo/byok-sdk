@@ -28,7 +28,7 @@ What you do not need: `scripts/ci/*` and `.github/workflows/ci.yml` are this rep
 | Where | What | Rule |
 | --- | --- | --- |
 | `brand.config.ts` `productName` | Window title, OS application name, tray tooltip | Free to change. |
-| `brand.config.ts` `productId` | The SDK product id. It names the local stores (`resolveHostLayout`), the OS credential entries and the Linux executable. | Choose it once. A changed id is a new product with empty stores: no migration reads the old ones. |
+| `brand.config.ts` `productId` | The SDK product id. It names the local stores (`resolveHostLayout`), the OS credential entries and the Linux executable. | The Host and Rust shell both read this value. It may differ from the final segment of the bundle id. Choose it once. A changed id is a new product with empty stores: no migration reads the old ones. |
 | `brand.config.ts` `externalOrigins` | The https origins a link may open in the system browser | Everything else stays refused. |
 | `brand.config.ts` `releasePageUrl` | The https page where users download a new version by hand: Settings › Updates links it for an update the app cannot install, and the startup screen while the app cannot start | A link only when its origin is in `externalOrigins`. Without one, Settings › Updates says to get the installer where the app came from, and the startup screen shows nothing. |
 | `brand.config.ts` `instruction`, `roles` | The base instruction of every Turn, and the "New by role" presets | Free to change. |

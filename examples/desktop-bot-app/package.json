@@ -4,6 +4,9 @@
   "private": true,
   "description": "Private desktop reference app: NSH Mixed native shell (byok-shell) supervising a BYOK Host child over a private stdio bridge",
   "type": "module",
+  "exports": {
+    "./phone-contract": "./src/host/connect/phone-contract.ts"
+  },
   "license": "Apache-2.0",
   "engines": {
     "node": ">=24.22.3"

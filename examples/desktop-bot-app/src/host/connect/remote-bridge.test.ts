@@ -1,6 +1,9 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { BRIDGE_VERSION, buildBridgeContract } from '../../bridge/protocol.ts';
 import type { BoardView } from '../conversation/types.ts';
 import type { ThreadSummary } from '../threads/project.ts';
@@ -398,6 +401,32 @@ describe('outbound phone sanitizer', () => {
     }
   });
 
+  it('exposes only the phone report shape: rev, block counts and ready block references', async () => {
+    const report = {
+      rev: 2,
+      surface: { kind: 'surface', messages: [], bindings: { d1: { snapshotRoot: { private: true } } } },
+      summary: { blockCount: 3, readyBlockCount: 2, degradedBlockCount: 1, asOf: '2026-12-01' },
+      items: [{ ref: 'd1@fnv1a64:03eec74630ec1a8d' }, { ref: 'd3@fnv1a64:9a1f' }],
+    };
+    const handlers = new Proxy({}, { get: () => () => report }) as Parameters<typeof createRemoteBridge>[0];
+    const { host } = createRemoteBridge(handlers, runningStatus, new AbortController().signal);
+    const params = { botId: 'b', itemKey: 'r1' };
+    const desktop = await host.call('thread.report', params);
+    expect(desktop).toEqual({ ok: true, result: report });
+    const phone = createPhoneRemoteBridge(host);
+    const reply = await phone.call('thread.report', params);
+    expect(reply).toEqual({ ok: true, result: {
+      rev: 2, items: [{ ref: 'd1@fnv1a64:03eec74630ec1a8d' }, { ref: 'd3@fnv1a64:9a1f' }],
+      summary: { blockCount: 3, readyBlockCount: 2, degradedBlockCount: 1, asOf: '2026-12-01' },
+    } });
+    if (reply.ok) {
+      expectTypeOf(reply.result).toEqualTypeOf<phoneContract.PhoneMethodResult<'thread.report'>>();
+      expectTypeOf(reply.result).not.toHaveProperty('surface');
+    }
+    report.summary = { ...report.summary, asOf: 7 as never };
+    await expect(phone.call('thread.report', params)).resolves.toMatchObject({ ok: false, code: 'method_failed' });
+  });
+
   it('drops the report surface on thread.report', () => {
     const reply = sanitizePhoneCallResult('thread.report', {
       ok: true,
@@ -408,6 +437,8 @@ describe('outbound phone sanitizer', () => {
           messages: [{ updateComponents: { components: [{ id: 'n1', component: 'Narrative', markdown: 'Secret report body https://microsoft.com/devicelogin' }] } }],
           bindings: { b_1: { localPath: '/Users/alice/secret.sqlite', xApiKey: 'secret-binding-key' } },
         },
+        summary: { blockCount: 1, readyBlockCount: 1, degradedBlockCount: 0, asOf: null },
+        items: [{ ref: 'd1@fnv1a64:03eec74630ec1a8d' }],
       } as never,
     });
     expect(reply.ok).toBe(true);
@@ -415,7 +446,12 @@ describe('outbound phone sanitizer', () => {
     expect(serialized).not.toContain('secret-binding-key');
     expect(serialized).not.toContain('/Users/alice/secret.sqlite');
     expect(serialized).not.toContain('microsoft.com/devicelogin');
-    if (reply.ok) expect(reply.result).toEqual({ rev: 3 });
+    if (reply.ok) {
+      expect(reply.result).toEqual({
+        rev: 3, items: [{ ref: 'd1@fnv1a64:03eec74630ec1a8d' }],
+        summary: { blockCount: 1, readyBlockCount: 1, degradedBlockCount: 0, asOf: null },
+      });
+    }
   });
 
   it('drops widget and report surfaces on board.view, and keeps a report\'s header and summary', () => {
@@ -447,6 +483,7 @@ describe('outbound phone sanitizer', () => {
             kind: 'widget',
             key: 'w1',
             rev: 2,
+            component: 'table',
             surface: {
               kind: 'surface',
               messages: [{ updateComponents: { components: [{ id: 'c1', component: 'Table', rows: [{ secret: '/Users/alice/.env cfApiToken=secret-widget-data' }] }] } }],
@@ -455,6 +492,8 @@ describe('outbound phone sanitizer', () => {
             actions: { go: { label: 'secret-action-label', destructive: false } },
             acceptedActions: ['go'],
             folded: false,
+          }, {
+            kind: 'page', key: 'g1', pageId: 1, title: 'Desktop page', version: 1, versions: [], folded: false,
           }, {
             kind: 'report',
             key: 'r1',
@@ -465,7 +504,7 @@ describe('outbound phone sanitizer', () => {
             envelope: { ...envelope, leaked: 'secret-envelope-data' },
             folded: true,
           }],
-          artifacts: ['w1'],
+          artifacts: ['r1', 'g1', 'w1', 'w99'],
           cancellable: [],
           forwardTargets: [],
         },
@@ -482,9 +521,10 @@ describe('outbound phone sanitizer', () => {
     expect(serialized).not.toContain('/Users/alice/.env');
     if (reply.ok) {
       expect(reply.result.thread!.items).toEqual([
-        { kind: 'widget', key: 'w1', rev: 2, folded: false, acceptedActions: ['go'] },
+        { kind: 'widget', key: 'w1', rev: 2, component: 'table', folded: false, acceptedActions: ['go'] },
         { kind: 'report', key: 'r1', rev: 4, title: 'Quarterly view', layout: 'dashboard', subjects: ['00700'], envelope, folded: true },
       ]);
+      expect(reply.result.thread!.artifacts).toEqual(['r1', 'w1']);
     }
   });
 
@@ -594,16 +634,23 @@ describe('Node-free phone contract export', () => {
     expect(phoneContract.PHONE_REMOTE_METHODS).toBe(PHONE_REMOTE_METHODS);
     expect(phoneContract.BRIDGE_VERSION).toBe(BRIDGE_VERSION);
 
-    const entry = fileURLToPath(new URL('./phone-contract.ts', import.meta.url));
+    // Resolve from another workspace. A relative source import cannot detect a missing package export.
+    const consumer = mkdtempSync(join(tmpdir(), 'byok-phone-'));
+    const scope = join(consumer, 'node_modules', '@byok-sdk');
+    mkdirSync(scope, { recursive: true });
+    symlinkSync(fileURLToPath(new URL('../../../', import.meta.url)), join(scope, 'example-desktop-bot-app'), 'junction');
     const result = await build({
-      entryPoints: [entry],
+      stdin: {
+        resolveDir: consumer,
+        contents: "export { PHONE_REMOTE_METHODS, BRIDGE_VERSION } from '@byok-sdk/example-desktop-bot-app/phone-contract';",
+      },
       bundle: true,
       write: false,
       metafile: true,
       platform: 'neutral',
       format: 'esm',
       mainFields: ['module', 'main'],
-    });
+    }).finally(() => rmSync(consumer, { recursive: true, force: true }));
     const inputs = Object.keys(result.metafile.inputs);
     expect(inputs.some(file => file.startsWith('node:'))).toBe(false);
     const bundledCode = result.outputFiles[0]!.text;

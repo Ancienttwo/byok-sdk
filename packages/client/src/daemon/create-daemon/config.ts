@@ -128,7 +128,10 @@ export function resolveDaemonConfig(input: Pick<DaemonInputs, 'overrides' | 'con
   const localAgentRelease = resolveLocalAgentReleaseIdentity(config.localAgentRelease);
   const suppliedJournal = overrides.journal;
   if (suppliedJournal !== undefined && (typeof suppliedJournal.listPrunableConfirmedTasks !== 'function' || typeof suppliedJournal.pruneConfirmedJournalTask !== 'function')) throw new LocalStorageConfigError('config', 'requires the journal confirmed-retention ports');
-  const toolsetRegistry = new McpToolsetRegistry(config.mcpToolsets, config.hostReservedToolsets);
+  if (config.resolveMcpConnection !== undefined && typeof config.resolveMcpConnection !== 'function') {
+    throw new TypeError('DaemonConfig.resolveMcpConnection must be a function');
+  }
+  const toolsetRegistry = new McpToolsetRegistry(config.mcpToolsets, config.hostReservedToolsets, config.resolveMcpConnection);
   if (config.readerToolsetDefaults !== undefined
     && (!Array.isArray(config.readerToolsetDefaults) || config.readerToolsetDefaults.some(id => typeof id !== 'string'))) {
     throw new TypeError('DaemonConfig.readerToolsetDefaults must be a string array');

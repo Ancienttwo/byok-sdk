@@ -86,6 +86,7 @@ function WidgetStage(props: { item: WidgetFixture }) {
 /** Model-written links, as the widget translator draws a `tabs` widget: one under the Link component, one inside Markdown. */
 const LINKS: WidgetFixture = {
   kind: "widget",
+  component: "tabs",
   key: "w40",
   rev: 1,
   actions: {},

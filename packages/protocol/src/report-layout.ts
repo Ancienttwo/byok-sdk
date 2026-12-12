@@ -246,19 +246,28 @@ export function parseReportPatch(input: unknown): ReportResult<ReportPatchInput,
   return forbidden < 0 ? { ok: true, value: parsed.data } : patchInvalid(forbidden, "path_forbidden");
 }
 
+// NSH QuickJS has no structuredClone. Copy report wire data without a JSON
+// round trip, which can drop properties or turn invalid numbers into null
+// before validation. fromEntries preserves "__proto__" as an own data key.
+function copyReportValue<T>(value: T): T {
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map(copyReportValue) as T;
+  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, copyReportValue(child)])) as T;
+}
+
 /**
  * Apply parsed ops in order to a private copy. Pass the candidate to `validateReportLayout` before using it.
  * Intermediate values can be invalid, so only inspect the container and target needed by each operation.
  */
 export function applyReportSpecPatch(baseSpec: ReportLayoutSpec, ops: readonly ReportPatchOp[]): ReportResult<unknown, ReportPatchApplicationError> {
-  const candidate = structuredClone(baseSpec);
+  const candidate = copyReportValue(baseSpec);
   const originalIds = new Set(baseSpec.blocks.map((block) => block.blockId));
   for (const [opIndex, op] of ops.entries()) {
     const target = patchTarget(op);
     if (target === undefined) return patchInvalid(opIndex, "path_forbidden");
     const key = target.pop()!;
     const parent = valueAt(candidate, target);
-    const value = op.op === "remove" ? undefined : structuredClone(op.value);
+    const value = op.op === "remove" ? undefined : copyReportValue(op.value);
     if (key === "-" || arrayIndex.test(key)) {
       if (!Array.isArray(parent)) return patchInvalid(opIndex, "path_not_found");
       const index = key === "-" ? parent.length : Number(key);

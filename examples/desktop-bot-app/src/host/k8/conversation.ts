@@ -9,6 +9,7 @@ import { DEFAULT_INSTRUCTION_MAX_BYTES, historyRowFromTurn, RetentionRefused, st
 import { BOT_ACTIVE_THREADS_MAX } from '@byok-sdk/bot-collaboration/rules';
 import type { ByokServer, DueWake } from '@byok-sdk/server';
 import { HostLedger, type Json } from '@byok-sdk/server/execution-core';
+import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { CREATE_BOT_BRANCH } from '../conversation/create-bot.ts';
 import type { HostStore } from '../store/store.ts';
 import type { TurnUsageSink } from '../usage/types.ts';
@@ -457,6 +458,9 @@ export class Conversation {
       // A forward runs before the Host records it: it belongs to the topic of the reply it forwards.
       const source = turn?.forwardedFrom === undefined ? undefined : turns[turn.forwardedFrom.turnId];
       const topic = turn === undefined ? undefined : topics.get(turn.root) ?? (source && this.topicRoots(source.botId).get(source.root));
+      if (turn?.source === 'answer' && topic !== undefined) {
+        this.options.store.recordTopicForward(turn.root, topic, botId);
+      }
       rows = rows.filter(row => topics.get(row.projection.root) === topic);
     }
     return rows
@@ -464,13 +468,40 @@ export class Conversation {
   }
 
   /** The roots of the Bot's `main` Turns that group topics started, each with its topic (ADR-0080). */
-  private topicRoots(botId: string): Map<string, string> {
+  topicRoots(botId: string): Map<string, string> {
     const { inputs, forwards } = this.options.store.botTopicKeys(botId);
     const threadId = this.bot.mainThreadId(botId);
-    // K8 may ask before the store binds an input to its Turn, so an input's root comes from K8.
+    const turnByAction = new Map<string, string>();
+    for (const entry of this.options.store.transcript(threadId)) {
+      if (entry.kind === 'input' && entry.turnId !== undefined) turnByAction.set(entry.actionId, entry.turnId);
+    }
+    const storedTurns = this.options.store.turns(botId);
+    const storedByTurn = new Map(storedTurns.map(turn => [turn.turnId, turn]));
     for (const { actionId, topicId } of inputs) {
-      const root = this.bot.inputRoot(actionId, { threadId });
+      const turnId = turnByAction.get(actionId);
+      // Bound inputs stay durable in the store after K8's 7-day replay record expires; K8 lookup covers only unbound ones.
+      const root = turnId !== undefined
+        ? (storedByTurn.get(turnId)?.root ?? turnId)
+        : this.bot.inputRoot(actionId, { threadId });
       if (root !== undefined) forwards.set(root, topicId);
+    }
+    // Carry topic ownership from live answered `main` questions into their answer Turn roots (including chained questions).
+    const state = this.bot.snapshot();
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const question of Object.values(state.questions)) {
+        if (question.answer === undefined) continue;
+        const origin = state.turns[question.turnId] ?? storedByTurn.get(question.turnId);
+        if (!origin || origin.botId !== botId || origin.threadId !== threadId) continue;
+        const answerRoot = hash(['answer', question.id]);
+        if (forwards.has(answerRoot)) continue;
+        const topicId = forwards.get(origin.root);
+        if (topicId !== undefined) {
+          forwards.set(answerRoot, topicId);
+          grew = true;
+        }
+      }
     }
     return forwards;
   }
@@ -544,6 +575,10 @@ export class Conversation {
   private async deliver(id: string, value: Json): Promise<void> {
     if (!id.startsWith('bot-turn:')) return;
     const turn = value as unknown as TurnProjection;
+    if (turn.source === 'answer' && turn.threadId === this.bot.mainThreadId(turn.botId)) {
+      const topicId = this.topicRoots(turn.botId).get(turn.root);
+      if (topicId !== undefined) this.options.store.recordTopicForward(turn.root, topicId, turn.botId);
+    }
     const conclusion = turn.conclusion;
     const terminalState = conclusion === 'succeeded' ? 'complete' : conclusion === 'failed' || conclusion === 'cancelled' ? conclusion : undefined;
     const intent = terminalState === undefined ? undefined : this.bot.core.intent(turn.id);

@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, copyFileSync, fsyncSync, linkSync, openSync, renameSync, rmSync, statSync } from 'node:fs';
+import { closeSync, constants, fchmodSync, fsyncSync, linkSync, openSync, readSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { validateSnapshot as validateFinanceSnapshot, type FinanceComponent } from '@aimpact-inc/fin-ui-spec';
 import { catalogComponentOf, FINANCE_CATALOG_ID } from '@aimpact-inc/fin-ui-spec/adapters';
@@ -276,19 +276,52 @@ const userTables = (db: DatabaseSync, schema: string): string[] =>
   (db.prepare(`SELECT name FROM ${schema}.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all() as unknown as { name: string }[])
     .map(row => row.name);
 
+function createPrivateFile(file: string): void {
+  const fd = openSync(file, constants.O_RDWR | constants.O_CREAT | constants.O_EXCL, 0o600);
+  try {
+    if (process.platform !== 'win32') fchmodSync(fd, 0o600);
+  } catch (error) {
+    closeSync(fd);
+    rmSync(file, { force: true });
+    throw error;
+  }
+  closeSync(fd);
+}
+
 /**
  * Keeps the checkpointed schema-17 main file as `<file>.schema17` before the swap, so a reverted Host can be given its
- * store back. A hard link shares the file and its mode; where linking fails, a copy takes the mode. The main path never
- * lacks a complete store, and a backup from an earlier run is replaced by this newer one.
+ * store back. A hard link shares the file and its mode; where linking fails, a private copy takes the original mode
+ * before exposure. The main path never lacks a complete store, and a backup from an earlier run is replaced.
  */
-function keepSchema17Backup(file: string): void {
+function keepSchema17Backup(file: string, mode: number): void {
   const backup = `${file}.schema17`;
   rmSync(backup, { force: true });
   try {
     linkSync(file, backup);
   } catch {
-    copyFileSync(file, backup);
-    chmodSync(backup, statSync(file).mode & 0o777);
+    const fd = openSync(backup, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+    try {
+      const source = openSync(file, 'r');
+      try {
+        const buffer = Buffer.allocUnsafe(64 * 1024);
+        for (let offset = 0; ;) {
+          const bytes = readSync(source, buffer, 0, buffer.length, offset);
+          if (bytes === 0) break;
+          for (let written = 0; written < bytes;) written += writeSync(fd, buffer, written, bytes - written);
+          offset += bytes;
+        }
+      } finally {
+        closeSync(source);
+      }
+      if (process.platform !== 'win32') fchmodSync(fd, mode);
+      fsyncSync(fd);
+    } catch (error) {
+      closeSync(fd);
+      rmSync(backup, { force: true });
+      throw error;
+    }
+    closeSync(fd);
+    return;
   }
   const fd = openSync(backup, 'r');
   try { fsyncSync(fd); } finally { closeSync(fd); }
@@ -302,14 +335,17 @@ function keepSchema17Backup(file: string): void {
  * as they were; a crash between the checkpoint and the rename leaves a complete schema-17 store, which migrates again.
  */
 export function migrateHostStore(file: string, schemaSql: string, convert: (db: DatabaseSync) => ConvertedRows): void {
+  const mode = statSync(file).mode & 0o777;
   const target = `${file}.schema-18`;
   rmSync(target, { force: true });
   readSqliteSnapshot(file, (old, copyPath) => {
     const rows = convert(old);
-    // Tables copy in name order, children before parents; `foreign_key_check` checks the whole store once at the end.
-    const db = new DatabaseSync(target, { enableForeignKeyConstraints: false });
     let built = false;
+    let db: DatabaseSync | undefined;
     try {
+      createPrivateFile(target);
+      // Tables copy in name order, children before parents; `foreign_key_check` checks the whole store once at the end.
+      db = new DatabaseSync(target, { enableForeignKeyConstraints: false });
       db.prepare('ATTACH DATABASE ? AS old').run(copyPath);
       db.exec('BEGIN');
       db.exec(schemaSql);
@@ -331,15 +367,26 @@ export function migrateHostStore(file: string, schemaSql: string, convert: (db: 
       db.exec('DETACH DATABASE old');
       built = true;
     } finally {
-      db.close();
+      db?.close();
       if (!built) rmSync(target, { force: true });
     }
   });
-  const fd = openSync(target, 'r');
-  try { fsyncSync(fd); } finally { closeSync(fd); }
-  const live = new DatabaseSync(file);
-  try { live.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } finally { live.close(); }
-  keepSchema17Backup(file);
-  renameSync(target, file);
+  let swapped = false;
+  try {
+    const fd = openSync(target, 'r');
+    try {
+      if (process.platform !== 'win32') fchmodSync(fd, mode);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    const live = new DatabaseSync(file);
+    try { live.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } finally { live.close(); }
+    keepSchema17Backup(file, mode);
+    renameSync(target, file);
+    swapped = true;
+  } finally {
+    if (!swapped) rmSync(target, { force: true });
+  }
   for (const sidecar of [`${file}-wal`, `${file}-shm`]) rmSync(sidecar, { force: true });
 }

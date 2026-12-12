@@ -15,6 +15,7 @@ import type {
   RuntimeAdapter,
   HostReservedToolsetConfig,
   McpToolsetConfig,
+  McpToolsetConnectionResolver,
   McpToolsetObservation,
   McpToolsetRegistryStatus,
   McpToolsetReloadReceipt,
@@ -348,10 +349,13 @@ export interface DaemonConfig {
   /**
    * Device-local registry behind wire-level `requiredToolsets` ids. Only
    * logical ids cross the SaaS wire; MCP executable definitions stay here.
-   * Toolsets define local stdio servers and default to direct exposure.
+   * Toolsets define local stdio servers or embedded Host connections.
+   * Connections require direct exposure and an ordinary task gateway.
    * Search exposure requires a qualified runtime and an ordinary offer.
    */
   mcpToolsets?: Record<string, McpToolsetConfig>;
+  /** Embedded Host lookup for locally approved toolset connections. Never supplied by the task or CLI. */
+  resolveMcpConnection?: McpToolsetConnectionResolver;
   /**
    * Toolsets fixed at embedded daemon construction. Offers can require them
    * by id. They are excluded from discovery, status, reload and the configured
