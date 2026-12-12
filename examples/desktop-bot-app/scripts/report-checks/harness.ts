@@ -634,7 +634,7 @@ export interface RunChecks {
 
 const REPORT_ID_IN_PROMPT = /\br\d+\b/;
 
-function discoveryChecks(scenario: Scenario, locale: Locale, turns: readonly TurnRecord[]): Pick<RunChecks, 'idFreeDiscovery' | 'bindingAdded'> {
+export function discoveryChecks(scenario: Scenario, locale: Locale, turns: readonly TurnRecord[]): Pick<RunChecks, 'idFreeDiscovery' | 'bindingAdded'> {
   const idFreeDiscovery: RunChecks['idFreeDiscovery'][number][] = [];
   const bindingAdded: RunChecks['bindingAdded'][number][] = [];
   for (const [index, turn] of turns.entries()) {
