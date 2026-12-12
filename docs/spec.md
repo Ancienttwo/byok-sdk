@@ -6707,15 +6707,19 @@ renderer draws the A2UI surfaces gen-ui projects for its catalogs.
   attempt pinning a finance copy, whose copy fin-ui no longer accepts, or whose
   own component or a citation of it admission refuses (a schema-17 narrative
   could cite a degraded block) becomes `UpgradeRequired` in place, and
-  narratives stop citing it. A subject is never filled from `code`. The store
-  is refused (`host_store_migration_refused`, naming the row and rule) for a
-  row that is not a schema-17 row, a report with no faithful form once its
-  blocks are placeholders (gen-ui admits no report without a ready block, and
-  a narrative's numbers must stay supported by the blocks it still cites), a
-  checkpoint that another connection keeps busy, and damage to the store
-  itself: its table set, foreign keys or the copy. A refusal before the
-  checkpoint leaves the schema-17 files byte-identical; after it, the store
-  still holds the same schema-17 data.
+  narratives stop citing it. A subject is never filled from `code`. A report
+  that gen-ui still does not admit once its blocks are placeholders (no ready
+  block left, a narrative or callout number the live check refuses, a title
+  `checkText` refuses) is not written to schema 18, nor are its save receipts
+  (`artifact_saves`, `notion_saves` and `cli_artifact_saves` rows naming
+  `r<id>`); the Host logs one line per such report with its id and the rule,
+  and the precheck accepts the store. Every such row stays in
+  `<store>.schema17`. The store is refused (`host_store_migration_refused`,
+  naming the row and rule) for a row that is not a schema-17 row, a checkpoint
+  that another connection keeps busy, and damage to the store itself: its
+  table set, foreign keys or the copy. A refusal before the checkpoint leaves
+  the schema-17 files byte-identical; after it, the store still holds the same
+  schema-17 data.
 - **Report authority.** A report's `spec` column is its one layout
   authority. Its record's components are the deterministic translation of
   that spec, with a migrated report's `UpgradeRequired` blocks put back after

@@ -19,11 +19,12 @@ import { itemConfig, TASK_OBSERVATION_SOURCE } from '../genui/config.ts';
  * Each record is built by `create()` under the live item config, the one the Host admits and reads with (number check
  * and `checkText` included), without the Turn quota; its rev and edit count are then the stored ones, and `restore()`
  * under the same config is the check that it reads back. A widget row, or a report block, with no faithful form under
- * that config, for any reason, becomes the standard `UpgradeRequired`; the row itself stays in `<store>.schema17`.
- * A finance snapshot that fin-ui 0.3.0 no longer accepts (in practice one without `subject`) is one such reason, and
- * the subject is never filled from the model-written `code`. What refuses the migration is a row that is not a
- * schema-17 row at all, a report with no faithful form once its blocks are placeholders (gen-ui admits no report
- * without a ready block), and damage to the store itself: its table set, foreign keys or the copy.
+ * that config, for any reason, becomes the standard `UpgradeRequired`: a finance snapshot without the `subject` that
+ * fin-ui 0.3.0 requires is one such reason, and the subject is never filled from the model-written `code`. A report
+ * that gen-ui still does not admit once its blocks are placeholders (no ready block left, a narrative number or a
+ * title the live checks refuse) is not written, with its save receipts. Every such row stays in `<store>.schema17`.
+ * What refuses the migration is a row that is not a schema-17 row, and damage to the store: its table set, foreign
+ * keys or the copy.
  */
 
 /** The one older store schema that this build moves to its own. */
@@ -50,6 +51,11 @@ export interface MigratedWidget {
 export interface MigratedReport {
   readonly spec: ReportLayoutSpec;
   readonly record: HostItemRecord;
+}
+
+/** A report with no admissible form: the rule of the refusal, and nothing of its content. */
+export interface DroppedReport {
+  readonly dropped: string;
 }
 
 interface Submission {
@@ -255,18 +261,27 @@ function blockAt(components: readonly Record<string, unknown>[], pointer: string
  * One schema-17 report row. A block that this app stored has one ready attempt that pins a copy of the cited finance
  * widget (`widgetBlockRegistry`), and the block keeps that copy, never the widget's current rev. A block without such
  * a copy, or whose copy fin-ui or admission refuses, becomes `UpgradeRequired` in place, named by its spec `kind`.
+ * A report that is still not admitted, for any reason, is dropped.
  */
-export function migrateReport(id: number, rev: number, payloadJson: string, itemsJson: string): MigratedReport {
+export function migrateReport(id: number, rev: number, payloadJson: string, itemsJson: string): MigratedReport | DroppedReport {
   const row = `r${id}`;
   let payload: unknown, items: unknown;
   try { [payload, items] = [JSON.parse(payloadJson), JSON.parse(itemsJson)]; } catch { throw new StoreMigrationRefused(row, 'json', 'payload or items is not JSON'); }
   const parsed = storedPayload.safeParse(payload);
   if (!parsed.success || parsed.data.reportId !== row || !Array.isArray(items)) throw new StoreMigrationRefused(row, 'envelope', 'not a schema-17 report');
-  const spec = validateReportLayout(parsed.data.spec);
+  try {
+    return admitReport(row, rev, parsed.data, items);
+  } catch (error) {
+    return { dropped: error instanceof StoreMigrationRefused ? error.rule : 'exception' };
+  }
+}
+
+function admitReport(row: string, rev: number, payload: z.infer<typeof storedPayload>, items: readonly unknown[]): MigratedReport {
+  const spec = validateReportLayout(payload.spec);
   if (!spec.ok) throw new StoreMigrationRefused(row, 'spec', JSON.stringify(spec.error));
   const copies = new Map<string, Record<string, unknown>>();
   for (const copy of items) if (isPlainObject(copy) && typeof copy.ref === 'string' && isPlainObject(copy.item)) copies.set(copy.ref, copy.item);
-  const attempts = new Map(parsed.data.blocks.map(block => [block.blockId, block.attempts]));
+  const attempts = new Map(payload.blocks.map(block => [block.blockId, block.attempts]));
   const pinned = new Map<string, Pinned>();
   for (const block of spec.value.blocks) {
     if (!Object.hasOwn(FINANCE_PROPS, block.kind)) throw new StoreMigrationRefused(row, 'block_kind', `block ${block.blockId} is not a finance block`);
@@ -307,20 +322,36 @@ export function migrateReport(id: number, rev: number, payloadJson: string, item
 export interface ConvertedRows {
   readonly widgets: ReadonlyMap<number, MigratedWidget>;
   readonly reports: ReadonlyMap<number, MigratedReport>;
+  /** Each dropped report's rule, by row id. */
+  readonly dropped: ReadonlyMap<number, string>;
 }
 
-/** Every widget and report row of a schema-17 store, converted; the first row that cannot move refuses them all. */
+/** Every widget and report row of a schema-17 store, converted; the first row that is not a schema-17 row refuses them all. */
 export function convertStoreRows(db: DatabaseSync): ConvertedRows {
   const widgets = new Map<number, MigratedWidget>();
   for (const row of db.prepare('SELECT id, item FROM widgets ORDER BY id').all() as unknown as { id: number; item: string }[]) {
     widgets.set(row.id, migrateWidget(row.id, row.item));
   }
   const reports = new Map<number, MigratedReport>();
+  const dropped = new Map<number, string>();
   for (const row of db.prepare('SELECT id, rev, payload, items FROM reports ORDER BY id').all() as unknown as { id: number; rev: number; payload: string; items: string }[]) {
-    reports.set(row.id, migrateReport(row.id, row.rev, row.payload, row.items));
+    const migrated = migrateReport(row.id, row.rev, row.payload, row.items);
+    if ('dropped' in migrated) dropped.set(row.id, migrated.dropped);
+    else reports.set(row.id, migrated);
   }
-  return { widgets, reports };
+  return { widgets, reports, dropped };
 }
+
+/**
+ * The rows that name a report by `r<id>` and its Bot rather than by foreign key: the receipts of its saved copies, as
+ * the Drive and OneDrive saves (`artifact_saves`), Notion (`notion_saves`) and the CLI connectors (`cli_artifact_saves`,
+ * whose renderer-given id is `<botId>/r<id>`) write them. A dropped report takes them along.
+ */
+const REPORT_RECEIPTS = [
+  `DELETE FROM main.artifact_saves WHERE bot_id = :bot AND artifact_key = :key AND kind IN ('report_pdf', 'report_table')`,
+  `DELETE FROM main.notion_saves WHERE bot_id = :bot AND artifact_key = :key AND kind = 'report'`,
+  `DELETE FROM main.cli_artifact_saves WHERE artifact_id = :bot || '/' || :key`,
+];
 
 const userTables = (db: DatabaseSync, schema: string): string[] =>
   (db.prepare(`SELECT name FROM ${schema}.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all() as unknown as { name: string }[])
@@ -391,8 +422,10 @@ export function migrateHostStore(file: string, schemaSql: string, convert: (db: 
   const mode = statSync(file).mode & 0o777;
   const target = `${file}.schema-18`;
   rmSync(target, { force: true });
+  let dropped: ReadonlyMap<number, string> = new Map();
   readSqliteSnapshot(file, (old, copyPath) => {
     const rows = convert(old);
+    dropped = rows.dropped;
     let built = false;
     let db: DatabaseSync | undefined;
     try {
@@ -419,6 +452,11 @@ export function migrateHostStore(file: string, schemaSql: string, convert: (db: 
       const report = db.prepare(`INSERT INTO main.reports (id, bot_id, thread_id, turn_id, anchor, spec, record)
         SELECT id, bot_id, thread_id, turn_id, anchor, ?, ? FROM old.reports WHERE id = ?`);
       for (const [id, { spec, record }] of rows.reports) report.run(JSON.stringify(spec), JSON.stringify(record), id);
+      const receipts = REPORT_RECEIPTS.map(sql => db!.prepare(sql));
+      for (const id of rows.dropped.keys()) {
+        const { bot_id: bot } = db.prepare('SELECT bot_id FROM old.reports WHERE id = ?').get(id) as { bot_id: string };
+        for (const receipt of receipts) receipt.run({ bot, key: `r${id}` });
+      }
       if (db.prepare('PRAGMA main.foreign_key_check').all().length > 0) throw new StoreMigrationRefused('schema', 'foreign_keys', 'a row names a missing parent');
       db.exec('COMMIT');
       db.exec('DETACH DATABASE old');
@@ -453,4 +491,6 @@ export function migrateHostStore(file: string, schemaSql: string, convert: (db: 
     if (!swapped) rmSync(target, { force: true });
   }
   for (const sidecar of [`${file}-wal`, `${file}-shm`]) rmSync(sidecar, { force: true });
+  // Once per report, after the swap: the precheck converts the same rows and must not log them again.
+  for (const [id, rule] of dropped) console.error(`Host store report r${id} has no admissible form in schema 18 and was dropped (${rule})`);
 }

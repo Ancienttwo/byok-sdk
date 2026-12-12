@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { isPlainObject } from '../../widgets/spec.ts';
 import { GOLDEN } from '../../widgets/fixtures.ts';
 import { itemConfig } from '../genui/config.ts';
-import { convertStoreRows, migrateHostStore, migrateReport, migrateWidget, StoreMigrationRefused } from './migrate-18.ts';
+import { convertStoreRows, migrateHostStore, migrateReport as migrateReportRow, migrateWidget, StoreMigrationRefused, type MigratedReport } from './migrate-18.ts';
 
 const finance = GOLDEN.find(fixture => fixture.item.snapshot !== null && Object.hasOwn(fixture.item.snapshot as object, 'subject'))!.item;
 const { subject: _subject, ...withoutSubject } = finance.snapshot as unknown as Record<string, unknown>;
@@ -26,7 +26,7 @@ const placeholder = [{ id: 'root', component: 'Card', child: 'c1' }, { id: 'c1',
  * A golden as base main stored it in schema 17 (`git diff 5d46a4730 -- src/widgets/fixtures.ts`): no `subject` object in
  * the snapshot, a model-written `code`, and w06's numeric title.
  */
-function schema17(name: 'w01' | 'w06' | 'w08' | 'w09', id: number): Record<string, unknown> {
+function schema17(name: 'w01' | 'w02' | 'w06' | 'w08' | 'w09', id: number): Record<string, unknown> {
   const { item } = GOLDEN.find(fixture => fixture.name === name)!;
   const { subject, ...rest } = item.snapshot as unknown as Record<string, unknown>;
   return {
@@ -114,8 +114,15 @@ describe('schema-17 widget rows', () => {
 const good = { ...finance, id: 'w4' };
 const bad = { ...finance, id: 'w5', snapshot: withoutSubject };
 
+/** A report row that the migration writes. */
+function migrateReport(...args: Parameters<typeof migrateReportRow>): MigratedReport {
+  const migrated = migrateReportRow(...args);
+  if ('dropped' in migrated) throw new Error(`r${args[0]} was dropped (${migrated.dropped})`);
+  return migrated;
+}
+
 function oldReport(copies: readonly Record<string, unknown>[], attempts = (_index: number) => [{ attemptId: 'a1', status: 'ready', snapshot: { ref: '' } }],
-  markdown = 'Price moved.') {
+  markdown = 'Price moved.', reportId = 'r2') {
   const blocks = copies.map((copy, index) => ({ blockId: `b_${index}`, kind: copy.component, binding: { widgetId: copy.id } }));
   const spec = {
     schemaVersion: 'dynamic_report.v1', root: 'root', blocks,
@@ -126,7 +133,7 @@ function oldReport(copies: readonly Record<string, unknown>[], attempts = (_inde
     ],
   };
   const payload = {
-    schemaVersion: 'dynamic_report.v1', reportId: 'r2', spec,
+    schemaVersion: 'dynamic_report.v1', reportId, spec,
     blocks: copies.map((copy, index) => ({
       blockId: `b_${index}`,
       attempts: attempts(index).map(attempt => ({ ...attempt, snapshot: { ref: `${copy.id as string}@${copy.rev as number}` } })),
@@ -155,30 +162,36 @@ describe('schema-17 report rows', () => {
     expect(record.components).toContainEqual(expect.objectContaining({ id: 'd1', component: 'UpgradeRequired' }));
   });
 
-  it('refuses a report left with no ready block', () => {
-    expect(refusal(() => migrateReport(2, 3, ...oldReport([bad])))).toBe('no_ready_block');
+  it('drops a report that gen-ui does not admit once its blocks are placeholders, naming only the rule', () => {
+    expect(migrateReportRow(2, 3, ...oldReport([bad]))).toEqual({ dropped: 'no_ready_block' });
+    expect(migrateReportRow(2, 3, ...oldReport([good], undefined, 'Revenue rose 99.9%.'))).toEqual({ dropped: 'evidence_unsupported' });
   });
 });
 
+/** The save receipts that name a report by `r<id>`; a page's (`g<id>`) are another artifact's. */
+const RECEIPTS = `
+CREATE TABLE artifact_saves (service TEXT NOT NULL, bot_id TEXT NOT NULL, artifact_key TEXT NOT NULL, kind TEXT NOT NULL, item_id TEXT NOT NULL, PRIMARY KEY (service, bot_id, artifact_key, kind)) STRICT;
+CREATE TABLE notion_saves (bot_id TEXT NOT NULL, artifact_key TEXT NOT NULL, kind TEXT NOT NULL, page_id TEXT NOT NULL, PRIMARY KEY (bot_id, artifact_key, kind)) STRICT;
+CREATE TABLE cli_artifact_saves (connector TEXT NOT NULL, account TEXT NOT NULL, artifact_id TEXT NOT NULL, format TEXT NOT NULL, remote_id TEXT NOT NULL, PRIMARY KEY (connector, account, artifact_id, format)) STRICT;`;
 const OLD_SCHEMA = `CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT; INSERT INTO meta VALUES ('schema', 17), ('widget_seq', 1);
 CREATE TABLE entries (seq INTEGER PRIMARY KEY AUTOINCREMENT, action_id TEXT UNIQUE) STRICT;
 CREATE TABLE topics (id TEXT PRIMARY KEY, viewed INTEGER NOT NULL) STRICT; INSERT INTO topics VALUES ('t1', 3);
 CREATE TABLE widgets (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TEXT NOT NULL, turn_id TEXT NOT NULL, anchor INTEGER NOT NULL, item TEXT NOT NULL) STRICT;
 CREATE TABLE widget_actions (widget_id INTEGER NOT NULL REFERENCES widgets (id), action TEXT NOT NULL, action_key TEXT NOT NULL REFERENCES entries (action_id), PRIMARY KEY (widget_id, action)) STRICT;
-CREATE TABLE reports (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TEXT NOT NULL, turn_id TEXT NOT NULL, anchor INTEGER NOT NULL, rev INTEGER NOT NULL, payload TEXT NOT NULL, subjects TEXT NOT NULL, items TEXT NOT NULL) STRICT;`;
+CREATE TABLE reports (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TEXT NOT NULL, turn_id TEXT NOT NULL, anchor INTEGER NOT NULL, rev INTEGER NOT NULL, payload TEXT NOT NULL, subjects TEXT NOT NULL, items TEXT NOT NULL) STRICT;${RECEIPTS}`;
 const NEW_SCHEMA = `CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT; INSERT INTO meta VALUES ('schema', 18), ('widget_seq', 0);
 CREATE TABLE entries (seq INTEGER PRIMARY KEY AUTOINCREMENT, action_id TEXT UNIQUE) STRICT;
 CREATE TABLE topics (id TEXT PRIMARY KEY, viewed INTEGER NOT NULL, budget INTEGER) STRICT;
 CREATE TABLE widgets (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TEXT NOT NULL, turn_id TEXT NOT NULL, anchor INTEGER NOT NULL, component TEXT NOT NULL, record TEXT NOT NULL, actions TEXT NOT NULL) STRICT;
 CREATE TABLE widget_actions (widget_id INTEGER NOT NULL REFERENCES widgets (id), action TEXT NOT NULL, action_key TEXT NOT NULL REFERENCES entries (action_id), PRIMARY KEY (widget_id, action)) STRICT;
-CREATE TABLE reports (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TEXT NOT NULL, turn_id TEXT NOT NULL, anchor INTEGER NOT NULL, spec TEXT NOT NULL, record TEXT NOT NULL) STRICT;`;
+CREATE TABLE reports (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TEXT NOT NULL, turn_id TEXT NOT NULL, anchor INTEGER NOT NULL, spec TEXT NOT NULL, record TEXT NOT NULL) STRICT;${RECEIPTS}`;
 
 describe('migrateHostStore', () => {
   let dir: string | undefined;
   afterEach(() => { if (dir !== undefined) rmSync(dir, { recursive: true, force: true }); });
 
   /** A schema-17 store whose rows sit in a WAL that a writer left without a checkpoint, as a crash does. */
-  function store17(widgets: readonly (readonly [number, string])[], reports: readonly (readonly [number, number, string, string])[] = []): string {
+  function store17(widgets: readonly (readonly [number, string])[], reports: readonly (readonly [number, number, string, string])[] = [], rows = ''): string {
     dir = mkdtempSync(path.join(os.tmpdir(), 'host-store-18-'));
     const file = path.join(dir, 'store.sqlite');
     execFileSync(process.execPath, ['-e', `
@@ -192,7 +205,7 @@ describe('migrateHostStore', () => {
       db.exec("INSERT INTO widget_actions VALUES (1, '\\"go\\"', 'k1')");
       process.exit(0);
     `, file, `PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; ${OLD_SCHEMA}
-      INSERT INTO entries (action_id) VALUES ('k1'), ('k2'); DELETE FROM entries WHERE seq = 2;`, JSON.stringify(widgets), JSON.stringify(reports)]);
+      INSERT INTO entries (action_id) VALUES ('k1'), ('k2'); DELETE FROM entries WHERE seq = 2; ${rows}`, JSON.stringify(widgets), JSON.stringify(reports)]);
     return file;
   }
   const digest = (file: string) => (existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex') : null);
@@ -259,6 +272,38 @@ describe('migrateHostStore', () => {
       expect(Object.keys(migratedReport.bindings)).toEqual(['b_2', 'b_3']);
       expect(migratedReport.components.filter(component => component.component === 'UpgradeRequired').map(component => component.id)).toEqual(['d0', 'd1']);
       expect(migratedReport.components).toContainEqual(expect.objectContaining({ id: 'n1', citations: ['d2', 'd3'] }));
+    } finally {
+      migrated.close();
+    }
+  });
+
+  it('drops a report of base main\'s snapshots without subject, with its save receipts, and logs its id and rule only', () => {
+    const [w01, w02, w08] = [schema17('w01', 1), schema17('w02', 2), schema17('w08', 8)];
+    const kept = oldReport([w08], undefined, 'HBLH P/E 11.4倍.');
+    const dropped = oldReport([w01, w02], undefined, 'Price moved.', 'r3');
+    const file = store17([[1, JSON.stringify(w01)]], [[2, 1, ...kept], [3, 1, ...dropped]], `
+      INSERT INTO artifact_saves VALUES ('drive', 'b', 'r2', 'report_pdf', 'f2'), ('drive', 'b', 'r3', 'report_pdf', 'f3'),
+        ('onedrive', 'b', 'r3', 'report_table', 'o3'), ('onedrive', 'b', 'g3', 'page_html', 'p3');
+      INSERT INTO notion_saves VALUES ('b', 'r2', 'report', 'n2'), ('b', 'r3', 'report', 'n3');
+      INSERT INTO cli_artifact_saves VALUES ('feishu', 'me', 'b/r2', 'markdown', 'x2'), ('feishu', 'me', 'b/r3', 'markdown', 'x3');`);
+    const logged: unknown[][] = [];
+    const log = console.error;
+    console.error = (...line: unknown[]) => { logged.push(line); };
+    try {
+      migrateHostStore(file, NEW_SCHEMA, convertStoreRows);
+    } finally {
+      console.error = log;
+    }
+    expect(logged).toHaveLength(1);
+    expect(/\br3\b.*\(no_ready_block\)$/.test(String(logged[0]![0]))).toBe(true);
+    const migrated = new DatabaseSync(file, { readOnly: true });
+    try {
+      expect(migrated.prepare('SELECT id FROM reports').all()).toEqual([{ id: 2 }]);
+      expect(restores('r2', 'report', JSON.parse((migrated.prepare('SELECT record FROM reports').get() as { record: string }).record))).toBe(true);
+      expect(migrated.prepare('SELECT item_id FROM artifact_saves ORDER BY item_id').all()).toEqual([{ item_id: 'f2' }, { item_id: 'p3' }]);
+      expect(migrated.prepare('SELECT page_id FROM notion_saves').all()).toEqual([{ page_id: 'n2' }]);
+      expect(migrated.prepare('SELECT remote_id FROM cli_artifact_saves').all()).toEqual([{ remote_id: 'x2' }]);
+      expect(migrated.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     } finally {
       migrated.close();
     }

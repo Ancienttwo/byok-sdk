@@ -246,7 +246,7 @@ function statOrUndefined(file: string): Stats | undefined {
   }
 }
 
-/** The converted widget and report rows of a schema-17 store, or a `StoreFormatError` naming the row that cannot move. */
+/** The converted rows of a schema-17 store and the reports it drops, or a `StoreFormatError` naming a row that is not a schema-17 row. */
 function migrationRows(db: DatabaseSync, file: string): ConvertedRows {
   try {
     return convertStoreRows(db);
@@ -283,7 +283,7 @@ export function inspectHostStore(storePath: string): HostStoreCompatibility {
   try {
     return readSqliteSnapshot(file, db => {
       try {
-        // A store that would migrate is accepted only when every row converts, so the precheck refuses what open() would.
+        // The same conversion as open(): a placeholder or a dropped report is accepted, and what open() would refuse is refused.
         if (assertSupportedStore(db, file) === MIGRATABLE_SCHEMA) migrationRows(db, file);
         return { store: 'host-store', path: file, verdict: 'accepted' as const, reason: 'This build opens the store' };
       } catch (error) {
